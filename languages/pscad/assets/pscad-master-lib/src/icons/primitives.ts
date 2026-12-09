@@ -1,11 +1,77 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Cleanroom IEEE Std 315 / IEC 60617 SVG icon generator for `@modelscript/pscad-master-lib`.
+ * Cleanroom IEEE Std 315 / IEC 60617 / ANSI C37.2 SVG icon generator for `@modelscript/pscad-master-lib`.
  *
- * Every icon is authored from scratch on PSCAD's 18px schematic grid using pure geometric
+ * Every icon is authored from scratch on PSCAD's 18px schematic grid using `@modelscript/diagram/power-symbols`
  * vector primitives — zero vendor `<graphics>` or `<Gfx>` XML is copied or referenced.
  */
+
+import {
+  annotationGlyph,
+  ansiRelayGlyph,
+  arresterGlyph,
+  batteryGlyph,
+  breakerGlyph,
+  busBarGlyph,
+  cableCrossSectionGlyph,
+  capacitorGlyph,
+  controlBlockGlyph,
+  converterAcDcGlyph,
+  coupledLinesGlyph,
+  ctGlyph,
+  currentSourceGlyph,
+  dependentVoltageSourceGlyph,
+  distanceRelayGlyph,
+  drivetrain2MassGlyph,
+  escapeSvgText,
+  exciterGlyph,
+  faultGlyph,
+  flipFlopGlyph,
+  groundGlyph,
+  hvdc2tGlyph,
+  hysteresisReactorGlyph,
+  ibrGlyph,
+  inductionMachineGlyph,
+  inductorGlyph,
+  interactiveControlGlyph,
+  limiterGlyph,
+  loadGlyph,
+  logicGateGlyph,
+  meterGlyph,
+  moduleFolderGlyph,
+  mpptGlyph,
+  muxGlyph,
+  pgbScopeGlyph,
+  piSectionGlyph,
+  pitchControlGlyph,
+  pssGlyph,
+  ptVtGlyph,
+  pvSourceGlyph,
+  resistorGlyph,
+  rlcGlyph,
+  semiconductorGlyph,
+  seqFilterGlyph,
+  sequencerGlyph,
+  shiftRegGlyph,
+  shortJumperGlyph,
+  signalFlagGlyph,
+  sparkGapGlyph,
+  statcomGlyph,
+  svcGlyph,
+  switchGlyph,
+  syncMachineGlyph,
+  tapPinGlyph,
+  tcscGlyph,
+  tlineTowerGlyph,
+  transformerGlyph,
+  trvEnvelopeGlyph,
+  turbineGlyph,
+  voltageSourceGlyph,
+  windTurbineGlyph,
+  type PowerSymbolOptions,
+  type SymbolStandard,
+} from "@modelscript/diagram/power-symbols";
 
 export interface CleanroomPortSpec {
   name: string;
@@ -25,24 +91,26 @@ export interface CleanroomIconInput {
   width: number;
   height: number;
   ports: CleanroomPortSpec[];
+  standard?: SymbolStandard | undefined;
 }
 
-const DOMAIN_COLORS = {
-  electrical: { stroke: "#0284c7", fill: "#f0f9ff", accent: "#0369a1" },
-  control: { stroke: "#16a34a", fill: "#f0fdf4", accent: "#15803d" },
-  meter: { stroke: "#d97706", fill: "#fffbeb", accent: "#b45309" },
-  pe: { stroke: "#7c3aed", fill: "#f5f3ff", accent: "#6d28d9" },
-  protection: { stroke: "#dc2626", fill: "#fef2f2", accent: "#b91c1c" },
-  module: { stroke: "#475569", fill: "#f8fafc", accent: "#334155" },
-} as const;
+export type PscadDomainKind = "electrical" | "control" | "meter" | "pe" | "protection" | "module";
 
-function esc(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+export interface PscadIconRecipe {
+  domain: PscadDomainKind;
+  minWidth?: number | undefined;
+  minHeight?: number | undefined;
+  render: (opts: PowerSymbolOptions, input: CleanroomIconInput) => string;
 }
+
+const DOMAIN_ACCENTS: Record<PscadDomainKind, string> = {
+  electrical: "#0284c7",
+  control: "#16a34a",
+  meter: "#d97706",
+  pe: "#7c3aed",
+  protection: "#dc2626",
+  module: "#475569",
+};
 
 function shortBadge(name: string): string {
   const clean = name.replace(/^master:/i, "").replace(/[_-]+/g, " ").trim();
@@ -58,422 +126,633 @@ function shortBadge(name: string): string {
   return clean.slice(0, 7).toUpperCase();
 }
 
-function renderPortLeads(ports: CleanroomPortSpec[], stroke: string): string {
+function renderPortLeads(ports: CleanroomPortSpec[], electricalStroke: string): string {
   const lines: string[] = [];
-  for (const p of ports.slice(0, 12)) {
+  const seen = new Set<string>();
+  for (const p of ports) {
+    const key = `${p.dx},${p.dy},${p.kind}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
     const r = p.kind === "electrical" ? 2.5 : 2;
-    const fill = p.kind === "electrical" ? stroke : "#16a34a";
-    const lx = Math.max(-24, Math.min(24, p.dx));
-    const ly = Math.max(-24, Math.min(24, p.dy));
-    const ix = Math.round(lx * 0.55);
-    const iy = Math.round(ly * 0.55);
-    lines.push(
-      `<line x1="${ix}" y1="${iy}" x2="${lx}" y2="${ly}" stroke="${fill}" stroke-width="1.5"/>`,
-      `<circle cx="${lx}" cy="${ly}" r="${r}" fill="${fill}"/>`,
-    );
+    const fill = p.kind === "electrical" ? electricalStroke : DOMAIN_ACCENTS.control;
+    const lx = p.dx;
+    const ly = p.dy;
+    if (lx !== 0 || ly !== 0) {
+      let ix = Math.round(lx * 0.55);
+      let iy = Math.round(ly * 0.55);
+      if (Math.hypot(lx, ly) > 42) {
+        if (p.side === "left" || p.side === "right") {
+          ix = lx - Math.sign(lx) * 16;
+          iy = ly;
+        } else {
+          ix = lx;
+          iy = ly - Math.sign(ly) * 16;
+        }
+      }
+      lines.push(`<line x1="${ix}" y1="${iy}" x2="${lx}" y2="${ly}" stroke="${fill}" stroke-width="1.5"/>`);
+    }
+    lines.push(`<circle cx="${lx}" cy="${ly}" r="${r}" fill="${fill}"/>`);
   }
   return lines.join("");
 }
 
-function wrapSvg(body: string, width: number, height: number, ports: CleanroomPortSpec[], stroke: string): string {
-  const w = Math.max(48, Math.min(120, Math.round(width)));
-  const h = Math.max(36, Math.min(120, Math.round(height)));
-  const hw = Math.round(w / 2);
-  const hh = Math.round(h / 2);
-  const leads = renderPortLeads(ports, stroke);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-hw} ${-hh} ${w} ${h}" width="${w}" height="${h}">${leads}${body}</svg>`;
+function wrapSvg(
+  body: string,
+  minWidth: number,
+  minHeight: number,
+  ports: CleanroomPortSpec[],
+  electricalStroke: string,
+): string {
+  const maxAbsPortDx = ports.reduce((max, p) => Math.max(max, Math.abs(p.dx)), 0);
+  const maxAbsPortDy = ports.reduce((max, p) => Math.max(max, Math.abs(p.dy)), 0);
+  const minHalfW = Math.max(24, Math.ceil(minWidth / 2));
+  const minHalfH = Math.max(18, Math.ceil(minHeight / 2));
+  const hw = Math.max(minHalfW, maxAbsPortDx + 6);
+  const hh = Math.max(minHalfH, maxAbsPortDy + 6);
+  const vw = hw * 2;
+  const vh = hh * 2;
+  const leads = renderPortLeads(ports, electricalStroke);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-hw} ${-hh} ${vw} ${vh}" width="${vw}" height="${vh}">${leads}${body}</svg>`;
 }
 
-function boxIcon(
-  badge: string,
-  sub: string,
-  palette: { stroke: string; fill: string; accent: string },
-  w = 56,
-  h = 40,
-  extra = "",
-): string {
-  const rx = Math.round(w / 2) - 6;
-  const ry = Math.round(h / 2) - 4;
+// ============================================================================
+// RECIPE BUILDER HELPERS
+// ============================================================================
+
+const recipe = (
+  domain: PscadDomainKind,
+  render: (opts: PowerSymbolOptions, input: CleanroomIconInput) => string,
+  minWidth?: number,
+  minHeight?: number,
+): PscadIconRecipe => ({ domain, minWidth, minHeight, render });
+
+const mod = (badge: string): PscadIconRecipe =>
+  recipe("module", (o) => moduleFolderGlyph(o, badge), 64, 48);
+
+const ctrl = (title: string, sub = "", curve = "", w = 40, h = 24): PscadIconRecipe =>
+  recipe("control", (o) => controlBlockGlyph(o, title, sub, curve, w, h), 58, 42);
+
+const peCtrl = (title: string, sub = "", curve = ""): PscadIconRecipe =>
+  recipe("pe", (o) => controlBlockGlyph(o, title, sub, curve), 58, 42);
+
+const mtrCtrl = (title: string, sub = "", curve = ""): PscadIconRecipe =>
+  recipe("meter", (o) => controlBlockGlyph(o, title, sub, curve), 58, 42);
+
+const protCtrl = (title: string, sub = "", curve = ""): PscadIconRecipe =>
+  recipe("protection", (o) => controlBlockGlyph(o, title, sub, curve), 58, 42);
+
+const elecCtrl = (title: string, sub = "", curve = ""): PscadIconRecipe =>
+  recipe("electrical", (o) => controlBlockGlyph(o, title, sub, curve), 58, 42);
+
+const towerCfg = (tag: string): PscadIconRecipe =>
+  recipe(
+    "electrical",
+    (o) =>
+      tlineTowerGlyph(o, true) +
+      `<text x="0" y="-11" text-anchor="middle" font-family="ui-monospace,monospace" font-size="6.2" font-weight="700" fill="${o.palette.accent}">${escapeSvgText(tag)}</text>`,
+    64,
+    48,
+  );
+
+const cableCfg = (tag: string): PscadIconRecipe =>
+  recipe(
+    "electrical",
+    (o) =>
+      cableCrossSectionGlyph(o, true) +
+      `<text x="0" y="-12" text-anchor="middle" font-family="ui-monospace,monospace" font-size="6.2" font-weight="700" fill="${o.palette.accent}">${escapeSvgText(tag)}</text>`,
+    60,
+    48,
+  );
+
+const SPECTRUM_BARS =
+  `<line x1="-13" y1="9" x2="-13" y2="0" stroke="currentColor" stroke-width="1.6" opacity="0.65"/>` +
+  `<line x1="-7" y1="9" x2="-7" y2="3" stroke="currentColor" stroke-width="1.6" opacity="0.65"/>` +
+  `<line x1="-1" y1="9" x2="-1" y2="2" stroke="currentColor" stroke-width="1.6" opacity="0.65"/>` +
+  `<line x1="5" y1="9" x2="5" y2="5" stroke="currentColor" stroke-width="1.6" opacity="0.65"/>` +
+  `<line x1="11" y1="9" x2="11" y2="6" stroke="currentColor" stroke-width="1.6" opacity="0.65"/>`;
+
+const RAMP_UP_CURVE = `<path d="M -14 8 L -6 8 L 8 -7 L 14 -7" fill="none" stroke="currentColor" stroke-width="1.1" opacity="0.55"/>`;
+const RAMP_DN_CURVE = `<path d="M -14 -7 L -6 -7 L 8 8 L 14 8" fill="none" stroke="currentColor" stroke-width="1.1" opacity="0.55"/>`;
+const SINE_CURVE = `<path d="M -14 5 Q -7 -5 0 5 T 14 5" fill="none" stroke="currentColor" stroke-width="1.1" opacity="0.55"/>`;
+const PULSE_CURVE = `<path d="M -14 8 H -6 V -6 H 4 V 8 H 14" fill="none" stroke="currentColor" stroke-width="1.1" opacity="0.55"/>`;
+
+function twistGlyph(opts: PowerSymbolOptions): string {
+  const st = opts.palette.stroke ?? "currentColor";
+  const ac = opts.palette.accent;
   return (
-    `<rect x="${-rx}" y="${-ry}" width="${rx * 2}" height="${ry * 2}" rx="4" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="1.75"/>` +
-    extra +
-    `<text x="0" y="${sub ? -2 : 3}" text-anchor="middle" font-family="monospace" font-size="9" font-weight="700" fill="${palette.accent}">${esc(badge)}</text>` +
-    (sub
-      ? `<text x="0" y="9" text-anchor="middle" font-family="sans-serif" font-size="7" fill="${palette.stroke}">${esc(sub)}</text>`
-      : "")
+    `<path d="M -18 -7 L -6 -7 L 6 7 L 18 7" fill="none" stroke="${st}" stroke-width="1.7"/>` +
+    `<path d="M -18 0 L -6 0 L 6 -7 L 18 -7" fill="none" stroke="${ac}" stroke-width="1.7"/>` +
+    `<path d="M -18 7 L -6 7 L 6 0 L 18 0" fill="none" stroke="${st}" stroke-width="1.7"/>`
   );
 }
 
+function threePhaseSourceBadge(opts: PowerSymbolOptions, tag = "3φ"): string {
+  return (
+    voltageSourceGlyph(opts, "ac") +
+    `<text x="11" y="-10" text-anchor="middle" font-family="ui-monospace,monospace" font-size="6.5" font-weight="700" fill="${opts.palette.accent}">${escapeSvgText(tag)}</text>`
+  );
+}
+
+function harmonicAnalyzerGlyph(opts: PowerSymbolOptions): string {
+  const st = opts.palette.stroke ?? "currentColor";
+  const ac = opts.palette.accent;
+  return (
+    `<rect x="-19" y="-12" width="38" height="24" rx="2.5" fill="${ac}" fill-opacity="0.14" stroke="${st}" stroke-width="1.5"/>` +
+    `<line x1="-13" y1="8" x2="-13" y2="-6" stroke="${ac}" stroke-width="2"/>` +
+    `<line x1="-7" y1="8" x2="-7" y2="-1" stroke="${ac}" stroke-width="2"/>` +
+    `<line x1="-1" y1="8" x2="-1" y2="-3" stroke="${ac}" stroke-width="2"/>` +
+    `<line x1="5" y1="8" x2="5" y2="2" stroke="${ac}" stroke-width="2"/>` +
+    `<line x1="11" y1="8" x2="11" y2="4" stroke="${ac}" stroke-width="2"/>` +
+    `<text x="4" y="-4" text-anchor="middle" font-family="ui-monospace,monospace" font-size="6.5" font-weight="700" fill="${st}">HARM</text>`
+  );
+}
+
+// ============================================================================
+// EXPLICIT 100% CLEANROOM ICON MANIFEST (ALL 401 SYMBOLS + SEMICONDUCTORS)
+// ============================================================================
+
+export const PSCAD_ICON_MANIFEST: Record<string, PscadIconRecipe> = {
+  // --- 1. Library Folders & Modules (21) ---
+  station: mod("STATION"),
+  main: mod("MAIN"),
+  cosimulation: recipe("module", (o) => controlBlockGlyph(o, "CO-SIM", "FMI"), 64, 48),
+  data_recorders_readers: mod("DATA"),
+  imports_exports_labels: mod("IO/LBL"),
+  protection: mod("PROT"),
+  sequencer: mod("SEQ"),
+  logical: mod("LOGIC"),
+  csmf: mod("CSMF"),
+  miscellaneous: mod("MISC"),
+  hvdc_facts_pe: mod("HVDC"),
+  machines: mod("MACH"),
+  pi_sections: mod("PI-SEC"),
+  cables: mod("CABLE"),
+  tlines: mod("TLINE"),
+  breakers_faults: mod("BRK"),
+  transformers: mod("XFMR"),
+  "i/o_devices": mod("I/O"),
+  meters: mod("METER"),
+  sources: mod("SRC"),
+  passive: mod("RLC"),
+
+  // --- 2. Sources & Renewables (16) ---
+  source1: recipe("electrical", (o) => voltageSourceGlyph(o, "ac"), 56, 48),
+  source_1: recipe("electrical", (o) => voltageSourceGlyph(o, "ac"), 56, 48),
+  source3: recipe("electrical", (o) => threePhaseSourceBadge(o, "3φ"), 56, 48),
+  source3r: recipe("electrical", (o) => threePhaseSourceBadge(o, "3φR"), 56, 48),
+  source_3: recipe("electrical", (o) => threePhaseSourceBadge(o, "3φ"), 56, 48),
+  source_vltg_dependent_voltage: recipe("electrical", (o) => dependentVoltageSourceGlyph(o), 56, 48),
+  src_ccin_1: recipe("electrical", (o) => currentSourceGlyph(o, false), 56, 48),
+  src_ccin_3: recipe(
+    "electrical",
+    (o) =>
+      currentSourceGlyph(o, false) +
+      `<text x="11" y="-10" text-anchor="middle" font-family="ui-monospace,monospace" font-size="6.5" font-weight="700" fill="${o.palette.accent}">3φ</text>`,
+    56,
+    48,
+  ),
+  cinj: recipe("electrical", (o) => currentSourceGlyph(o, false), 56, 48),
+  src_current_dependent_current: recipe("electrical", (o) => currentSourceGlyph(o, true), 56, 48),
+  src_voltage_dependent_current: recipe("electrical", (o) => currentSourceGlyph(o, true), 56, 48),
+  battery: recipe("pe", (o) => batteryGlyph(o), 60, 44),
+  photovoltaic_source: recipe("pe", (o) => pvSourceGlyph(o), 60, 48),
+  mppt: recipe("pe", (o) => mpptGlyph(o), 60, 44),
+  harmdiffmag: recipe("meter", (o) => harmonicAnalyzerGlyph(o), 60, 44),
+  wind_source: recipe("electrical", (o) => windTurbineGlyph(o, "turbine"), 56, 48),
+
+  // --- 3. Rotating Machines, Exciters, Governors, Turbines & Wind (29) ---
+  sync_machine: recipe("electrical", (o) => syncMachineGlyph(o, "generic"), 60, 52),
+  macdefn: recipe("electrical", (o) => syncMachineGlyph(o, "round"), 60, 52),
+  ind_machine: recipe("electrical", (o) => inductionMachineGlyph(o, "im"), 60, 52),
+  sqc100: recipe("electrical", (o) => inductionMachineGlyph(o, "im"), 60, 52),
+  spim_uw: recipe("electrical", (o) => inductionMachineGlyph(o, "im"), 60, 52),
+  wound_rotor: recipe("electrical", (o) => inductionMachineGlyph(o, "wrim"), 60, 52),
+  pm_machine: recipe("electrical", (o) => inductionMachineGlyph(o, "pm"), 60, 52),
+  dc_mac_2w: recipe("electrical", (o) => inductionMachineGlyph(o, "dc"), 60, 52),
+  wind_turbine: recipe("electrical", (o) => windTurbineGlyph(o, "turbine"), 56, 48),
+  wind_governor: recipe("control", (o) => pitchControlGlyph(o), 58, 44),
+  th_tur: recipe("control", (o) => turbineGlyph(o, "steam"), 60, 44),
+  hy_tur: recipe("control", (o) => turbineGlyph(o, "hydro"), 60, 44),
+  ic_engine: recipe("control", (o) => turbineGlyph(o, "diesel"), 60, 44),
+  th_gov: recipe("control", (o) => turbineGlyph(o, "lcfb"), 60, 44),
+  hydro_gov: recipe("control", (o) => turbineGlyph(o, "hydro_pid"), 60, 44),
+  hy_gov: recipe("control", (o) => turbineGlyph(o, "hydro_pid"), 60, 44),
+  hgov90defn: recipe("control", (o) => turbineGlyph(o, "hydro_pid"), 60, 44),
+  excac: recipe("control", (o) => exciterGlyph(o, "ac"), 60, 44),
+  excac_2016: recipe("control", (o) => exciterGlyph(o, "ac"), 60, 44),
+  excdc: recipe("control", (o) => exciterGlyph(o, "dc"), 60, 44),
+  excdc_2016: recipe("control", (o) => exciterGlyph(o, "dc"), 60, 44),
+  excst: recipe("control", (o) => exciterGlyph(o, "st"), 60, 44),
+  excst_2016: recipe("control", (o) => exciterGlyph(o, "st"), 60, 44),
+  exci35defn: recipe("control", (o) => exciterGlyph(o, "st"), 60, 44),
+  exc_scrx: recipe("control", (o) => exciterGlyph(o, "scrx"), 60, 44),
+  pss: recipe("control", (o) => pssGlyph(o, "single"), 60, 44),
+  multimass: recipe("electrical", (o) => drivetrain2MassGlyph(o), 60, 44),
+  multimass2: recipe("electrical", (o) => drivetrain2MassGlyph(o), 60, 44),
+  multimassdefn: recipe("electrical", (o) => drivetrain2MassGlyph(o), 60, 44),
+
+  // --- 4. Transformers (21) ---
+  "xfmr-2w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 2 }), 64, 52),
+  "xfmr-3p2w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 2, badge: "3φ" }), 64, 52),
+  db_xfmr_3p2w: recipe("electrical", (o) => transformerGlyph({ ...o, windings: 2, badge: "DB" }), 64, 52),
+  "xfmr-3w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 3 }), 64, 52),
+  "xfmr-3w2": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 3 }), 64, 52),
+  "xfmr-3p3w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 3, badge: "3φ" }), 64, 52),
+  "xfmr-3p3w2": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 3, badge: "3φ" }), 64, 52),
+  "xfmr-4w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 4 }), 64, 52),
+  "xfmr-3p4w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 4, badge: "3φ" }), 64, 52),
+  "xfmr-3p4w2": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 4, badge: "3φ" }), 64, 52),
+  xfmr_nw: recipe("electrical", (o) => transformerGlyph({ ...o, windings: 4, badge: "NW" }), 64, 52),
+  "umec-xfmr-2w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 2, badge: "UMEC" }), 64, 52),
+  "umec-xfmr-3w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 3, badge: "UMEC" }), 64, 52),
+  "umec-xfmr-3w2": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 3, badge: "UMEC" }), 64, 52),
+  "umec-xfmr-4w": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 4, badge: "UMEC" }), 64, 52),
+  "umec-xfmr-6w5l": recipe("electrical", (o) => transformerGlyph({ ...o, windings: 4, badge: "6W5L" }), 64, 52),
+  xfmr_2w_auto: recipe("electrical", (o) => transformerGlyph({ ...o, windings: 2, auto: true }), 64, 52),
+  xfmr_3p2w_auto: recipe("electrical", (o) => transformerGlyph({ ...o, windings: 2, auto: true, badge: "3φ" }), 64, 52),
+  xfmr_3w_auto: recipe("electrical", (o) => transformerGlyph({ ...o, windings: 3, auto: true }), 64, 52),
+  xfmr_3p3w_auto: recipe("electrical", (o) => transformerGlyph({ ...o, windings: 3, auto: true, badge: "3φ" }), 64, 52),
+  ratio_changer_2w: recipe("electrical", (o) => transformerGlyph({ ...o, windings: 2, tapChanger: true }), 64, 52),
+
+  // --- 5. Transmission Lines, Cables & PI Sections (38) ---
+  tline: recipe("electrical", (o) => tlineTowerGlyph(o, false), 64, 48),
+  tline_interface: recipe("electrical", (o) => tlineTowerGlyph(o, false), 64, 48),
+  tline_interface_v2: recipe("electrical", (o) => tlineTowerGlyph(o, false), 64, 48),
+  line_berg_options: towerCfg("BERG"),
+  line_buswork_1: towerCfg("BW1"),
+  line_buswork_3h: towerCfg("BW3H"),
+  line_buswork_3v: towerCfg("BW3V"),
+  line_constants_debug: towerCfg("DBG"),
+  line_fredep_options: towerCfg("FDEP"),
+  line_frephase_options: towerCfg("FPH"),
+  line_ground: towerCfg("GND"),
+  line_manualyz: towerCfg("YZ"),
+  line_out_disp: towerCfg("OUT"),
+  line_tower_1: towerCfg("1-COND"),
+  line_tower_2_flat: towerCfg("2-FLT"),
+  "line_tower_3-flat": towerCfg("3-FLT"),
+  line_tower_3_concent: towerCfg("3-CON"),
+  line_tower_3_delta: towerCfg("3-DLT"),
+  line_tower_3_offset: towerCfg("3-OFF"),
+  line_tower_3_vert: towerCfg("3-VRT"),
+  line_tower_6_concent: towerCfg("6-CON"),
+  line_tower_6_delta: towerCfg("6-DLT"),
+  line_tower_6_flat: towerCfg("6-FLT"),
+  line_tower_6_offset: towerCfg("6-OFF"),
+  line_tower_6_vert: towerCfg("6-VRT"),
+  line_tower_6_vert1: towerCfg("6-V1"),
+  line_tower_12_vert: towerCfg("12-VRT"),
+  line_tower_universal: towerCfg("UNIV"),
+  cable: recipe("electrical", (o) => cableCrossSectionGlyph(o, false), 60, 48),
+  cable1: cableCfg("CBL"),
+  cable_interface: recipe("electrical", (o) => cableCrossSectionGlyph(o, false), 60, 48),
+  cable_coax: cableCfg("COAX"),
+  cable_coaxsimpl: cableCfg("COAX-S"),
+  cable_pipetype: cableCfg("PIPE"),
+  newpi: recipe("electrical", (o) => piSectionGlyph(o, false), 64, 48),
+  "pi-section": recipe("electrical", (o) => piSectionGlyph(o, false), 64, 48),
+  pi_section2: recipe("electrical", (o) => piSectionGlyph(o, false), 64, 48),
+  pi_double_cct: recipe("electrical", (o) => piSectionGlyph(o, true), 64, 48),
+  coupled_2lines: recipe("electrical", (o) => coupledLinesGlyph(o, 2), 60, 48),
+  coupled_3lines: recipe("electrical", (o) => coupledLinesGlyph(o, 3), 60, 48),
+
+  // --- 6. Passive Elements, Loads & Wiring Primitives (35) ---
+  ground: recipe("electrical", (o) => groundGlyph(o), 48, 36),
+  resistor: recipe("electrical", (o) => resistorGlyph(o, false), 56, 36),
+  inductor: recipe("electrical", (o) => inductorGlyph(o, false), 56, 36),
+  sat_reac: recipe("electrical", (o) => inductorGlyph(o, true), 56, 40),
+  hysteresis_reactor: recipe("electrical", (o) => hysteresisReactorGlyph(o), 56, 40),
+  capacitor: recipe("electrical", (o) => capacitorGlyph(o, false), 56, 36),
+  arrester: recipe("protection", (o) => arresterGlyph(o), 52, 44),
+  spark_gap: recipe("protection", (o) => sparkGapGlyph(o), 56, 36),
+  varrlc: recipe("electrical", (o) => rlcGlyph(o, "RLC", true), 60, 44),
+  var_impedance: recipe("electrical", (o) => rlcGlyph(o, "Z(t)", true), 60, 44),
+  rtcbranch: recipe("electrical", (o) => rlcGlyph(o, "RLC", false), 60, 44),
+  puimpedancebranch: recipe("electrical", (o) => rlcGlyph(o, "Z pu", false), 60, 44),
+  rrl: recipe("electrical", (o) => rlcGlyph(o, "RRL", false), 60, 44),
+  fdne: recipe("electrical", (o) => rlcGlyph(o, "FDNE", false), 60, 44),
+  cfilter: elecCtrl("C-FLT", "SHUNT"),
+  filter: elecCtrl("FLT", "PASS"),
+  "filter-band": elecCtrl("BPF", "BAND"),
+  "filter-hp": elecCtrl("HPF", "HIGH"),
+  fixed_load: recipe("electrical", (o) => loadGlyph(o, "zip"), 52, 44),
+  fixed_load1: recipe("electrical", (o) => loadGlyph(o, "generic"), 52, 44),
+  fload: recipe("electrical", (o) => loadGlyph(o, "zip"), 52, 44),
+  dload: recipe("electrical", (o) => loadGlyph(o, "generic"), 52, 44),
+  dload_3branch: recipe("electrical", (o) => loadGlyph(o, "generic"), 52, 44),
+  yload: recipe("electrical", (o) => loadGlyph(o, "generic"), 52, 44),
+  yload_3branch: recipe("electrical", (o) => loadGlyph(o, "generic"), 52, 44),
+  resistive_load: recipe("electrical", (o) => resistorGlyph(o, false), 56, 36),
+  capacitive_load: recipe("electrical", (o) => capacitorGlyph(o, false), 56, 36),
+  reactive_load: recipe("electrical", (o) => inductorGlyph(o, false), 56, 36),
+  short: recipe("electrical", (o) => shortJumperGlyph(o, "SHORT"), 56, 36),
+  electrical_tap: recipe("electrical", (o) => tapPinGlyph(o, "tap"), 52, 36),
+  pin: recipe("electrical", (o) => tapPinGlyph(o, "pin"), 52, 36),
+  nodelabel: recipe("electrical", (o) => tapPinGlyph(o, "nodelabel"), 56, 36),
+  breakout: recipe("electrical", (o) => busBarGlyph(o, "3φ/1φ"), 56, 44),
+  breakout2: recipe("electrical", (o) => busBarGlyph(o, "BRK"), 56, 44),
+  twist: recipe("electrical", (o) => twistGlyph(o), 56, 40),
+
+  // --- 7. Breakers, Faults, Switches & Protection Relays (35) ---
+  breaker1: recipe("protection", (o) => breakerGlyph(o, false), 60, 40),
+  breaker3: recipe("protection", (o) => breakerGlyph(o, false), 60, 40),
+  tbreak: recipe("protection", (o) => breakerGlyph(o, false), 60, 40),
+  tbreakn: recipe("protection", (o) => breakerGlyph(o, false), 60, 40),
+  statistical_breaker: recipe("protection", (o) => breakerGlyph(o, false), 60, 40),
+  switch: recipe("protection", (o) => switchGlyph(o, false), 56, 36),
+  fault_sw: recipe("protection", (o) => switchGlyph(o, false), 56, 36),
+  jumper: recipe("electrical", (o) => shortJumperGlyph(o, "JMP"), 56, 36),
+  jumper2: recipe("electrical", (o) => shortJumperGlyph(o, "JMP2"), 56, 36),
+  jumper3: recipe("electrical", (o) => shortJumperGlyph(o, "JMP3"), 56, 36),
+  tpflt: recipe("protection", (o) => faultGlyph(o), 52, 44),
+  tfault: recipe("protection", (o) => faultGlyph(o), 52, 44),
+  tfaultn: recipe("protection", (o) => faultGlyph(o), 52, 44),
+  trv: recipe("protection", (o) => trvEnvelopeGlyph(o), 58, 44),
+  ct_single: recipe("protection", (o) => ctGlyph(o, false), 60, 44),
+  ct_double: recipe("protection", (o) => ctGlyph(o, true), 60, 44),
+  currenttf: recipe("protection", (o) => ctGlyph(o, false), 60, 44),
+  pt1: recipe("protection", (o) => ptVtGlyph(o), 60, 48),
+  ccvt1: recipe("protection", (o) => ptVtGlyph(o), 60, 48),
+  seq_filter: recipe("protection", (o) => seqFilterGlyph(o), 56, 44),
+  apple21: recipe("protection", (o) => distanceRelayGlyph(o, false, "21A"), 58, 46),
+  lens21: recipe("protection", (o) => distanceRelayGlyph(o, false, "21L"), 58, 46),
+  mho_circle: recipe("protection", (o) => distanceRelayGlyph(o, false, "21"), 58, 46),
+  trip_polygon: recipe("protection", (o) => distanceRelayGlyph(o, true, "21"), 58, 46),
+  oos_lens68: recipe("protection", (o) => distanceRelayGlyph(o, false, "68L"), 58, 46),
+  oos_mho68: recipe("protection", (o) => distanceRelayGlyph(o, false, "68"), 58, 46),
+  oos_poly68: recipe("protection", (o) => distanceRelayGlyph(o, true, "68"), 58, 46),
+  l2g_imp: recipe("protection", (o) => distanceRelayGlyph(o, false, "Zlg"), 58, 46),
+  l2l_imp: recipe("protection", (o) => distanceRelayGlyph(o, false, "Zll"), 58, 46),
+  itoc51: recipe("protection", (o) => ansiRelayGlyph(o, "51", "ITOC"), 58, 44),
+  over_current: recipe("protection", (o) => ansiRelayGlyph(o, "50/51", "OC"), 58, 44),
+  overcurrent: recipe("protection", (o) => ansiRelayGlyph(o, "50/51", "OC"), 58, 44),
+  dscd87: recipe("protection", (o) => ansiRelayGlyph(o, "87", "DIFF", false), 58, 44),
+  dir_neg32: recipe("protection", (o) => ansiRelayGlyph(o, "32Q", "DIR", false), 58, 44),
+  block_avg: protCtrl("AVG", "PHASOR"),
+
+  // --- 8. Power Electronics, HVDC & FACTS (32 + 4 explicit semiconductors) ---
+  diode: recipe("pe", (o) => semiconductorGlyph(o, "diode"), 56, 44),
+  thyristor: recipe("pe", (o) => semiconductorGlyph(o, "thyristor"), 56, 44),
+  gto: recipe("pe", (o) => semiconductorGlyph(o, "gto"), 56, 44),
+  igbt: recipe("pe", (o) => semiconductorGlyph(o, "igbt"), 56, 44),
+  peswitch: recipe("pe", (o) => semiconductorGlyph(o, "peswitch"), 56, 44),
+  vsc_pwm: recipe("pe", (o) => ibrGlyph(o, "regc"), 64, 48),
+  fmu_ibr: recipe("pe", (o) => ibrGlyph(o, "gfm"), 60, 48),
+  lcc_6pulse: recipe("pe", (o) => hvdc2tGlyph(o, false), 64, 48),
+  mmc_thevenin: recipe("pe", (o) => hvdc2tGlyph(o, true), 64, 48),
+  g6p200: recipe("pe", (o) => converterAcDcGlyph(o), 64, 48),
+  g6p200_2: recipe("pe", (o) => converterAcDcGlyph(o), 64, 48),
+  vg6p18: recipe("pe", (o) => hvdc2tGlyph(o, false), 64, 48),
+  svm: peCtrl("SVM", "PWM", PULSE_CURVE),
+  pwm_hcc: peCtrl("HCC", "PWM", PULSE_CURVE),
+  svc: recipe("pe", (o) => svcGlyph(o), 64, 48),
+  svcalloc1: recipe("pe", (o) => svcGlyph(o), 64, 48),
+  tsc_control: recipe("pe", (o) => tcscGlyph(o), 64, 48),
+  mmc_halfcell: recipe("pe", (o) => statcomGlyph(o), 60, 48),
+  mmc_fullcell: recipe("pe", (o) => converterAcDcGlyph(o), 60, 48),
+  mmc_firinghalfbridge: peCtrl("MMC-HB", "FIRE", PULSE_CURVE),
+  mmc_firingfullbridge: peCtrl("MMC-FB", "FIRE", PULSE_CURVE),
+  mmc_multidimcarriergen: peCtrl("CARR", "TRI", SINE_CURVE),
+  mmc_multidimcomparator: peCtrl("CMP", "MMC"),
+  sorter: peCtrl("SORT", "CAP"),
+  appg1: peCtrl("APPG", "PULSE", PULSE_CURVE),
+  caps: peCtrl("CAPS", "TSC"),
+  fp_int: peCtrl("FP-INT", "GATE", PULSE_CURVE),
+  mesgam: peCtrl("γ-MES", "GAMMA"),
+  mingam: peCtrl("γ-MIN", "GAMMA"),
+  polpi5: peCtrl("PI", "HVDC"),
+  vdcl: peCtrl("VDCL", "HVDC", RAMP_UP_CURVE),
+  vdvoci: peCtrl("VDVO-I", "INV"),
+  vdvocr: peCtrl("VDVO-R", "RECT"),
+  nodeloop: recipe("electrical", (o) => tapPinGlyph(o, "tap"), 52, 40),
+
+  // --- 9. Buses, Meters, Probes, I/O & Flags (34) ---
+  bus: recipe("electrical", (o) => busBarGlyph(o, "BUS"), 64, 44),
+  voltmeter: recipe("meter", (o) => meterGlyph(o, "V"), 52, 44),
+  voltmetergnd: recipe("meter", (o) => meterGlyph(o, "Vg"), 52, 44),
+  ammeter: recipe("meter", (o) => meterGlyph(o, "A"), 52, 44),
+  multimeter: recipe("meter", (o) => meterGlyph(o, "V·A"), 52, 44),
+  power: recipe("meter", (o) => meterGlyph(o, "P,Q"), 52, 44),
+  "rms-inst": recipe("meter", (o) => meterGlyph(o, "RMS"), 52, 44),
+  rms3ph: recipe("meter", (o) => meterGlyph(o, "RMS"), 52, 44),
+  "freq-meas": recipe("meter", (o) => meterGlyph(o, "Hz"), 52, 44),
+  phasediff: recipe("meter", (o) => meterGlyph(o, "Δφ"), 52, 44),
+  phasorimp: recipe("meter", (o) => meterGlyph(o, "Z∠"), 52, 44),
+  pgb: recipe("meter", (o) => pgbScopeGlyph(o), 56, 42),
+  var: recipe("meter", (o) => interactiveControlGlyph(o, "slider"), 56, 40),
+  var_pot: recipe("meter", (o) => interactiveControlGlyph(o, "dial"), 52, 44),
+  var_button: recipe("meter", (o) => interactiveControlGlyph(o, "button"), 56, 40),
+  var_switch: recipe("meter", (o) => interactiveControlGlyph(o, "toggle"), 56, 40),
+  var_plotstep: mtrCtrl("Δt", "PLOT"),
+  mrun: mtrCtrl("MRUN", "BATCH"),
+  mrun_extra: mtrCtrl("MRUN+", "REC"),
+  optimum_run: mtrCtrl("OPT", "RUN"),
+  pause: mtrCtrl("PAUSE", "SIM"),
+  stop: mtrCtrl("STOP", "SIM"),
+  vector_interlace: mtrCtrl("INTERL", "VEC"),
+  fileread: mtrCtrl("FILE", "READ"),
+  recorder2_0: recipe("meter", (o) => pgbScopeGlyph(o), 58, 44),
+  num_run: mtrCtrl("#RUN", "ID"),
+  rank_number: mtrCtrl("RANK", "IDX"),
+  run_num: mtrCtrl("RUN#", "IDX"),
+  datalabel: recipe("meter", (o) => signalFlagGlyph(o, "DATA", "right"), 56, 36),
+  export: recipe("meter", (o) => signalFlagGlyph(o, "EXP", "right"), 56, 36),
+  import: recipe("meter", (o) => signalFlagGlyph(o, "IMP", "left"), 56, 36),
+  radiolink: recipe("meter", (o) => signalFlagGlyph(o, "TX/RX", "right"), 58, 36),
+  xnode: recipe("electrical", (o) => tapPinGlyph(o, "xnode"), 48, 36),
+  annotation: recipe("meter", (o) => annotationGlyph(o, "note"), 52, 40),
+  annotation2: recipe("meter", (o) => annotationGlyph(o, "note"), 52, 40),
+  arrow_a: recipe("control", (o) => annotationGlyph(o, "arrow"), 52, 36),
+  arrow_c: recipe("control", (o) => annotationGlyph(o, "arrow"), 52, 36),
+  arrow_s: recipe("control", (o) => annotationGlyph(o, "arrow"), 52, 36),
+
+  // --- 10. Logical, Flip-Flops & Z-Domain (27) ---
+  buffer: ctrl("BUF", "1"),
+  inv: recipe("control", (o) => logicGateGlyph(o, "not"), 56, 42),
+  logic: recipe("control", (o) => logicGateGlyph(o, "generic"), 56, 42),
+  logic_mult: recipe("control", (o) => logicGateGlyph(o, "generic"), 56, 42),
+  flip_flop: recipe("control", (o) => flipFlopGlyph(o, "sr"), 56, 44),
+  flipflop: recipe("control", (o) => flipFlopGlyph(o, "sr"), 56, 44),
+  ff_rs: recipe("control", (o) => flipFlopGlyph(o, "sr"), 56, 44),
+  rsff: recipe("control", (o) => flipFlopGlyph(o, "sr"), 56, 44),
+  latch: recipe("control", (o) => flipFlopGlyph(o, "sr"), 56, 44),
+  ff_d: recipe("control", (o) => flipFlopGlyph(o, "d"), 56, 44),
+  ff_jk: recipe("control", (o) => flipFlopGlyph(o, "jk"), 56, 44),
+  ff_t: recipe("control", (o) => flipFlopGlyph(o, "edge"), 56, 44),
+  mux1: recipe("control", (o) => muxGlyph(o, "MUX"), 56, 44),
+  mux: recipe("control", (o) => muxGlyph(o, "MUX"), 56, 44),
+  mux_array: recipe("control", (o) => muxGlyph(o, "MUX[]"), 56, 44),
+  select: recipe("control", (o) => muxGlyph(o, "SEL"), 56, 44),
+  shiftreg: recipe("control", (o) => shiftRegGlyph(o), 58, 42),
+  sregis: recipe("control", (o) => shiftRegGlyph(o), 58, 42),
+  bin_delay: ctrl("z⁻ᵏ", "BIN DLY"),
+  pudot: ctrl("tON/OFF", "PULSE", PULSE_CURVE),
+  zdelay: ctrl("z⁻¹", "Z-DLY"),
+  zminusone: ctrl("z⁻¹", "UNIT"),
+  zderivative: ctrl("1-z⁻¹", "Z-DIFF"),
+  zdiffpole: ctrl("z-1", "z-p"),
+  zintegral: ctrl("T/(z-1)", "Z-INT"),
+  zleadlag: ctrl("H(z)", "LEADLAG"),
+  zpi_ctlr: ctrl("PI(z)", "Z-PI"),
+  zrealpole: ctrl("K/(z-p)", "Z-POLE"),
+  ztrans_fcnz: ctrl("N(z)", "D(z)"),
+
+  // --- 11. Sequencers (5) ---
+  sequencer_breaker: recipe("protection", (o) => sequencerGlyph(o, "BRK", "SEQ"), 58, 44),
+  sequencer_fault: recipe("protection", (o) => sequencerGlyph(o, "FLT", "SEQ"), 58, 44),
+  sequencer_setvar: recipe("control", (o) => sequencerGlyph(o, "SET", "SEQ"), 58, 44),
+  sequencer_start: recipe("control", (o) => sequencerGlyph(o, "START", "SEQ"), 58, 44),
+  sequencer_wait: recipe("control", (o) => sequencerGlyph(o, "WAIT", "SEQ"), 58, 44),
+
+  // --- 12. CSMF Control, Math, Transforms & Miscellaneous (95) ---
+  realpole: ctrl("K/(1+sT)", "POLE"),
+  leadlag: ctrl("1+sT1", "1+sT2"),
+  diffpole: ctrl("sT", "1+sT"),
+  integral: ctrl("1 / s", "INT"),
+  derivative: ctrl("d/dt", "DERIV"),
+  pi_ctlr: ctrl("PI", "Kp+Ki/s"),
+  gain: ctrl("× K", "GAIN"),
+  nl_tfun: ctrl("f(u)", "NL-TF"),
+  "nl-gain": ctrl("NL ×K", "GAIN"),
+  txferfnc: ctrl("PWL", "f(u)", RAMP_UP_CURVE),
+  trans_fcn: ctrl("N(s)", "D(s)"),
+  trans_filt: ctrl("H(s)", "FILTER"),
+  fdtf: ctrl("H(jω)", "FDTF"),
+  sumjct: ctrl("Σ", "SUM"),
+  sum: ctrl("Σ", "SUM"),
+  sum_array: ctrl("Σ[ ]", "ARRAY"),
+  mult: ctrl("×", "MUL"),
+  div: ctrl("÷", "DIV"),
+  prod_array: ctrl("Π[ ]", "ARRAY"),
+  dot_product: ctrl("a · b", "DOT"),
+  abs: ctrl("|u|", "ABS"),
+  sqrt: ctrl("√u", "SQRT"),
+  square: ctrl("u²", "SQR"),
+  x_power_y: ctrl("xʸ", "POW"),
+  exp: ctrl("eˣ", "EXP"),
+  log: ctrl("ln(x)", "LOG"),
+  trig: ctrl("sin/cos", "TRIG", SINE_CURVE),
+  sign: ctrl("sgn(u)", "SIGN"),
+  mod: ctrl("mod", "MOD"),
+  modulo: ctrl("u%m", "MOD"),
+  cmplx: ctrl("a+jb", "CPLX"),
+  complex: ctrl("a+jb", "CPLX"),
+  conjugate: ctrl("z*", "CONJ"),
+  polar_rec: ctrl("r∠θ⇄xy", "POLAR"),
+  angle_resolver: ctrl("∠θ", "UNWRAP"),
+  hardlimit: recipe("control", (o) => limiterGlyph(o, "hard"), 58, 42),
+  limit: recipe("control", (o) => limiterGlyph(o, "hard"), 58, 42),
+  ratelimit: recipe("control", (o) => limiterGlyph(o, "rate"), 58, 42),
+  deadband: recipe("control", (o) => limiterGlyph(o, "deadband"), 58, 42),
+  backlash: recipe("control", (o) => limiterGlyph(o, "backlash"), 58, 42),
+  tdelay: ctrl("e^-sT", "DELAY"),
+  delay: ctrl("e^-sT", "DELAY"),
+  abcdq0: ctrl("abc⇄dq0", "PARK"),
+  clarke: ctrl("abc⇄αβ", "CLARKE"),
+  dq0: ctrl("abc⇄dq0", "DQ0"),
+  xy_table: mtrCtrl("f(x)", "TABLE", RAMP_UP_CURVE),
+  xyz_tf: mtrCtrl("f(x,y)", "3D-TF"),
+  xy_transfer_function: mtrCtrl("f(x)", "XY-TF", RAMP_UP_CURVE),
+  fft: ctrl("FFT", "HARM", SPECTRUM_BARS),
+  dwt: ctrl("DWT", "WVL", SPECTRUM_BARS),
+  thd: ctrl("THD%", "HARM", SPECTRUM_BARS),
+  tvekt: ctrl("PLL", "θ, ω", SINE_CURVE),
+  tvekta: ctrl("PLL-A", "θ, ω", SINE_CURVE),
+  phdx: ctrl("Δφ", "PHDX"),
+  vco: ctrl("VCO", "f(V)", SINE_CURVE),
+  modulator: ctrl("MOD", "AM/FM", SINE_CURVE),
+  signalgen: ctrl("SIG", "WAVE", SINE_CURVE),
+  sig_gen: ctrl("SIG", "WAVE", SINE_CURVE),
+  impulse: ctrl("δ(t)", "IMP", PULSE_CURVE),
+  surge: recipe("protection", (o) => voltageSourceGlyph(o, "surge"), 56, 44),
+  surge1: recipe("protection", (o) => voltageSourceGlyph(o, "surge"), 56, 44),
+  upramp: ctrl("RAMP↑", "SLOPE", RAMP_UP_CURVE),
+  downramp: ctrl("RAMP↓", "SLOPE", RAMP_DN_CURVE),
+  compar: ctrl("u≥th", "COMP"),
+  compare: ctrl("u₁?u₂", "COMP"),
+  range: ctrl("[L, U]", "RANGE"),
+  zerodetect: ctrl("u = 0", "ZERO"),
+  detect_change: ctrl("Δu ≠ 0", "CHG"),
+  edge: ctrl("↑/↓", "EDGE", PULSE_CURVE),
+  monostable: ctrl("MONO", "PULSE", PULSE_CURVE),
+  counter: ctrl("CNT", "N++"),
+  timer: ctrl("TMR", "t"),
+  timerdefn: ctrl("TMR", "t"),
+  "time-enab": ctrl("t≥T", "ENAB"),
+  "time-sig": ctrl("t", "TIME"),
+  "delta-t": ctrl("Δt", "STEP"),
+  sampler: ctrl("S/H", "SMPL"),
+  sandhdefn: ctrl("S/H", "HOLD"),
+  discretizer: ctrl("Q(u)", "STEP"),
+  scale_changer: ctrl("mx+b", "SCALE"),
+  current_scaler: ctrl("× k", "ISCALE"),
+  sequential: ctrl("SEQ", "STEP", RAMP_UP_CURVE),
+  maxmin: ctrl("MAX/MIN", "EXT"),
+  maxmin_array: ctrl("MAX[ ]", "MIN[ ]"),
+  random: ctrl("RND", "NOISE"),
+  doblestate: ctrl("STATE", "FAULT"),
+  fplogic: ctrl("FP", "LOGIC", PULSE_CURVE),
+  voltlvl: ctrl("V-LVL", "ALPHA"),
+  const: ctrl("K", "CONST"),
+  constc: ctrl("a+jb", "CONST"),
+  consti: ctrl("INT", "CONST"),
+  constl: ctrl("BOOL", "CONST"),
+  emtconst: ctrl("EMT", "CONST"),
+  datamerge: ctrl("MERGE", "VEC"),
+  datatap: ctrl("TAP", "VEC"),
+  datatap2: ctrl("TAP", "SLICE"),
+  dynamic_datatap: ctrl("DYN-TAP", "SLICE"),
+  vector: ctrl("VEC", "ARRAY"),
+  vector_merge: ctrl("VMERGE", "ARRAY"),
+  force_dsdyn: ctrl("DSDYN", "ORDER"),
+  force_dsout: ctrl("DSOUT", "ORDER"),
+  unity: ctrl("1 : 1", "CAST"),
+};
+
 /**
- * Generates a cleanroom IEEE 315 / IEC 60617 SVG icon for any PSCAD Master Library definition.
+ * Generates a cleanroom IEEE Std 315 / IEC 60617 SVG icon for any PSCAD Master Library definition.
  */
 export function generateCleanroomSvgIcon(input: CleanroomIconInput): string {
   const n = input.name.toLowerCase().replace(/^master:/, "");
-  const grp = (input.group ?? "").toLowerCase();
-  const w = input.width || 60;
-  const h = input.height || 48;
+  const standard: SymbolStandard = input.standard ?? "ieee315";
+  const manifestEntry = PSCAD_ICON_MANIFEST[n];
 
-  // 1. Hierarchical sub-modules / library pages / station / row
-  if (input.isModule || n === "station" || n === "main" || n.startsWith("row")) {
-    const pal = DOMAIN_COLORS.module;
-    const body =
-      `<path d="M -24 -14 L -8 -14 L -4 -18 L 24 -18 L 24 16 L -24 16 Z" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<line x1="-24" y1="-10" x2="24" y2="-10" stroke="${pal.stroke}" stroke-width="1"/>` +
-      `<text x="0" y="5" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="${pal.accent}">${esc(shortBadge(n))}</text>`;
-    return wrapSvg(body, Math.max(w, 64), Math.max(h, 48), input.ports, pal.stroke);
-  }
-
-  // 2. Ground
-  if (n === "ground" || n === "gnd" || n.endsWith("_gnd")) {
-    const pal = DOMAIN_COLORS.electrical;
-    const body =
-      `<line x1="0" y1="-14" x2="0" y2="0" stroke="${pal.stroke}" stroke-width="2"/>` +
-      `<line x1="-12" y1="0" x2="12" y2="0" stroke="${pal.stroke}" stroke-width="2"/>` +
-      `<line x1="-8" y1="5" x2="8" y2="5" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<line x1="-4" y1="10" x2="4" y2="10" stroke="${pal.stroke}" stroke-width="1.5"/>`;
-    return wrapSvg(body, 48, 36, input.ports, pal.stroke);
+  if (manifestEntry) {
+    const accent = DOMAIN_ACCENTS[manifestEntry.domain];
+    const opts: PowerSymbolOptions = {
+      standard,
+      palette: { stroke: "currentColor", accent, fillOpacity: 0.14 },
+    };
+    const body = manifestEntry.render(opts, input);
+    const minW = Math.max(manifestEntry.minWidth ?? 56, Math.min(120, input.width || 60));
+    const minH = Math.max(manifestEntry.minHeight ?? 42, Math.min(120, input.height || 48));
+    return wrapSvg(body, minW, minH, input.ports, DOMAIN_ACCENTS.electrical);
   }
 
-  // 3. Transformers (2W, 3W, 4W, NW, UMEC, auto, saturable)
-  if (n.includes("xfmr") || n.includes("transformer") || n.includes("umec")) {
-    const pal = DOMAIN_COLORS.electrical;
-    const is3w = n.includes("3w") || n.includes("4w") || n.includes("6w") || n.includes("nw");
-    const isUmec = n.includes("umec");
-    const body =
-      `<circle cx="-9" cy="0" r="11" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<circle cx="9" cy="0" r="11" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      (is3w ? `<circle cx="0" cy="10" r="9" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.5"/>` : "") +
-      `<line x1="-2" y1="-12" x2="-2" y2="12" stroke="${pal.accent}" stroke-width="1.2"/>` +
-      `<line x1="2" y1="-12" x2="2" y2="12" stroke="${pal.accent}" stroke-width="1.2"/>` +
-      (isUmec
-        ? `<text x="0" y="-14" text-anchor="middle" font-family="monospace" font-size="7" font-weight="700" fill="${pal.accent}">UMEC</text>`
-        : "");
-    return wrapSvg(body, Math.max(w, 64), Math.max(h, 52), input.ports, pal.stroke);
-  }
-
-  // 4. Transmission lines, cables & PI sections
-  if (n.includes("tline") || n.includes("cable") || n.includes("tower") || n.includes("pi") && grp.includes("pi")) {
-    const pal = DOMAIN_COLORS.electrical;
-    if (n.includes("cable")) {
-      const body =
-        `<circle cx="0" cy="0" r="15" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-        `<circle cx="0" cy="0" r="9" fill="none" stroke="${pal.stroke}" stroke-width="1.2" stroke-dasharray="3 2"/>` +
-        `<circle cx="-3" cy="-2" r="2.5" fill="${pal.accent}"/>` +
-        `<circle cx="3" cy="-2" r="2.5" fill="${pal.accent}"/>` +
-        `<circle cx="0" cy="4" r="2.5" fill="${pal.accent}"/>`;
-      return wrapSvg(body, Math.max(w, 60), Math.max(h, 48), input.ports, pal.stroke);
-    }
-    if (n.includes("newpi") || n.includes("pi_")) {
-      const body =
-        `<line x1="-22" y1="-6" x2="22" y2="-6" stroke="${pal.stroke}" stroke-width="2"/>` +
-        `<rect x="-10" y="-11" width="20" height="10" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.5"/>` +
-        `<line x1="-16" y1="-6" x2="-16" y2="6" stroke="${pal.stroke}" stroke-width="1.5"/>` +
-        `<line x1="-20" y1="6" x2="-12" y2="6" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-        `<line x1="-20" y1="10" x2="-12" y2="10" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-        `<line x1="16" y1="-6" x2="16" y2="6" stroke="${pal.stroke}" stroke-width="1.5"/>` +
-        `<line x1="12" y1="6" x2="20" y2="6" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-        `<line x1="12" y1="10" x2="20" y2="10" stroke="${pal.stroke}" stroke-width="1.75"/>`;
-      return wrapSvg(body, Math.max(w, 64), Math.max(h, 48), input.ports, pal.stroke);
-    }
-    const body =
-      `<line x1="-24" y1="-8" x2="24" y2="-8" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<line x1="-24" y1="0" x2="24" y2="0" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<line x1="-24" y1="8" x2="24" y2="8" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<path d="M -8 -14 L 0 14 L 8 -14 M -12 -6 L 12 -6" fill="none" stroke="${pal.accent}" stroke-width="1.3"/>`;
-    return wrapSvg(body, Math.max(w, 68), Math.max(h, 48), input.ports, pal.stroke);
-  }
-
-  // 5. Passive elements (R, L, C, RLC, filters, arrester, spark gap, saturable reactor, load)
-  if (n === "resistor" || n === "res") {
-    const pal = DOMAIN_COLORS.electrical;
-    const body = `<path d="M -22 0 L -14 0 L -11 -7 L -5 7 L 1 -7 L 7 7 L 11 -7 L 14 0 L 22 0" fill="none" stroke="${pal.stroke}" stroke-width="2" stroke-linejoin="round"/>`;
-    return wrapSvg(body, 60, 36, input.ports, pal.stroke);
-  }
-  if (n === "inductor" || n === "ind" || n === "sat_reac") {
-    const pal = DOMAIN_COLORS.electrical;
-    const satBar = n === "sat_reac" ? `<path d="M -14 -10 L -6 -10 L 6 -14 L 14 -14" fill="none" stroke="${pal.accent}" stroke-width="1.4"/>` : "";
-    const body =
-      `<path d="M -22 0 L -16 0 A 4 4 0 0 1 -8 0 A 4 4 0 0 1 0 0 A 4 4 0 0 1 8 0 A 4 4 0 0 1 16 0 L 22 0" fill="none" stroke="${pal.stroke}" stroke-width="2"/>` +
-      satBar;
-    return wrapSvg(body, 60, 40, input.ports, pal.stroke);
-  }
-  if (n === "capacitor" || n === "cap") {
-    const pal = DOMAIN_COLORS.electrical;
-    const body =
-      `<line x1="-22" y1="0" x2="-4" y2="0" stroke="${pal.stroke}" stroke-width="2"/>` +
-      `<line x1="-4" y1="-11" x2="-4" y2="11" stroke="${pal.stroke}" stroke-width="2.2"/>` +
-      `<line x1="4" y1="-11" x2="4" y2="11" stroke="${pal.stroke}" stroke-width="2.2"/>` +
-      `<line x1="4" y1="0" x2="22" y2="0" stroke="${pal.stroke}" stroke-width="2"/>`;
-    return wrapSvg(body, 60, 36, input.ports, pal.stroke);
-  }
-  if (n.includes("arrester") || n === "mov") {
-    const pal = DOMAIN_COLORS.protection;
-    const body =
-      `<rect x="-12" y="-14" width="24" height="28" rx="2" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<path d="M -7 8 L -3 8 L 3 -8 L 7 -8" fill="none" stroke="${pal.accent}" stroke-width="2"/>`;
-    return wrapSvg(body, 52, 48, input.ports, pal.stroke);
-  }
-  if (n.includes("spark_gap")) {
-    const pal = DOMAIN_COLORS.protection;
-    const body =
-      `<line x1="-20" y1="0" x2="-5" y2="0" stroke="${pal.stroke}" stroke-width="2"/>` +
-      `<polygon points="-5,-5 0,0 -5,5" fill="${pal.stroke}"/>` +
-      `<polygon points="5,-5 0,0 5,5" fill="${pal.stroke}"/>` +
-      `<line x1="5" y1="0" x2="20" y2="0" stroke="${pal.stroke}" stroke-width="2"/>`;
-    return wrapSvg(body, 56, 36, input.ports, pal.stroke);
-  }
-  if (n.includes("filter") || n.includes("cfilter")) {
-    const pal = DOMAIN_COLORS.electrical;
-    const body = boxIcon("FLT", shortBadge(n), pal, 58, 42, `<path d="M -16 11 Q -8 2 0 11 T 16 11" fill="none" stroke="${pal.stroke}" stroke-width="1.2" opacity="0.7"/>`);
-    return wrapSvg(body, 60, 44, input.ports, pal.stroke);
-  }
-  if (n.includes("fixed_load") || n.includes("load")) {
-    const pal = DOMAIN_COLORS.electrical;
-    const body = `<polygon points="0,14 -14,-10 14,-10" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>`;
-    return wrapSvg(body, 52, 44, input.ports, pal.stroke);
-  }
-  if (n.includes("varrlc") || n.includes("var_impedance") || n.includes("rlc")) {
-    const pal = DOMAIN_COLORS.electrical;
-    const body =
-      `<rect x="-18" y="-10" width="36" height="20" rx="2" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<text x="0" y="4" text-anchor="middle" font-family="monospace" font-size="9" font-weight="700" fill="${pal.accent}">RLC</text>` +
-      (n.includes("var") ? `<line x1="-14" y1="14" x2="14" y2="-14" stroke="${pal.accent}" stroke-width="1.5"/>` : "");
-    return wrapSvg(body, 60, 44, input.ports, pal.stroke);
-  }
-
-  // 6. Sources & Battery
-  if (n.includes("battery")) {
-    const pal = DOMAIN_COLORS.pe;
-    const body =
-      `<line x1="-20" y1="0" x2="-8" y2="0" stroke="${pal.stroke}" stroke-width="2"/>` +
-      `<line x1="-8" y1="-12" x2="-8" y2="12" stroke="${pal.stroke}" stroke-width="2.2"/>` +
-      `<line x1="-2" y1="-6" x2="-2" y2="6" stroke="${pal.stroke}" stroke-width="3"/>` +
-      `<line x1="4" y1="-12" x2="4" y2="12" stroke="${pal.stroke}" stroke-width="2.2"/>` +
-      `<line x1="10" y1="-6" x2="10" y2="6" stroke="${pal.stroke}" stroke-width="3"/>` +
-      `<line x1="10" y1="0" x2="20" y2="0" stroke="${pal.stroke}" stroke-width="2"/>`;
-    return wrapSvg(body, 60, 44, input.ports, pal.stroke);
-  }
-  if (n.includes("source") || n.includes("src_") || n.includes("surge") || n.includes("harm")) {
-    const pal = DOMAIN_COLORS.electrical;
-    const isDependent = n.includes("dependent");
-    const isCurrent = n.includes("ccin") || n.includes("current");
-    const shell = isDependent
-      ? `<polygon points="0,-16 16,0 0,16 -16,0" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>`
-      : `<circle cx="0" cy="0" r="15" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>`;
-    const inner = isCurrent
-      ? `<line x1="-8" y1="0" x2="8" y2="0" stroke="${pal.accent}" stroke-width="2"/><polygon points="8,0 2,-4 2,4" fill="${pal.accent}"/>`
-      : `<path d="M -9 0 Q -4.5 -9 0 0 T 9 0" fill="none" stroke="${pal.accent}" stroke-width="1.8"/>`;
-    return wrapSvg(shell + inner, 56, 48, input.ports, pal.stroke);
-  }
-
-  // 7. Rotating Machines, Exciters, Governors, Turbines, Wind
-  if (
-    n.includes("sync_machine") ||
-    n.includes("ind_machine") ||
-    n.includes("wound_rotor") ||
-    n.includes("sqc") ||
-    n.includes("spim") ||
-    n.includes("dcmach") ||
-    n.includes("pm_mach")
-  ) {
-    const pal = DOMAIN_COLORS.electrical;
-    const tag = n.includes("sync") ? "SM" : n.includes("wound") ? "WRIM" : n.includes("dc") ? "DC" : "IM";
-    const body =
-      `<circle cx="0" cy="0" r="16" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="2"/>` +
-      `<text x="0" y="3" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="${pal.accent}">${tag}</text>` +
-      `<path d="M -8 9 Q -4 5 0 9 T 8 9" fill="none" stroke="${pal.stroke}" stroke-width="1.2"/>`;
-    return wrapSvg(body, Math.max(w, 60), Math.max(h, 52), input.ports, pal.stroke);
-  }
-  if (n.includes("wind_turbine") || n.includes("wind_source")) {
-    const pal = DOMAIN_COLORS.electrical;
-    const body =
-      `<circle cx="0" cy="0" r="3" fill="${pal.accent}"/>` +
-      `<path d="M 0 -3 L -3 -16 L 3 -14 Z M 2 2 L 15 8 L 11 12 Z M -2 2 L -14 9 L -11 4 Z" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.5" stroke-linejoin="round"/>`;
-    return wrapSvg(body, 56, 48, input.ports, pal.stroke);
-  }
-  if (n.includes("th_tur") || n.includes("hydro_tur") || n.includes("turbine")) {
-    const pal = DOMAIN_COLORS.control;
-    const body =
-      `<polygon points="-18,-13 18,-8 18,8 -18,13" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<text x="0" y="3" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="${pal.accent}">TURB</text>`;
-    return wrapSvg(body, 60, 44, input.ports, pal.stroke);
-  }
-  if (n.includes("wind") || n.includes("th_gov") || n.includes("exc") || n.includes("pss") || n.includes("gov") || grp.includes("machine")) {
-    const pal = DOMAIN_COLORS.control;
-    const sub = n.includes("wind") ? "WIND" : n.includes("pss") ? "PSS" : n.includes("exc") ? "EXC" : n.includes("gov") ? "GOV" : "MACH";
-    const curve = `<path d="M -14 12 L -6 12 Q -2 2 6 6 L 14 6" fill="none" stroke="${pal.stroke}" stroke-width="1.1" opacity="0.7"/>`;
-    return wrapSvg(boxIcon(shortBadge(n), sub, pal, 58, 42, curve), Math.max(w, 60), Math.max(h, 44), input.ports, pal.stroke);
-  }
-
-  // 8. Power Electronics, HVDC & FACTS
-  if (n === "diode" || n === "thyristor" || n === "gto" || n === "igbt" || n === "peswitch") {
-    const pal = DOMAIN_COLORS.pe;
-    const gate = n !== "diode" ? `<line x1="6" y1="6" x2="14" y2="14" stroke="${pal.accent}" stroke-width="1.75"/>` : "";
-    const body =
-      `<line x1="-20" y1="0" x2="-8" y2="0" stroke="${pal.stroke}" stroke-width="2"/>` +
-      `<polygon points="-8,-10 8,0 -8,10" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<line x1="8" y1="-10" x2="8" y2="10" stroke="${pal.stroke}" stroke-width="2.2"/>` +
-      `<line x1="8" y1="0" x2="20" y2="0" stroke="${pal.stroke}" stroke-width="2"/>` +
-      gate;
-    return wrapSvg(body, 56, 44, input.ports, pal.stroke);
-  }
-  if (n.includes("vsc") || n.includes("lcc") || n.includes("mmc") || n.includes("svc") || n.includes("vg6p") || n.includes("svm") || n.includes("fmu_ibr") || grp.includes("hvdc")) {
-    const pal = DOMAIN_COLORS.pe;
-    const body =
-      `<rect x="-20" y="-15" width="40" height="30" rx="3" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<line x1="-20" y1="15" x2="20" y2="-15" stroke="${pal.stroke}" stroke-width="1.2" opacity="0.6"/>` +
-      `<text x="-9" y="-3" text-anchor="middle" font-family="monospace" font-size="9" font-weight="700" fill="${pal.accent}">~</text>` +
-      `<text x="9" y="9" text-anchor="middle" font-family="monospace" font-size="9" font-weight="700" fill="${pal.accent}">=</text>`;
-    return wrapSvg(body, Math.max(w, 64), Math.max(h, 48), input.ports, pal.stroke);
-  }
-
-  // 9. Breakers, Faults & Protection Relays
-  if (n.includes("breaker") || n.includes("tbreak")) {
-    const pal = DOMAIN_COLORS.protection;
-    const body =
-      `<line x1="-22" y1="0" x2="-10" y2="0" stroke="${pal.stroke}" stroke-width="2"/>` +
-      `<rect x="-10" y="-8" width="20" height="16" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<line x1="-7" y1="0" x2="7" y2="-5" stroke="${pal.accent}" stroke-width="2"/>` +
-      `<line x1="10" y1="0" x2="22" y2="0" stroke="${pal.stroke}" stroke-width="2"/>`;
-    return wrapSvg(body, 60, 40, input.ports, pal.stroke);
-  }
-  if (n.includes("flt") || n.includes("fault")) {
-    const pal = DOMAIN_COLORS.protection;
-    const body = `<path d="M -4 -14 L -10 2 L 0 2 L -4 15 L 10 -2 L 0 -2 L 4 -14 Z" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75" stroke-linejoin="round"/>`;
-    return wrapSvg(body, 52, 44, input.ports, pal.stroke);
-  }
-  if (n.includes("polygon") || n.includes("mho") || n.includes("dist")) {
-    const pal = DOMAIN_COLORS.protection;
-    const zone = n.includes("polygon")
-      ? `<polygon points="-4,8 10,8 12,-10 -6,-6" fill="${pal.fill}" stroke="${pal.accent}" stroke-width="1.5"/>`
-      : `<circle cx="3" cy="-3" r="9" fill="${pal.fill}" stroke="${pal.accent}" stroke-width="1.5"/>`;
-    const body =
-      `<rect x="-20" y="-16" width="40" height="32" rx="3" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.5"/>` +
-      `<line x1="-16" y1="8" x2="16" y2="8" stroke="${pal.stroke}" stroke-width="1" opacity="0.6"/>` +
-      `<line x1="-6" y1="-13" x2="-6" y2="13" stroke="${pal.stroke}" stroke-width="1" opacity="0.6"/>` +
-      zone;
-    return wrapSvg(body, 58, 46, input.ports, pal.stroke);
-  }
-  if (n.includes("trv")) {
-    const pal = DOMAIN_COLORS.protection;
-    const body =
-      `<rect x="-20" y="-15" width="40" height="30" rx="3" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.6"/>` +
-      `<path d="M -15 9 L -6 -9 L 15 -9 M -15 9 Q -8 -10 -2 0 T 14 -3" fill="none" stroke="${pal.accent}" stroke-width="1.5"/>`;
-    return wrapSvg(body, 58, 44, input.ports, pal.stroke);
-  }
-  if (n.includes("seq_filter")) {
-    const pal = DOMAIN_COLORS.protection;
-    const body =
-      `<circle cx="0" cy="0" r="15" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<line x1="0" y1="0" x2="0" y2="-11" stroke="${pal.accent}" stroke-width="1.75"/>` +
-      `<line x1="0" y1="0" x2="10" y2="6" stroke="${pal.accent}" stroke-width="1.75"/>` +
-      `<line x1="0" y1="0" x2="-10" y2="6" stroke="${pal.accent}" stroke-width="1.75"/>`;
-    return wrapSvg(body, 52, 44, input.ports, pal.stroke);
-  }
-  if (grp.includes("protection") || n.includes("relay")) {
-    const pal = DOMAIN_COLORS.protection;
-    const curve = `<path d="M -14 -10 Q -12 8 14 10" fill="none" stroke="${pal.stroke}" stroke-width="1.4" opacity="0.8"/>`;
-    const body = boxIcon(shortBadge(n), "50/51", pal, 58, 42, curve);
-    return wrapSvg(body, 60, 44, input.ports, pal.stroke);
-  }
-
-  // 10. Meters, Probes & Interactive I/O
-  if (n === "pgb") {
-    const pal = DOMAIN_COLORS.meter;
-    const body =
-      `<rect x="-20" y="-14" width="40" height="28" rx="3" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<path d="M -16 4 Q -10 -10 -4 4 T 8 4 T 16 -4" fill="none" stroke="${pal.accent}" stroke-width="1.8"/>`;
-    return wrapSvg(body, 56, 42, input.ports, pal.stroke);
-  }
-  if (n.includes("slider") || n.includes("dial") || n.includes("pushbutton")) {
-    const pal = DOMAIN_COLORS.meter;
-    const body = n.includes("dial")
-      ? `<circle cx="0" cy="0" r="14" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/><line x1="0" y1="0" x2="8" y2="-8" stroke="${pal.accent}" stroke-width="2.2"/>`
-      : `<rect x="-20" y="-12" width="40" height="24" rx="4" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/><line x1="-13" y1="0" x2="13" y2="0" stroke="${pal.stroke}" stroke-width="2"/><circle cx="3" cy="0" r="5" fill="${pal.accent}"/>`;
-    return wrapSvg(body, 56, 40, input.ports, pal.stroke);
-  }
-  if (n.includes("radiolink") || n.includes("datalabel") || n.includes("datatap") || n.includes("datamerge") || n.includes("breakout")) {
-    const pal = DOMAIN_COLORS.meter;
-    const body =
-      `<polygon points="-18,-10 10,-10 20,0 10,10 -18,10" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.6"/>` +
-      `<text x="-2" y="3" text-anchor="middle" font-family="monospace" font-size="8" font-weight="700" fill="${pal.accent}">${esc(shortBadge(n))}</text>`;
-    return wrapSvg(body, 56, 36, input.ports, pal.stroke);
-  }
-  if (grp.includes("meter") || n.includes("meter") || n.includes("rms") || n.includes("freq")) {
-    const pal = DOMAIN_COLORS.meter;
-    const sym = n.includes("volt") ? "V" : n.includes("amm") ? "A" : n.includes("rms") ? "RMS" : "M";
-    const body =
-      `<circle cx="0" cy="0" r="14" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<text x="0" y="4" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="${pal.accent}">${sym}</text>`;
-    return wrapSvg(body, 52, 44, input.ports, pal.stroke);
-  }
-
-  // 11. Z-Domain & Logical (IEC Gate / Bistable Symbols)
-  if (n.startsWith("z") && (grp.includes("zdomain") || n.includes("zdelay") || n.includes("zreal") || n.includes("zint") || n.includes("zpi") || n.includes("zdiff") || n.includes("zlead") || n.includes("ztrans"))) {
-    const pal = DOMAIN_COLORS.control;
-    const labelZ = n.includes("delay") ? "z⁻¹" : n.includes("int") ? "T/(z-1)" : "H(z)";
-    return wrapSvg(boxIcon(labelZ, shortBadge(n), pal, 58, 42), 60, 42, input.ports, pal.stroke);
-  }
-  if (grp.includes("logical") || n.includes("logic") || n.includes("ff") || n.includes("shiftreg") || n.includes("mux") || n.includes("gate")) {
-    const pal = DOMAIN_COLORS.control;
-    if (n.includes("mux") || n.includes("select")) {
-      const body =
-        `<polygon points="-16,-15 16,-9 16,9 -16,15" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-        `<text x="0" y="3" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="${pal.accent}">MUX</text>`;
-      return wrapSvg(body, 56, 44, input.ports, pal.stroke);
-    }
-    if (n.includes("ff") || n.includes("flip")) {
-      const body =
-        `<rect x="-18" y="-15" width="36" height="30" rx="2" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-        `<text x="-11" y="-5" font-family="monospace" font-size="8" font-weight="700" fill="${pal.accent}">S</text>` +
-        `<text x="-11" y="10" font-family="monospace" font-size="8" font-weight="700" fill="${pal.accent}">R</text>` +
-        `<text x="11" y="3" text-anchor="middle" font-family="monospace" font-size="9" font-weight="700" fill="${pal.accent}">Q</text>`;
-      return wrapSvg(body, 56, 44, input.ports, pal.stroke);
-    }
-    const body =
-      `<path d="M -16 -13 L 0 -13 A 13 13 0 0 1 0 13 L -16 13 Z" fill="${pal.fill}" stroke="${pal.stroke}" stroke-width="1.75"/>` +
-      `<text x="-4" y="3" text-anchor="middle" font-family="monospace" font-size="8" font-weight="700" fill="${pal.accent}">&amp;/≥1</text>`;
-    return wrapSvg(body, 56, 42, input.ports, pal.stroke);
-  }
-
-  // 12. CSMF Control Blocks (specific math symbols)
-  const csmfMath: Record<string, [string, string]> = {
-    realpole: ["K/(1+sT)", "POLE"],
-    leadlag: ["1+sT1", "1+sT2"],
-    diffpole: ["sT", "1+sT"],
-    integral: ["1 / s", "INT"],
-    pi_ctlr: ["PI", "Kp+Ki/s"],
-    gain: ["× K", "GAIN"],
-    sumjct: ["Σ", "SUM"],
-    sum: ["Σ", "SUM"],
-    mult: ["×", "MUL"],
-    div: ["÷", "DIV"],
-    abs: ["|u|", "ABS"],
-    sqrt: ["√u", "SQRT"],
-    square: ["u²", "SQR"],
-    inv: ["1/u", "INV"],
-    hardlimit: ["[min,max]", "LIM"],
-    ratelimit: ["du/dt", "RATE"],
-    tdelay: ["e^-sT", "DELAY"],
-    abcdq0: ["abc⇄dq0", "PARK"],
-    xy_table: ["f(x)", "TABLE"],
-    pll: ["PLL", "θ, ω"],
-    fft: ["FFT", "HARM"],
-    pwm: ["PWM", "GATE"],
-  };
-  const mathMatch = csmfMath[n];
-  if (mathMatch) {
-    const pal = DOMAIN_COLORS.control;
-    return wrapSvg(boxIcon(mathMatch[0], mathMatch[1], pal), 60, 42, input.ports, pal.stroke);
-  }
-
-  // 13. Default cleanroom domain badge (zero generic unstyled rectangles)
-  const pal =
-    input.domain === "electrical"
-      ? DOMAIN_COLORS.electrical
+  // Ad-hoc fallback only for custom/mined definitions outside the 401-component Master Library
+  const fallbackDomain: PscadDomainKind = input.isModule
+    ? "module"
+    : input.domain === "electrical"
+      ? "electrical"
       : input.domain === "meter"
-        ? DOMAIN_COLORS.meter
-        : DOMAIN_COLORS.control;
-  const sub = grp ? grp.split(",")[0]!.slice(0, 8).toUpperCase() : input.domain.toUpperCase();
-  return wrapSvg(boxIcon(shortBadge(n), sub, pal), Math.max(w, 58), Math.max(h, 42), input.ports, pal.stroke);
+        ? "meter"
+        : "control";
+  const accent = DOMAIN_ACCENTS[fallbackDomain];
+  const opts: PowerSymbolOptions = {
+    standard,
+    palette: { stroke: "currentColor", accent, fillOpacity: 0.14 },
+  };
+  const body = input.isModule
+    ? moduleFolderGlyph(opts, shortBadge(n))
+    : input.domain === "bus"
+      ? busBarGlyph(opts, shortBadge(n))
+      : controlBlockGlyph(opts, shortBadge(n), (input.group ?? input.domain).split(",")[0]!.slice(0, 7).toUpperCase());
+  return wrapSvg(
+    body,
+    Math.max(58, Math.min(120, input.width || 60)),
+    Math.max(42, Math.min(120, input.height || 48)),
+    input.ports,
+    DOMAIN_ACCENTS.electrical,
+  );
 }

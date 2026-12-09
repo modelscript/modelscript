@@ -115,6 +115,8 @@ export interface CaePhysicsInspectorProps {
   dark?: boolean | undefined;
   /** Render flush inside a docked workbench drawer */
   docked?: boolean | undefined;
+  /** Stretch floating translucent glass card to fill a uniform-width left rail */
+  fullWidth?: boolean | undefined;
   /** Optional close callback */
   onClose?: (() => void) | undefined;
 }
@@ -411,6 +413,7 @@ export function CaePhysicsInspector({
   onDialectChange,
   dark = true,
   docked = false,
+  fullWidth = false,
   onClose,
 }: CaePhysicsInspectorProps) {
   const [activeTab, setActiveTab] = useState<"cfd" | "fea">(dialect);
@@ -635,8 +638,11 @@ export function CaePhysicsInspector({
   return (
     <div
       style={{
-        width: docked ? "100%" : 320,
-        maxHeight: docked ? "100%" : "calc(100% - 28px)",
+        width: docked || fullWidth ? "100%" : 320,
+        flex: fullWidth ? "1 1 auto" : undefined,
+        minHeight: fullWidth ? 0 : undefined,
+        maxHeight: docked ? "100%" : fullWidth ? "100%" : "calc(100% - 28px)",
+        boxSizing: "border-box",
         background: docked ? "transparent" : bg,
         backdropFilter: docked ? undefined : "blur(14px)",
         WebkitBackdropFilter: docked ? undefined : "blur(14px)",

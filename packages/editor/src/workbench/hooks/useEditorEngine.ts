@@ -163,7 +163,9 @@ export function useEditorEngine({
   const shouldRevealResultsView = () =>
     !liveViewStateRef.current.showCadView &&
     !(viewCodeEnum !== undefined && liveViewStateRef.current.currentView === viewCodeEnum);
-  const prefStopTime = typeof modelingPrefs.defaultStopTime === "number" ? modelingPrefs.defaultStopTime : 10;
+  const defaultStopTimeForDialect = dialect === "psse" ? 3.0 : 10;
+  const prefStopTime =
+    typeof modelingPrefs.defaultStopTime === "number" ? modelingPrefs.defaultStopTime : defaultStopTimeForDialect;
   const prefIntervals =
     typeof modelingPrefs.defaultNumberOfIntervals === "number" ? modelingPrefs.defaultNumberOfIntervals : 500;
   const prefTolerance =
@@ -1514,15 +1516,15 @@ export function useEditorEngine({
         return;
       } else if (dialect === "cfd" || dialect === "fea") {
         void import("../util/cae-3d-mesh")
-          .then(({ buildCfdAirfoilVtkBuffer, buildFeaBracketVtkBuffer }) => {
+          .then(({ buildCfdAirfoilCadComponents, buildFeaBracketCadComponents }) => {
             if (cancelled) return;
-            const vtkBytes =
-              dialect === "cfd" ? buildCfdAirfoilVtkBuffer(editorValue) : buildFeaBracketVtkBuffer(editorValue);
+            const previewComps =
+              dialect === "cfd" ? buildCfdAirfoilCadComponents(editorValue) : buildFeaBracketCadComponents(editorValue);
             setGdtOverlay(null);
-            setCadComponents([]);
+            setVtkBuffer(null);
             setCadCameraTour(null);
             setCadCallouts(null);
-            setVtkBuffer(vtkBytes);
+            setCadComponents(previewComps);
             markNonScadSettled();
           })
           .catch(() => {
@@ -1965,7 +1967,8 @@ export function useEditorEngine({
       });
 
       const isPcbSimDialect = dialect === "kicad" || dialect === "atopile";
-      if (isPcbSimDialect) {
+      const isPscadSimDialect = dialect === "pscad";
+      if (isPcbSimDialect || isPscadSimDialect) {
         const docSyncs: Promise<void>[] = [];
         if (liveCode.trim().length > 0) {
           docSyncs.push(didOpen(documentUri, liveCode, dialect));
@@ -1976,11 +1979,19 @@ export function useEditorEngine({
           for (const [fileName, text] of Object.entries(projectFiles)) {
             if (fileName === activeFileName || !text.trim()) continue;
             const lower = fileName.toLowerCase();
-            if (!lower.endsWith(".kicad_pcb") && !lower.endsWith(".kicad_sch") && !lower.endsWith(".ato")) continue;
-            const cleanName = fileName.replace(/^\/+/, "");
-            const companionUri = `${uriPrefix}/${cleanName}`;
-            const companionLang = lower.endsWith(".ato") ? "atopile" : "kicad";
-            docSyncs.push(didOpen(companionUri, text, companionLang));
+            if (isPcbSimDialect) {
+              if (!lower.endsWith(".kicad_pcb") && !lower.endsWith(".kicad_sch") && !lower.endsWith(".ato")) continue;
+              const cleanName = fileName.replace(/^\/+/, "");
+              const companionUri = `${uriPrefix}/${cleanName}`;
+              const companionLang = lower.endsWith(".ato") ? "atopile" : "kicad";
+              docSyncs.push(didOpen(companionUri, text, companionLang));
+            } else if (isPscadSimDialect) {
+              if (!/\.(pscx|pslx|pswx|psmx|f90|f95|f03|f08|f77|for|f)$/i.test(lower)) continue;
+              const cleanName = fileName.replace(/^\/+/, "");
+              const companionUri = `${uriPrefix}/${cleanName}`;
+              const companionLang = /\.(f90|f95|f03|f08|f77|for|f)$/i.test(lower) ? "fortran" : "pscad";
+              docSyncs.push(didOpen(companionUri, text, companionLang));
+            }
           }
         }
         if (docSyncs.length > 0) {
@@ -1988,6 +1999,7 @@ export function useEditorEngine({
         }
       }
       const loadedSnap = getInitialSnapshot();
+      const omitDefaultExperiment = isPcbSimDialect || isPscadSimDialect;
       let result: Awaited<ReturnType<typeof simulate>>;
       try {
         result = await simulate(documentUri, {
@@ -1995,9 +2007,9 @@ export function useEditorEngine({
           parameterOverrides: overrideObj,
           sweepConfig: sweepState ?? undefined,
           ensembleConfig: effectiveEnsembleConfig,
-          startTime: experimentOverrides.startTime ?? (isPcbSimDialect ? undefined : simExperiment.startTime),
-          stopTime: experimentOverrides.stopTime ?? (isPcbSimDialect ? undefined : simExperiment.stopTime),
-          interval: experimentOverrides.interval ?? (isPcbSimDialect ? undefined : simExperiment.interval),
+          startTime: experimentOverrides.startTime ?? (omitDefaultExperiment ? undefined : simExperiment.startTime),
+          stopTime: experimentOverrides.stopTime ?? (omitDefaultExperiment ? undefined : simExperiment.stopTime),
+          interval: experimentOverrides.interval ?? (omitDefaultExperiment ? undefined : simExperiment.interval),
           solver: experimentOverrides.solver ?? simExperiment.solver ?? prefSolver,
           numberOfIntervals: experimentOverrides.numberOfIntervals ?? simExperiment.numberOfIntervals ?? prefIntervals,
           rtol: experimentOverrides.tolerance ?? simExperiment.tolerance ?? prefTolerance,
@@ -2074,7 +2086,40 @@ export function useEditorEngine({
           const matchedInitial = initialSimulationVariables.filter((v) => states.includes(v));
           if (matchedInitial.length > 0) return matchedInitial;
         }
-        // 5. Default: first 3 non-derivative states
+        // 5. For PSS/E transient simulations, default to key bus voltage magnitudes (fault + swing + remote buses)
+        if (dialect === "psse") {
+          const busVoltages = states.filter((v) => /^Vm_Bus\d+_pu$/i.test(v));
+          if (busVoltages.length > 0) {
+            const preferredOrder = ["Vm_Bus108_pu", "Vm_Bus101_pu", "Vm_Bus109_pu", "Vm_Bus217_pu"];
+            const picked = preferredOrder.filter((name) => busVoltages.includes(name));
+            for (const v of busVoltages) {
+              if (picked.length >= 3) break;
+              if (!picked.includes(v)) picked.push(v);
+            }
+            return picked.slice(0, 3);
+          }
+        }
+        // 6. For PSCAD EMT simulations, default to 3-phase voltages at the primary POI / grid bus
+        if (dialect === "pscad" || Boolean(result.pscadExports)) {
+          const stateSet = new Set(states);
+          const phaseBuses: string[] = [];
+          for (const v of states) {
+            if (v.startsWith("V_") && v.endsWith("_a")) {
+              const bus = v.slice(2, -2);
+              if (stateSet.has(`V_${bus}_b`) && stateSet.has(`V_${bus}_c`)) {
+                phaseBuses.push(bus);
+              }
+            }
+          }
+          if (phaseBuses.length > 0) {
+            const preferredBus =
+              phaseBuses.find((b) => !b.startsWith("Node_") && /poi|palmyra|pcc|grid|main|400/i.test(b)) ??
+              phaseBuses.find((b) => !b.startsWith("Node_")) ??
+              phaseBuses[0]!;
+            return [`V_${preferredBus}_a`, `V_${preferredBus}_b`, `V_${preferredBus}_c`];
+          }
+        }
+        // 6. Default: first 3 non-derivative states
         const candidates = states.filter((v) => !v.startsWith("der(") && v !== "time");
         return candidates.length > 0 ? candidates.slice(0, 3) : states.slice(0, 3);
       });

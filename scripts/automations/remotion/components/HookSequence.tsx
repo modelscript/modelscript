@@ -4,6 +4,7 @@ import React from "react";
 import {
   AbsoluteFill,
   Easing,
+  Img,
   OffthreadVideo,
   Sequence,
   interpolate,
@@ -14,6 +15,7 @@ import {
 import type { HookCutSpec, HookSectionSpec } from "../types.js";
 import {
   FilmGrainOverlay,
+  LIGHT_BG,
   MONO_FONT_STACK,
   ModelScriptMark,
   OBSIDIAN_BG,
@@ -27,7 +29,8 @@ const HookCutItem: React.FC<{
   totalCuts: number;
   mediaBaseUrl: string;
   logoUrl: string;
-}> = ({ cut, cutIndex, totalCuts, mediaBaseUrl, logoUrl }) => {
+  theme?: "dark" | "light";
+}> = ({ cut, cutIndex, totalCuts, mediaBaseUrl, logoUrl, theme = "dark" }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const duration = Math.max(12, cut.endFrame - cut.startFrame);
@@ -72,53 +75,74 @@ const HookCutItem: React.FC<{
   const basmalaClipLeft = (1 - basmalaWrite) * 100;
 
   const words = cut.headline.trim().split(/\s+/).filter(Boolean);
+  const isImageAsset = /\.(jpe?g|png|webp|avif|svg)(\?.*)?$/i.test(cut.src || "");
+  const isGlass = Boolean(cut.glassPanel);
+  const isLight = theme === "light";
+  const effectiveScale = isGlass ? 1 : scale;
+  const effectiveTx = isGlass ? 0 : tx;
+  const effectiveTy = isGlass ? 0 : ty;
 
   return (
     <AbsoluteFill
       style={{
-        backgroundColor: OBSIDIAN_BG,
+        backgroundColor: isLight ? LIGHT_BG : OBSIDIAN_BG,
         overflow: "hidden",
         opacity: enterFade * exitFade,
         fontFamily: SANS_FONT_STACK,
       }}
     >
-      {/* Slow Ken Burns B-Roll via OffthreadVideo */}
+      {/* Background Photo / B-Roll */}
       {cut.src ? (
         <AbsoluteFill
           style={{
-            transform: `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`,
-            filter: "brightness(0.46) contrast(1.18) saturate(0.78)",
+            transform: `translate3d(${effectiveTx.toFixed(2)}px, ${effectiveTy.toFixed(2)}px, 0) scale(${effectiveScale.toFixed(4)})`,
+            filter: isGlass
+              ? isLight
+                ? "brightness(0.95) contrast(1.04)"
+                : "brightness(0.84) contrast(1.06)"
+              : "brightness(0.46) contrast(1.18) saturate(0.78)",
           }}
         >
-          <OffthreadVideo
-            src={joinMediaUrl(mediaBaseUrl, cut.src)}
-            muted
-            delayRenderTimeoutInMilliseconds={90_000}
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
+          {isImageAsset ? (
+            <Img
+              src={joinMediaUrl(mediaBaseUrl, cut.src)}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          ) : (
+            <OffthreadVideo
+              src={joinMediaUrl(mediaBaseUrl, cut.src)}
+              muted
+              delayRenderTimeoutInMilliseconds={90_000}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          )}
         </AbsoluteFill>
       ) : null}
 
-      {/* Subtle dark studio vignette + ambient cyan/indigo rim */}
+      {/* Vignette over photo/video */}
       <AbsoluteFill
         style={{
-          background: [
-            "radial-gradient(circle at 50% 48%, rgba(9, 9, 11, 0.14) 0%, rgba(9, 9, 11, 0.72) 70%, rgba(9, 9, 11, 0.94) 100%)",
-            "linear-gradient(180deg, rgba(9, 9, 11, 0.62) 0%, rgba(9, 9, 11, 0.08) 38%, rgba(9, 9, 11, 0.82) 100%)",
-          ].join(", "),
+          background: isGlass
+            ? isLight
+              ? "radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.22) 72%, rgba(15, 23, 42, 0.44) 100%)"
+              : "radial-gradient(circle at 50% 50%, rgba(4, 7, 17, 0.24) 0%, rgba(4, 7, 17, 0.56) 72%, rgba(4, 7, 17, 0.84) 100%)"
+            : [
+                "radial-gradient(circle at 50% 48%, rgba(9, 9, 11, 0.14) 0%, rgba(9, 9, 11, 0.72) 70%, rgba(9, 9, 11, 0.94) 100%)",
+                "linear-gradient(180deg, rgba(9, 9, 11, 0.62) 0%, rgba(9, 9, 11, 0.08) 38%, rgba(9, 9, 11, 0.82) 100%)",
+              ].join(", "),
           pointerEvents: "none",
         }}
       />
 
       {/* Slight cinema film grain */}
-      <FilmGrainOverlay opacity={0.044} idPrefix={`hook-grain-${cutIndex}`} />
+      <FilmGrainOverlay opacity={isGlass ? 0.02 : 0.044} idPrefix={`hook-grain-${cutIndex}`} />
 
       {/* Preserved Golden Arabic + English Basmala at top center of Cut 1 */}
       {cut.basmalaArabic || cut.basmalaEnglish ? (
         <div
           style={{
             position: "absolute",
-            top: 46,
+            top: isGlass ? 22 : 46,
             left: 0,
             right: 0,
             display: "flex",
@@ -126,69 +150,118 @@ const HookCutItem: React.FC<{
             alignItems: "center",
             opacity: basmalaOpacity,
             pointerEvents: "none",
+            zIndex: 4,
           }}
         >
-          {cut.basmalaArabic ? (
-            <div
-              dir="rtl"
-              style={{
-                fontSize: 34,
-                fontWeight: 700,
-                color: "#fef3c7",
-                lineHeight: 1.4,
-                fontFamily: "'Noto Naskh Arabic', 'Amiri', 'DejaVu Sans', serif",
-                textShadow: "0 0 20px rgba(251, 191, 36, 0.45), 0 2px 10px rgba(0, 0, 0, 0.8)",
-                clipPath: `inset(0 0 0 ${basmalaClipLeft.toFixed(2)}%)`,
-                padding: "0 12px",
-              }}
-            >
-              {cut.basmalaArabic}
-            </div>
-          ) : null}
-          {cut.basmalaEnglish ? (
-            <div
-              style={{
-                marginTop: 4,
-                fontSize: 15.5,
-                fontWeight: 500,
-                letterSpacing: "0.03em",
-                color: "rgba(253, 230, 138, 0.9)",
-                textShadow: "0 2px 10px rgba(0, 0, 0, 0.8)",
-              }}
-            >
-              {cut.basmalaEnglish}
-            </div>
-          ) : null}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              padding: isGlass && isLight ? "5px 24px 7px" : 0,
+              borderRadius: isGlass && isLight ? 18 : 0,
+              background: isGlass && isLight ? "rgba(15, 23, 42, 0.58)" : "transparent",
+              backdropFilter: isGlass && isLight ? "blur(10px)" : undefined,
+              WebkitBackdropFilter: isGlass && isLight ? "blur(10px)" : undefined,
+              border: isGlass && isLight ? "1px solid rgba(255, 255, 255, 0.18)" : "none",
+            }}
+          >
+            {cut.basmalaArabic ? (
+              <div
+                dir="rtl"
+                style={{
+                  fontSize: isGlass ? 28 : 34,
+                  fontWeight: 700,
+                  color: "#fef3c7",
+                  lineHeight: 1.35,
+                  fontFamily: "'Noto Naskh Arabic', 'Amiri', 'DejaVu Sans', serif",
+                  textShadow: "0 0 20px rgba(251, 191, 36, 0.45), 0 2px 10px rgba(0, 0, 0, 0.85)",
+                  clipPath: `inset(0 0 0 ${basmalaClipLeft.toFixed(2)}%)`,
+                  padding: "0 12px",
+                }}
+              >
+                {cut.basmalaArabic}
+              </div>
+            ) : null}
+            {cut.basmalaEnglish ? (
+              <div
+                style={{
+                  marginTop: 2,
+                  fontSize: isGlass ? 13.5 : 15.5,
+                  fontWeight: 500,
+                  letterSpacing: "0.03em",
+                  color: "rgba(253, 230, 138, 0.94)",
+                  textShadow: "0 2px 10px rgba(0, 0, 0, 0.85)",
+                }}
+              >
+                {cut.basmalaEnglish}
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
-      {/* Minimal Linear-inspired Kinetic Typography */}
+      {/* Minimal Linear-inspired Kinetic Typography (or Centered Frosted Glass Card) */}
       <AbsoluteFill
         style={{
           justifyContent: "center",
           alignItems: "center",
-          padding: "0 120px",
+          padding: isGlass ? "52px 96px 0" : "0 120px",
           pointerEvents: "none",
         }}
       >
         <div
           style={{
+            position: "relative",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
             textAlign: "center",
-            maxWidth: 1380,
+            maxWidth: isGlass ? 1320 : 1380,
+            width: isGlass ? "100%" : undefined,
+            padding: isGlass ? "52px 68px 46px" : 0,
+            borderRadius: isGlass ? 28 : 0,
+            background: isGlass
+              ? isLight
+                ? "linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(248, 250, 252, 0.92) 100%)"
+                : "linear-gradient(180deg, rgba(11, 18, 34, 0.82) 0%, rgba(7, 11, 22, 0.88) 100%)"
+              : "transparent",
+            border: isGlass
+              ? isLight
+                ? "1px solid rgba(255, 255, 255, 0.9)"
+                : "1px solid rgba(255, 255, 255, 0.2)"
+              : "none",
+            boxShadow: isGlass
+              ? isLight
+                ? "0 36px 90px rgba(15, 23, 42, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.95)"
+                : "0 36px 90px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14)"
+              : "none",
+            backdropFilter: isGlass ? "blur(22px) saturate(135%)" : undefined,
+            WebkitBackdropFilter: isGlass ? "blur(22px) saturate(135%)" : undefined,
+            overflow: "hidden",
           }}
         >
+          {isGlass ? (
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 4,
+                background: "linear-gradient(90deg, #14b8a6 0%, #38bdf8 50%, #818cf8 100%)",
+              }}
+            />
+          ) : null}
           {cut.showLogo ? (
             <div
               style={{
-                marginBottom: 24,
+                marginBottom: 20,
                 opacity: kickerSpring,
                 transform: `translateY(${(1 - kickerSpring) * 14}px) scale(${0.92 + 0.08 * kickerSpring})`,
               }}
             >
-              <ModelScriptMark size={74} logoUrl={logoUrl} radius={14} />
+              <ModelScriptMark size={isGlass ? 66 : 74} logoUrl={logoUrl} radius={14} />
             </div>
           ) : null}
 
@@ -200,11 +273,11 @@ const HookCutItem: React.FC<{
                 fontWeight: 600,
                 letterSpacing: "0.18em",
                 textTransform: "uppercase",
-                color: "#38bdf8",
+                color: isGlass && isLight ? "#0284c7" : "#38bdf8",
                 padding: "6px 14px",
                 borderRadius: 999,
-                background: "rgba(14, 165, 233, 0.1)",
-                border: "1px solid rgba(56, 189, 248, 0.28)",
+                background: isGlass && isLight ? "rgba(2, 132, 199, 0.1)" : "rgba(14, 165, 233, 0.14)",
+                border: isGlass && isLight ? "1px solid rgba(2, 132, 199, 0.28)" : "1px solid rgba(56, 189, 248, 0.34)",
                 marginBottom: 20,
                 opacity: kickerSpring,
                 transform: `translateY(${(1 - kickerSpring) * 10}px)`,
@@ -221,12 +294,12 @@ const HookCutItem: React.FC<{
               justifyContent: "center",
               columnGap: "0.26em",
               rowGap: "0.08em",
-              fontSize: cut.showLogo ? 82 : 74,
+              fontSize: isGlass ? 60 : cut.showLogo ? 82 : 74,
               fontWeight: 800,
-              letterSpacing: "-0.042em",
-              lineHeight: 1.06,
-              color: "#f8fafc",
-              textShadow: "0 16px 44px rgba(0, 0, 0, 0.72)",
+              letterSpacing: "-0.036em",
+              lineHeight: 1.12,
+              color: isGlass && isLight ? "#0f172a" : "#f8fafc",
+              textShadow: isGlass && isLight ? "none" : "0 12px 34px rgba(0, 0, 0, 0.72)",
             }}
           >
             {words.map((word, wIdx) => {
@@ -257,6 +330,22 @@ const HookCutItem: React.FC<{
               );
             })}
           </div>
+          {cut.subheadline ? (
+            <div
+              style={{
+                marginTop: 22,
+                maxWidth: 1040,
+                fontSize: isGlass ? 26 : 24,
+                fontWeight: 450,
+                lineHeight: 1.45,
+                color: isGlass && isLight ? "#334155" : "#cbd5e1",
+                opacity: kickerSpring,
+                transform: `translateY(${(1 - kickerSpring) * 10}px)`,
+              }}
+            >
+              {cut.subheadline}
+            </div>
+          ) : null}
         </div>
       </AbsoluteFill>
     </AbsoluteFill>
@@ -267,9 +356,10 @@ export const HookSequence: React.FC<{
   hook: HookSectionSpec;
   mediaBaseUrl: string;
   logoUrl: string;
-}> = ({ hook, mediaBaseUrl, logoUrl }) => {
+  theme?: "dark" | "light";
+}> = ({ hook, mediaBaseUrl, logoUrl, theme = "dark" }) => {
   return (
-    <AbsoluteFill style={{ backgroundColor: OBSIDIAN_BG }}>
+    <AbsoluteFill style={{ backgroundColor: theme === "light" ? LIGHT_BG : OBSIDIAN_BG }}>
       {hook.cuts.map((cut, idx) => {
         const localFrom = Math.max(0, cut.startFrame - hook.startFrame);
         const duration = Math.max(1, cut.endFrame - cut.startFrame);
@@ -281,6 +371,7 @@ export const HookSequence: React.FC<{
               totalCuts={hook.cuts.length}
               mediaBaseUrl={mediaBaseUrl}
               logoUrl={logoUrl}
+              theme={theme}
             />
           </Sequence>
         );

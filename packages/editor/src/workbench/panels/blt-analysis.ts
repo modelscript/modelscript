@@ -287,7 +287,13 @@ export function analyzeModelBlt(
     resolveEditorLineFromMap(lineLookup, symbolName, fallbackLine);
 
   // 1. Pre-scan scalar/differential equations (excluding unexpanded `connect(...)` macros)
-  const rawScannedEqs = structure.equations.filter((eq) => eq.kind !== "connect");
+  // and expand array-literal equations (e.g. `baseFlange.R.T = {{1,0,0},{0,1,0},{0,0,1}}`)
+  // into scalarized equations matching flattened scalar array element declarations.
+  const declaredNames = new Set(structure.declarations.map((d) => d.name));
+  const rawScannedEqs = expandArrayLiteralEquations(
+    structure.equations.filter((eq) => eq.kind !== "connect"),
+    declaredNames,
+  );
   const tokenizedEqs: TokenizedEquation[] = [];
   const stateDerivativeNames = new Set<string>();
   const referencedIdentifiers = new Set<string>();
@@ -1785,14 +1791,14 @@ function readComponentReferenceToken(
       break;
     }
 
-    // Optional integer array subscripts `[1]` (only bind constant numeric subscripts into variable name;
-    // symbolic index expressions like `x[i]` keep base `x` while scanning inside `[...]`)
+    // Optional integer array subscripts `[1]` or `[1,2]` (only bind constant numeric subscripts into
+    // variable name; symbolic index expressions like `x[i]` keep base `x` while scanning inside `[...]`)
     while (i < n && text.charCodeAt(i) === 91) {
       const closeB = text.indexOf("]", i + 1);
       if (closeB === -1) break;
       const inside = text.slice(i + 1, closeB).trim();
-      if (/^\d+$/.test(inside)) {
-        result += `[${inside}]`;
+      if (/^\d+(?:\s*,\s*\d+)*$/.test(inside)) {
+        result += `[${inside.replace(/\s+/g, "")}]`;
         i = closeB + 1;
       } else {
         // Symbolic subscript (e.g. loop iterator `x[i]`): stop path at `x`
@@ -1835,4 +1841,132 @@ function findSimpleCloseParen(text: string, openPos: number): number {
     }
   }
   return -1;
+}
+
+const MAX_ARRAY_LITERAL_EXPANSION = 256;
+
+function splitTopLevelBracedElements(expr: string): string[] | null {
+  const s = expr.trim();
+  if (s.length < 2 || !s.startsWith("{") || !s.endsWith("}")) return null;
+
+  const elements: string[] = [];
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let inDoubleQuote = false;
+  let inSingleQuote = false;
+  let elemStart = 1;
+
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    if (inDoubleQuote) {
+      if (ch === 92) i++;
+      else if (ch === 34) inDoubleQuote = false;
+      continue;
+    }
+    if (inSingleQuote) {
+      if (ch === 92) i++;
+      else if (ch === 39) inSingleQuote = false;
+      continue;
+    }
+    if (ch === 34) {
+      inDoubleQuote = true;
+      continue;
+    }
+    if (ch === 39) {
+      inSingleQuote = true;
+      continue;
+    }
+
+    if (ch === 123) {
+      braceDepth++;
+    } else if (ch === 125) {
+      braceDepth--;
+      if (braceDepth < 0) return null;
+      if (braceDepth === 0) {
+        if (i !== s.length - 1) return null;
+        const last = s.slice(elemStart, i).trim();
+        if (!last) return null;
+        elements.push(last);
+      }
+    } else if (ch === 40) {
+      parenDepth++;
+    } else if (ch === 41) {
+      parenDepth = Math.max(0, parenDepth - 1);
+    } else if (ch === 91) {
+      bracketDepth++;
+    } else if (ch === 93) {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+    } else if (ch === 44 && braceDepth === 1 && parenDepth === 0 && bracketDepth === 0) {
+      const part = s.slice(elemStart, i).trim();
+      if (!part) return null;
+      elements.push(part);
+      elemStart = i + 1;
+    }
+  }
+
+  if (braceDepth !== 0 || elements.length === 0) return null;
+  return elements;
+}
+
+function collectArrayLiteralScalars(
+  rhs: string,
+  prefixIndices: number[],
+  out: Array<{ indices: number[]; rhs: string }>,
+): boolean {
+  const elems = splitTopLevelBracedElements(rhs);
+  if (!elems) {
+    if (prefixIndices.length === 0 || out.length >= MAX_ARRAY_LITERAL_EXPANSION) {
+      return false;
+    }
+    out.push({ indices: prefixIndices, rhs });
+    return true;
+  }
+  for (let k = 0; k < elems.length; k++) {
+    if (!collectArrayLiteralScalars(elems[k]!, [...prefixIndices, k + 1], out)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function expandArrayLiteralEquations<
+  T extends {
+    text: string;
+    lhs: string;
+    rhs: string;
+    kind: "ODE" | "Relation" | "connect" | "Simple";
+    loopIterators: string[];
+    line: number;
+  },
+>(rawEqs: T[], declaredNames: Set<string>): T[] {
+  const out: T[] = [];
+  for (const eq of rawEqs) {
+    const lhsTrim = eq.lhs.trim();
+    const rhsTrim = eq.rhs.trim();
+    if (!rhsTrim.startsWith("{") || !/^(?:[A-Za-z_]|')[\w.'[\],]*$/.test(lhsTrim)) {
+      out.push(eq);
+      continue;
+    }
+    const scalars: Array<{ indices: number[]; rhs: string }> = [];
+    if (!collectArrayLiteralScalars(rhsTrim, [], scalars) || scalars.length === 0) {
+      out.push(eq);
+      continue;
+    }
+    const firstScalarLhs = `${lhsTrim}[${scalars[0]!.indices.join(",")}]`;
+    if (!declaredNames.has(firstScalarLhs) && declaredNames.has(lhsTrim)) {
+      out.push(eq);
+      continue;
+    }
+    for (const item of scalars) {
+      const scalarLhs = `${lhsTrim}[${item.indices.join(",")}]`;
+      out.push({
+        ...eq,
+        text: `${scalarLhs} = ${item.rhs}`,
+        lhs: scalarLhs,
+        rhs: item.rhs,
+      });
+    }
+  }
+  return out;
 }

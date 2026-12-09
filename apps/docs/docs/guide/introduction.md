@@ -22,12 +22,12 @@ Welcome to **ModelScript**—the open-core, clean-room polyglot compiler, **comp
 
 Modern cyber-physical systems — from electric vehicles, utility power grids, and satellites to surgical robots, proton therapy nozzles, and subsea flowlines — require tight coordination across **{{metrics.languages}} documented engineering formats** (**{{metrics.tierBreakdown}}**) spanning **{{metrics.industries}} industry verticals**:
 
-- **System Architecture, Requirements, Security & Ontologies** (`SysML v2`, `KerML`, `ReqIF`, `NIST OSCAL`, `OSLC 3.0`, `OWL2`, `AAS / DDP`)
-- **Multi-Domain Acausal, Optimization & Block-Diagram Simulation** (`Modelica 3.x`, `ModelScript .msx`, `AMPL`, `MATLAB Simulink`, `EASY5`, `FMI 2.0/3.0 FMU`, `SSP 1.0/2.0`)
-- **Power Grids, Telecom, Electronics & Embedded Control** (`PSCAD EMT`, `Siemens PSS/E`, `DIgSILENT PowerFactory`, `GE PSLF`, `CIM / CGMES`, `OpenDSS`, `OCPP`, `OpenADR`, `DWDM Optical`, `5G NR RAN`, `Outside-Plant Fiber`, `SPICE`, `Verilog-A`, `IBIS`, `Touchstone`, `PLCopen IEC 61131-3`, `AutomationML`, `AUTOSAR ARXML`, `ANSI C`, `Fortran`)
-- **3D CAD Geometry, Metrology, Multibody & Robotics** (`STEP AP214/AP242`, `OpenUSD`, `ISO 23952 QIF`, `OpenSCAD CSG`, `ROS URDF / Xacro`, `SIMPACK`, `MSC Adams`, `GENSYS`, `OpenSim`, `ASAM OpenDRIVE / OpenSCENARIO`, `GTFS`)
-- **Continuum CAE, Process, Chemistry, Thermal, Subsurface & Water Networks** (`CalculiX / Abaqus FEA`, `SU2 / OpenFOAM CFD`, `OLGA`, `PipelineStudio`, `ECLIPSE`, `TOUGH2/TOUGH3`, `Aspen Plus`, `gPROMS`, `Cantera`, `PHREEQC`, `SMILES / SDF`, `RELAP5-3D`, `EnergyPlus`, `EPANET`, `EPA SWMM`, `USACE HEC-RAS`, `USGS MODFLOW 6`, `US EPA LandGEM`)
-- **Systems/Synthetic Biology, Radiology & Computer-Assisted Surgery** (`SBML`, `Antimony`, `BioNetGen`, `SBOL3`, `SED-ML`, `NONMEM NMTRAN`, `Monolix MLXTRAN`, `PDB / mmCIF`, `GenBank / FASTA`, `CellML`, `NEURON NMODL`, `FEBio / SOFA`, `DICOM-RT`, `TOPAS / GATE`, `NIfTI / NRRD`, `3MF Medical`, `OpenIGTLink / PLUS`)
+- **System Architecture, Requirements, Security & Ontologies** (`SysML v2-compatible`, `KerML`, `ReqIF`, `NIST OSCAL`, `OSLC 3.0`, `OWL2`, `AAS / DDP`)
+- **Multi-Domain Acausal, Optimization & Block-Diagram Simulation** (`Modelica-compatible 3.x`, `ModelScript .msx`, `AMPL-compatible`, `Simulink-compatible`, `EASY5-compatible`, `FMI 2.0/3.0 FMU`, `SSP 1.0/2.0`)
+- **Power Grids, Telecom, Electronics & Embedded Control** (`PSCAD-compatible EMT`, `PSS/E-compatible`, `PowerFactory-compatible`, `PSLF-compatible`, `CIM / CGMES`, `OpenDSS`, `OCPP`, `OpenADR`, `DWDM Optical`, `5G NR RAN`, `Outside-Plant Fiber`, `SPICE`, `Verilog-A-compatible`, `IBIS`, `Touchstone`, `PLCopen-compatible IEC 61131-3`, `AutomationML-compatible`, `AUTOSAR-compatible ARXML`, `ANSI C`, `Fortran`)
+- **3D CAD Geometry, Metrology, Multibody & Robotics** (`STEP AP214/AP242`, `OpenUSD-compatible`, `ISO 23952 QIF`, `OpenSCAD CSG`, `ROS URDF / Xacro`, `SIMPACK-compatible`, `Adams-compatible`, `GENSYS-compatible`, `OpenSim`, `ASAM OpenDRIVE / OpenSCENARIO`, `GTFS`)
+- **Continuum CAE, Process, Chemistry, Thermal, Subsurface & Water Networks** (`CalculiX / Abaqus-compatible FEA`, `SU2 / OpenFOAM-compatible CFD`, `OLGA-compatible`, `PipelineStudio-compatible`, `ECLIPSE-compatible`, `TOUGH2/TOUGH3`, `Aspen-compatible`, `gPROMS-compatible`, `Cantera`, `PHREEQC`, `SMILES / SDF`, `RELAP5-3D-compatible`, `EnergyPlus`, `EPANET`, `EPA SWMM`, `USACE HEC-RAS`, `USGS MODFLOW 6`, `US EPA LandGEM`)
+- **Systems/Synthetic Biology, Radiology & Computer-Assisted Surgery** (`SBML`, `Antimony`, `BioNetGen`, `SBOL3`, `SED-ML`, `NONMEM NMTRAN-compatible`, `Monolix MLXTRAN-compatible`, `PDB / mmCIF`, `GenBank / FASTA`, `CellML`, `NEURON NMODL`, `FEBio / SOFA`, `DICOM-RT`, `TOPAS / GATE`, `NIfTI / NRRD`, `3MF Medical`, `OpenIGTLink / PLUS`)
 
 Traditionally, these disciplines operate in disconnected silos. Enterprise "digital threads" have historically been **passive and descriptive** — composed of static document links, heavyweight PLM databases, and manual spreadsheets that drift out of sync the moment a parameter changes.
 
@@ -94,7 +94,7 @@ Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson
 
 ### 5. 93 Built-In Clean-Room Standard Libraries
 
-Parsing legacy engineering syntax is not enough if models depend on dongle-locked vendor component blocks. ModelScript ships **[93 zero-I/O clean-room standard libraries](./cleanroom-standard-libraries.md)** derived from open IEEE, IEC, WECC, NIST, IAPWS-IF97, and OMG specifications—covering **366 IEEE/WECC PSS/E dynamic models**, PSCAD EMT, **90 Simulink/Simscape blocks**, **69 Aspen unit operations**, MSC Adams, SPICE, RELAP5, and Modelica Standard Library—executing identically in browsers, CLI, and stateless RL workers.
+Parsing legacy engineering syntax is not enough if models depend on dongle-locked vendor component blocks. ModelScript ships **[93 zero-I/O clean-room standard libraries](./cleanroom-standard-libraries.md)** derived from open IEEE, IEC, WECC, NIST, IAPWS-IF97, and OMG specifications—covering **366 IEEE/WECC PSS/E-compatible dynamic models**, PSCAD-compatible EMT, **90 Simulink/Simscape-compatible blocks**, **69 Aspen-compatible unit operations**, Adams-compatible multibody, SPICE, RELAP5-compatible, and Modelica-compatible Standard Library models—executing identically in browsers, CLI, and stateless RL workers.
 
 ### 6. Unified Multi-Language LSP & Incrementally Memoized Salsa Engine
 

@@ -141,7 +141,7 @@ export function buildConfiguredEdges(
     edges.push({
       id: `${sym.ruleName}_${sym.id}`,
       shape: edgeConfig.shape ?? "edge",
-      zIndex: 1,
+      zIndex: 20,
       source: finalSource,
       target: finalTarget,
       router: edgeRouter,
@@ -309,7 +309,7 @@ export function buildTypingAndSpecializationEdges(
               usageNode.attrs["label"]["text"] = typedLabel;
             }
           }
-          const neededWidth = Math.ceil(typedLabel.length * 9.5 + 40);
+          const neededWidth = Math.ceil(typedLabel.length * 7.8 + 32);
           if (neededWidth > usageNode.width) {
             usageNode.width = neededWidth;
             if (usageNode.attrs) {
@@ -451,6 +451,10 @@ export function populateParentChildrenLists(nodes: PolyglotDiagramNode[]): void 
     const kids = childrenMap.get(node.id);
     if (kids && kids.length > 0) {
       node.children = kids;
+      node.data = { ...(node.data ?? {}), isContainer: true };
+      if ((node.zIndex ?? 1) > 1) {
+        node.zIndex = 1;
+      }
     }
   }
 }

@@ -1,0 +1,97 @@
+{
+  "modelSource": "modelica-regfma1",
+  "targetModel": "models/REGFMA1Light.mo",
+  "comtradeFile": "data/mod026_field_step.cff",
+  "sampleCount": 12,
+  "vRmsePu": 0.0002549545989062287,
+  "qRmsePu": 0.002102197973357619,
+  "vMaxErrPu": 0.0003914232868387213,
+  "finalVtPu": 1.0289361668703276,
+  "finalQPu": 0.4212732100899987,
+  "overlay": [
+    {
+      "tSec": 0,
+      "fieldVtPu": 1,
+      "simVtPu": 1,
+      "fieldQPu": 0,
+      "simQPu": 0
+    },
+    {
+      "tSec": 0.09999999999999999,
+      "fieldVtPu": 1.0002,
+      "simVtPu": 1,
+      "fieldQPu": 0.0004,
+      "simQPu": 0
+    },
+    {
+      "tSec": 0.19999999999999998,
+      "fieldVtPu": 0.9999,
+      "simVtPu": 1,
+      "fieldQPu": -0.00030000000000000003,
+      "simQPu": 0
+    },
+    {
+      "tSec": 0.3,
+      "fieldVtPu": 1.0138,
+      "simVtPu": 1.01341,
+      "fieldQPu": 0.1932,
+      "simQPu": 0.19042
+    },
+    {
+      "tSec": 0.39999999999999997,
+      "fieldVtPu": 1.0216,
+      "simVtPu": 1.02122,
+      "fieldQPu": 0.3085,
+      "simQPu": 0.30516
+    },
+    {
+      "tSec": 0.5,
+      "fieldVtPu": 1.0255,
+      "simVtPu": 1.02511,
+      "fieldQPu": 0.366,
+      "simQPu": 0.36338
+    },
+    {
+      "tSec": 0.6,
+      "fieldVtPu": 1.0273,
+      "simVtPu": 1.02704,
+      "fieldQPu": 0.3952,
+      "simQPu": 0.39254
+    },
+    {
+      "tSec": 0.7999999999999999,
+      "fieldVtPu": 1.0287,
+      "simVtPu": 1.02847,
+      "fieldQPu": 0.4168,
+      "simQPu": 0.41423
+    },
+    {
+      "tSec": 1,
+      "fieldVtPu": 1.0290000000000001,
+      "simVtPu": 1.02882,
+      "fieldQPu": 0.42150000000000004,
+      "simQPu": 0.41955
+    },
+    {
+      "tSec": 1.2,
+      "fieldVtPu": 1.0291000000000001,
+      "simVtPu": 1.02891,
+      "fieldQPu": 0.42250000000000004,
+      "simQPu": 0.42085
+    },
+    {
+      "tSec": 1.5,
+      "fieldVtPu": 1.0291000000000001,
+      "simVtPu": 1.02893,
+      "fieldQPu": 0.42300000000000004,
+      "simQPu": 0.42122
+    },
+    {
+      "tSec": 2,
+      "fieldVtPu": 1.0292000000000001,
+      "simVtPu": 1.02894,
+      "fieldQPu": 0.4232,
+      "simQPu": 0.42127
+    }
+  ]
+}

@@ -302,6 +302,7 @@ export interface Cad3DVisualizerSectionProps {
   ghostPoseSamples?: React.ComponentProps<typeof CadViewerPanel>["ghostPoseSamples"];
   externalAnimationController?: AnimationController | null | undefined;
   enableCadDirectEditing?: boolean | undefined;
+  caeTreePortalTarget?: HTMLElement | null | undefined;
 }
 
 export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
@@ -425,6 +426,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   ghostPoseSamples,
   externalAnimationController,
   enableCadDirectEditing,
+  caeTreePortalTarget,
 }) => {
   const hasCadVariableBindings = useEditorFeatureFlag("cad_variable_bindings");
   const hasCadDirectEditing = useEditorFeatureFlag("cad_direct_editing");
@@ -644,6 +646,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                   ? editorValue
                   : (createdCaeStudySource ?? undefined)
               }
+              caeTreePortalTarget={caeTreePortalTarget}
               onCreateCaeStudy={(study) => {
                 if (cadComponents.length > 0) {
                   setCompanionCadComponents(cadComponents);

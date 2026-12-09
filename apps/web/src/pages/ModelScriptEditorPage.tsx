@@ -1597,9 +1597,12 @@ export const ModelScriptEditorPage: React.FC = () => {
     }
     try {
       const isMulti = Boolean(projectFiles && Object.keys(projectFiles).length > 1);
-      const seasonalVerification =
+      const variationVerification =
+        (globalThis as { __MODELSCRIPT_LATEST_VARIATION_VERIFICATION__?: unknown })
+          .__MODELSCRIPT_LATEST_VARIATION_VERIFICATION__ ??
         (globalThis as { __MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__?: unknown })
-          .__MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__ ?? null;
+          .__MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__ ??
+        null;
       const created = await createArtifactView({
         artifact_type: currentLang === "modelica" ? "modelica-diagram" : currentLang,
         dialect: currentLang,
@@ -1610,7 +1613,7 @@ export const ModelScriptEditorPage: React.FC = () => {
           dialect: currentLang,
           view: currentView,
           ...(isMulti && projectFiles ? { files: projectFiles } : {}),
-          ...(seasonalVerification ? { seasonalVerification } : {}),
+          ...(variationVerification ? { variationVerification } : {}),
         }),
       });
       if (created?.id) {

@@ -1,11 +1,11 @@
 ---
-title: "Verilog-A & Verilog-AMS Compact Modeling (.va, .vams)"
-description: "@modelscript/verilog-a provides native compilation, analog behavioral simulation, continuous DAE lowering, and SPICE netlist export for Accellera Verilog-A."
+title: "Verilog-A & Verilog-AMS-Compatible Compact Modeling (.va, .vams)"
+description: "@modelscript/verilog-a provides native compilation, analog behavioral simulation, continuous DAE lowering, and SPICE netlist export for Verilog-A-compatible models."
 ---
 
-# Verilog-A & Verilog-AMS Compact Modeling (`.va`, `.vams`)
+# Verilog-A & Verilog-AMS-Compatible Compact Modeling (`.va`, `.vams`)
 
-`@modelscript/verilog-a` (`languages/verilog-a`) provides compiler, analog behavioral simulation, continuous DAE lowering, and SPICE netlist export for **Accellera Verilog-A** and **Verilog-AMS** compact device modeling.
+`@modelscript/verilog-a` (`languages/verilog-a`) provides compilation, analog behavioral simulation, continuous DAE lowering, and SPICE netlist export for **Verilog-A-** and **Verilog-AMS-compatible** compact device modeling.
 
 ---
 

@@ -44,7 +44,7 @@ import {
   extractSysmlAtAnnotationDeps,
   trimOuterChars,
 } from "../utils/lexical-utils.js";
-import { findCuratedPackageFallback } from "./curated-package-fallbacks.js";
+import { findCuratedPackageFallbackAsync } from "./curated-package-fallbacks.js";
 import { ingestSalsaIndex, type SalsaQueryEngineLike } from "./salsa-index-ingester.js";
 
 export interface LoaderQueryEngineLike extends SalsaQueryEngineLike {
@@ -779,17 +779,6 @@ export async function loadRegistryPackage(
                 } catch {
                   /* ignore */
                 }
-                if (tree) {
-                  // WorkspaceIndex uses the node synchronously.
-                  // Schedule deletion to avoid WASM memory leaks.
-                  setTimeout(() => {
-                    try {
-                      (tree as { delete?(): void }).delete?.();
-                    } catch {
-                      /* ignore */
-                    }
-                  }, 0);
-                }
                 return tree?.rootNode ?? null;
               },
               parentFQN,
@@ -881,6 +870,8 @@ export async function loadRegistryPackages(packages: RegistryPackageInfo[], ctx:
   ctx.logger.log(`[registry] All registry packages loaded.`);
 }
 
+const inflightRegistryLoads = new Map<string, Promise<void>>();
+
 /**
  * Fetch a dependency's files from the registry and load it into the workspace.
  * Replaces hardcoded MSL/SysML loading paths.
@@ -890,325 +881,339 @@ export async function loadDependencyFromRegistry(
   ctx: LoaderContext,
 ): Promise<void> {
   const normName = normalizeLibraryName(dep.name);
-  const existingMeta = mountedLibraryMetadata.get(normName);
-  if (existingMeta && existingMeta.version !== dep.version) {
-    unloadLibraryPackage(normName, ctx);
+  const inflightKey = `${normName}@${dep.version}`;
+  const inflight = inflightRegistryLoads.get(inflightKey);
+  if (inflight) {
+    return inflight;
   }
-  const label = `${dep.name}@${dep.version}`;
-  ctx.logger.log(`[deps] Loading ${label} from registry via LSP bundle...`);
 
-  loadingLibraryState.set(normName, {
-    name: normName,
-    version: dep.version,
-    message: "Fetching bundle...",
-  });
-  ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+  const loadPromise = (async () => {
+    const existingMeta = mountedLibraryMetadata.get(normName);
+    if (existingMeta && existingMeta.version !== dep.version) {
+      unloadLibraryPackage(normName, ctx);
+    }
+    const label = `${dep.name}@${dep.version}`;
+    ctx.logger.log(`[deps] Loading ${label} from registry via LSP bundle...`);
 
-  try {
-    let cached: CachedLspBundle | null = null;
-    const db = await openMSLCache();
+    loadingLibraryState.set(normName, {
+      name: normName,
+      version: dep.version,
+      message: "Fetching bundle...",
+    });
+    ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+
     try {
-      const cacheKey = `lsp-bundle:dep:v4:${label}`;
+      let cached: CachedLspBundle | null = null;
+      const db = await openMSLCache();
+      try {
+        const cacheKey = `lsp-bundle:dep:v4:${label}`;
 
-      cached = (await idbGet<CachedLspBundle>(db, cacheKey)) ?? null;
+        cached = (await idbGet<CachedLspBundle>(db, cacheKey)) ?? null;
 
-      if (!cached || !cached.indexJson || !cached.files) {
-        const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
-        const fetchWithLocalRetry = async (url: string): Promise<Response> => {
-          const isLocal = isLocalOriginUrl(baseUrl);
-          const maxAttempts = isLocal ? 2 : 1;
-          const reqTimeoutMs = isLocal ? 5_000 : 15_000;
-          let lastErr: unknown;
-          for (let attempt = 0; attempt < maxAttempts; attempt++) {
-            try {
-              const resp = await fetchWithTimeout(url, reqTimeoutMs);
-              if (resp.status !== 503 || attempt + 1 >= maxAttempts) {
-                return resp;
+        if (!cached || (!cached.indexMsidxBase64 && !cached.indexJson) || !cached.files) {
+          const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
+          const fetchWithLocalRetry = async (url: string): Promise<Response> => {
+            const isLocal = isLocalOriginUrl(baseUrl);
+            const maxAttempts = isLocal ? 2 : 1;
+            const reqTimeoutMs = isLocal ? 5_000 : 15_000;
+            let lastErr: unknown;
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+              try {
+                const resp = await fetchWithTimeout(url, reqTimeoutMs);
+                if (resp.status !== 503 || attempt + 1 >= maxAttempts) {
+                  return resp;
+                }
+              } catch (err) {
+                lastErr = err;
+                if (attempt + 1 >= maxAttempts) throw err;
               }
-            } catch (err) {
-              lastErr = err;
-              if (attempt + 1 >= maxAttempts) throw err;
+              await new Promise((resolve) => setTimeout(resolve, 350));
             }
-            await new Promise((resolve) => setTimeout(resolve, 350));
-          }
-          throw lastErr instanceof Error ? lastErr : new Error(`Failed to fetch ${url}`);
-        };
-        const res = await fetchWithLocalRetry(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/lsp-bundle`);
-
-        if (!res.ok) {
-          if (res.status === 503) {
-            throw new Error(`Registry unavailable (HTTP 503) for ${label}`);
-          }
-          // ── Fallback: fetch raw source files and register lazily ──
-          // The lsp-bundle may not exist if the publish-worker hasn't run yet.
-          // Fall back to the /files endpoint which serves extracted .mo sources.
-          ctx.logger.warn(
-            `[deps] lsp-bundle not available for ${label} (HTTP ${res.status}), trying /files fallback...`,
-          );
-
-          const filesRes = await fetchWithLocalRetry(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/files`);
-          if (!filesRes.ok) {
-            throw new Error(
-              `Neither lsp-bundle (HTTP ${res.status}) nor /files (HTTP ${filesRes.status}) available for ${label}`,
-            );
-          }
-
-          const filesData = (await filesRes.json()) as { files: Record<string, string> };
-
-          // The /files API returns paths relative to the library root (e.g., "Blocks/Continuous.mo")
-          // but loadRegistryPackage expects paths that include the root package name (e.g., "Modelica/Blocks/Continuous.mo")
-          // so the parentFQN computation can correctly determine the Modelica class hierarchy.
-          const prefixedFiles: Record<string, string> = {};
-          const fileKeys = Object.keys(filesData.files);
-          const alreadyPrefixed = fileKeys.some((k) => k.startsWith(`${dep.name}/`) || k.startsWith(`${dep.name} `));
-          for (const [relPath, content] of Object.entries(filesData.files)) {
-            if (alreadyPrefixed || relPath.startsWith(`${dep.name}/`)) {
-              prefixedFiles[relPath] = content;
-            } else {
-              prefixedFiles[`${dep.name}/${relPath}`] = content;
-            }
-          }
-
-          const pkg: RegistryPackageInfo = {
-            name: dep.name,
-            version: dep.version,
-            files: prefixedFiles,
+            throw lastErr instanceof Error ? lastErr : new Error(`Failed to fetch ${url}`);
           };
+          const res = await fetchWithLocalRetry(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/lsp-bundle`);
 
-          ctx.logger.log(`[deps] Fallback: loading ${label} via /files (${Object.keys(pkg.files).length} files)`);
-          await loadRegistryPackage(pkg, ctx);
-
-          // Also try to fetch pre-rendered icons for the class tree
-          try {
-            const iconsRes = await fetchWithTimeout(
-              `${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/icons`,
-              15_000,
-            );
-            if (iconsRes.ok) {
-              const iconsData = (await iconsRes.json()) as { icons: Record<string, string> };
-              let iconCount = 0;
-              for (const [className, svg] of Object.entries(iconsData.icons)) {
-                iconCache.set(`${normName}@${dep.version}:${className}`, svg);
-                iconCache.set(className, svg);
-                iconCount++;
-              }
-              ctx.logger.log(`[deps] Loaded ${iconCount} icons for ${label}`);
+          if (!res.ok) {
+            if (res.status === 503) {
+              throw new Error(`Registry unavailable (HTTP 503) for ${label}`);
             }
+            // ── Fallback: fetch raw source files and register lazily ──
+            // The lsp-bundle may not exist if the publish-worker hasn't run yet.
+            // Fall back to the /files endpoint which serves extracted .mo sources.
+            ctx.logger.warn(
+              `[deps] lsp-bundle not available for ${label} (HTTP ${res.status}), trying /files fallback...`,
+            );
+
+            const filesRes = await fetchWithLocalRetry(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/files`);
+            if (!filesRes.ok) {
+              throw new Error(
+                `Neither lsp-bundle (HTTP ${res.status}) nor /files (HTTP ${filesRes.status}) available for ${label}`,
+              );
+            }
+
+            const filesData = (await filesRes.json()) as { files: Record<string, string> };
+
+            // The /files API returns paths relative to the library root (e.g., "Blocks/Continuous.mo")
+            // but loadRegistryPackage expects paths that include the root package name (e.g., "Modelica/Blocks/Continuous.mo")
+            // so the parentFQN computation can correctly determine the Modelica class hierarchy.
+            const prefixedFiles: Record<string, string> = {};
+            const fileKeys = Object.keys(filesData.files);
+            const alreadyPrefixed = fileKeys.some((k) => k.startsWith(`${dep.name}/`) || k.startsWith(`${dep.name} `));
+            for (const [relPath, content] of Object.entries(filesData.files)) {
+              if (alreadyPrefixed || relPath.startsWith(`${dep.name}/`)) {
+                prefixedFiles[relPath] = content;
+              } else {
+                prefixedFiles[`${dep.name}/${relPath}`] = content;
+              }
+            }
+
+            const pkg: RegistryPackageInfo = {
+              name: dep.name,
+              version: dep.version,
+              files: prefixedFiles,
+            };
+
+            ctx.logger.log(`[deps] Fallback: loading ${label} via /files (${Object.keys(pkg.files).length} files)`);
+            await loadRegistryPackage(pkg, ctx);
+
+            // Also try to fetch pre-rendered icons for the class tree
+            try {
+              const iconsRes = await fetchWithTimeout(
+                `${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/icons`,
+                15_000,
+              );
+              if (iconsRes.ok) {
+                const iconsData = (await iconsRes.json()) as { icons: Record<string, string> };
+                let iconCount = 0;
+                for (const [className, svg] of Object.entries(iconsData.icons)) {
+                  iconCache.set(`${normName}@${dep.version}:${className}`, svg);
+                  iconCache.set(className, svg);
+                  iconCount++;
+                }
+                ctx.logger.log(`[deps] Loaded ${iconCount} icons for ${label}`);
+              }
+            } catch {
+              ctx.logger.warn(`[deps] Failed to fetch icons for ${label} (non-fatal)`);
+            }
+            loadingLibraryState.delete(normName);
+            mountedLibraryMetadata.set(normName, {
+              ...mountedLibraryMetadata.get(normName),
+              name: normName,
+              version: dep.version,
+            });
+            ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+            return;
+          }
+
+          const buffer = await res.arrayBuffer();
+          const zipped = unzipSync(new Uint8Array(buffer));
+
+          let indexJson: CachedLspBundle["indexJson"] = null;
+          let indexMsidxBase64: string | null = null;
+          let iconsJson: Record<string, string> | null = null;
+          const files: Record<string, string> = {};
+          const binaryFilesBase64: Record<string, string> = {};
+
+          for (const [relativePath, data] of Object.entries(zipped)) {
+            if (data.length === 0) continue; // directory
+            if (relativePath === "index.msidx") {
+              indexMsidxBase64 = encodeBytesBase64(data);
+            } else if (relativePath === "index.json") {
+              indexJson = JSON.parse(strFromU8(data)) as CachedLspBundle["indexJson"];
+            } else if (relativePath === "icons.json") {
+              iconsJson = JSON.parse(strFromU8(data)) as Record<string, string>;
+            } else if (relativePath.startsWith("sources/")) {
+              const fileRelPath = relativePath.substring("sources/".length);
+              if (fileRelPath.toLowerCase().endsWith(".wasm")) {
+                binaryFilesBase64[fileRelPath] = encodeBytesBase64(data);
+              } else {
+                files[fileRelPath] = strFromU8(data);
+              }
+            } else if (relativePath === "package.json") {
+              files["package.json"] = strFromU8(data);
+            } else if (relativePath.toLowerCase().endsWith(".wasm")) {
+              binaryFilesBase64[relativePath] = encodeBytesBase64(data);
+            }
+          }
+
+          cached = { indexJson, indexMsidxBase64, iconsJson, files, binaryFilesBase64 };
+          await idbPut(db, cacheKey, cached);
+        }
+      } finally {
+        db.close();
+      }
+
+      // 1. Hydrate icons — from bundle first, then API fallback if empty
+      let iconCount = 0;
+      if (cached.iconsJson) {
+        for (const [className, svg] of Object.entries(cached.iconsJson)) {
+          iconCache.set(`${normName}@${dep.version}:${className}`, svg as string);
+          iconCache.set(className, svg as string);
+          iconCount++;
+        }
+      }
+
+      // If the bundle had no icons (early bundle before SVG pass), fetch from API
+      if (iconCount === 0) {
+        const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
+        try {
+          const iconsRes = await fetch(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/icons`);
+          if (iconsRes.ok) {
+            const iconsData = (await iconsRes.json()) as { icons: Record<string, string> };
+            for (const [className, svg] of Object.entries(iconsData.icons)) {
+              iconCache.set(`${normName}@${dep.version}:${className}`, svg);
+              iconCache.set(className, svg);
+              iconCount++;
+            }
+            ctx.logger.log(`[deps] Loaded ${iconCount} icons for ${label} from API (bundle had none)`);
+          }
+        } catch {
+          ctx.logger.warn(`[deps] Failed to fetch icons for ${label} from API (non-fatal)`);
+        }
+      }
+
+      // 2. Load sources into VFS
+      const pkg = { name: dep.name, version: dep.version, files: cached.files };
+      // We bypass the lazy registration of `loadRegistryPackage` since we have a pre-computed index
+      // But we still need the files in the VFS so hovers and goto-definition work!
+      const basePath = `/modelscript_registry/${pkg.name}/${pkg.version}`;
+      const encoder = new TextEncoder();
+      let fileCount = 0;
+      const sysmlEntries: Array<{ fullPath: string; content: string }> = [];
+      const ensureParentDirs = (targetPath: string) => {
+        const parts = targetPath.split("/");
+        for (let i = 2; i < parts.length; i++) {
+          const dir = parts.slice(0, i).join("/");
+          try {
+            ctx.sharedFs.addDir(dir);
           } catch {
-            ctx.logger.warn(`[deps] Failed to fetch icons for ${label} (non-fatal)`);
+            /* already exists */
+          }
+        }
+      };
+      for (const [relPath, content] of Object.entries(pkg.files)) {
+        const fullPath = ctx.sharedFs.join(basePath, relPath);
+        ensureParentDirs(fullPath);
+        ctx.sharedFs.addFile(fullPath, encoder.encode(content as string));
+        if (isSysmlSourcePath(fullPath)) {
+          sysmlEntries.push({ fullPath, content: content as string });
+        }
+        fileCount++;
+      }
+      const binaryFiles: Record<string, Uint8Array> = {};
+      if (cached.binaryFilesBase64 && typeof cached.binaryFilesBase64 === "object") {
+        for (const [relPath, b64] of Object.entries(cached.binaryFilesBase64 as Record<string, string>)) {
+          const bytes = decodeBase64Bytes(b64);
+          binaryFiles[relPath] = bytes;
+          const fullPath = ctx.sharedFs.join(basePath, relPath);
+          ensureParentDirs(fullPath);
+          ctx.sharedFs.addFile(fullPath, bytes);
+          fileCount++;
+        }
+      }
+
+      // Populate documentTrees (and lazy-index SysML files if bundle lacked an index)
+      mountSysmlEntriesInContext(sysmlEntries, ctx, !cached.indexMsidxBase64 && !cached.indexJson);
+
+      // 3. Hydrate WorkspaceIndex (prefer binary index.msidx, fall back to legacy index.json)
+      const uri = `library-bundle:/${dep.name}@${dep.version}`;
+      const mapResourceId = (origPath: string) => {
+        if (origPath.startsWith("sources/")) {
+          return "file://" + ctx.sharedFs.join(basePath, origPath.substring("sources/".length));
+        }
+        return "file://" + ctx.sharedFs.join(basePath, origPath);
+      };
+
+      let hydratedFromMsidx = false;
+      if (cached.indexMsidxBase64) {
+        try {
+          const msidxBytes = decodeBase64Bytes(cached.indexMsidxBase64 as string);
+          const mounted = mountPackageIndex(msidxBytes, { resolveResourceUri: mapResourceId });
+          const symbolCount = hydrateMultiLanguageBundle(
+            uri,
+            {
+              symbols: Array.from(mounted.index.symbols.entries()),
+              byName: Array.from(mounted.index.byName.entries()),
+              childrenOf: Array.from(mounted.index.childrenOf.entries()),
+            },
+            (p) => p,
+            ctx,
+          );
+          ctx.logger.log(
+            `[registry] Hydrated ${label} via binary index.msidx: ${fileCount} files, ${symbolCount} symbols.`,
+          );
+          hydratedFromMsidx = true;
+        } catch (msidxErr) {
+          ctx.logger.warn(`[registry] index.msidx mount failed for ${label}, falling back to index.json: ${msidxErr}`);
+        }
+      }
+
+      if (!hydratedFromMsidx && cached.indexJson) {
+        const symbolCount = hydrateMultiLanguageBundle(uri, cached.indexJson, mapResourceId, ctx);
+        ctx.logger.log(`[registry] Hydrated ${label}: ${fileCount} files, index hydrated with ${symbolCount} symbols.`);
+      }
+
+      const runtimeMeta = await registerRuntimeAssetsFromPackage(dep.name, dep.version, {
+        files: cached.files,
+        binaryFiles,
+      });
+
+      loadingLibraryState.delete(normName);
+      mountedLibraryMetadata.set(normName, {
+        ...runtimeMeta,
+        name: normName,
+        version: dep.version,
+      });
+      ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+    } catch (e) {
+      const curated = await findCuratedPackageFallbackAsync(dep.name);
+      if (curated) {
+        try {
+          const effectiveVersion = dep.version || curated.version;
+          if (curated.icons) {
+            for (const [className, svg] of Object.entries(curated.icons)) {
+              iconCache.set(`${normName}@${effectiveVersion}:${className}`, svg);
+              iconCache.set(className, svg);
+            }
+          }
+          // Native PSS/E standard dynamics models are already registered in UnifiedWorkspace via psseLanguage.indexing.builtins;
+          // mounting the curated .mo stub would shadow their native port and DAE-lowering metadata.
+          if (!(curated.language === "psse" && normName === "PSSE-Standard-Dynamics")) {
+            await loadRegistryPackage(
+              {
+                name: curated.packageName,
+                version: effectiveVersion,
+                files: curated.files,
+                modelscript: { languages: [curated.language] },
+              },
+              ctx,
+              { skipRemoteIndex: true },
+            );
           }
           loadingLibraryState.delete(normName);
           mountedLibraryMetadata.set(normName, {
-            ...mountedLibraryMetadata.get(normName),
             name: normName,
-            version: dep.version,
+            version: effectiveVersion,
+            language: curated.language,
           });
           ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+          ctx.logger.log(`[deps] Mounted offline curated fallback for ${label}`);
           return;
-        }
-
-        const buffer = await res.arrayBuffer();
-        const zipped = unzipSync(new Uint8Array(buffer));
-
-        let indexJson: CachedLspBundle["indexJson"] = null;
-        let indexMsidxBase64: string | null = null;
-        let iconsJson: Record<string, string> | null = null;
-        const files: Record<string, string> = {};
-        const binaryFilesBase64: Record<string, string> = {};
-
-        for (const [relativePath, data] of Object.entries(zipped)) {
-          if (data.length === 0) continue; // directory
-          if (relativePath === "index.msidx") {
-            indexMsidxBase64 = encodeBytesBase64(data);
-          } else if (relativePath === "index.json") {
-            indexJson = JSON.parse(strFromU8(data)) as CachedLspBundle["indexJson"];
-          } else if (relativePath === "icons.json") {
-            iconsJson = JSON.parse(strFromU8(data)) as Record<string, string>;
-          } else if (relativePath.startsWith("sources/")) {
-            const fileRelPath = relativePath.substring("sources/".length);
-            if (fileRelPath.toLowerCase().endsWith(".wasm")) {
-              binaryFilesBase64[fileRelPath] = encodeBytesBase64(data);
-            } else {
-              files[fileRelPath] = strFromU8(data);
-            }
-          } else if (relativePath === "package.json") {
-            files["package.json"] = strFromU8(data);
-          } else if (relativePath.toLowerCase().endsWith(".wasm")) {
-            binaryFilesBase64[relativePath] = encodeBytesBase64(data);
-          }
-        }
-
-        cached = { indexJson, indexMsidxBase64, iconsJson, files, binaryFilesBase64 };
-        await idbPut(db, cacheKey, cached);
-      }
-    } finally {
-      db.close();
-    }
-
-    // 1. Hydrate icons — from bundle first, then API fallback if empty
-    let iconCount = 0;
-    if (cached.iconsJson) {
-      for (const [className, svg] of Object.entries(cached.iconsJson)) {
-        iconCache.set(`${normName}@${dep.version}:${className}`, svg as string);
-        iconCache.set(className, svg as string);
-        iconCount++;
-      }
-    }
-
-    // If the bundle had no icons (early bundle before SVG pass), fetch from API
-    if (iconCount === 0) {
-      const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
-      try {
-        const iconsRes = await fetch(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/icons`);
-        if (iconsRes.ok) {
-          const iconsData = (await iconsRes.json()) as { icons: Record<string, string> };
-          for (const [className, svg] of Object.entries(iconsData.icons)) {
-            iconCache.set(`${normName}@${dep.version}:${className}`, svg);
-            iconCache.set(className, svg);
-            iconCount++;
-          }
-          ctx.logger.log(`[deps] Loaded ${iconCount} icons for ${label} from API (bundle had none)`);
-        }
-      } catch {
-        ctx.logger.warn(`[deps] Failed to fetch icons for ${label} from API (non-fatal)`);
-      }
-    }
-
-    // 2. Load sources into VFS
-    const pkg = { name: dep.name, version: dep.version, files: cached.files };
-    // We bypass the lazy registration of `loadRegistryPackage` since we have a pre-computed index
-    // But we still need the files in the VFS so hovers and goto-definition work!
-    const basePath = `/modelscript_registry/${pkg.name}/${pkg.version}`;
-    const encoder = new TextEncoder();
-    let fileCount = 0;
-    const sysmlEntries: Array<{ fullPath: string; content: string }> = [];
-    const ensureParentDirs = (targetPath: string) => {
-      const parts = targetPath.split("/");
-      for (let i = 2; i < parts.length; i++) {
-        const dir = parts.slice(0, i).join("/");
-        try {
-          ctx.sharedFs.addDir(dir);
-        } catch {
-          /* already exists */
+        } catch (fallbackErr) {
+          ctx.logger.warn(`[deps] Offline curated fallback failed for ${label}: ${fallbackErr}`);
         }
       }
-    };
-    for (const [relPath, content] of Object.entries(pkg.files)) {
-      const fullPath = ctx.sharedFs.join(basePath, relPath);
-      ensureParentDirs(fullPath);
-      ctx.sharedFs.addFile(fullPath, encoder.encode(content as string));
-      if (isSysmlSourcePath(fullPath)) {
-        sysmlEntries.push({ fullPath, content: content as string });
-      }
-      fileCount++;
+      loadingLibraryState.delete(normName);
+      ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+      ctx.logger.warn(`[deps] Failed to load ${label} from registry: ${e instanceof Error ? e.message : String(e)}`);
+      throw e;
     }
-    const binaryFiles: Record<string, Uint8Array> = {};
-    if (cached.binaryFilesBase64 && typeof cached.binaryFilesBase64 === "object") {
-      for (const [relPath, b64] of Object.entries(cached.binaryFilesBase64 as Record<string, string>)) {
-        const bytes = decodeBase64Bytes(b64);
-        binaryFiles[relPath] = bytes;
-        const fullPath = ctx.sharedFs.join(basePath, relPath);
-        ensureParentDirs(fullPath);
-        ctx.sharedFs.addFile(fullPath, bytes);
-        fileCount++;
-      }
-    }
-
-    // Populate documentTrees (and lazy-index SysML files if bundle lacked an index)
-    mountSysmlEntriesInContext(sysmlEntries, ctx, !cached.indexMsidxBase64 && !cached.indexJson);
-
-    // 3. Hydrate WorkspaceIndex (prefer binary index.msidx, fall back to legacy index.json)
-    const uri = `library-bundle:/${dep.name}@${dep.version}`;
-    const mapResourceId = (origPath: string) => {
-      if (origPath.startsWith("sources/")) {
-        return "file://" + ctx.sharedFs.join(basePath, origPath.substring("sources/".length));
-      }
-      return "file://" + ctx.sharedFs.join(basePath, origPath);
-    };
-
-    let hydratedFromMsidx = false;
-    if (cached.indexMsidxBase64) {
-      try {
-        const msidxBytes = decodeBase64Bytes(cached.indexMsidxBase64 as string);
-        const mounted = mountPackageIndex(msidxBytes, { resolveResourceUri: mapResourceId });
-        const symbolCount = hydrateMultiLanguageBundle(
-          uri,
-          {
-            symbols: Array.from(mounted.index.symbols.entries()),
-            byName: Array.from(mounted.index.byName.entries()),
-            childrenOf: Array.from(mounted.index.childrenOf.entries()),
-          },
-          (p) => p,
-          ctx,
-        );
-        ctx.logger.log(
-          `[registry] Hydrated ${label} via binary index.msidx: ${fileCount} files, ${symbolCount} symbols.`,
-        );
-        hydratedFromMsidx = true;
-      } catch (msidxErr) {
-        ctx.logger.warn(`[registry] index.msidx mount failed for ${label}, falling back to index.json: ${msidxErr}`);
-      }
-    }
-
-    if (!hydratedFromMsidx && cached.indexJson) {
-      const symbolCount = hydrateMultiLanguageBundle(uri, cached.indexJson, mapResourceId, ctx);
-      ctx.logger.log(`[registry] Hydrated ${label}: ${fileCount} files, index hydrated with ${symbolCount} symbols.`);
-    }
-
-    const runtimeMeta = await registerRuntimeAssetsFromPackage(dep.name, dep.version, {
-      files: cached.files,
-      binaryFiles,
-    });
-
-    loadingLibraryState.delete(normName);
-    mountedLibraryMetadata.set(normName, {
-      ...runtimeMeta,
-      name: normName,
-      version: dep.version,
-    });
-    ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-  } catch (e) {
-    const curated = findCuratedPackageFallback(dep.name);
-    if (curated) {
-      try {
-        const effectiveVersion = dep.version || curated.version;
-        if (curated.icons) {
-          for (const [className, svg] of Object.entries(curated.icons)) {
-            iconCache.set(`${normName}@${effectiveVersion}:${className}`, svg);
-            iconCache.set(className, svg);
-          }
-        }
-        // Native PSS/E standard dynamics models are already registered in UnifiedWorkspace via psseLanguage.indexing.builtins;
-        // mounting the curated .mo stub would shadow their native port and DAE-lowering metadata.
-        if (!(curated.language === "psse" && normName === "PSSE-Standard-Dynamics")) {
-          await loadRegistryPackage(
-            {
-              name: curated.packageName,
-              version: effectiveVersion,
-              files: curated.files,
-              modelscript: { languages: [curated.language] },
-            },
-            ctx,
-            { skipRemoteIndex: true },
-          );
-        }
-        loadingLibraryState.delete(normName);
-        mountedLibraryMetadata.set(normName, {
-          name: normName,
-          version: effectiveVersion,
-          language: curated.language,
-        });
-        ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-        ctx.logger.log(`[deps] Mounted offline curated fallback for ${label}`);
-        return;
-      } catch (fallbackErr) {
-        ctx.logger.warn(`[deps] Offline curated fallback failed for ${label}: ${fallbackErr}`);
-      }
-    }
-    loadingLibraryState.delete(normName);
-    ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-    ctx.logger.warn(`[deps] Failed to load ${label} from registry: ${e instanceof Error ? e.message : String(e)}`);
-    throw e;
+  })();
+  inflightRegistryLoads.set(inflightKey, loadPromise);
+  try {
+    await loadPromise;
+  } finally {
+    inflightRegistryLoads.delete(inflightKey);
   }
 }
 
@@ -1347,15 +1352,6 @@ export async function loadMSL(
               }
             } catch (err: unknown) {
               ctx.logger.error(`[loader] Error parsing ${file.fullPath}:`, err);
-            }
-            if (tree) {
-              setTimeout(() => {
-                try {
-                  (tree as { delete?(): void }).delete?.();
-                } catch {
-                  /* ignore */
-                }
-              }, 0);
             }
             return tree?.rootNode ?? null;
           },
@@ -1512,15 +1508,6 @@ export async function loadOpenIPSL(serverDistBase: string, ctx: LoaderContext, v
               }
             } catch (err: unknown) {
               ctx.logger.error(`[loadOpenIPSL] Error parsing ${file.fullPath}:`, err);
-            }
-            if (tree) {
-              setTimeout(() => {
-                try {
-                  (tree as { delete?(): void }).delete?.();
-                } catch {
-                  /* ignore */
-                }
-              }, 0);
             }
             return tree?.rootNode ?? null;
           },
@@ -1850,7 +1837,7 @@ export async function mountCuratedFallbackPackage(
   version: string | undefined,
   ctx: LoaderContext,
 ): Promise<boolean> {
-  const curated = findCuratedPackageFallback(packageName);
+  const curated = await findCuratedPackageFallbackAsync(packageName);
   if (!curated) return false;
   const targetVer = version || curated.version;
   ctx.logger.log(
@@ -2061,6 +2048,16 @@ export async function ensureLibraryVersionMounted(
   explicitlyInstalled = false,
 ): Promise<boolean> {
   const normName = normalizeLibraryName(dep.name);
+  const inflightReg = inflightRegistryLoads.get(`${normName}@${dep.version}`);
+  if (inflightReg) {
+    await inflightReg.catch(() => {});
+  }
+  if (normName === "Modelica") {
+    const inflightMsl = inflightMslLoads.get(dep.version);
+    if (inflightMsl) {
+      await inflightMsl.catch(() => {});
+    }
+  }
   const current = mountedLibraryMetadata.get(normName);
   if (current && current.version === dep.version) {
     if (explicitlyInstalled && !current.explicitlyInstalled) {
@@ -2091,7 +2088,7 @@ export async function ensureLibraryVersionMounted(
 
   const effectiveDistBase = serverDistBase || ctx.serverDistBase || "";
 
-  if (normName === "Modelica" && effectiveDistBase) {
+  if (normName === "Modelica" && effectiveDistBase && (ctx.disableRemoteLookups || !ctx.registryUrl)) {
     await loadMSL(effectiveDistBase, ctx, dep.version);
   } else if (normName === "OpenIPSL" && effectiveDistBase) {
     await loadOpenIPSL(effectiveDistBase, ctx, dep.version || "3.1.0");
@@ -2111,7 +2108,7 @@ export async function ensureLibraryVersionMounted(
         ctx.logger.warn(`[deps] Registry load failed for SysML, falling back to local SysML: ${regErr}`);
         await loadSysML2StandardLibrary(effectiveDistBase, ctx);
       } else {
-        const curated = findCuratedPackageFallback(dep.name);
+        const curated = await findCuratedPackageFallbackAsync(dep.name);
         if (curated) {
           const targetVer = dep.version || curated.version;
           let polyglotOk = false;

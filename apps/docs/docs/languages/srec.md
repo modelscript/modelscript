@@ -1,15 +1,15 @@
 ---
-title: "Motorola S-Record (.srec)"
-description: "Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer"
+title: "S-Record (SREC)-Compatible Firmware Images (.srec)"
+description: "S0–S9 S-Record-compatible firmware images, memory-region & hex/ASCII dump viewer"
 ---
 
-# Motorola S-Record (`.srec`)
+# S-Record (SREC)-Compatible (`.srec`)
 
 **Package:** `@modelscript/srec` · **Maturity:** `Pre-Alpha` · **Extensions:** `.srec`
 
 **Maturity:** Pre-Alpha · **Extensions:** `.srec`, `.s19`, `.s28`, `.s37`, `.mot`, `.sre`, `.sx` · **Docs:** [modelscript.org/languages/srec](https://modelscript.org/languages/srec)
 
-Native **Motorola S-Record (SREC)** firmware memory image format parser, encoder, verifier, DAE footprint lowerer, and interactive memory-map/hex viewer (`.srec`, `.s19`, `.s28`, `.s37`, `.mot`) for ModelScript. Supports all standard Motorola S-Record types (`S0` header, `S1`/`S2`/`S3` 16/24/32-bit data, `S5`/`S6` 16/24-bit record counts, `S7`/`S8`/`S9` 32/24/16-bit start address termination), 1's-complement checksum validation, contiguous memory-region coalescing, IEEE 802.3 CRC-32 verification, direct linear-memory `DAEBuilder` lowering, polyglot projections (Intel HEX, Verilog `$readmemh`, C `uint8_t[]`), and an interactive React + SVG memory-region & hex dump viewer (`SrecPanel`).
+Native **S-Record (SREC)-compatible** firmware memory image format parser, encoder, verifier, DAE footprint lowerer, and interactive memory-map/hex viewer (`.srec`, `.s19`, `.s28`, `.s37`, `.mot`) for ModelScript. Supports all standard S-Record types (`S0` header, `S1`/`S2`/`S3` 16/24/32-bit data, `S5`/`S6` 16/24-bit record counts, `S7`/`S8`/`S9` 32/24/16-bit start address termination), 1's-complement checksum validation, contiguous memory-region coalescing, IEEE 802.3 CRC-32 verification, direct linear-memory `DAEBuilder` lowering, polyglot projections (Intel HEX-compatible, Verilog `$readmemh`, C `uint8_t[]`), and an interactive React + SVG memory-region & hex dump viewer (`SrecPanel`).
 
 ---
 

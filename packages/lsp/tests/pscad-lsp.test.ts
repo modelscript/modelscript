@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -414,5 +415,79 @@ describe("PSCAD LSP Integration Suite", () => {
     assert.ok(simRes.t.length > 100, `Expected time steps > 100, got ${simRes.t.length}`);
     assert.ok(simRes.states.length > 0, "Expected non-empty state names");
     assert.equal(simRes.y.length, simRes.t.length);
+  });
+
+  it("ignores coarse Modelica default stopTime/interval (10s / 0.02s) on SyriaBadiaSolarIbr.pscx", async () => {
+    const { registerSimulationEndpoints } = await import("../src/handlers/simulationEndpoints.js");
+    const examplesPath = path.resolve(
+      __dirname,
+      "../../../apps/docs/docs/.vitepress/theme/data/language-examples.generated.json",
+    );
+    const examples = JSON.parse(fs.readFileSync(examplesPath, "utf8")) as Array<{ slug: string; code: string }>;
+    const pscadEx = examples.find((e) => e.slug === "pscad");
+    assert.ok(pscadEx, "Expected pscad example in language-examples.generated.json");
+
+    const simUri = "inmemory://editor/SyriaBadiaSolarIbr.pscx";
+    const doc = TextDocument.create(simUri, "pscad", 1, pscadEx.code);
+    const handlers = new Map<string, (params: any) => Promise<any>>();
+    const mockContext: any = {
+      connection: {
+        onRequest: (method: string, handler: (params: any) => Promise<any>) => handlers.set(method, handler),
+        onNotification: () => {},
+        console: { info: () => {}, warn: () => {}, error: () => {} },
+      },
+      documents: {
+        get: (u: string) => (u === simUri ? doc : undefined),
+        all: () => [doc],
+      },
+      parserService: { ensureLanguageParserLoaded: async () => {} },
+      validationService: { flushValidation: async () => {}, validateTextDocument: async () => {} },
+      state: { activeValidationPromises: new Map() },
+    };
+
+    registerSimulationEndpoints(mockContext);
+    const simHandler = handlers.get("modelscript/simulate");
+    assert.ok(simHandler, "Expected modelscript/simulate handler to be registered");
+
+    const simRes = await simHandler({ uri: simUri, stopTime: 10, interval: 0.02 });
+    assert.equal(simRes.error, undefined, `Unexpected simulation error: ${simRes.error}`);
+    assert.ok(
+      simRes.t.length >= 1900 && simRes.t.length <= 2100,
+      `Expected ~2000 samples (sample_step=200us over 0.40s), got ${simRes.t.length}`,
+    );
+    const lastT = simRes.t[simRes.t.length - 1]!;
+    assert.ok(lastT >= 0.395 && lastT <= 0.405, `Expected final time ~0.40s, got ${lastT}`);
+
+    const idxPalA = simRes.states.indexOf("V_B_PALMYRA_a");
+    const idxPalB = simRes.states.indexOf("V_B_PALMYRA_b");
+    const idxPalC = simRes.states.indexOf("V_B_PALMYRA_c");
+    const idxPv1A = simRes.states.indexOf("V_B_PV1_a");
+    assert.ok(idxPalA >= 0 && idxPalB >= 0 && idxPalC >= 0, "Expected 3-phase V_B_PALMYRA_{a,b,c} states");
+    assert.ok(idxPv1A >= 0, "Expected V_B_PV1_a state");
+
+    let preFaultPeakA = 0;
+    let faultPeakA = 0;
+    for (let i = 0; i < simRes.t.length; i++) {
+      const t = simRes.t[i]!;
+      const row = simRes.y[i]!;
+      for (const idx of [idxPalA, idxPalB, idxPalC]) {
+        const val = row[idx]!;
+        assert.ok(Number.isFinite(val) && Math.abs(val) <= 5e5, `V_B_PALMYRA out of bounds at t=${t}: ${val}`);
+      }
+      const va = Math.abs(row[idxPalA]!);
+      if (t >= 0.04 && t <= 0.1 && va > preFaultPeakA) preFaultPeakA = va;
+      if (t >= 0.14 && t <= 0.22 && va > faultPeakA) faultPeakA = va;
+
+      const vPv1 = row[idxPv1A]!;
+      assert.ok(Number.isFinite(vPv1) && Math.abs(vPv1) <= 5000, `V_B_PV1_a out of bounds at t=${t}: ${vPv1}`);
+    }
+    assert.ok(
+      preFaultPeakA >= 2.5e5 && preFaultPeakA <= 4.0e5,
+      `Expected ~327 kV pre-fault peak on V_B_PALMYRA_a, got ${preFaultPeakA}`,
+    );
+    assert.ok(
+      faultPeakA < preFaultPeakA * 0.95,
+      `Expected fault voltage sag on V_B_PALMYRA_a during 0.14-0.22s (pre=${preFaultPeakA}, fault=${faultPeakA})`,
+    );
   });
 });

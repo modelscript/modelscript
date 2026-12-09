@@ -101,6 +101,7 @@ import { ZonotopeGeneratorRibbon } from "./panels/ZonotopeGeneratorRibbon";
 import ParameterSliderRibbon, { type ParameterRibbonItem } from "./ParameterSliderRibbon";
 import { PreviousSimulationResultContext } from "./SimulationResultContext";
 import { formatMonacoMarkers, type EditorToolHost } from "./util/editor-tool-bridge";
+import { shouldFallbackEmptyVisualToCode } from "./util/empty-view-fallback";
 
 const EditorAiPanel = React.lazy(() => import("./panels/EditorAiPanel").then((m) => ({ default: m.EditorAiPanel })));
 const CodeEditor = React.lazy(() => import("./Code"));
@@ -666,6 +667,17 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     const timers: Array<ReturnType<typeof setTimeout>> = [];
     let cancelled = false;
 
+    const activeText = (props.activeFileName ? files[props.activeFileName] : undefined) ?? props.initialCode ?? "";
+    const referencedBasenames = new Set<string>();
+    const extRefRe = /<(?:sourcefile|file|library)\b[^>]*(?:path|src|name)="([^"]+)"/gi;
+    let extRefMatch: RegExpExecArray | null;
+    while ((extRefMatch = extRefRe.exec(activeText)) !== null) {
+      const base = extRefMatch[1]?.split(/[\\/]/).pop()?.toLowerCase();
+      if (base) referencedBasenames.add(base);
+    }
+    const hasThreadDirectives = /@thread:|@port_map:|@mesh_source:/i.test(activeText);
+
+    const toOpenImmediate: Array<{ fileName: string; uri: string; text: string; lang: string }> = [];
     const toOpenSameLang: Array<{ fileName: string; uri: string; text: string; lang: string }> = [];
     const toOpenCrossLang: Array<{ fileName: string; uri: string; text: string; lang: string }> = [];
 
@@ -679,7 +691,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         cleanLower.endsWith(".fmu") ||
         cleanLower === "package.order" ||
         cleanLower.endsWith("/package.order") ||
-        cleanLower.endsWith(".mos")
+        cleanLower.endsWith(".mos") ||
+        (dialect !== "sysml2" && (cleanLower.endsWith(".sysml") || cleanLower.endsWith(".kerml")))
       ) {
         synced.delete(fileName);
         continue;
@@ -688,10 +701,21 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       const uri = `${embedRootPrefix}/${cleanName}`;
       const prev = synced.get(fileName);
       if (!prev || prev.uri !== uri) {
-        if (prev) didClose(prev.uri);
         const lang = inferLang(fileName);
+        const baseName = fileName.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+        if (lang !== dialect && !referencedBasenames.has(baseName)) {
+          synced.delete(fileName);
+          continue;
+        }
+        if (prev) didClose(prev.uri);
         const item = { fileName, uri, text, lang };
-        if (lang === dialect) {
+        const isDirectCompanion =
+          referencedBasenames.has(baseName) ||
+          (hasThreadDirectives &&
+            (cleanLower.endsWith(".sysml") || cleanLower.endsWith(".threads") || /@thread:/i.test(text)));
+        if (isDirectCompanion) {
+          toOpenImmediate.push(item);
+        } else if (lang === dialect) {
           toOpenSameLang.push(item);
         } else {
           toOpenCrossLang.push(item);
@@ -718,6 +742,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       }
     };
 
+    if (toOpenImmediate.length > 0) {
+      flushBatch(toOpenImmediate);
+    }
     if (toOpenSameLang.length > 0) {
       timers.push(setTimeout(() => flushBatch(toOpenSameLang), 250));
     }
@@ -921,9 +948,29 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
   const [view, setView] = useState<View>(initialViewMode);
   const [vrQuickEditOpen, setVrQuickEditOpen] = useState(false);
+  const isCodePaneVisible =
+    (!props.isVrMode && (view === View.CODE || isSplit(view))) || (Boolean(props.isVrMode) && vrQuickEditOpen);
+  const [hasMountedCodeEditor, setHasMountedCodeEditor] = useState<boolean>(() => isCodePaneVisible);
+  useEffect(() => {
+    if (isCodePaneVisible) {
+      setHasMountedCodeEditor(true);
+    }
+  }, [isCodePaneVisible]);
   const [showResultsView, setShowResultsView] = useState(initialIsPlot);
   const [showCadView, setShowCadView] = useState(initialIsCad);
+  const [caeTreePortalEl, setCaeTreePortalEl] = useState<HTMLDivElement | null>(null);
   const [showAnalysisView, setShowAnalysisView] = useState(initialIsInspector);
+  const currentScopeKey = `${dialect}\0${documentUri}`;
+  const currentScopeKeyRef = useRef(currentScopeKey);
+  currentScopeKeyRef.current = currentScopeKey;
+  const autoFallbackDoneScopeRef = useRef<string | null>(null);
+  const userExplicitViewScopeRef = useRef<string | null>(null);
+  const cadLoadingSeenScopeRef = useRef<string | null>(null);
+  const prevInitialViewScopeRef = useRef<{ scope: string; initialView: string | undefined }>({
+    scope: currentScopeKey,
+    initialView: props.initialView,
+  });
+  const currentActiveViewRef = useRef<string>("diagram");
   useEffect(() => {
     if (!props.isVrMode || (view !== View.CODE && !isSplit(view))) {
       setVrQuickEditOpen(false);
@@ -1142,6 +1189,20 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   );
 
   useEffect(() => {
+    const prev = prevInitialViewScopeRef.current;
+    prevInitialViewScopeRef.current = { scope: currentScopeKey, initialView: props.initialView };
+    if (
+      prev.scope === currentScopeKey &&
+      prev.initialView !== props.initialView &&
+      (props.initialView === "diagram" ||
+        props.initialView === "diagram-only" ||
+        props.initialView === "3d" ||
+        props.initialView === "cad" ||
+        props.initialView === "cad-only") &&
+      props.initialView !== currentActiveViewRef.current
+    ) {
+      userExplicitViewScopeRef.current = currentScopeKey;
+    }
     if (!props.initialView && props.isSplit === undefined && props.splitOrientation === undefined) return;
     const effectiveView =
       props.initialView ||
@@ -1155,7 +1216,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
               : "inspector"
             : "diagram");
     applyViewMode(effectiveView, props.isSplit);
-  }, [props.initialView, props.isSplit, props.splitOrientation, applyViewMode]);
+  }, [props.initialView, props.isSplit, props.splitOrientation, applyViewMode, currentScopeKey]);
 
   useEffect(() => {
     if (!isSplit(view)) return;
@@ -2204,7 +2265,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           setLoadingProgress((p) => (p < 100 ? Math.max(p, 70) : p));
           setLoadingMessage((prev) =>
             prev === "Loading modeling workspace…" || prev === "Initializing modeling & simulation engine…"
-              ? activeDialect === "modelica" || activeDialect === "modelscript"
+              ? (activeDialect === "modelica" || activeDialect === "modelscript") &&
+                !(editorHost.disableRemoteLookups && editorHost.enableLocalStdlibs === false)
                 ? "Loading Modelica Standard Library…"
                 : "Building diagram…"
               : prev,
@@ -2412,9 +2474,11 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           void handleSimulate();
           break;
         case "view:diagram":
+          userExplicitViewScopeRef.current = currentScopeKeyRef.current;
           applyViewMode("diagram");
           break;
         case "view:3d":
+          userExplicitViewScopeRef.current = currentScopeKeyRef.current;
           applyViewMode("3d");
           break;
         case "view:simulation":
@@ -2489,6 +2553,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
             : isSplit(view)
               ? "split"
               : "diagram";
+  currentActiveViewRef.current = currentActiveView;
 
   const lastNotifiedViewRef = useRef<string | null>(null);
 
@@ -3165,6 +3230,57 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     finishInitialLoading,
   ]);
 
+  useEffect(() => {
+    if (showCadView && isCadLoading) {
+      cadLoadingSeenScopeRef.current = currentScopeKey;
+    }
+  }, [showCadView, isCadLoading, currentScopeKey]);
+
+  // Automatically fall back to Code view when a single-pane Diagram or 3D view has nothing to render
+  useEffect(() => {
+    const langInfo = getLanguageInfo(dialect);
+    const fallbackTarget = shouldFallbackEmptyVisualToCode({
+      isSingleDiagramView: view === View.DIAGRAM,
+      isSplitView: isSplit(view),
+      showCadView,
+      showResultsView,
+      showAnalysisView,
+      supportsDiagram: Boolean(langInfo.supportsDiagram),
+      supports3d: Boolean(langInfo.supports3d),
+      isDiagramLoading,
+      isCadLoading,
+      cadLoadingSettledForScope: cadLoadingSeenScopeRef.current === currentScopeKey || !langInfo.supports3d,
+      diagramData: diagramData as (Partial<DiagramData> & Record<string, unknown>) | null,
+      registryDiagramSvgUrl: props.registryDiagramUrl,
+      cadComponents,
+      externalCadComponents: props.externalCadComponents,
+      vtkBuffer,
+      currentScopeKey,
+      autoFallbackDoneScope: autoFallbackDoneScopeRef.current,
+      userExplicitViewScope: userExplicitViewScopeRef.current,
+    });
+    if (!fallbackTarget) return;
+    autoFallbackDoneScopeRef.current = currentScopeKey;
+    if (fallbackTarget === "3d") {
+      setShowCadView(false);
+    }
+    setView(View.CODE);
+  }, [
+    view,
+    showCadView,
+    showResultsView,
+    showAnalysisView,
+    dialect,
+    isDiagramLoading,
+    isCadLoading,
+    diagramData,
+    props.registryDiagramUrl,
+    cadComponents,
+    props.externalCadComponents,
+    vtkBuffer,
+    currentScopeKey,
+  ]);
+
   const handleFlatten = async () => {
     try {
       const result = await (await import("./util/lsp-bridge")).flatten(selectedTreeClassName ?? "", documentUri);
@@ -3340,6 +3456,12 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const effectiveFloatingWorkspace = isFloatingWorkspace || isFloatingEmbedCanvas;
   const floatingTopOffset = props.embed ? 12 : 72;
   const isFullScreenSplitCanvas = isFloatingWorkspace && isSplit(view);
+  const isCaeDocument =
+    dialect === "fea" ||
+    dialect === "cfd" ||
+    /\.(inp|bdf|dat|fem|su2|cfg|foam)$/i.test(props.activeFileName || "") ||
+    Boolean(vtkBuffer);
+  const isLive3dCaeMounted = isCaeDocument && showCadView && !showAnalysisView && !props.isVrMode && view !== View.CODE;
   const diagnosticsBottomOffset =
     !isNarrow && !props.embed
       ? 12 + (isDiagnosticsExpanded ? diagnosticsPanelHeight : COLLAPSED_DIAGNOSTICS_HEIGHT) + 12
@@ -3642,6 +3764,16 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                     },
                     onResetPartOverrides: () => setCadPartOverrides({}),
                   }}
+                  caeTreePortalActive={isLive3dCaeMounted}
+                  onCaeTreePortalRef={setCaeTreePortalEl}
+                  caeFallbackSource={isCaeDocument && !isLive3dCaeMounted ? editorValue || content : undefined}
+                  onCaeRevealLine={handleRevealLine}
+                  onCaeSwitchTo3dAndRun={() => {
+                    setShowCadView(true);
+                    setShowAnalysisView(false);
+                    setShowResultsView(false);
+                    if (view === View.CODE) setView(View.DIAGRAM);
+                  }}
                 />
               </WorkbenchPaneErrorBoundary>
             )}
@@ -3880,6 +4012,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       }))}
                       treeWidth={treeWidth}
                       onSelectView={(target) => {
+                        if (target === "diagram" || target === "3d") {
+                          userExplicitViewScopeRef.current = currentScopeKey;
+                        }
                         if (props.onViewChange) {
                           props.onViewChange(target);
                         } else {
@@ -3892,6 +4027,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       onChangeComputeDial={setComputeDial}
                       onXRayTokenHeatChange={setXRayTokenHeat}
                       onLoadExampleSource={handleLoadExampleSource}
+                      caeTreePortalTarget={isLive3dCaeMounted ? caeTreePortalEl : null}
                       zonotopeWorkbenchState={zonotopeState}
                       hypergraphRecord={hypergraphRecord}
                       onSelectZonotopeGroup={handleSelectZonotopeGroup}
@@ -4181,6 +4317,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                           const targetTab = embedCodeTabs[i];
                           if (!targetTab || targetTab.id === "code") return;
                           if (targetTab.id === "diagram") {
+                            userExplicitViewScopeRef.current = currentScopeKey;
                             setShowResultsView(false);
                             setShowCadView(false);
                             setShowAnalysisView(false);
@@ -4191,6 +4328,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                             setShowAnalysisView(false);
                             setView(View.DIAGRAM);
                           } else if (targetTab.id === "3d") {
+                            userExplicitViewScopeRef.current = currentScopeKey;
                             setShowResultsView(false);
                             setShowCadView(true);
                             setShowAnalysisView(false);
@@ -4332,62 +4470,64 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       </div>
                     </div>
                   )}
-                  <WorkbenchPaneErrorBoundary panelName="Code Editor" resetKey={`${dialect}:${documentUri}`}>
-                    <Suspense fallback={null}>
-                      <CodeEditor
-                        uri={documentUri}
-                        languageId={dialect}
-                        ref={codeEditorRef}
-                        embed={props.embed ?? false}
-                        isNarrow={isNarrow}
-                        readOnly={props.readOnly}
-                        setEditor={setEditor}
-                        content={content}
-                        onChange={(nextText) => {
-                          handleClearOnDemandLints();
-                          pendingCodeEchoesRef.current.push(nextText);
-                          if (pendingCodeEchoesRef.current.length > 64) {
-                            pendingCodeEchoesRef.current.shift();
+                  {(hasMountedCodeEditor || isCodePaneVisible) && (
+                    <WorkbenchPaneErrorBoundary panelName="Code Editor" resetKey={`${dialect}:${documentUri}`}>
+                      <Suspense fallback={null}>
+                        <CodeEditor
+                          uri={documentUri}
+                          languageId={dialect}
+                          ref={codeEditorRef}
+                          embed={props.embed ?? false}
+                          isNarrow={isNarrow}
+                          readOnly={props.readOnly}
+                          setEditor={setEditor}
+                          content={content}
+                          onChange={(nextText) => {
+                            handleClearOnDemandLints();
+                            pendingCodeEchoesRef.current.push(nextText);
+                            if (pendingCodeEchoesRef.current.length > 64) {
+                              pendingCodeEchoesRef.current.shift();
+                            }
+                            scheduleDraftAutosave(nextText);
+                            props.onCodeChange?.(nextText);
+                          }}
+                          onSave={(savedText) => {
+                            clearPendingDraft();
+                            setLastLoadedContent(savedText);
+                            lastLoadedContentRef.current = savedText;
+                            props.onSave?.(savedText);
+                          }}
+                          onParsed={() => {
+                            if (dialect !== "modelica" && dialect !== "modelscript") {
+                              setContextVersion((v) => v + 1);
+                            }
+                          }}
+                          onPaste={handleEditorPaste}
+                          onDiagnostics={handleDiagnosticsChange}
+                          onSimulate={handleSimulate}
+                          onExecuteCommand={handleExecuteCodeLensCommand}
+                          theme={colorMode === "dark" ? "vs-dark" : "light"}
+                          externalErrors={
+                            simulationStatus?.status === "failed" && simulationStatus.error
+                              ? [simulationStatus.error]
+                              : []
                           }
-                          scheduleDraftAutosave(nextText);
-                          props.onCodeChange?.(nextText);
-                        }}
-                        onSave={(savedText) => {
-                          clearPendingDraft();
-                          setLastLoadedContent(savedText);
-                          lastLoadedContentRef.current = savedText;
-                          props.onSave?.(savedText);
-                        }}
-                        onParsed={() => {
-                          if (dialect !== "modelica" && dialect !== "modelscript") {
-                            setContextVersion((v) => v + 1);
+                          externalMarkers={activeOnDemandMarkers}
+                          showHypergraphOverlay={showHypergraphOverlay}
+                          xrayTokenHeat={xrayTokenHeat ?? undefined}
+                          zonotopeActiveGroupId={zonotopeState.activeGroupId}
+                          zonotopeBrush={zonotopeState.activeBrush}
+                          zonotopeScramblePreview={zonotopeState.scramblePreview}
+                          onToggleZonotopeScramble={(enabled) =>
+                            setZonotopeState((prev) => ({ ...prev, scramblePreview: enabled }))
                           }
-                        }}
-                        onPaste={handleEditorPaste}
-                        onDiagnostics={handleDiagnosticsChange}
-                        onSimulate={handleSimulate}
-                        onExecuteCommand={handleExecuteCodeLensCommand}
-                        theme={colorMode === "dark" ? "vs-dark" : "light"}
-                        externalErrors={
-                          simulationStatus?.status === "failed" && simulationStatus.error
-                            ? [simulationStatus.error]
-                            : []
-                        }
-                        externalMarkers={activeOnDemandMarkers}
-                        showHypergraphOverlay={showHypergraphOverlay}
-                        xrayTokenHeat={xrayTokenHeat ?? undefined}
-                        zonotopeActiveGroupId={zonotopeState.activeGroupId}
-                        zonotopeBrush={zonotopeState.activeBrush}
-                        zonotopeScramblePreview={zonotopeState.scramblePreview}
-                        onToggleZonotopeScramble={(enabled) =>
-                          setZonotopeState((prev) => ({ ...prev, scramblePreview: enabled }))
-                        }
-                        onAddZonotopeOverride={handleAddZonotopeOverride}
-                        onAddZonotopeConstraint={handleAddZonotopeConstraint}
-                        onHypergraphRecordChange={setHypergraphRecord}
-                      />
-                    </Suspense>
-                  </WorkbenchPaneErrorBoundary>
+                          onAddZonotopeOverride={handleAddZonotopeOverride}
+                          onAddZonotopeConstraint={handleAddZonotopeConstraint}
+                          onHypergraphRecordChange={setHypergraphRecord}
+                        />
+                      </Suspense>
+                    </WorkbenchPaneErrorBoundary>
+                  )}
                 </div>
               </div>
               {!props.isVrMode && !isNarrow && !props.embed && (

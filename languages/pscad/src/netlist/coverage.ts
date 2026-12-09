@@ -115,6 +115,16 @@ export function analyzeSimulationCoverage(
     const modKey = `${mod.name}::${prefix}`;
     if (seen.has(modKey)) continue;
     seen.add(modKey);
+    const instanceNameCounts = new Map<string, number>();
+    for (const c of mod.components) {
+      if (c.disabled) continue;
+      const n = c.instanceName || c.id;
+      instanceNameCounts.set(n, (instanceNameCounts.get(n) ?? 0) + 1);
+    }
+    const localName = (c: PscxComponent): string => {
+      const n = c.instanceName || c.id;
+      return (instanceNameCounts.get(n) ?? 1) > 1 ? `${n}_${c.id}` : n;
+    };
     for (const cmp of mod.components) {
       if (cmp.disabled) continue;
       const short = (cmp.definitionName.split(":").pop() ?? cmp.definitionName).toLowerCase();
@@ -127,7 +137,7 @@ export function analyzeSimulationCoverage(
       }
       if (sub) {
         if (ancestors.has(sub.name)) continue;
-        const instLocal = cmp.instanceName || cmp.id;
+        const instLocal = localName(cmp);
         const nextPrefix = prefix ? `${prefix}_${instLocal}` : instLocal;
         const nextAncestors = new Set(ancestors);
         nextAncestors.add(sub.name);
@@ -135,7 +145,7 @@ export function analyzeSimulationCoverage(
         continue;
       }
       simulatable++;
-      if (reached(cmp.id, cmp.instanceName ?? "", prefix)) {
+      if (reached(cmp.id, localName(cmp), prefix)) {
         lowered++;
       } else {
         dropped.set(cmp.definitionName, (dropped.get(cmp.definitionName) ?? 0) + 1);

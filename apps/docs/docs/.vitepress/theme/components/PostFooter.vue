@@ -72,11 +72,61 @@ const newerPost = computed(() => (currentIndex.value > 0 ? allPosts[currentIndex
 const olderPost = computed(() =>
   currentIndex.value >= 0 && currentIndex.value < allPosts.length - 1 ? allPosts[currentIndex.value + 1] : null,
 );
+
+const aiDisclosure = computed<{ models: string[]; note?: string } | null>(() => {
+  const raw = frontmatter.value.aiDisclosure;
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed ? { models: [trimmed] } : null;
+  }
+  if (Array.isArray(raw)) {
+    const models = raw.map((m) => String(m).trim()).filter(Boolean);
+    return models.length > 0 ? { models } : null;
+  }
+  if (typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    const rawModels = Array.isArray(obj.models)
+      ? obj.models
+      : typeof obj.model === "string"
+        ? [obj.model]
+        : typeof obj.models === "string"
+          ? [obj.models]
+          : [];
+    const models = rawModels.map((m) => String(m).trim()).filter(Boolean);
+    const note = typeof obj.note === "string" && obj.note.trim() ? obj.note.trim() : undefined;
+    if (models.length === 0 && !note) return null;
+    return { models, ...(note ? { note } : {}) };
+  }
+  return null;
+});
+
+const aiModelsFormatted = computed(() => {
+  const list = aiDisclosure.value?.models ?? [];
+  if (list.length === 0) return "";
+  if (list.length === 1) return list[0]!;
+  if (list.length === 2) return `${list[0]} and ${list[1]}`;
+  return `${list.slice(0, -1).join(", ")}, and ${list[list.length - 1]}`;
+});
 </script>
 
 <template>
   <footer v-if="slug" class="ms-post-footer">
-    <!-- Dual-Track High-Contrast Conversion CTA -->
+    <aside v-if="aiDisclosure" class="ms-ai-disclosure" aria-label="AI Disclosure">
+      <p>
+        <strong>AI Disclosure:</strong>
+        <template v-if="aiDisclosure.note">
+          {{ aiDisclosure.note }}
+        </template>
+        <template v-else>
+          AI assistance ({{ aiModelsFormatted }}) was used in the preparation of content for this article. All technical
+          claims, models, and benchmarks were reviewed and verified by the author.
+        </template>
+      </p>
+    </aside>
+
+    <div class="ms-post-footer-body">
+      <!-- Dual-Track High-Contrast Conversion CTA -->
     <section class="ms-post-cta-grid" aria-label="Next steps with ModelScript">
       <!-- Open-Core Community Track -->
       <div class="ms-post-cta-card community">
@@ -235,14 +285,38 @@ const olderPost = computed(() =>
         <span class="ms-nav-title">{{ olderPost.title }}</span>
       </a>
     </nav>
+    </div>
   </footer>
 </template>
 
 <style scoped>
 .ms-post-footer {
-  margin-top: 52px;
+  margin-top: 28px;
+}
+
+.ms-ai-disclosure {
+  margin-bottom: 24px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: color-mix(in srgb, var(--vp-c-bg-soft) 65%, transparent);
+}
+
+.ms-post-footer-body {
   padding-top: 32px;
   border-top: 1px solid var(--vp-c-divider);
+}
+
+.ms-ai-disclosure p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--vp-c-text-3);
+}
+
+.ms-ai-disclosure strong {
+  font-weight: 600;
+  color: var(--vp-c-text-2);
 }
 
 /* ── Dual-Track Conversion Cards ─────────────────────────── */

@@ -71,7 +71,10 @@ onBeforeUnmount(() => {
   </div>
 
   <header v-if="frontmatter.slug" class="ms-post-header">
-    <a :href="withBase('/blog/')" class="ms-back-link">← All posts</a>
+    <div class="ms-post-nav-head">
+      <a :href="withBase('/blog/')" class="ms-blog-kicker">ModelScript Research &amp; Engineering Blog</a>
+      <a :href="withBase('/blog/')" class="ms-back-link">← All posts</a>
+    </div>
 
     <div class="ms-post-meta-row">
       <time v-if="formattedDate" :datetime="String(frontmatter.date)">{{ formattedDate }}</time>
@@ -154,13 +157,45 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--vp-c-divider);
 }
 
+.ms-post-nav-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.ms-blog-kicker {
+  display: inline-block;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+:global(html:not(.dark)) .ms-blog-kicker {
+  background: linear-gradient(90deg, #0284c7, #6366f1);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.ms-blog-kicker:hover {
+  opacity: 0.85;
+}
+
 .ms-back-link {
   display: inline-block;
   font-size: 13px;
   font-weight: 600;
   color: var(--vp-c-brand-1);
   text-decoration: none;
-  margin-bottom: 16px;
 }
 
 .ms-back-link:hover {

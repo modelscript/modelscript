@@ -242,6 +242,10 @@ async function extractCadComponentsForPreview(
   try {
     const openDoc = context.documentManager.documents.get(effectiveUri);
     await context.parserService?.ensureLanguageParserLoaded?.(params.languageId || openDoc?.languageId || effectiveUri);
+    if (effectiveUri.toLowerCase().endsWith(".mo") && sourceText?.includes("uses")) {
+      await context.parserService?.syncDocumentLibraryVersions?.(effectiveUri, sourceText);
+    }
+    let usedCstFallback = false;
     let data = await dispatchLanguageRequest<unknown[]>(
       context,
       "modelscript/getCadComponents",
@@ -250,6 +254,7 @@ async function extractCadComponentsForPreview(
       [],
     );
     if ((!Array.isArray(data) || data.length === 0) && effectiveUri.toLowerCase().endsWith(".mo") && sourceText) {
+      usedCstFallback = true;
       try {
         const { extractModelicaCadAnnotationsFromCst } = await import("@modelscript/modelica/document-queries");
         const cachedDocTree = context.documentManager.documentTrees.get(effectiveUri);
@@ -333,7 +338,7 @@ async function extractCadComponentsForPreview(
         // Best-effort Modelica CST CAD fallback
       }
     }
-    if (version !== "unknown" && Array.isArray(data) && data.length > 0) {
+    if (!usedCstFallback && version !== "unknown" && Array.isArray(data) && data.length > 0) {
       cadComponentsCache.set(cacheKey, { version, data });
     }
     return Array.isArray(data) ? data : [];

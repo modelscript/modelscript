@@ -169,4 +169,116 @@ end M;`,
     expect(state.innerComponents?.has("env")).toBe(true);
     expect(state.outerToInner?.get("s.env")).toBe("env");
   });
+
+  it("evaluates chained redeclare record dimensions and slices fill() modifiers on component arrays", () => {
+    const ctx = new Context(fs);
+    const uri = "file:///test/RedeclareRecordArrayDims.mo";
+    ctx.load(
+      `record BasePss
+  parameter Integer M = 5;
+  parameter Integer N = 1;
+end BasePss;
+
+record CustomPss
+  extends BasePss(M = 2, N = 4);
+end CustomPss;
+
+record TemplateUnit
+end TemplateUnit;
+
+record CustomUnit
+  extends TemplateUnit;
+  replaceable record PSS = CustomPss constrainedby BasePss;
+  PSS pss;
+end CustomUnit;
+
+record UnitHolder
+  replaceable record UnitType = TemplateUnit constrainedby TemplateUnit;
+  UnitType unit;
+end UnitHolder;
+
+model Elem
+  parameter Real a[:] = {1.0};
+  Real x = a[1];
+end Elem;
+
+model Filter
+  parameter Integer M = 5;
+  parameter Integer N = 1;
+  parameter Real T_2 = 0.15;
+  Elem TF1[M](a = fill({T_2, 1.0}, M));
+  Elem TF2[N](a = fill({T_2, 1.0}, N));
+end Filter;
+
+model Wrapper
+  Filter f(M = holder.unit.pss.M, N = holder.unit.pss.N);
+  UnitHolder holder(redeclare record UnitType = UnitType);
+  replaceable record UnitType = CustomUnit;
+end Wrapper;
+
+model Top
+  Wrapper w(redeclare record UnitType = CustomUnit);
+end Top;`,
+      uri,
+    );
+    const dae = ctx.flattenArena("Top", undefined, uri, {
+      backend: "ts",
+      omcCompatibility: true,
+      eliminateAliases: false,
+    });
+    expect(dae).not.toBeNull();
+    expect(dae!.diagnostics.filter((d) => d.severity === "error")).toHaveLength(0);
+    expect(dae!.getVarIdxByName("w.f.TF1[2].a[2]")).toBeGreaterThanOrEqual(0);
+    expect(dae!.getVarIdxByName("w.f.TF1[3].u")).toBe(-1);
+    expect(dae!.getVarIdxByName("w.f.TF2[4].a[1]")).toBeGreaterThanOrEqual(0);
+    const text = printArenaDAE(dae!, true);
+    expect(text).toContain("w.f.TF1[1].a[1] = w.f.T_2");
+    expect(text).toContain("w.f.TF1[1].a[2] = 1.0");
+  });
+
+  it("deduces flexible array dimensions from forward-declared sibling parameters with conditional sizes", () => {
+    const ctx = new Context(fs);
+    const uri = "file:///test/ForwardFlexibleDims.mo";
+    ctx.load(
+      `model TF
+  parameter Real b[:] = {1.0};
+  parameter Real a[:] = {1.0};
+  Real y;
+equation
+  y = b[1] + a[1];
+end TF;
+
+model Controller
+  parameter Real A_1 = 3.0;
+  parameter Real A_2 = 0.0;
+  parameter Real A_5 = 0.0;
+  parameter Real A_6 = 0.0;
+  TF Filter1_1(a = a1, b = b);
+protected
+  parameter Integer n1 = if not (A_1 > 0.0 or A_1 < 0.0) and not (A_2 > 0.0 or A_2 < 0.0) then 4 elseif not (A_2 > 0.0 or A_2 < 0.0) then 2 else 3;
+  parameter Integer n3 = if not (A_6 > 0.0 or A_6 < 0.0) and not (A_5 > 0.0 or A_5 < 0.0) then 1 elseif not (A_6 > 0.0 or A_6 < 0.0) then 2 else 3;
+  parameter Real a1[n1](each fixed = false);
+  parameter Real b[n3](each fixed = false);
+initial equation
+  b = {1.0};
+  a1 = {A_1, 1.0};
+end Controller;
+
+model Top
+  Controller c(A_1 = 3.0, A_2 = 0.0, A_5 = 0.0, A_6 = 0.0);
+end Top;`,
+      uri,
+    );
+    const dae = ctx.flattenArena("Top", undefined, uri, {
+      backend: "ts",
+      omcCompatibility: true,
+      eliminateAliases: false,
+    });
+    expect(dae).not.toBeNull();
+    expect(dae!.diagnostics.filter((d) => d.severity === "error")).toHaveLength(0);
+    expect(dae!.getVarIdxByName("c.Filter1_1.a[1]")).toBeGreaterThanOrEqual(0);
+    expect(dae!.getVarIdxByName("c.Filter1_1.a[2]")).toBeGreaterThanOrEqual(0);
+    expect(dae!.getVarIdxByName("c.Filter1_1.b[1]")).toBeGreaterThanOrEqual(0);
+    expect(dae!.eqCount).toBeGreaterThan(0);
+  });
 });

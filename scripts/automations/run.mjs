@@ -13,7 +13,7 @@
  *   node scripts/automations/run.mjs [video-id] [options]
  */
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Choreographer, DEFAULT_MOUSE_STEPS } from "./lib/actions.mjs";
@@ -45,7 +45,7 @@ function parseArgs(argv) {
   let scenarioId;
   /** @type {string | undefined} */
   let url;
-  /** @type {"light" | "dark" | undefined} */
+  /** @type {"light" | "dark" | "both" | undefined} */
   let theme;
   let outDir = DEFAULT_OUT_DIR;
   let list = false;
@@ -65,7 +65,7 @@ function parseArgs(argv) {
   let noRemotion = false;
   let noTts = false;
   let studio = false;
-  let fps = 60;
+  let fps = 30;
   /** @type {boolean | undefined} */
   let softwareGl;
   let autoServe = true;
@@ -110,8 +110,8 @@ function parseArgs(argv) {
       stage = value;
     } else if (arg.startsWith("--theme=")) {
       const value = arg.slice("--theme=".length);
-      if (value !== "light" && value !== "dark") {
-        throw new Error(`Invalid --theme="${value}". Expected "light" or "dark".`);
+      if (value !== "light" && value !== "dark" && value !== "both") {
+        throw new Error(`Invalid --theme="${value}". Expected "light", "dark", or "both".`);
       }
       theme = value;
     } else if (arg.startsWith("--format=")) {
@@ -189,7 +189,7 @@ Options:
   --no-tts                           Skip neural edge-tts voiceover synthesis during assemble
   --studio                           Launch Remotion Studio for the assembled project
   --url=<url>                        Target URL for capture (defaults to scenario default or local docs dist)
-  --theme=light|dark                 Color scheme and VitePress appearance (default: scenario default or light)
+  --theme=both|light|dark            Color scheme and VitePress appearance (default: both)
   --format=mp4|webm                  Output container format for CDP recorder (default: mp4)
   --fps=<n>                          Target frame rate (default: 60)
   --recorder=cdp|playwright          Video capture engine (default: cdp with ffmpeg, fallback to playwright)
@@ -384,6 +384,114 @@ async function launchRemotionStudio(timeline, projectOutDir) {
   });
 }
 
+/**
+ * Extracts a crisp PNG thumbnail from the rendered product video via ffmpeg.
+ *
+ * @param {string} videoPath
+ * @param {string} outPngPath
+ * @param {number} [atSec=1.8]
+ */
+function exportThumbnailFromVideo(videoPath, outPngPath, atSec = 1.8) {
+  if (!hasFfmpeg() || !fs.existsSync(videoPath)) return false;
+  fs.mkdirSync(path.dirname(outPngPath), { recursive: true });
+  const res = spawnSync(
+    "ffmpeg",
+    ["-y", "-ss", String(atSec), "-i", videoPath, "-frames:v", "1", "-q:v", "2", outPngPath],
+    { encoding: "utf8" },
+  );
+  return res.status === 0 && fs.existsSync(outPngPath);
+}
+
+/**
+ * Runs capture -> assemble -> render -> thumbnail export for a single theme variant.
+ *
+ * @param {{
+ *   scenario: import("./lib/registry.mjs").AutomationScenario,
+ *   args: ReturnType<typeof parseArgs>,
+ *   theme: "light" | "dark",
+ *   variantOutDir: string,
+ * }} opts
+ */
+async function runThemeVariant({ scenario, args, theme, variantOutDir }) {
+  fs.mkdirSync(variantOutDir, { recursive: true });
+  const shouldCapture = args.stage === "capture" || (args.stage === "all" && !args.inputVideo);
+  const shouldAssemble = args.stage === "assemble" || args.stage === "all";
+  const shouldRender = args.stage === "render" || args.stage === "all";
+
+  if (shouldCapture) {
+    await runCaptureStage({
+      scenario,
+      projectOutDir: variantOutDir,
+      args: { ...args, theme },
+    });
+  }
+
+  const timelinePath = path.join(variantOutDir, "timeline.json");
+  /** @type {Record<string, unknown> | null} */
+  let timeline = null;
+
+  if (shouldAssemble || (shouldRender && (!fs.existsSync(timelinePath) || Boolean(args.inputVideo)))) {
+    console.log(
+      `[automations] [${theme}] Assembling multi-track project in ${path.relative(REPO_ROOT, variantOutDir)}...`,
+    );
+    const assembled = await assembleProject({
+      scenario,
+      projectOutDir: variantOutDir,
+      inputVideoPath: args.inputVideo,
+      fps: args.fps,
+      noTts: args.noTts,
+      theme,
+    });
+    timeline = assembled.timeline;
+    console.log(`[automations] [${theme}] Wrote timeline: ${path.relative(REPO_ROOT, assembled.timelinePath)}`);
+    console.log(`[automations] [${theme}] Wrote captions: ${path.relative(REPO_ROOT, assembled.captionsPath)}`);
+
+    if (!args.noKdenlive) {
+      const kdenlivePath = exportKdenliveProject(timeline, variantOutDir);
+      console.log(`[automations] [${theme}] Wrote Kdenlive project: ${path.relative(REPO_ROOT, kdenlivePath)}`);
+    }
+  } else if (fs.existsSync(timelinePath)) {
+    timeline = JSON.parse(fs.readFileSync(timelinePath, "utf8"));
+  }
+
+  if (args.studio) {
+    if (!timeline) {
+      throw new Error(`No timeline.json found at ${timelinePath}. Run --stage=assemble first.`);
+    }
+    await launchRemotionStudio(timeline, variantOutDir);
+    return { finalPath: null, thumbnailPath: null, timelinePath };
+  }
+
+  /** @type {string | null} */
+  let finalPath = null;
+  /** @type {string | null} */
+  let thumbnailPath = null;
+
+  if (shouldRender && !args.noRemotion) {
+    if (!timeline) {
+      throw new Error(`No timeline.json found at ${timelinePath}. Run --stage=assemble first.`);
+    }
+    console.log(`[automations] [${theme}] Rendering final MP4 with Remotion...`);
+    finalPath = await renderWithRemotion({
+      timeline,
+      projectOutDir: variantOutDir,
+      onProgress: (pct) => console.log(`  [${scenario.id}:${theme}] Remotion render: ${pct}%`),
+    });
+    const sizeMb = (fs.statSync(finalPath).size / (1024 * 1024)).toFixed(2);
+    console.log(
+      `[automations] [${theme}] Rendered final product video: ${path.relative(REPO_ROOT, finalPath)} (${sizeMb} MB)`,
+    );
+
+    const candidateThumb = path.join(path.dirname(finalPath), "thumbnail.png");
+    if (exportThumbnailFromVideo(finalPath, candidateThumb, 1.8)) {
+      thumbnailPath = candidateThumb;
+      console.log(`[automations] [${theme}] Exported video thumbnail: ${path.relative(REPO_ROOT, candidateThumb)}`);
+    }
+  }
+
+  return { finalPath, thumbnailPath, timelinePath };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -413,7 +521,10 @@ async function main() {
     return;
   }
 
-  const targetId = args.scenarioId ?? "launch-video";
+  const targetId = args.scenarioId ?? [...scenarios.keys()][0];
+  if (!targetId) {
+    throw new Error("No automation scenarios found. Scaffold one with: pnpm run automate -- --new=<video-id>");
+  }
   const scenario = scenarios.get(targetId);
   if (!scenario) {
     const available = [...scenarios.keys()].join(", ") || "(none)";
@@ -422,60 +533,39 @@ async function main() {
 
   const projectOutDir = path.join(args.outDir, scenario.id);
   fs.mkdirSync(projectOutDir, { recursive: true });
+  const sharedOutDir = path.join(projectOutDir, "out");
+  fs.mkdirSync(sharedOutDir, { recursive: true });
 
-  const shouldCapture = args.stage === "capture" || (args.stage === "all" && !args.inputVideo);
-  const shouldAssemble = args.stage === "assemble" || args.stage === "all";
-  const shouldRender = args.stage === "render" || args.stage === "all";
+  const requestedThemes = args.studio
+    ? [args.theme === "light" ? "light" : "dark"]
+    : !args.theme || args.theme === "both"
+      ? ["dark", "light"]
+      : [args.theme];
 
-  if (shouldCapture) {
-    await runCaptureStage({ scenario, projectOutDir, args });
-  }
-
-  const timelinePath = path.join(projectOutDir, "timeline.json");
-  /** @type {Record<string, unknown> | null} */
-  let timeline = null;
-
-  if (shouldAssemble || (shouldRender && (!fs.existsSync(timelinePath) || Boolean(args.inputVideo)))) {
-    console.log(`[automations] Assembling multi-track project in ${path.relative(REPO_ROOT, projectOutDir)}...`);
-    const assembled = await assembleProject({
+  for (const theme of requestedThemes) {
+    const useRootForSingle = requestedThemes.length === 1 && args.studio;
+    const variantOutDir = useRootForSingle ? projectOutDir : path.join(projectOutDir, "variants", theme);
+    const { finalPath, thumbnailPath } = await runThemeVariant({
       scenario,
-      projectOutDir,
-      inputVideoPath: args.inputVideo,
-      fps: args.fps,
-      noTts: args.noTts,
+      args,
+      theme,
+      variantOutDir,
     });
-    timeline = assembled.timeline;
-    console.log(`[automations] Wrote timeline: ${path.relative(REPO_ROOT, assembled.timelinePath)}`);
-    console.log(`[automations] Wrote captions: ${path.relative(REPO_ROOT, assembled.captionsPath)}`);
 
-    if (!args.noKdenlive) {
-      const kdenlivePath = exportKdenliveProject(timeline, projectOutDir);
-      console.log(`[automations] Wrote Kdenlive project: ${path.relative(REPO_ROOT, kdenlivePath)}`);
+    if (finalPath && fs.existsSync(finalPath)) {
+      const themedFinalDest = path.join(sharedOutDir, `final-${theme}.mp4`);
+      fs.copyFileSync(finalPath, themedFinalDest);
+      if (theme === "dark" || requestedThemes.length === 1) {
+        fs.copyFileSync(finalPath, path.join(sharedOutDir, "final.mp4"));
+      }
     }
-  } else if (fs.existsSync(timelinePath)) {
-    timeline = JSON.parse(fs.readFileSync(timelinePath, "utf8"));
-  }
-
-  if (args.studio) {
-    if (!timeline) {
-      throw new Error(`No timeline.json found at ${timelinePath}. Run --stage=assemble first.`);
+    if (thumbnailPath && fs.existsSync(thumbnailPath)) {
+      const themedThumbDest = path.join(sharedOutDir, `thumbnail-${theme}.png`);
+      fs.copyFileSync(thumbnailPath, themedThumbDest);
+      if (theme === "dark" || requestedThemes.length === 1) {
+        fs.copyFileSync(thumbnailPath, path.join(sharedOutDir, "thumbnail.png"));
+      }
     }
-    await launchRemotionStudio(timeline, projectOutDir);
-    return;
-  }
-
-  if (shouldRender && !args.noRemotion) {
-    if (!timeline) {
-      throw new Error(`No timeline.json found at ${timelinePath}. Run --stage=assemble first.`);
-    }
-    console.log(`[automations] Rendering final MP4 with Remotion...`);
-    const finalPath = await renderWithRemotion({
-      timeline,
-      projectOutDir,
-      onProgress: (pct) => console.log(`  [${scenario.id}] Remotion render: ${pct}%`),
-    });
-    const sizeMb = (fs.statSync(finalPath).size / (1024 * 1024)).toFixed(2);
-    console.log(`[automations] Rendered final product video: ${path.relative(REPO_ROOT, finalPath)} (${sizeMb} MB)`);
   }
 }
 

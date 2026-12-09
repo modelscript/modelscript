@@ -80,6 +80,7 @@ export type QueryDBWithCaches = QueryDB & {
   _redeclareCache?: Map<SymbolId, boolean>;
   _unsupportedWasmCache?: Map<SymbolId, boolean>;
   _globalHasOperatorRecords?: boolean;
+  _globalHasOperatorRecordsCount?: number;
   rootNode?: { ptr?: number };
   allEntries?: () => SymbolEntry[];
   source?: (resourceId: string) => string | undefined;

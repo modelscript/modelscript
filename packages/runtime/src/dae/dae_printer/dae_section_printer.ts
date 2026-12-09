@@ -28,6 +28,10 @@ export function isDeclarationBinding(a: DAEBuilder, idx: number): boolean {
       if (varName) {
         const varIdx = a.getVarIdxByName(varName);
         if (varIdx >= 0) {
+          const emittedBindingEqVars = a.extensionMetadata?.["emittedBindingEqVars"] as Set<number> | undefined;
+          if (emittedBindingEqVars?.has(varIdx)) {
+            return false;
+          }
           const varExpr = a.getExplicitVarExpression(varIdx);
           if (varExpr === a.getEqRhs(idx)) {
             return true;

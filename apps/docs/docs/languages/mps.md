@@ -1,15 +1,15 @@
 ---
-title: "IBM MPS (.mps)"
-description: "Fixed & free Mathematical Programming System LP/MILP/QP"
+title: "MPS-Compatible Mathematical Programming (.mps)"
+description: "Fixed & free MPS-compatible Mathematical Programming System LP/MILP/QP"
 ---
 
-# IBM MPS (`.mps`)
+# MPS-Compatible (`.mps`)
 
 **Package:** `@modelscript/mps` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mps`
 
-IBM **MPS (Mathematical Programming System)** language package for ModelScript (**Pre-Alpha** tier).
+**MPS-compatible (Mathematical Programming System)** language package for ModelScript (**Pre-Alpha** tier).
 
-Supports classic 80-column fixed-format punch-card MPS (1960s–1970s IBM MPSX/370) and modern Free MPS for Linear Programming (LP), Mixed-Integer Linear Programming (MILP), and Quadratic Programming (QP / MIQP).
+Supports classic 80-column fixed-format punch-card MPS and modern Free MPS-compatible decks for Linear Programming (LP), Mixed-Integer Linear Programming (MILP), and Quadratic Programming (QP / MIQP).
 
 ## Features
 

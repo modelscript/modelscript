@@ -13,7 +13,7 @@ import {
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
-import { extractSysML2SeasonalSpec } from "../seasonal-sweep.js";
+import { extractSysML2VariationSpec } from "../variation-sweep.js";
 
 type SysmlTabId = "diagram" | "requirements" | "elements" | "traceability" | "variants";
 
@@ -426,7 +426,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
 }) => {
   const isInspectorMode = mode === "inspector";
   const scanned = useMemo(() => scanSysml2(code), [code]);
-  const variantCount = useMemo(() => extractSysML2SeasonalSpec(code).variants.length, [code]);
+  const variantCount = useMemo(() => extractSysML2VariationSpec(code).variants.length, [code]);
   const renderVariantsPanel = (host as { renderVariantsPanel?: () => React.ReactNode }).renderVariantsPanel;
   const visibleTabs = useMemo(() => {
     const base = isInspectorMode

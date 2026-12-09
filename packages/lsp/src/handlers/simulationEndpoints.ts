@@ -41,6 +41,9 @@ export function registerSimulationEndpoints(context: LspContext): void {
       );
       const doc = context.documents.get(params.uri);
       await context.parserService.ensureLanguageParserLoaded(doc?.languageId || params.uri);
+      if (doc && doc.uri.endsWith(".mo") && doc.getText().includes("uses")) {
+        await context.parserService.syncDocumentLibraryVersions?.(doc.uri, doc.getText());
+      }
       if (doc && !params.skipValidation) {
         await context.validationService.flushValidation(params.uri);
         await context.validationService.validateTextDocument(doc);

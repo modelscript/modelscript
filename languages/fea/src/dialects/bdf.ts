@@ -25,8 +25,13 @@ export class BdfDialect implements FeaDialect {
    * and 8-column small-field formats with continuation cards) into `FeaModelData`.
    */
   public parse(deckText: string): FeaModelData {
-    const tree = getFeaWasmParser().parse(deckText);
-    const syntaxErrors = collectWasmSyntaxErrors(tree?.rootNode);
+    let syntaxErrors: ReturnType<typeof collectWasmSyntaxErrors> = [];
+    try {
+      const tree = getFeaWasmParser().parse(deckText);
+      syntaxErrors = collectWasmSyntaxErrors(tree?.rootNode);
+    } catch {
+      syntaxErrors = [];
+    }
     const lines = deckText.split(/\r?\n/);
     const data: FeaModelData = {
       dialect: this.id,

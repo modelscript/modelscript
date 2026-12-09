@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  formatConstraint,
-  RegionDecomposer,
-  SosBarrierSynthesizer,
-  TraceRecordNormalizer,
-  type CanonicalTraceRecord,
+import type {
+  CanonicalTraceRecord,
+  formatConstraint as FormatConstraintFn,
+  RegionDecomposer as RegionDecomposerType,
 } from "@modelscript/formal";
-import { applyHypergraphOverrides, compileRelationalHypergraph } from "@modelscript/ml";
-import { synthesizeSemanticRepairs, type OWL2Axiom } from "@modelscript/ontology";
+import type { OWL2Axiom } from "@modelscript/ontology";
 import { type DAEBuilder, type HypergraphTokenOverride, type RelationalHypergraphRecord } from "@modelscript/runtime";
 import type { AssumeGuaranteeContract, WhileLoopInfo } from "@modelscript/sysml2";
 import { LspContext, resolveFeatureFlags } from "../lsp-context.js";
@@ -160,6 +157,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
             }
           }
 
+          const { TraceRecordNormalizer } = await import("@modelscript/formal");
           const canonicalTrace = TraceRecordNormalizer.fromFlowpipeTubes({
             times,
             variableNames,
@@ -329,6 +327,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
           }
         }
 
+        const { SosBarrierSynthesizer } = await import("@modelscript/formal");
         const res = SosBarrierSynthesizer.synthesizeQuadratic(
           {
             numVars: 2,
@@ -502,13 +501,18 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         const boundsMap = params.initialBounds ? new Map(Object.entries(params.initialBounds)) : undefined;
 
         const proof = LoopInvariantAnalyzer.proveInductiveInvariant(params.loop, boundsMap);
+        let strengtheningLemmas: string[] | undefined;
+        if (proof.strengtheningLemmas?.length) {
+          const { formatConstraint } = await import("@modelscript/formal");
+          strengtheningLemmas = proof.strengtheningLemmas.map(formatConstraint as typeof FormatConstraintFn);
+        }
         return {
           success: true,
           status: proof.status,
           isInductive: proof.isInductive,
           initiationHolds: proof.initiationHolds,
           consecutionHolds: proof.consecutionHolds,
-          strengtheningLemmas: proof.strengtheningLemmas?.map(formatConstraint),
+          strengtheningLemmas,
           counterexample: proof.counterexample,
           summary: proof.summary,
         };
@@ -556,13 +560,14 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
   context.connection.onRequest(
     "modelscript/decomposeRegions",
     async (params: {
-      conditions?: Parameters<typeof RegionDecomposer.decompose>[0] | undefined;
-      branches?: Parameters<typeof RegionDecomposer.decomposeBranches>[0] | undefined;
+      conditions?: Parameters<typeof RegionDecomposerType.decompose>[0] | undefined;
+      branches?: Parameters<typeof RegionDecomposerType.decomposeBranches>[0] | undefined;
       domainBounds?: Record<string, [number, number]> | undefined;
       maxDepth?: number | undefined;
       maxRegions?: number | undefined;
     }) => {
       try {
+        const { RegionDecomposer } = await import("@modelscript/formal");
         const boundsMap = params.domainBounds ? new Map(Object.entries(params.domainBounds)) : undefined;
 
         if (params.branches && params.branches.length > 0) {
@@ -594,7 +599,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
       decomposition?:
         | Parameters<(typeof import("@modelscript/sysml2"))["BoundaryTestSynthesizer"]["synthesizeTestSuite"]>[0]
         | undefined;
-      branches?: Parameters<typeof RegionDecomposer.decomposeBranches>[0] | undefined;
+      branches?: Parameters<typeof RegionDecomposerType.decomposeBranches>[0] | undefined;
       domainBounds?: Record<string, [number, number]> | undefined;
       suiteName?: string | undefined;
       format?: "json" | "ctrf" | "junit" | "modelica" | undefined;
@@ -604,6 +609,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         const { BoundaryTestSynthesizer } = await import("@modelscript/sysml2");
         let decomp = params.decomposition;
         if (!decomp && params.branches) {
+          const { RegionDecomposer } = await import("@modelscript/formal");
           const boundsMap = params.domainBounds ? new Map(Object.entries(params.domainBounds)) : undefined;
           decomp = RegionDecomposer.decomposeBranches(params.branches, {
             domainBounds: boundsMap,
@@ -662,11 +668,12 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         const lowered = await SysML2DaeLowerer.lowerAction(text);
 
         // 2. Synthesize decomposition & test suite
+        const { RegionDecomposer } = await import("@modelscript/formal");
         const boundsMap = params.domainBounds
           ? new Map(Object.entries(params.domainBounds))
           : new Map(lowered.inputs.map((inVar) => [inVar, [0, 100] as [number, number]]));
 
-        let decomp: ReturnType<typeof RegionDecomposer.decompose> | undefined;
+        let decomp: ReturnType<typeof RegionDecomposerType.decompose> | undefined;
         try {
           const conds = lowered.inputs.map((inVar) => ({
             expr: { kind: "var" as const, name: inVar },
@@ -735,6 +742,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
           };
         }
 
+        const { TraceRecordNormalizer } = await import("@modelscript/formal");
         const unifiedTimes = cex.times;
         const syncedCex = TraceRecordNormalizer.interpolateTrace(cex, unifiedTimes);
         const syncedNom = TraceRecordNormalizer.interpolateTrace(nominal, unifiedTimes);
@@ -975,12 +983,12 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
 
   context.connection.onRequest(
     "modelscript/getRelationalHypergraph",
-    (params: {
+    async (params: {
       uri: string;
       source?: string | undefined;
       dialect?: string | undefined;
       overrides?: HypergraphTokenOverride[] | undefined;
-    }): { success: boolean; record?: RelationalHypergraphRecord; cached?: boolean; error?: string } => {
+    }): Promise<{ success: boolean; record?: RelationalHypergraphRecord; cached?: boolean; error?: string }> => {
       try {
         const doc = context.documents.get(params.uri);
         const sourceText = params.source ?? doc?.getText();
@@ -992,6 +1000,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         const symbolCount = symbolIndex.symbols.size;
         const version = params.source !== undefined ? -1 : (doc?.version ?? 0);
 
+        const { applyHypergraphOverrides, compileRelationalHypergraph } = await import("@modelscript/ml");
         let baseRecord: RelationalHypergraphRecord;
         let cached = false;
         const prev = hypergraphCache.get(params.uri);
@@ -1027,7 +1036,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
     },
   );
 
-  context.connection.onRequest("modelscript/ontologySnapshot", () => {
+  context.connection.onRequest("modelscript/ontologySnapshot", async () => {
     const rawTax = context.validationService.reasonerService?.reasoner?.getTaxonomy?.();
     const taxonomyNodes: Array<{ iri: string; superClasses: string[]; subClasses: string[] }> = [];
     if (Array.isArray(rawTax)) {
@@ -1093,12 +1102,14 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
           authoritativeLang?: string;
           minimalConflictCore?: OWL2Axiom[];
         };
-        const repairs = Array.isArray(data.minimalConflictCore)
-          ? synthesizeSemanticRepairs({
-              minimalConflictCore: data.minimalConflictCore,
-              authoritativeLang: data.authoritativeLang,
-            }).map((r) => ({ title: r.title, snippet: r.suggestedSnippet }))
-          : [];
+        let repairs: Array<{ title: string; snippet: string }> = [];
+        if (Array.isArray(data.minimalConflictCore)) {
+          const { synthesizeSemanticRepairs } = await import("@modelscript/ontology");
+          repairs = synthesizeSemanticRepairs({
+            minimalConflictCore: data.minimalConflictCore,
+            authoritativeLang: data.authoritativeLang,
+          }).map((r) => ({ title: r.title, snippet: r.suggestedSnippet }));
+        }
         conflicts.push({
           code,
           explanation: d.message.split("\n")[0] ?? d.message,

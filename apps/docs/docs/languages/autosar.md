@@ -1,11 +1,11 @@
 ---
-title: AUTOSAR Automotive Software Architecture & Virtual RTE
-description: Native compiler support for AUTOSAR Classic and Adaptive ARXML software components, Virtual Run-Time Environment (RTE) scheduling, automotive linters, and Modelica/SysML v2 projections in ModelScript.
+title: AUTOSAR-Compatible Automotive Software Architecture & Virtual RTE
+description: Native compiler support for AUTOSAR Classic and Adaptive-compatible ARXML software components, Virtual Run-Time Environment (RTE) scheduling, automotive linters, and Modelica/SysML v2 projections in ModelScript.
 ---
 
-# AUTOSAR Classic & Adaptive Architecture
+# AUTOSAR-Compatible Classic & Adaptive Architecture
 
-ModelScript delivers native, high-performance compiler support for **AUTOSAR** (`.arxml`), the international standard for automotive electronic control unit (ECU) software architectures. Engineers can parse, validate, simulate event-triggered and periodic runnables, and bridge automotive software components (SWCs) directly into continuous plant models and SysML v2 systems requirements.
+ModelScript delivers native, high-performance compiler support for **AUTOSAR-compatible** (`.arxml`) automotive electronic control unit (ECU) software architectures. Engineers can parse, validate, simulate event-triggered and periodic runnables, and bridge automotive software components (SWCs) directly into continuous plant models and SysML v2-compatible systems requirements.
 
 ---
 

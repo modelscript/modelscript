@@ -1,0 +1,40 @@
+{
+  "packageName": "Regfma1Mod026Validation",
+  "ok": true,
+  "results": [
+    {
+      "definition": "Mod026StepValidation",
+      "skipped": false,
+      "result": {
+        "ok": true,
+        "kernelId": "mod026StepValidation",
+        "parameters": {
+          "sampleCount": 12,
+          "vRmsePu": 0.0002549545989062287,
+          "qRmsePu": 0.002102197973357619,
+          "vMaxErrPu": 0.0003914232868387213,
+          "finalVtPu": 1.0289361668703276,
+          "finalQPu": 0.4212732100899987
+        },
+        "summary": "MOD-026 (modelica-regfma1): V_RMSE=0.0003 pu (max 0.0004 pu), Q_RMSE=0.0021 pu across 12 COMTRADE pts",
+        "artifacts": [
+          {
+            "kind": "compliance-matrix",
+            "id": "Mod026StepValidation-constraints",
+            "title": "Mod026StepValidation Verification (minMargin=0.0097)",
+            "columns": ["Check ID", "Constraint", "Status", "Margin", "Details"],
+            "rows": [
+              [
+                "Mod026StepValidation-1",
+                "vRmsePu <= maxVRmsePu and qRmsePu <= maxQRmsePu and vMaxErrPu <= maxVErrPu and sampleCount >= 10",
+                "PASS",
+                "0.0097",
+                "Satisfied 'vRmsePu <= maxVRmsePu and qRmsePu <= maxQRmsePu and vMaxErrPu <= maxVErrPu and sampleCount >= 10' (margin=0.0097)."
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

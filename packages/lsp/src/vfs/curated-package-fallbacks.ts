@@ -6,8 +6,6 @@
  * workspaces where local `.zip` archives or registry endpoints are unavailable.
  */
 
-import { C_STD_LIB_HEADERS, C_STD_LIB_NAME, C_STD_LIB_VERSION } from "@modelscript/c/stdlib";
-
 export interface CuratedCatalogMeta {
   packageName: string;
   version: string;
@@ -19,18 +17,7 @@ export interface CuratedCatalogMeta {
 
 const SVG_ATTRS = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"';
 
-const C_STD_LIB_VFS_FILES: Record<string, string> = Object.fromEntries(
-  Object.entries(C_STD_LIB_HEADERS).map(([rel, src]) => [`include/${rel}`, src]),
-);
-
 export const CURATED_PACKAGE_FALLBACKS: Record<string, CuratedCatalogMeta> = {
-  libc: {
-    packageName: C_STD_LIB_NAME,
-    version: C_STD_LIB_VERSION,
-    filename: `${C_STD_LIB_NAME}-${C_STD_LIB_VERSION}.zip`,
-    language: "c",
-    files: C_STD_LIB_VFS_FILES,
-  },
   PlanarMechanics: {
     packageName: "PlanarMechanics",
     version: "1.6.1",
@@ -834,12 +821,34 @@ def Scope "EngineeringMaterials"
   },
 };
 
+let cachedLibcFallback: CuratedCatalogMeta | null = null;
+
 export function findCuratedPackageFallback(name: string): CuratedCatalogMeta | undefined {
   const lower = name.trim().toLowerCase();
   for (const [key, meta] of Object.entries(CURATED_PACKAGE_FALLBACKS)) {
     if (key.toLowerCase() === lower || meta.packageName.toLowerCase() === lower) {
       return meta;
     }
+  }
+  return undefined;
+}
+
+export async function findCuratedPackageFallbackAsync(name: string): Promise<CuratedCatalogMeta | undefined> {
+  const syncMatch = findCuratedPackageFallback(name);
+  if (syncMatch) return syncMatch;
+  const lower = name.trim().toLowerCase();
+  if (lower === "libc" || lower === "c-stdlib" || lower === "c_stdlib") {
+    if (!cachedLibcFallback) {
+      const { C_STD_LIB_HEADERS, C_STD_LIB_NAME, C_STD_LIB_VERSION } = await import("@modelscript/c/stdlib");
+      cachedLibcFallback = {
+        packageName: C_STD_LIB_NAME,
+        version: C_STD_LIB_VERSION,
+        filename: `${C_STD_LIB_NAME}-${C_STD_LIB_VERSION}.zip`,
+        language: "c",
+        files: Object.fromEntries(Object.entries(C_STD_LIB_HEADERS).map(([rel, src]) => [`include/${rel}`, src])),
+      };
+    }
+    return cachedLibcFallback;
   }
   return undefined;
 }

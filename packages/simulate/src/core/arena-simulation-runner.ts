@@ -447,6 +447,7 @@ export function executeArenaSimulation(
       }
     }
   }
+  const prepareStart = typeof performance !== "undefined" ? performance.now() : Date.now();
   sim.prepare();
   arena = sim.arena;
   if (sim.isVectorMode) {
@@ -536,6 +537,7 @@ export function executeArenaSimulation(
     intervalIssues: string[];
   };
 
+  const syncSimStart = typeof performance !== "undefined" ? performance.now() : Date.now();
   if (
     sim.dummyDerivatives &&
     sim.dummyDerivatives.size > 0 &&
@@ -584,6 +586,9 @@ export function executeArenaSimulation(
   } else {
     rawResult = sim.simulate(steps, step, valuesByStringId, stateNameIds, derivNameIds, simOptions);
   }
+  const syncDone = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const prepareMs = Math.max(0, syncSimStart - prepareStart);
+  const simulateMs = Math.max(0, syncDone - syncSimStart);
 
   // ── Step 7.5: Terminate FMU subsystems ──
   sim.terminateFmuSubsystems();
@@ -604,6 +609,7 @@ export function executeArenaSimulation(
     t,
     y: outY,
     states: outNames,
+    timings: { prepareMs, simulateMs },
     ...(rawResult.terminatedEarly ? { terminatedEarly: true } : {}),
     ...(rawResult.safetyViolations && rawResult.safetyViolations.length > 0
       ? { safetyViolations: rawResult.safetyViolations }
@@ -651,6 +657,7 @@ export async function executeArenaSimulationAsync(
       }
     }
   }
+  const prepareStart = typeof performance !== "undefined" ? performance.now() : Date.now();
   sim.prepare();
   arena = sim.arena;
   if (sim.isVectorMode) {
@@ -801,6 +808,8 @@ export async function executeArenaSimulationAsync(
     effectiveOutputIds ??
     (sim.dummyDerivatives && sim.dummyDerivatives.size > 0 && stateNameIds.length > 0 ? stateNameIds : undefined);
 
+  const simStart = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const prepareMs = Math.max(0, simStart - prepareStart);
   const rawResult = await sim.simulateAsync(steps, step, valuesByStringId, stateNameIds, derivNameIds, {
     solver: chosenSolver,
     ...(options?.signal !== undefined && { signal: options.signal }),
@@ -809,6 +818,7 @@ export async function executeArenaSimulationAsync(
     ...(options?.maxWallMs !== undefined && { maxWallMs: options.maxWallMs }),
     ...(pinnedAsyncOutputIds !== undefined && { outputStringIds: pinnedAsyncOutputIds }),
   });
+  const simulateMs = Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - simStart);
 
   sim.terminateFmuSubsystems();
 
@@ -822,5 +832,5 @@ export async function executeArenaSimulationAsync(
     effectiveOutputIds,
     options?.debug,
   );
-  return { t, y: outY, states: outNames };
+  return { t, y: outY, states: outNames, timings: { prepareMs, simulateMs } };
 }

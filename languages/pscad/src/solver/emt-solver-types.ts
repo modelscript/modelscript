@@ -680,6 +680,7 @@ export interface EmtNetlistInput extends LegacyNetlistExtensions {
         }
       >
     | undefined;
+  currentSources?: EmtNetlist["currentSources"] | undefined;
   branches?: LegacyBranchLike[] | undefined;
   transmissionLines?: LegacyLineLike[] | undefined;
   transformers?: LegacyTransformerLike[] | undefined;
@@ -715,8 +716,23 @@ export interface EmtWasmExports {
     freqHz: number,
     phaseRad: number,
     gSrc: number,
-    active: number,
-  ) => void;
+    type: number,
+  ) => number;
+  emt_add_zero_seq_branch?: (
+    solverPtr: number,
+    fromA: number,
+    toA: number,
+    fromB: number,
+    toB: number,
+    fromC: number,
+    toC: number,
+    r1: number,
+    l1: number,
+    c1: number,
+    r0: number,
+    l0: number,
+    c0: number,
+  ) => number;
   emt_add_bergeron_line?: (
     solverPtr: number,
     fromNode: number,
@@ -755,6 +771,24 @@ export interface EmtWasmExports {
     closeTimeSec: number,
     choppingCurrentAmp: number,
   ) => number;
+  emt_set_breaker_diode?: (solverPtr: number, brkIdx: number, isDiode: boolean) => void;
+  emt_set_breaker_command?: (solverPtr: number, brkIdx: number, cmd: number) => void;
+  emt_set_solver_options?: (solverPtr: number, enableCda: boolean, enableInterpolation: boolean) => void;
+  emt_get_breaker_current?: (solverPtr: number, brkIdx: number) => number;
+  emt_get_breaker_status?: (solverPtr: number, brkIdx: number) => number;
+  emt_add_surge_arrester?: (solverPtr: number, fromNode: number, toNode: number, vRefVolts: number) => number;
+  emt_set_arrester_power_law?: (
+    solverPtr: number,
+    arrIdx: number,
+    iRefAmp: number,
+    alphaLeak: number,
+    alphaClamp: number,
+    alphaUpturn: number,
+  ) => void;
+  emt_set_nonlinear_options?: (solverPtr: number, maxIterations: number, toleranceVolts: number) => void;
+  emt_get_arrester_energy?: (solverPtr: number, arrIdx: number) => number;
+  emt_add_external_norton_port?: (solverPtr: number, node: number, gEq: number) => number;
+  emt_set_external_norton_current?: (solverPtr: number, portIdx: number, iInjAmp: number) => void;
   emt_add_sync_machine?: (
     solverPtr: number,
     nodeA: number,
@@ -824,6 +858,7 @@ export interface FmuState {
     ratedKv: number;
   };
   busIdx: number;
+  isolated?: boolean | undefined;
   iRatedPeak: number;
   iqState: number;
   ia: Float64Array;

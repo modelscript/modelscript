@@ -6,6 +6,7 @@ author: omar
 tags: [launch, modelica, digital-engineering, physical-ai, wasm]
 featured: true
 draft: false
+aiDisclosure: [Carbon, Neon]
 description: "Open-source, web-native editing, simulation, and formal verification for digital engineering and trustworthy Physical AI across {{metrics.languages}} languages and formats."
 ogAlt: "Introducing ModelScript — web-native editing, simulation, and formal verification for digital engineering and trustworthy Physical AI"
 social:

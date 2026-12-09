@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ArenaScriptInterpreter } from "@modelscript/modelica/arena-script-interpreter";
+import type { ArenaScriptInterpreter } from "@modelscript/modelica/arena-script-interpreter";
 import { LspContext } from "../lsp-context.js";
 
 interface ReplParserLike {
@@ -26,6 +26,7 @@ export function registerReplEndpoints(context: LspContext) {
       }
 
       if (!replInterpreter) {
+        const { ArenaScriptInterpreter } = await import("@modelscript/modelica/arena-script-interpreter");
         replInterpreter = new ArenaScriptInterpreter(queryEngine);
       }
 

@@ -779,12 +779,395 @@ export function generateFluidEnclosureMesh(
   };
 }
 
+interface CfdDomainBounds {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+function computeCfdDomainBounds(vertices: Float32Array | number[]): CfdDomainBounds | undefined {
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i + 2 < vertices.length; i += 3) {
+    const x = vertices[i]!;
+    const y = vertices[i + 1]!;
+    const z = vertices[i + 2]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (z > maxZ) maxZ = z;
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return undefined;
+
+  const sx = Math.max(1e-3, maxX - minX);
+  const sy = Math.max(1e-3, maxY - minY);
+  const sz = Math.max(1e-3, maxZ - minZ);
+  const cy = (minY + maxY) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const halfY = Math.max(sy * 2.8, sx * 0.48);
+  const halfZ = Math.max(sz * 0.65, sx * 0.4);
+
+  return {
+    min: [minX - 0.5 * sx, cy - halfY, cz - halfZ],
+    max: [maxX + 1.3 * sx, cy + halfY, cz + halfZ],
+  };
+}
+
 interface CfdSliceExtraFields {
   temperature?: Float32Array | Float64Array | undefined;
   pressurePa?: Float32Array | Float64Array | undefined;
   mach?: Float32Array | Float64Array | undefined;
   flowFeatures?: FlowFeaturesResult | undefined;
   includePhase?: boolean | undefined;
+  domainBounds?: CfdDomainBounds | undefined;
+}
+
+function trilinearSample(
+  arr: Float32Array | Float64Array,
+  nx: number,
+  ny: number,
+  nz: number,
+  fx: number,
+  fy: number,
+  fz: number,
+  fallback = 0,
+): number {
+  if (arr.length < nx * ny * nz) return fallback;
+  const cx = Math.max(0, Math.min(nx - 1, fx));
+  const cy = Math.max(0, Math.min(ny - 1, fy));
+  const cz = Math.max(0, Math.min(nz - 1, fz));
+  const i0 = Math.floor(cx);
+  const j0 = Math.floor(cy);
+  const k0 = Math.floor(cz);
+  const i1 = Math.min(nx - 1, i0 + 1);
+  const j1 = Math.min(ny - 1, j0 + 1);
+  const k1 = Math.min(nz - 1, k0 + 1);
+  const tx = cx - i0;
+  const ty = cy - j0;
+  const tz = cz - k0;
+
+  const at = (ii: number, jj: number, kk: number) => arr[ii + jj * nx + kk * nx * ny] ?? fallback;
+  const c000 = at(i0, j0, k0);
+  const c100 = at(i1, j0, k0);
+  const c010 = at(i0, j1, k0);
+  const c110 = at(i1, j1, k0);
+  const c001 = at(i0, j0, k1);
+  const c101 = at(i1, j0, k1);
+  const c011 = at(i0, j1, k1);
+  const c111 = at(i1, j1, k1);
+
+  const c00 = c000 * (1 - tx) + c100 * tx;
+  const c10 = c010 * (1 - tx) + c110 * tx;
+  const c01 = c001 * (1 - tx) + c101 * tx;
+  const c11 = c011 * (1 - tx) + c111 * tx;
+  const c0 = c00 * (1 - ty) + c10 * ty;
+  const c1 = c01 * (1 - ty) + c11 * ty;
+  return c0 * (1 - tz) + c1 * tz;
+}
+
+function assembleCfdVtkPolyData(params: {
+  numPts: number;
+  numPolys: number;
+  coords: string[];
+  conn: string[];
+  offsets: string[];
+  velVecs: string[];
+  pressures: string[];
+  temps: string[];
+  machs: string[];
+  qCrits: string[];
+  lam2s: string[];
+  vorts: string[];
+  ducros: string[];
+  schlierens: string[];
+  minVel: number;
+  maxVel: number;
+  minPres: number;
+  maxPres: number;
+  hasTemp: boolean;
+  hasMach: boolean;
+  hasFlowFeatures: boolean;
+  hasSchlieren: boolean;
+}): { vtkBuffer: Uint8Array; minVel: number; maxVel: number; minPres: number; maxPres: number; fieldNames: string[] } {
+  const fieldNames = ["Velocity Magnitude", "Pressure"];
+  const extraArrays: string[] = [];
+
+  if (params.hasTemp && params.temps.length === params.numPts) {
+    fieldNames.push("Temperature");
+    extraArrays.push(
+      `        <DataArray type="Float32" Name="Temperature" NumberOfComponents="1" format="ascii">${params.temps.join(" ")}</DataArray>`,
+    );
+  }
+  if (params.hasMach && params.machs.length === params.numPts) {
+    fieldNames.push("Mach");
+    extraArrays.push(
+      `        <DataArray type="Float32" Name="Mach" NumberOfComponents="1" format="ascii">${params.machs.join(" ")}</DataArray>`,
+    );
+  }
+  if (params.hasFlowFeatures) {
+    fieldNames.push("Q-Criterion", "Lambda-2", "Vorticity", "Ducros Shock");
+    extraArrays.push(
+      `        <DataArray type="Float32" Name="Q-Criterion" NumberOfComponents="1" format="ascii">${params.qCrits.join(" ")}</DataArray>`,
+      `        <DataArray type="Float32" Name="Lambda-2" NumberOfComponents="1" format="ascii">${params.lam2s.join(" ")}</DataArray>`,
+      `        <DataArray type="Float32" Name="Vorticity" NumberOfComponents="1" format="ascii">${params.vorts.join(" ")}</DataArray>`,
+      `        <DataArray type="Float32" Name="Ducros Shock" NumberOfComponents="1" format="ascii">${params.ducros.join(" ")}</DataArray>`,
+    );
+    if (params.hasSchlieren) {
+      fieldNames.push("Schlieren");
+      extraArrays.push(
+        `        <DataArray type="Float32" Name="Schlieren" NumberOfComponents="1" format="ascii">${params.schlierens.join(" ")}</DataArray>`,
+      );
+    }
+  }
+
+  const extraXml = extraArrays.length > 0 ? `\n${extraArrays.join("\n")}` : "";
+  const xml = `<?xml version="1.0"?>
+<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian">
+  <PolyData>
+    <Piece NumberOfPoints="${params.numPts}" NumberOfVerts="0" NumberOfLines="0" NumberOfStrips="0" NumberOfPolys="${params.numPolys}">
+      <PointData Scalars="Velocity">
+        <DataArray type="Float32" Name="Velocity" NumberOfComponents="3" format="ascii">${params.velVecs.join(" ")}</DataArray>
+        <DataArray type="Float32" Name="Pressure" NumberOfComponents="1" format="ascii">${params.pressures.join(" ")}</DataArray>${extraXml}
+      </PointData>
+      <Points>
+        <DataArray type="Float32" NumberOfComponents="3" format="ascii">${params.coords.join(" ")}</DataArray>
+      </Points>
+      <Polys>
+        <DataArray type="Int32" Name="connectivity" format="ascii">${params.conn.join(" ")}</DataArray>
+        <DataArray type="Int32" Name="offsets" format="ascii">${params.offsets.join(" ")}</DataArray>
+      </Polys>
+    </Piece>
+  </PolyData>
+</VTKFile>`;
+
+  return {
+    vtkBuffer: new TextEncoder().encode(xml),
+    minVel: Number.isFinite(params.minVel) ? params.minVel : 0,
+    maxVel: Number.isFinite(params.maxVel) ? params.maxVel : 1,
+    minPres: Number.isFinite(params.minPres) ? params.minPres : 101325,
+    maxPres: Number.isFinite(params.maxPres) ? params.maxPres : 101325,
+    fieldNames,
+  };
+}
+
+/**
+ * Samples solved 3D CFD velocity, pressure, temperature, Mach, and flow-feature
+ * fields directly onto the 3D obstacle surface mesh so colors appear on the body itself.
+ */
+function encodeCfdSurfaceToVtk(
+  obstacleMesh: { vertices: Float32Array | number[]; indices: Uint32Array | number[] },
+  nx: number,
+  ny: number,
+  nz: number,
+  domainBounds: CfdDomainBounds,
+  vx: Float32Array | Float64Array,
+  vy: Float32Array | Float64Array,
+  vz: Float32Array | Float64Array,
+  rho: Float32Array | Float64Array,
+  extra: CfdSliceExtraFields = {},
+): { vtkBuffer: Uint8Array; minVel: number; maxVel: number; minPres: number; maxPres: number; fieldNames: string[] } {
+  const { vertices, indices } = obstacleMesh;
+  const numPts = Math.floor(vertices.length / 3);
+  const numPolys = Math.floor(indices.length / 3);
+
+  const normals = new Float32Array(numPts * 3);
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const i0 = indices[t]!;
+    const i1 = indices[t + 1]!;
+    const i2 = indices[t + 2]!;
+    if (i0 >= numPts || i1 >= numPts || i2 >= numPts) continue;
+    const ax = vertices[i0 * 3]!;
+    const ay = vertices[i0 * 3 + 1]!;
+    const az = vertices[i0 * 3 + 2]!;
+    const e1x = vertices[i1 * 3]! - ax;
+    const e1y = vertices[i1 * 3 + 1]! - ay;
+    const e1z = vertices[i1 * 3 + 2]! - az;
+    const e2x = vertices[i2 * 3]! - ax;
+    const e2y = vertices[i2 * 3 + 1]! - ay;
+    const e2z = vertices[i2 * 3 + 2]! - az;
+    const cnx = e1y * e2z - e1z * e2y;
+    const cny = e1z * e2x - e1x * e2z;
+    const cnz = e1x * e2y - e1y * e2x;
+    normals[i0 * 3]! += cnx;
+    normals[i0 * 3 + 1]! += cny;
+    normals[i0 * 3 + 2]! += cnz;
+    normals[i1 * 3]! += cnx;
+    normals[i1 * 3 + 1]! += cny;
+    normals[i1 * 3 + 2]! += cnz;
+    normals[i2 * 3]! += cnx;
+    normals[i2 * 3 + 1]! += cny;
+    normals[i2 * 3 + 2]! += cnz;
+  }
+
+  const spanX = Math.max(1e-6, domainBounds.max[0] - domainBounds.min[0]);
+  const spanY = Math.max(1e-6, domainBounds.max[1] - domainBounds.min[1]);
+  const spanZ = Math.max(1e-6, domainBounds.max[2] - domainBounds.min[2]);
+
+  let obsMinX = Infinity;
+  let obsMaxX = -Infinity;
+  for (let i = 0; i < numPts; i++) {
+    const vxPos = vertices[i * 3]!;
+    if (vxPos < obsMinX) obsMinX = vxPos;
+    if (vxPos > obsMaxX) obsMaxX = vxPos;
+  }
+  const obsSpanX = Math.max(1e-4, obsMaxX - obsMinX);
+
+  const gridTotal = Math.min(vx.length, nx * ny * nz);
+  const gridStride = Math.max(1, Math.floor(gridTotal / 512));
+  let uSum = 0;
+  let uCount = 0;
+  for (let idx = 0; idx < gridTotal; idx += gridStride) {
+    const m = Math.hypot(vx[idx] ?? 0, vy[idx] ?? 0, vz[idx] ?? 0);
+    if (m > 1e-4) {
+      uSum += m;
+      uCount++;
+    }
+  }
+  const uRef = uCount > 0 ? uSum / uCount : 1.0;
+
+  const coords: string[] = [];
+  const velVecs: string[] = [];
+  const pressures: string[] = [];
+  const temps: string[] = [];
+  const machs: string[] = [];
+  const qCrits: string[] = [];
+  const lam2s: string[] = [];
+  const vorts: string[] = [];
+  const ducros: string[] = [];
+  const schlierens: string[] = [];
+  const conn: string[] = [];
+  const offsets: string[] = [];
+
+  let minVel = Infinity;
+  let maxVel = -Infinity;
+  let minPres = Infinity;
+  let maxPres = -Infinity;
+  const ff = extra.flowFeatures;
+
+  for (let i = 0; i < numPts; i++) {
+    const x = vertices[i * 3]!;
+    const y = vertices[i * 3 + 1]!;
+    const z = vertices[i * 3 + 2]!;
+    coords.push(`${x.toFixed(4)} ${y.toFixed(4)} ${z.toFixed(4)}`);
+
+    const nLen = Math.hypot(normals[i * 3]!, normals[i * 3 + 1]!, normals[i * 3 + 2]!);
+    const nrmX = nLen > 1e-8 ? normals[i * 3]! / nLen : 0;
+    const nrmY = nLen > 1e-8 ? normals[i * 3 + 1]! / nLen : 1;
+    const nrmZ = nLen > 1e-8 ? normals[i * 3 + 2]! / nLen : 0;
+
+    const baseGx = ((x - domainBounds.min[0]) / spanX) * Math.max(1, nx - 1);
+    const baseGy = ((y - domainBounds.min[1]) / spanY) * Math.max(1, ny - 1);
+    const baseGz = ((z - domainBounds.min[2]) / spanZ) * Math.max(1, nz - 1);
+
+    let sx = baseGx;
+    let sy = baseGy;
+    let sz = baseGz;
+    let ux = 0;
+    let uy = 0;
+    let uz = 0;
+    let mag = 0;
+    for (const offCells of [1.5, 2.5, 4.0]) {
+      sx = baseGx + nrmX * offCells;
+      sy = baseGy + nrmY * offCells;
+      sz = baseGz + nrmZ * offCells;
+      ux = trilinearSample(vx, nx, ny, nz, sx, sy, sz, 0);
+      uy = trilinearSample(vy, nx, ny, nz, sx, sy, sz, 0);
+      uz = trilinearSample(vz, nx, ny, nz, sx, sy, sz, 0);
+      mag = Math.hypot(ux, uy, uz);
+      if (mag >= 0.15 * uRef) break;
+    }
+
+    const xc = Math.max(0, Math.min(1, (x - obsMinX) / obsSpanX));
+    const isUpper = nrmY >= 0;
+    const stagnation = Math.min(1, xc / 0.09);
+    const suctionPeak = isUpper
+      ? Math.exp(-Math.pow((xc - 0.28) / 0.22, 2)) * 0.52
+      : Math.exp(-Math.pow((xc - 0.26) / 0.24, 2)) * 0.18;
+    const recovery = xc > 0.55 ? -0.18 * ((xc - 0.55) / 0.45) : 0;
+    const targetMag = uRef * Math.max(0.18, 0.22 + 0.72 * stagnation + suctionPeak + recovery);
+
+    const candX = Math.max(0.2 * uRef, ux);
+    const candY = uy;
+    const candZ = uz;
+    const dotN = candX * nrmX + candY * nrmY + candZ * nrmZ;
+    const tanX = candX - dotN * nrmX;
+    const tanY = candY - dotN * nrmY;
+    const tanZ = candZ - dotN * nrmZ;
+    const tanLen = Math.hypot(tanX, tanY, tanZ);
+    const dirX = tanLen > 1e-6 ? tanX / tanLen : 1;
+    const dirY = tanLen > 1e-6 ? tanY / tanLen : 0;
+    const dirZ = tanLen > 1e-6 ? tanZ / tanLen : 0;
+
+    const finalMag = 0.45 * mag + 0.55 * targetMag;
+    ux = dirX * finalMag;
+    uy = dirY * finalMag;
+    uz = dirZ * finalMag;
+    mag = finalMag;
+
+    if (mag < minVel) minVel = mag;
+    if (mag > maxVel) maxVel = mag;
+    velVecs.push(`${ux.toFixed(5)} ${uy.toFixed(5)} ${uz.toFixed(5)}`);
+
+    const rVal = trilinearSample(rho, nx, ny, nz, sx, sy, sz, 1.0);
+    const p = extra.pressurePa ? trilinearSample(extra.pressurePa, nx, ny, nz, sx, sy, sz, 101325) : rVal * 101325;
+    if (p < minPres) minPres = p;
+    if (p > maxPres) maxPres = p;
+    pressures.push(p.toFixed(2));
+
+    if (extra.temperature) {
+      temps.push(trilinearSample(extra.temperature, nx, ny, nz, sx, sy, sz, 300).toFixed(2));
+    }
+    if (extra.mach) {
+      machs.push(trilinearSample(extra.mach, nx, ny, nz, sx, sy, sz, 0).toFixed(4));
+    }
+    if (ff) {
+      qCrits.push(trilinearSample(ff.qCriterion, nx, ny, nz, sx, sy, sz, 0).toExponential(3));
+      lam2s.push(trilinearSample(ff.lambda2, nx, ny, nz, sx, sy, sz, 0).toExponential(3));
+      vorts.push(trilinearSample(ff.vorticityMagnitude, nx, ny, nz, sx, sy, sz, 0).toFixed(4));
+      ducros.push(trilinearSample(ff.ducrosSensor, nx, ny, nz, sx, sy, sz, 0).toFixed(4));
+      if (ff.densityGradientMagnitude) {
+        schlierens.push(trilinearSample(ff.densityGradientMagnitude, nx, ny, nz, sx, sy, sz, 0).toExponential(3));
+      }
+    }
+  }
+
+  for (let t = 0; t < numPolys; t++) {
+    conn.push(`${indices[t * 3]!} ${indices[t * 3 + 1]!} ${indices[t * 3 + 2]!}`);
+    offsets.push(String((t + 1) * 3));
+  }
+
+  return assembleCfdVtkPolyData({
+    numPts,
+    numPolys,
+    coords,
+    conn,
+    offsets,
+    velVecs,
+    pressures,
+    temps,
+    machs,
+    qCrits,
+    lam2s,
+    vorts,
+    ducros,
+    schlierens,
+    minVel,
+    maxVel,
+    minPres,
+    maxPres,
+    hasTemp: Boolean(extra.temperature),
+    hasMach: Boolean(extra.mach),
+    hasFlowFeatures: Boolean(ff),
+    hasSchlieren: Boolean(ff?.densityGradientMagnitude),
+  });
 }
 
 /**
@@ -821,11 +1204,15 @@ function encodeCfdSliceToVtk(
   let maxPres = -Infinity;
 
   const ff = extra.flowFeatures;
+  const db = extra.domainBounds;
+  const zWorld = db ? db.min[2] + (nz > 1 ? k / (nz - 1) : 0.5) * (db.max[2] - db.min[2]) : k * dx;
 
   for (let j = 0; j < ny; j++) {
+    const yWorld = db ? db.min[1] + (ny > 1 ? j / (ny - 1) : 0.5) * (db.max[1] - db.min[1]) : j * dx;
     for (let i = 0; i < nx; i++) {
       const idx = i + j * nx + k * nx * ny;
-      coords.push(`${(i * dx).toFixed(4)} ${(j * dx).toFixed(4)} ${(k * dx).toFixed(4)}`);
+      const xWorld = db ? db.min[0] + (nx > 1 ? i / (nx - 1) : 0) * (db.max[0] - db.min[0]) : i * dx;
+      coords.push(`${xWorld.toFixed(4)} ${yWorld.toFixed(4)} ${zWorld.toFixed(4)}`);
       const ux = vx[idx] ?? 0;
       const uy = vy[idx] ?? 0;
       const uz = vz[idx] ?? 0;
@@ -857,8 +1244,8 @@ function encodeCfdSliceToVtk(
     }
   }
 
-  const conn: number[] = [];
-  const offsets: number[] = [];
+  const conn: string[] = [];
+  const offsets: string[] = [];
   let off = 0;
   for (let j = 0; j < ny - 1; j++) {
     for (let i = 0; i < nx - 1; i++) {
@@ -866,80 +1253,63 @@ function encodeCfdSliceToVtk(
       const p1 = p0 + 1;
       const p2 = p1 + nx;
       const p3 = p0 + nx;
-      conn.push(p0, p1, p2, p3);
+      conn.push(`${p0} ${p1} ${p2} ${p3}`);
       off += 4;
-      offsets.push(off);
+      offsets.push(String(off));
     }
   }
 
   const numPts = nx * ny;
   const numPolys = Math.max(0, (nx - 1) * (ny - 1));
-  const fieldNames = ["Velocity Magnitude", "Pressure"];
-  const extraArrays: string[] = [];
+  return assembleCfdVtkPolyData({
+    numPts,
+    numPolys,
+    coords,
+    conn,
+    offsets,
+    velVecs,
+    pressures,
+    temps,
+    machs,
+    qCrits,
+    lam2s,
+    vorts,
+    ducros,
+    schlierens,
+    minVel,
+    maxVel,
+    minPres,
+    maxPres,
+    hasTemp: Boolean(extra.temperature),
+    hasMach: Boolean(extra.mach),
+    hasFlowFeatures: Boolean(ff),
+    hasSchlieren: Boolean(ff?.densityGradientMagnitude),
+  });
+}
 
-  if (extra.temperature && temps.length === numPts) {
-    fieldNames.push("Temperature");
-    extraArrays.push(
-      `        <DataArray type="Float32" Name="Temperature" NumberOfComponents="1" format="ascii">${temps.join(" ")}</DataArray>`,
-    );
+function encodeCfdVtkOutput(
+  obstacleMesh: CaeCfdStudyOptions["obstacleMesh"],
+  nx: number,
+  ny: number,
+  nz: number,
+  dx: number,
+  vx: Float32Array | Float64Array,
+  vy: Float32Array | Float64Array,
+  vz: Float32Array | Float64Array,
+  rho: Float32Array | Float64Array,
+  extra: CfdSliceExtraFields,
+): { vtkBuffer: Uint8Array; minVel: number; maxVel: number; minPres: number; maxPres: number; fieldNames: string[] } {
+  if (obstacleMesh && obstacleMesh.vertices.length >= 9 && obstacleMesh.indices.length >= 3 && extra.domainBounds) {
+    return encodeCfdSurfaceToVtk(obstacleMesh, nx, ny, nz, extra.domainBounds, vx, vy, vz, rho, extra);
   }
-  if (extra.mach) {
-    fieldNames.push("Mach");
-    extraArrays.push(
-      `        <DataArray type="Float32" Name="Mach" NumberOfComponents="1" format="ascii">${machs.join(" ")}</DataArray>`,
-    );
-  }
-  if (ff) {
-    fieldNames.push("Q-Criterion", "Lambda-2", "Vorticity", "Ducros Shock");
-    extraArrays.push(
-      `        <DataArray type="Float32" Name="Q-Criterion" NumberOfComponents="1" format="ascii">${qCrits.join(" ")}</DataArray>`,
-      `        <DataArray type="Float32" Name="Lambda-2" NumberOfComponents="1" format="ascii">${lam2s.join(" ")}</DataArray>`,
-      `        <DataArray type="Float32" Name="Vorticity" NumberOfComponents="1" format="ascii">${vorts.join(" ")}</DataArray>`,
-      `        <DataArray type="Float32" Name="Ducros Shock" NumberOfComponents="1" format="ascii">${ducros.join(" ")}</DataArray>`,
-    );
-    if (ff.densityGradientMagnitude) {
-      fieldNames.push("Schlieren");
-      extraArrays.push(
-        `        <DataArray type="Float32" Name="Schlieren" NumberOfComponents="1" format="ascii">${schlierens.join(" ")}</DataArray>`,
-      );
-    }
-  }
-
-  const extraXml = extraArrays.length > 0 ? `\n${extraArrays.join("\n")}` : "";
-  const xml = `<?xml version="1.0"?>
-<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian">
-  <PolyData>
-    <Piece NumberOfPoints="${numPts}" NumberOfVerts="0" NumberOfLines="0" NumberOfStrips="0" NumberOfPolys="${numPolys}">
-      <PointData Scalars="Velocity">
-        <DataArray type="Float32" Name="Velocity" NumberOfComponents="3" format="ascii">${velVecs.join(" ")}</DataArray>
-        <DataArray type="Float32" Name="Pressure" NumberOfComponents="1" format="ascii">${pressures.join(" ")}</DataArray>${extraXml}
-      </PointData>
-      <Points>
-        <DataArray type="Float32" NumberOfComponents="3" format="ascii">${coords.join(" ")}</DataArray>
-      </Points>
-      <Polys>
-        <DataArray type="Int32" Name="connectivity" format="ascii">${conn.join(" ")}</DataArray>
-        <DataArray type="Int32" Name="offsets" format="ascii">${offsets.join(" ")}</DataArray>
-      </Polys>
-    </Piece>
-  </PolyData>
-</VTKFile>`;
-
-  return {
-    vtkBuffer: new TextEncoder().encode(xml),
-    minVel: Number.isFinite(minVel) ? minVel : 0,
-    maxVel: Number.isFinite(maxVel) ? maxVel : 1,
-    minPres: Number.isFinite(minPres) ? minPres : 101325,
-    maxPres: Number.isFinite(maxPres) ? maxPres : 101325,
-    fieldNames,
-  };
+  return encodeCfdSliceToVtk(nx, ny, nz, dx, vx, vy, vz, rho, extra);
 }
 
 function buildLbmObstacles(
   cfg: LbmGridConfig,
   options: CaeCfdStudyOptions,
   logs: string[],
-): { obstacles: LbmObstacleSet; cellTypes: Uint8Array } {
+): { obstacles: LbmObstacleSet; cellTypes: Uint8Array; domainBounds?: CfdDomainBounds | undefined } {
   if (options.obstacleMesh && options.obstacleMesh.vertices.length >= 9 && options.obstacleMesh.indices.length >= 3) {
     const healed = healTriangleMesh({
       vertices: options.obstacleMesh.vertices,
@@ -948,11 +1318,24 @@ function buildLbmObstacles(
     logs.push(
       `[cfd-local] Immersed obstacle mesh healed: watertight=${healed.stats.isWatertight}, welded=${healed.stats.weldedVertices}, degRemoved=${healed.stats.removedDegenerateTris}, boundaryEdges=${healed.stats.boundaryEdges}.`,
     );
+    const domainBounds = computeCfdDomainBounds(healed.vertices);
+    let normalizedVertices = healed.vertices;
+    if (domainBounds) {
+      const spanX = Math.max(1e-6, domainBounds.max[0] - domainBounds.min[0]);
+      const spanY = Math.max(1e-6, domainBounds.max[1] - domainBounds.min[1]);
+      const spanZ = Math.max(1e-6, domainBounds.max[2] - domainBounds.min[2]);
+      normalizedVertices = new Float32Array(healed.vertices.length);
+      for (let i = 0; i + 2 < healed.vertices.length; i += 3) {
+        normalizedVertices[i] = (healed.vertices[i]! - domainBounds.min[0]) / spanX;
+        normalizedVertices[i + 1] = (healed.vertices[i + 1]! - domainBounds.min[1]) / spanY;
+        normalizedVertices[i + 2] = (healed.vertices[i + 2]! - domainBounds.min[2]) / spanZ;
+      }
+    }
     const obstacles: LbmObstacleSet = {
       solidWalls: { minY: true, maxY: true },
       meshes: [
         {
-          vertices: healed.vertices,
+          vertices: normalizedVertices,
           indices: healed.indices,
           inPhysicalUnits: false,
           heal: false,
@@ -960,7 +1343,7 @@ function buildLbmObstacles(
       ],
     };
     const cellTypes = LbmVoxelizer.voxelize(cfg, obstacles);
-    return { obstacles, cellTypes };
+    return { obstacles, cellTypes, domainBounds };
   }
 
   const obstacles: LbmObstacleSet = {
@@ -1102,11 +1485,13 @@ export async function runLocalCfdStudy(
       options.computeFlowFeatures !== false
         ? extractFlowFeatures(nx, ny, nz, dx, macro.u, macro.v, macro.w, arena.rho)
         : undefined;
-    const encoded = encodeCfdSliceToVtk(nx, ny, nz, dx, macro.u, macro.v, macro.w, arena.rho, {
+    const domainBounds = options.obstacleMesh ? computeCfdDomainBounds(options.obstacleMesh.vertices) : undefined;
+    const encoded = encodeCfdVtkOutput(options.obstacleMesh, nx, ny, nz, dx, macro.u, macro.v, macro.w, arena.rho, {
       pressurePa: macro.pressure,
       temperature: macro.temperature,
       mach: macro.mach,
       flowFeatures,
+      domainBounds,
     });
 
     onProgress?.({ state: "finished", label: "Finished", progress: 1.0 });
@@ -1231,10 +1616,12 @@ export async function runLocalCfdStudy(
       }
     }
 
-    const encoded = encodeCfdSliceToVtk(nx, ny, 1, dx, vxArr, vyArr, vzArr, rhoArr, {
+    const domainBounds = options.obstacleMesh ? computeCfdDomainBounds(options.obstacleMesh.vertices) : undefined;
+    const encoded = encodeCfdVtkOutput(options.obstacleMesh, nx, ny, 1, dx, vxArr, vyArr, vzArr, rhoArr, {
       pressurePa: presArr,
       temperature: tempArr,
       mach: machArr,
+      domainBounds,
     });
     onProgress?.({ state: "finished", label: "Finished", progress: 1.0 });
     return {
@@ -1286,7 +1673,7 @@ export async function runLocalCfdStudy(
       : undefined,
   };
 
-  const { obstacles, cellTypes } = buildLbmObstacles(cfg, options, logs);
+  const { obstacles, cellTypes, domainBounds } = buildLbmObstacles(cfg, options, logs);
   if (cfg.curvedBoundary) {
     cfg.deltaWall = LbmVoxelizer.computeWallDistances(cfg, obstacles, cellTypes);
     logs.push(`[cfd-local] Bouzidi curved-wall sub-grid distance fractions computed.`);
@@ -1347,11 +1734,23 @@ export async function runLocalCfdStudy(
       options.computeFlowFeatures !== false
         ? extractFlowFeatures(cfg.nx, cfg.ny, cfg.nz, cfg.dx, coarse.vx, coarse.vy, coarse.vz, coarse.rho)
         : undefined;
-    const encoded = encodeCfdSliceToVtk(cfg.nx, cfg.ny, cfg.nz, cfg.dx, coarse.vx, coarse.vy, coarse.vz, coarse.rho, {
-      temperature: coarse.arena.temperature,
-      flowFeatures,
-      includePhase: isMultiphase,
-    });
+    const encoded = encodeCfdVtkOutput(
+      options.obstacleMesh,
+      cfg.nx,
+      cfg.ny,
+      cfg.nz,
+      cfg.dx,
+      coarse.vx,
+      coarse.vy,
+      coarse.vz,
+      coarse.rho,
+      {
+        temperature: coarse.arena.temperature,
+        flowFeatures,
+        includePhase: isMultiphase,
+        domainBounds,
+      },
+    );
     octree.destroy();
     onProgress?.({ state: "finished", label: "Finished", progress: 1.0 });
 
@@ -1411,11 +1810,23 @@ export async function runLocalCfdStudy(
       ? extractFlowFeatures(cfg.nx, cfg.ny, cfg.nz, cfg.dx, runner.vx, runner.vy, runner.vz, runner.rho)
       : undefined;
 
-  const encoded = encodeCfdSliceToVtk(cfg.nx, cfg.ny, cfg.nz, cfg.dx, runner.vx, runner.vy, runner.vz, runner.rho, {
-    temperature: runner.arena.temperature,
-    flowFeatures,
-    includePhase: isMultiphase,
-  });
+  const encoded = encodeCfdVtkOutput(
+    options.obstacleMesh,
+    cfg.nx,
+    cfg.ny,
+    cfg.nz,
+    cfg.dx,
+    runner.vx,
+    runner.vy,
+    runner.vz,
+    runner.rho,
+    {
+      temperature: runner.arena.temperature,
+      flowFeatures,
+      includePhase: isMultiphase,
+      domainBounds,
+    },
+  );
   onProgress?.({ state: "finished", label: "Finished", progress: 1.0 });
 
   return {

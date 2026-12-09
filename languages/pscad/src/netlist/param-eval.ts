@@ -7,6 +7,55 @@
  */
 export type ParamScope = Map<string, number>;
 
+const scopeSiUnitKeys = new WeakMap<ParamScope, Set<string>>();
+
+function markScopeSiUnit(scope: ParamScope, key: string, hasSiUnit: boolean): void {
+  let set = scopeSiUnitKeys.get(scope);
+  const bare = key.startsWith("$") ? key.slice(1) : key;
+  const prefixed = `$${bare}`;
+  if (hasSiUnit) {
+    if (!set) {
+      set = new Set<string>();
+      scopeSiUnitKeys.set(scope, set);
+    }
+    set.add(bare);
+    set.add(prefixed);
+  } else if (set) {
+    set.delete(bare);
+    set.delete(prefixed);
+  }
+}
+
+function scopeKeyHasSiUnit(scope: ParamScope, ident: string): boolean {
+  const set = scopeSiUnitKeys.get(scope);
+  if (!set) return false;
+  return set.has(ident) || (ident.startsWith("$") ? set.has(ident.slice(1)) : set.has(`$${ident}`));
+}
+
+/** Creates a shallow copy of `source` preserving SI-unit provenance for `evalParamExprInUnit`. */
+export function copyParamScope(source: ParamScope): ParamScope {
+  const copy = new Map(source);
+  const srcSet = scopeSiUnitKeys.get(source);
+  if (srcSet && srcSet.size > 0) {
+    scopeSiUnitKeys.set(copy, new Set(srcSet));
+  }
+  return copy;
+}
+
+/** Evaluates `raw` against `evalScope`, stores it under `key` in `scope`, and tracks SI-unit provenance. */
+export function setScopeParam(
+  scope: ParamScope,
+  key: string,
+  raw: string | number | undefined,
+  evalScope: ParamScope = scope,
+): number | undefined {
+  const res = evalParamInternal(raw, evalScope);
+  if (!res || !Number.isFinite(res.value)) return undefined;
+  scope.set(key, res.value);
+  markScopeSiUnit(scope, key, res.hasSiUnit);
+  return res.value;
+}
+
 const TRAILING_UNIT_RE = /\s*\[([^\]]*)\]\s*$/;
 const INLINE_UNIT_RE = /^\s*\[([^\]]*)\]/;
 const PREFIX: Record<string, number> = {
@@ -90,7 +139,7 @@ function evalParamInternal(
     if (SIMPLE_IDENT_RE.test(src)) {
       const fromScope = lookupScope(scope, src);
       if (fromScope !== undefined) {
-        return Number.isFinite(fromScope) ? { value: fromScope, hasSiUnit: false } : undefined;
+        return Number.isFinite(fromScope) ? { value: fromScope, hasSiUnit: scopeKeyHasSiUnit(scope, src) } : undefined;
       }
       if (!src.startsWith("$") && src.toLowerCase() === "pi") {
         return { value: Math.PI, hasSiUnit: false };
@@ -171,6 +220,7 @@ function evalParamInternal(
       let val: number;
       if (fromScope !== undefined) {
         val = fromScope;
+        if (scopeKeyHasSiUnit(scope, ident)) sawSiUnit = true;
       } else if (!ident.startsWith("$") && ident.toLowerCase() === "pi") {
         val = Math.PI;
       } else {

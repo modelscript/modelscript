@@ -1073,6 +1073,16 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
   // 5. M6005: Check CSMF control block upstream signal references
   if (netlist.controlBlocks && netlist.controlBlocks.length > 0) {
     const knownBlockIds = new Set(netlist.controlBlocks.map((cb) => cb.id));
+    for (const cb of netlist.controlBlocks) {
+      const base = cb.id.replace(/_phase[ABC]$/, "");
+      if (base !== cb.id) knownBlockIds.add(base);
+    }
+    for (const fb of netlist.customFortranBlocks ?? []) {
+      knownBlockIds.add(fb.id);
+      for (const port of fb.assignedPorts ?? []) {
+        knownBlockIds.add(`${fb.id}_${port}`);
+      }
+    }
     for (const [bId, b] of netlist.buses) {
       knownBlockIds.add(bId);
       if (b.name) knownBlockIds.add(b.name);
@@ -1799,10 +1809,20 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
 
       // M6061: Division by zero & negative sqrt hazards over bounded abstract intervals (deep/formal tier)
       if (controlZonotopes) {
+        const hasConstRoot = (blkId: string, seen = new Set<string>()): boolean => {
+          if (seen.has(blkId)) return false;
+          seen.add(blkId);
+          const blk = netlist.controlBlocks?.find((x) => x.id === blkId);
+          if (!blk) return false;
+          if (blk.kind === "const" || blk.kind === "upramp" || blk.kind === "tbreakn") return true;
+          if (blk.kind === "gain" && (blk.params["K"] ?? blk.params["k"] ?? blk.params["G"] ?? 1) === 0) return true;
+          if (blk.inputs.length === 0) return false;
+          return blk.inputs.every((inp) => hasConstRoot(inp, seen));
+        };
         if (b.kind === "div") {
-          const denom =
-            b.inputs.length >= 2 && b.inputs[1] ? controlZonotopes.get(b.inputs[1])?.interval : { lo: 0, hi: 0 };
-          if (denom && isBounded(denom) && denom.lo <= 0 && denom.hi >= 0) {
+          const denId = b.inputs.length >= 2 ? b.inputs[1] : undefined;
+          const denom = denId ? controlZonotopes.get(denId)?.interval : undefined;
+          if (denom && isBounded(denom) && denom.lo <= 0 && denom.hi >= 0 && denId && hasConstRoot(denId)) {
             diagnostics.push({
               code: PscadErrorCode.CSMF_DOMAIN_HAZARD.code,
               rule: PscadErrorCode.CSMF_DOMAIN_HAZARD.rule,
@@ -1819,8 +1839,9 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
             });
           }
         } else if (b.kind === "inv") {
-          const invIn = b.inputs[0] ? controlZonotopes.get(b.inputs[0])?.interval : { lo: 0, hi: 0 };
-          if (invIn && isBounded(invIn) && invIn.lo <= 0 && invIn.hi >= 0) {
+          const invId = b.inputs[0];
+          const invIn = invId ? controlZonotopes.get(invId)?.interval : undefined;
+          if (invIn && isBounded(invIn) && invIn.lo <= 0 && invIn.hi >= 0 && invId && hasConstRoot(invId)) {
             diagnostics.push({
               code: PscadErrorCode.CSMF_DOMAIN_HAZARD.code,
               rule: PscadErrorCode.CSMF_DOMAIN_HAZARD.rule,
@@ -2350,7 +2371,7 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
       const tb = normGround(br.toBus);
       if (fb === tb) continue;
       const isClosedZeroSwitch =
-        br.kind === "switch" && br.status !== "open" && (br.rClosedOhm ?? br.resistanceOhm) <= 1e-3;
+        br.kind === "switch" && !br.diode && br.status !== "open" && (br.rClosedOhm ?? br.resistanceOhm) <= 1e-3;
       const isZeroRlc =
         br.kind === "rlc" && br.resistanceOhm <= 1e-6 && br.inductanceH <= 1e-9 && (br.capacitanceF ?? 0) === 0;
       if (isClosedZeroSwitch || isZeroRlc) {

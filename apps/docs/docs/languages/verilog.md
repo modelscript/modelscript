@@ -1,13 +1,13 @@
 ---
-title: "Verilog (IEEE 1364) (.v)"
-description: "IEEE 1364 4-state event-driven RTL & gate-level simulation"
+title: "Verilog-Compatible (IEEE 1364) (.v)"
+description: "IEEE 1364-compatible 4-state event-driven RTL & gate-level simulation"
 ---
 
-# Verilog (IEEE 1364) (`.v`)
+# Verilog-Compatible (IEEE 1364) (`.v`)
 
 **Package:** `@modelscript/verilog` · **Maturity:** `Alpha` · **Extensions:** `.v`
 
-IEEE 1364 Verilog Hardware Description Language (1984/1995/2001) support for ModelScript — **Alpha** tier.
+**Verilog-compatible** (IEEE 1364 Hardware Description Language 1984/1995/2001) support for ModelScript — **Alpha** tier.
 
 ## Features
 

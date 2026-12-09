@@ -88,7 +88,9 @@ export function printVar(state: PrinterState, idx: number): void {
   state.out.write(" " + varName);
 
   const expr = a.getExplicitVarExpression(idx);
-  const hasBindingExpr = expr != null && typeof expr === "number" && expr >= 0;
+  const hasRawBindingExpr = expr != null && typeof expr === "number" && expr >= 0;
+  const emittedBindingEqVars = a.extensionMetadata?.["emittedBindingEqVars"] as Set<number> | undefined;
+  const hasBindingExpr = hasRawBindingExpr && !emittedBindingEqVars?.has(idx);
 
   const attrs = a.getVarAttrExprIds(idx);
   if (attrs && attrs.size > 0) {
@@ -139,7 +141,7 @@ export function printVar(state: PrinterState, idx: number): void {
         ) &&
         !(
           k === "start" &&
-          hasBindingExpr &&
+          hasRawBindingExpr &&
           !attrs.has("fixed") &&
           !(
             isNumericLiteral(a, attrs.get("start")!) &&

@@ -442,6 +442,7 @@ export class WasmQueryEngine {
    */
   public invalidateByName(name: string): void {
     if (!name) return;
+    this._queryDBCache = null;
     this.byNameRevisions.set(name, this.currentRevision);
     const dependentKeys = this.byNameReverseDependencies.get(name);
     if (dependentKeys) {
@@ -476,6 +477,7 @@ export class WasmQueryEngine {
 
   /** Bumps the global and domain revisions and marks all symbols in `domain` as modified at `currentRevision`. */
   public invalidateDomain(domain: LanguageDomainId): void {
+    this._queryDBCache = null;
     this.currentRevision++;
     this.incrementDomainRevision(domain);
     this.bumpDurabilityRevision(this.domainDurabilities.get(domain) ?? Durability.Low);
@@ -904,11 +906,13 @@ export class WasmQueryEngine {
     structuralChangedIds?: Set<SymbolId>,
     changedNames?: Set<string>,
   ): void {
+    this._queryDBCache = null;
     invalidateEngine(this.getInternalState(), changedSymbolIds, structuralChangedIds, changedNames);
   }
 
   /** Replaces `this.index` with `newIndex` and immediately invalidates `changedSymbolIds`. */
   public swapIndex(newIndex: SymbolIndex, changedSymbolIds: Set<SymbolId>, structuralChangedIds?: Set<SymbolId>): void {
+    this._queryDBCache = null;
     this.index = newIndex;
     if (structuralChangedIds) {
       this.invalidate(changedSymbolIds, structuralChangedIds);
@@ -967,6 +971,7 @@ export class WasmQueryEngine {
 
   /** Purges cached diagnostics and dirty sets for a closed or deleted document. */
   public disposeDocument(resourceId: string): void {
+    this._queryDBCache = null;
     disposeDocumentOnEngine(this.getInternalState(), resourceId);
   }
 

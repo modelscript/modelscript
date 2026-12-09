@@ -18,6 +18,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { registerProjectionParityEndpoints } from "../src/handlers/projectionParityEndpoints.js";
+import { flattenTargetClass } from "../src/handlers/simulation/target-resolution.js";
 import { registerBuiltinLanguagePlugins } from "../src/registry/builtin-plugins.js";
 import { DocumentManager } from "../src/services/document-manager.js";
 import { ParserService } from "../src/services/parser-service.js";
@@ -145,6 +146,23 @@ test("LSP modelscript/verifyProjectionParity runs end-to-end PSS/E <-> OpenIPSL 
   const verifyHandler = handlers.get("modelscript/verifyProjectionParity");
   assert.ok(verifyHandler);
 
+  // Regression guard: flattening & disposing a Modelica document BEFORE MSL (Complex.mo)
+  // and OpenIPSL mount must not leave stale `_globalHasOperatorRecords = false` on QueryDB.
+  const preMslUri = "file:///sandbox/DummyPreMsl.mo";
+  const preMslDoc = TextDocument.create(
+    preMslUri,
+    "modelica",
+    1,
+    "model DummyPreMsl\n  Real x(start = 1.0);\nequation\n  der(x) = -(x + 0.5);\nend DummyPreMsl;\n",
+  );
+  docMap.set(preMslUri, preMslDoc);
+  await validationService.validateTextDocument(preMslDoc);
+  const preFlat = flattenTargetClass(context, preMslUri, "DummyPreMsl");
+  assert.ok("arena" in preFlat, "Pre-MSL dummy model should flatten cleanly");
+  docMap.delete(preMslUri);
+  validationService.disposeDocument(preMslUri);
+  workspaceManager.disposeDocument(preMslUri);
+
   const res = await verifyHandler({
     uri: rawUri,
     scope: "plant",
@@ -159,6 +177,11 @@ test("LSP modelscript/verifyProjectionParity runs end-to-end PSS/E <-> OpenIPSL 
   assert.ok(res.generatedModel.source.includes("OpenIPSL.Electrical.Machines.PSSE.GENROU gen_101_1"));
   assert.ok(res.generatedModel.traceMap?.["gen:101:1"]);
   assert.strictEqual(res.projectedError, undefined, `Unexpected OpenIPSL error: ${res.projectedError}`);
+  assert.strictEqual(res.passed, true, `Expected parity pass, got maxNrmse=${res.summary?.maxNrmse}`);
+  assert.ok(
+    typeof res.summary?.maxNrmse === "number" && res.summary.maxNrmse < 0.05,
+    `Expected maxNrmse < 0.05, got ${res.summary?.maxNrmse}`,
+  );
   assert.ok(res.overlay.t.length > 10);
   assert.ok(res.overlay.series.length > 0);
   assert.ok(res.perSignalMetrics.some((m: any) => m.nativeSignal === "Vm_Bus101_pu" && Number.isFinite(m.rmse)));

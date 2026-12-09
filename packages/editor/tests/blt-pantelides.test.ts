@@ -171,4 +171,61 @@ end Over;
     assert.equal(analyzeModelBlt(under, under.split("\n"), "Under").diagnostics.status, "under-determined");
     assert.equal(analyzeModelBlt(over, over.split("\n"), "Over").diagnostics.status, "over-determined");
   });
+
+  it("retains if-then-else binding equations while stripping conditional component if suffixes", () => {
+    const code = `
+model ConditionalAndIfExprBindings
+  parameter Boolean use_z = false;
+  Real tau = time;
+  Real y = if tau < 0.7 then 0.0 elseif tau < 1.15 then 1.0 else 2.0;
+  Real z = if tau < 1.0 then 1.0 else 0.0 if use_z;
+  Real w = 5.0 if use_z;
+  Real opt if use_z;
+equation
+  opt = 0.0;
+end ConditionalAndIfExprBindings;
+`;
+    const result = analyzeModelBlt(code, code.split("\n"), "ConditionalAndIfExprBindings");
+
+    assert.equal(result.equations.length, 5);
+    assert.equal(result.variables.length, 5);
+    assert.equal(result.diagnostics.status, "balanced");
+    assert.equal(result.diagnostics.isBalanced, true);
+    assert.ok(result.equations.some((eq) => eq.lhs === "y" && eq.rhs.includes("if tau < 0.7 then 0.0")));
+    assert.ok(result.equations.some((eq) => eq.lhs === "z" && eq.rhs === "if tau < 1.0 then 1.0 else 0.0"));
+    assert.ok(result.equations.some((eq) => eq.lhs === "w" && eq.rhs === "5.0"));
+    assert.ok(result.variables.some((v) => v.name === "opt"));
+  });
+
+  it("expands 1D and 2D array-literal equations for scalarized array declarations", () => {
+    const code = `
+model FlattenedMultiBodyShape
+  Real baseFlange.R.T[1,1];
+  Real baseFlange.R.T[1,2];
+  Real baseFlange.R.T[1,3];
+  Real baseFlange.R.T[2,1];
+  Real baseFlange.R.T[2,2];
+  Real baseFlange.R.T[2,3];
+  Real baseFlange.R.T[3,1];
+  Real baseFlange.R.T[3,2];
+  Real baseFlange.R.T[3,3];
+  Real baseFlange.r[1];
+  Real baseFlange.r[2];
+  Real baseFlange.r[3];
+equation
+  baseFlange.r = {0.0, 0.0, 0.0};
+  baseFlange.R.T = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+end FlattenedMultiBodyShape;
+`;
+    const analysis = analyzeModelBlt(code, code.split("\n"), "FlattenedMultiBodyShape", {
+      sourceKind: "flattened",
+    });
+
+    assert.equal(analysis.equations.length, 12);
+    assert.equal(analysis.variables.length, 12);
+    assert.equal(analysis.diagnostics.status, "balanced");
+    assert.equal(analysis.diagnostics.degreesOfFreedom, 0);
+    assert.equal(analysis.diagnostics.unmatchedEqs.length, 0);
+    assert.equal(analysis.diagnostics.unmatchedVars.length, 0);
+  });
 });

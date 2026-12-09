@@ -10,8 +10,10 @@
  * docs embeds, and automated tests.
  */
 
-import React, { createContext, useContext, useEffect } from "react";
+import React, { createContext, useContext, useEffect, useLayoutEffect } from "react";
 import { setActiveEditorLspTransport, type EditorLspTransport } from "./transport.js";
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export interface EditorCapabilities {
   localSimulation?: boolean;
@@ -468,15 +470,26 @@ export const EditorHostProvider: React.FC<{
   host: EditorHostAdapter;
   children: React.ReactNode;
 }> = ({ host, children }) => {
-  useEffect(() => {
+  const config: EditorLspHostConfig = {
+    lspBasePath: host.lspBasePath,
+    disableRemoteLookups: host.disableRemoteLookups,
+    enableLocalStdlibs: host.enableLocalStdlibs,
+    registryUrl: host.registryUrl,
+    maxCachedLanguages: host.maxCachedLanguages,
+  };
+
+  // Seed host LSP config synchronously before children render or run effects.
+  // Parent useEffect runs AFTER child useEffect in React, so without synchronous
+  // seeding + useLayoutEffect, child mount effects calling startLsp() would see null.
+  if (getHostConfigStack().length === 0) {
+    setActiveEditorLspHostConfig(config);
+  }
+  if (host.lspTransport && getHostTransportStack().length === 0) {
+    setActiveEditorLspTransport(host.lspTransport);
+  }
+
+  useIsomorphicLayoutEffect(() => {
     const id = Symbol("EditorHostProviderConfig");
-    const config: EditorLspHostConfig = {
-      lspBasePath: host.lspBasePath,
-      disableRemoteLookups: host.disableRemoteLookups,
-      enableLocalStdlibs: host.enableLocalStdlibs,
-      registryUrl: host.registryUrl,
-      maxCachedLanguages: host.maxCachedLanguages,
-    };
     const stack = getHostConfigStack();
     stack.push({ id, config });
     setActiveEditorLspHostConfig(config);
@@ -487,7 +500,7 @@ export const EditorHostProvider: React.FC<{
     };
   }, [host.lspBasePath, host.disableRemoteLookups, host.enableLocalStdlibs, host.registryUrl, host.maxCachedLanguages]);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!host.lspTransport) return;
     const id = Symbol("EditorHostProviderTransport");
     const stack = getHostTransportStack();

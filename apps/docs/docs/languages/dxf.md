@@ -1,13 +1,13 @@
 ---
-title: "AutoCAD DXF (.dxf)"
-description: "Drawing Exchange Format 2D/3D CAD entities & INSERT blocks"
+title: "DXF-Compatible Drawing Exchange Format (.dxf)"
+description: "DXF-compatible Drawing Exchange Format 2D/3D CAD entities & INSERT blocks"
 ---
 
-# AutoCAD DXF (`.dxf`)
+# DXF-Compatible (`.dxf`)
 
 **Package:** `@modelscript/dxf` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dxf`
 
-**AutoCAD DXF (Drawing Exchange Format, 1982)** compiler, linter, CAD/geometry lowering engine, SVG/STEP projector, cleanroom standard library, and LSP integration for ModelScript (**Pre-Alpha** tier).
+**DXF-compatible** (Drawing Exchange Format, 1982) compiler, linter, CAD/geometry lowering engine, SVG/STEP projector, cleanroom standard library, and LSP integration for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 

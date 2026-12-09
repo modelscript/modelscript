@@ -28,9 +28,9 @@ import { useFrame, useThree } from "@react-three/fiber";
 import React, { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { SSAOPass } from "three/examples/jsm/postprocessing/SSAOPass.js";
 
 export interface HeroPbrTextures {
   normal: THREE.DataTexture;
@@ -107,8 +107,111 @@ export function getCachedHeroPbrTextures(gl: THREE.WebGLRenderer): HeroPbrTextur
   return result;
 }
 
+function smoothstepRange(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function wrapAngleDelta(a: number, b: number): number {
+  let d = a - b;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return Math.abs(d);
+}
+
+function rectSoftboxMask(
+  theta: number,
+  dy: number,
+  centerTheta: number,
+  halfTheta: number,
+  minY: number,
+  maxY: number,
+  edgeSoft = 0.045,
+): number {
+  const dTheta = wrapAngleDelta(theta, centerTheta);
+  const maskAz = 1 - smoothstepRange(halfTheta - edgeSoft, halfTheta + edgeSoft, dTheta);
+  const maskLo = smoothstepRange(minY - edgeSoft, minY + edgeSoft, dy);
+  const maskHi = 1 - smoothstepRange(maxY - edgeSoft, maxY + edgeSoft, dy);
+  return maskAz * maskLo * maskHi;
+}
+
 /**
- * Synthesizes and caches the 7-lobe aerospace photography studio PMREM environment
+ * Synthesizes an HDR equirectangular studio softbox + negative-fill DataTexture
+ * completely in-memory so cylindrical machined metals receive crisp photographic
+ * strip-light highlights and deep dark contrast bands.
+ */
+export function synthesizeStudioSoftboxHdrTexture(width = 256, height = 128): THREE.DataTexture {
+  const data = new Float32Array(width * height * 4);
+
+  for (let y = 0; y < height; y++) {
+    const v = (y + 0.5) / height;
+    const phi = v * Math.PI;
+    const dy = -Math.cos(phi);
+    const sinPhi = Math.sin(phi);
+
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width;
+      const theta = (u - 0.5) * 2 * Math.PI;
+      const dx = sinPhi * Math.cos(theta);
+      const dz = sinPhi * Math.sin(theta);
+
+      let [r, g, b] = evaluateStudioDomeColor(dx, dy, dz);
+
+      // Dark negative-fill studio flags flanking the primary lights for crisp contrast
+      const negLeft = rectSoftboxMask(theta, dy, -1.02, 0.24, -0.75, 0.72, 0.08);
+      const negRight = rectSoftboxMask(theta, dy, 1.28, 0.26, -0.75, 0.72, 0.08);
+      const negFill = Math.max(negLeft, negRight);
+      if (negFill > 0) {
+        const keep = 1 - negFill * 0.88;
+        r = r * keep + 0.025 * negFill;
+        g = g * keep + 0.028 * negFill;
+        b = b * keep + 0.032 * negFill;
+      }
+
+      // 1. Key left-front vertical strip softbox
+      const stripKey = rectSoftboxMask(theta, dy, -0.52, 0.13, -0.24, 0.74, 0.035);
+      r += stripKey * 9.5;
+      g += stripKey * 9.4;
+      b += stripKey * 9.2;
+
+      // 2. Cool right-rear vertical rim strip
+      const stripRim = rectSoftboxMask(theta, dy, 2.15, 0.11, -0.15, 0.68, 0.035);
+      r += stripRim * 7.2;
+      g += stripRim * 7.8;
+      b += stripRim * 8.4;
+
+      // 3. Overhead studio softbox ring/dome
+      const overheadMask = smoothstepRange(0.74, 0.84, dy);
+      r += overheadMask * 7.5;
+      g += overheadMask * 7.35;
+      b += overheadMask * 7.1;
+
+      // 4. Low front specular fill strip for underside chamfers and flange rims
+      const stripFill = rectSoftboxMask(theta, dy, 0.44, 0.18, -0.44, -0.04, 0.04);
+      r += stripFill * 4.8;
+      g += stripFill * 4.6;
+      b += stripFill * 4.35;
+
+      const idx = (y * width + x) * 4;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 1.0;
+    }
+  }
+
+  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.LinearSRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Synthesizes and caches the HDR softbox + negative-fill aerospace photography studio PMREM environment
  * completely in-memory (zero network fetches, immune to offline HDRI errors).
  */
 export function getCachedHeroStudioEnv(gl: THREE.WebGLRenderer): THREE.Texture {
@@ -116,28 +219,9 @@ export function getCachedHeroStudioEnv(gl: THREE.WebGLRenderer): THREE.Texture {
   if (cached) return cached;
 
   const pmrem = new THREE.PMREMGenerator(gl);
-  const studio = new THREE.Scene();
-  studio.background = new THREE.Color(0x05070a);
-
-  const domeGeo = new THREE.SphereGeometry(16, 48, 24);
-  const domePos = domeGeo.getAttribute("position") as THREE.BufferAttribute;
-  const domeColors = new Float32Array(domePos.count * 3);
-
-  for (let i = 0; i < domePos.count; i++) {
-    const [r, g, b] = evaluateStudioDomeColor(domePos.getX(i), domePos.getY(i), domePos.getZ(i));
-    domeColors[i * 3] = r;
-    domeColors[i * 3 + 1] = g;
-    domeColors[i * 3 + 2] = b;
-  }
-
-  domeGeo.setAttribute("color", new THREE.BufferAttribute(domeColors, 3));
-  const domeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
-  const domeMesh = new THREE.Mesh(domeGeo, domeMat);
-  studio.add(domeMesh);
-
-  const envTex = pmrem.fromScene(studio, 0.01).texture;
-  domeGeo.dispose();
-  domeMat.dispose();
+  const hdrTex = synthesizeStudioSoftboxHdrTexture(256, 128);
+  const envTex = pmrem.fromEquirectangular(hdrTex).texture;
+  hdrTex.dispose();
   pmrem.dispose();
 
   studioEnvCache.set(gl, envTex);
@@ -1328,14 +1412,25 @@ export function resolveHeroAlloyConfig(
   const useBrushed = spec.useBrushedMaps !== false;
   const useDetail = spec.useDetailMaps === true;
 
+  const hasChromaticColor =
+    Boolean(colorRgba && colorRgba.length >= 3) &&
+    Math.max(colorRgba![0]!, colorRgba![1]!, colorRgba![2]!) -
+      Math.min(colorRgba![0]!, colorRgba![1]!, colorRgba![2]!) >
+      0.12;
+  const isChromaticMetallicFallback = hasChromaticColor && !materialHint && presetKey === "molded-abs-plastic";
+
   let colorHex = lightOverride?.colorHex ?? (dark ? spec.colorDark : spec.colorLight);
-  if (COLOR_PRESERVING_PRESETS.has(presetKey) && colorRgba && colorRgba.length >= 3) {
+  if (
+    (COLOR_PRESERVING_PRESETS.has(presetKey) || (hasChromaticColor && !materialHint)) &&
+    colorRgba &&
+    colorRgba.length >= 3
+  ) {
     const c = new THREE.Color().setRGB(colorRgba[0]!, colorRgba[1]!, colorRgba[2]!, THREE.SRGBColorSpace);
     colorHex = c.getHex();
   }
 
-  const metalness = lightOverride?.metalness ?? spec.metalness;
-  const roughness = lightOverride?.roughness ?? spec.roughness;
+  const metalness = isChromaticMetallicFallback ? 0.78 : (lightOverride?.metalness ?? spec.metalness);
+  const roughness = isChromaticMetallicFallback ? 0.28 : (lightOverride?.roughness ?? spec.roughness);
   const isMetal = metalness >= 0.65;
   const defaultClearcoat = isMetal ? 0 : roughness >= 0.7 ? 0 : 0.35;
   const defaultClearcoatRoughness = isMetal ? 0 : 0.22;
@@ -1344,13 +1439,29 @@ export function resolveHeroAlloyConfig(
     color: colorHex,
     metalness,
     roughness,
-    anisotropy: lightOverride?.anisotropy ?? spec.anisotropy,
-    anisotropyRotation: spec.anisotropyRotation,
-    clearcoat: lightOverride?.clearcoat ?? spec.clearcoat ?? defaultClearcoat,
-    clearcoatRoughness: lightOverride?.clearcoatRoughness ?? spec.clearcoatRoughness ?? defaultClearcoatRoughness,
-    normalMap: useDetail ? maps.detailNormal : useBrushed ? maps.normal : null,
-    normalScale: new THREE.Vector2(spec.normalScale[0], spec.normalScale[1]),
-    roughnessMap: useDetail ? maps.detailRoughness : useBrushed ? maps.roughness : null,
+    anisotropy: isChromaticMetallicFallback ? 0.28 : (lightOverride?.anisotropy ?? spec.anisotropy),
+    anisotropyRotation: isChromaticMetallicFallback ? Math.PI / 2 : spec.anisotropyRotation,
+    clearcoat: isChromaticMetallicFallback ? 0.18 : (lightOverride?.clearcoat ?? spec.clearcoat ?? defaultClearcoat),
+    clearcoatRoughness: isChromaticMetallicFallback
+      ? 0.16
+      : (lightOverride?.clearcoatRoughness ?? spec.clearcoatRoughness ?? defaultClearcoatRoughness),
+    normalMap: isChromaticMetallicFallback
+      ? maps.normal
+      : useDetail
+        ? maps.detailNormal
+        : useBrushed
+          ? maps.normal
+          : null,
+    normalScale: isChromaticMetallicFallback
+      ? new THREE.Vector2(0.018, 0.008)
+      : new THREE.Vector2(spec.normalScale[0], spec.normalScale[1]),
+    roughnessMap: isChromaticMetallicFallback
+      ? maps.roughness
+      : useDetail
+        ? maps.detailRoughness
+        : useBrushed
+          ? maps.roughness
+          : null,
     iridescence: spec.iridescence ?? 0,
     iridescenceIOR: spec.iridescenceIOR ?? 1.3,
     iridescenceThicknessMinimum: spec.iridescenceThicknessRange ? spec.iridescenceThicknessRange[0] : 100,
@@ -1358,7 +1469,17 @@ export function resolveHeroAlloyConfig(
     iridescenceThicknessMap: spec.iridescence ? maps.iridescence : null,
     emissive: (dark ? spec.emissiveDark : spec.emissiveLight) ?? 0x000000,
     emissiveIntensity: spec.emissiveIntensity ?? 0,
-    envMapIntensity: isMetal ? (dark ? 1.35 : 1.28) : roughness >= 0.7 ? 0.78 : 1.0,
+    envMapIntensity: isChromaticMetallicFallback
+      ? dark
+        ? 1.28
+        : 1.22
+      : isMetal
+        ? dark
+          ? 1.35
+          : 1.28
+        : roughness >= 0.7
+          ? 0.78
+          : 1.0,
   };
 }
 
@@ -1383,8 +1504,8 @@ export const HeroStudioEnvironment: React.FC<{
     const prevExposure = gl.toneMappingExposure;
 
     scene.environment = getCachedHeroStudioEnv(gl);
-    gl.toneMapping = THREE.ACESFilmicToneMapping;
-    gl.toneMappingExposure = dark ? 1.05 : 1.04;
+    gl.toneMapping = THREE.AgXToneMapping;
+    gl.toneMappingExposure = dark ? 1.08 : 1.05;
 
     return () => {
       scene.environment = prevEnv;
@@ -2271,71 +2392,80 @@ export const CadEdgeOverlay: React.FC<{
 };
 
 /**
- * Screen-Space Ambient Occlusion (SSAO) post-processing pass for CAD cavities,
- * louvers, and contact seams. Only hijacks R3F rendering when `enabled` is true.
+ * Ground-Truth Ambient Occlusion (GTAO) post-processing pass for CAD cavities,
+ * bolt heads, flange crevices, and contact seams. Only hijacks R3F rendering when `enabled` is true.
  */
 export const StudioSsaoPass: React.FC<{
   enabled?: boolean;
   kernelRadius?: number;
   minDistance?: number;
   maxDistance?: number;
-}> = ({ enabled = true, kernelRadius = 0.25, minDistance = 0.001, maxDistance = 0.08 }) => {
+  blendIntensity?: number;
+}> = ({ enabled = true, kernelRadius = 0.25, blendIntensity = 0.78 }) => {
   const { gl, scene, camera, size } = useThree();
   const initialSizeRef = useRef(size);
   const composerRef = useRef<EffectComposer | null>(null);
-  const ssaoRef = useRef<SSAOPass | null>(null);
+  const gtaoRef = useRef<GTAOPass | null>(null);
 
   useEffect(() => {
     if (!enabled) {
-      ssaoRef.current?.dispose();
+      gtaoRef.current?.dispose();
       composerRef.current?.dispose();
       composerRef.current = null;
-      ssaoRef.current = null;
+      gtaoRef.current = null;
       return;
     }
 
+    const width = Math.max(1, initialSizeRef.current.width);
+    const height = Math.max(1, initialSizeRef.current.height);
     const renderTarget = gl.capabilities.isWebGL2
-      ? new THREE.WebGLRenderTarget(
-          Math.max(1, initialSizeRef.current.width),
-          Math.max(1, initialSizeRef.current.height),
-          { samples: 4, type: THREE.HalfFloatType },
-        )
+      ? new THREE.WebGLRenderTarget(width, height, { samples: 4, type: THREE.HalfFloatType })
       : undefined;
 
     const composer = new EffectComposer(gl, renderTarget);
     const renderPass = new RenderPass(scene, camera);
-    const ssaoPass = new SSAOPass(
-      scene,
-      camera,
-      Math.max(1, initialSizeRef.current.width),
-      Math.max(1, initialSizeRef.current.height),
-    );
-    ssaoPass.kernelRadius = kernelRadius;
-    ssaoPass.minDistance = minDistance;
-    ssaoPass.maxDistance = maxDistance;
-    ssaoPass.output = SSAOPass.OUTPUT.Default;
+    const gtaoPass = new GTAOPass(scene, camera, width, height);
+    gtaoPass.output = GTAOPass.OUTPUT.Default;
+    gtaoPass.blendIntensity = blendIntensity;
+    gtaoPass.updateGtaoMaterial({
+      radius: kernelRadius,
+      distanceExponent: 1.6,
+      thickness: 1.0,
+      scale: 1.15,
+      samples: 16,
+      distanceFallOff: 1.0,
+    });
+    gtaoPass.updatePdMaterial({
+      lumaPhi: 10,
+      depthPhi: 2,
+      normalPhi: 3,
+      radius: 4,
+      radiusExponent: 1,
+      rings: 2,
+      samples: 16,
+    });
     const outputPass = new OutputPass();
 
     composer.addPass(renderPass);
-    composer.addPass(ssaoPass);
+    composer.addPass(gtaoPass);
     composer.addPass(outputPass);
 
     composerRef.current = composer;
-    ssaoRef.current = ssaoPass;
+    gtaoRef.current = gtaoPass;
 
     return () => {
-      ssaoPass.dispose();
+      gtaoPass.dispose();
       composer.dispose();
       renderTarget?.dispose();
       composerRef.current = null;
-      ssaoRef.current = null;
+      gtaoRef.current = null;
     };
-  }, [enabled, gl, scene, camera, kernelRadius, minDistance, maxDistance]);
+  }, [enabled, gl, scene, camera, kernelRadius, blendIntensity]);
 
   useEffect(() => {
     if (!enabled || !composerRef.current) return;
     composerRef.current.setSize(Math.max(1, size.width), Math.max(1, size.height));
-    ssaoRef.current?.setSize(Math.max(1, size.width), Math.max(1, size.height));
+    gtaoRef.current?.setSize(Math.max(1, size.width), Math.max(1, size.height));
   }, [enabled, size.width, size.height]);
 
   useFrame(

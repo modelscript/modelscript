@@ -1,15 +1,15 @@
 ---
-title: "Wavefront OBJ / MTL (.obj)"
-description: "3D polygon meshes, MTL materials, CAD lowering & 3D shaded mesh viewer"
+title: "OBJ / MTL-Compatible 3D Meshes (.obj)"
+description: "OBJ/MTL-compatible 3D polygon meshes, materials, CAD lowering & 3D shaded mesh viewer"
 ---
 
-# Wavefront OBJ / MTL (`.obj`)
+# OBJ / MTL-Compatible (`.obj`)
 
 **Package:** `@modelscript/obj` · **Maturity:** `Pre-Alpha` · **Extensions:** `.obj`
 
 **Maturity:** Pre-Alpha · **Extensions:** `.obj`, `.mtl` · **Docs:** [modelscript.org/languages/obj](https://modelscript.org/languages/obj)
 
-Native **Wavefront OBJ & MTL** (1980s Wavefront Technologies Advanced Visualizer 3D geometry & material library format) compiler, mesh analyzer, CAD/DAE lowering engine, polyglot exporter, and interactive SVG 3D viewer for ModelScript.
+Native **Wavefront OBJ & MTL-compatible** (3D geometry & material library format) compiler, mesh analyzer, CAD/DAE lowering engine, polyglot exporter, and interactive SVG 3D viewer for ModelScript.
 
 ---
 

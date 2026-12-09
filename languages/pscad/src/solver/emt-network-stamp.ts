@@ -143,7 +143,9 @@ export function factorize3Phase(
       mat.sparseFactors &&
       mat.gTriplets.updateCCSValues(mat.sparseCcs, mat.gTripletMap)
     ) {
-      if (sparseLuRefactorize(mat.sparseCcs, mat.sparseFactors, { allowPerturbation: true })) {
+      const refactorTarget = cloneSparseFactors(mat.sparseFactors);
+      if (sparseLuRefactorize(mat.sparseCcs, refactorTarget, { allowPerturbation: true })) {
+        mat.sparseFactors = refactorTarget;
         return true;
       }
       mat.sparseFactors = sparseLuAnalyze(mat.sparseCcs, {
@@ -298,7 +300,7 @@ export function saveTopologyToCache(
 
   mat.luCache.set(key, {
     dense: !mat.useSparse ? { lu: mat.LU3.slice(), piv: mat.piv3.slice() } : undefined,
-    sparse: mat.useSparse && mat.sparseFactors ? cloneSparseFactors(mat.sparseFactors) : undefined,
+    sparse: mat.useSparse && mat.sparseFactors ? mat.sparseFactors : undefined,
     zArresterPorts: mat.zArresterPorts.length > 0 ? mat.zArresterPorts.slice() : undefined,
     arresterThevenin,
     zSatPorts: mat.zSatPorts.length > 0 ? mat.zSatPorts.slice() : undefined,
@@ -316,7 +318,7 @@ export function restoreTopologyFromCache(
     mat.LU3.set(entry.dense.lu);
     mat.piv3.set(entry.dense.piv);
   } else if (entry.sparse) {
-    mat.sparseFactors = cloneSparseFactors(entry.sparse);
+    mat.sparseFactors = entry.sparse;
   }
   if (entry.zArresterPorts && mat.zArresterPorts.length === entry.zArresterPorts.length) {
     mat.zArresterPorts.set(entry.zArresterPorts);
@@ -738,7 +740,9 @@ export function ensureConductanceMatrixFactorized(ctx: EmtNetworkStampContext, t
   for (const swState of switchStates) {
     for (let p = 0; p < 3; p++) {
       const isClosed = swState.phaseClosed[p];
-      const rSw = isClosed ? Math.max(swState.sw.rClosedOhm || 1e-3, 1e-4) : Math.max(swState.sw.rOpenOhm || 1e6, 1e3);
+      const rSw = isClosed
+        ? Math.max(swState.sw.rClosedOhm || 1e-3, 1e-4)
+        : Math.min(Math.max(swState.sw.rOpenOhm || 1e6, 1e3), 1e8);
       const gSw = 1.0 / rSw;
       const u = swState.fromIdx >= 0 ? 3 * swState.fromIdx + p : -1;
       const v = swState.toIdx >= 0 ? 3 * swState.toIdx + p : -1;

@@ -16,6 +16,7 @@ import { expandMetricTokens, METRIC_TOKEN_RE, METRIC_TOKENS, METRICS } from "./t
 
 const require = createRequire(import.meta.url);
 const vitepressDir = path.dirname(require.resolve("vitepress/package.json"));
+const DOCS_EDITOR_BUILD_ID = process.env.DOCS_EDITOR_BUILD_ID || String(Date.now());
 
 const SITE_DESCRIPTION = `Democratizing digital engineering and trustworthy Physical AI — from requirements to hardware. Open-core, clean-room WebAssembly toolchain, ${METRICS.theoryOracles}-oracle formal verifier, and sovereign data engine across ${METRICS.engineeringLanguages} engineering formats — built for engineers, Physical AI RLVR & datasets, and air-gapped enterprise enclaves.`;
 
@@ -382,7 +383,7 @@ export default defineConfig({
       __FEATURE_FLAG_PRICING__: JSON.stringify(isPricingEnabled),
       __FEATURE_FLAG_ENTERPRISE__: JSON.stringify(isEnterpriseEnabled),
       __FEATURE_FLAG_BENCHMARKS__: JSON.stringify(isBenchmarksEnabled),
-      __DOCS_EDITOR_BUILD_ID__: JSON.stringify(process.env.DOCS_EDITOR_BUILD_ID || String(Date.now())),
+      __DOCS_EDITOR_BUILD_ID__: JSON.stringify(DOCS_EDITOR_BUILD_ID),
     },
     build: {
       target: ["es2020", "safari15"],
@@ -568,6 +569,15 @@ export default defineConfig({
       ["meta", { name: "twitter:description", content: twitterDesc }],
       ["meta", { name: "twitter:image", content: ogImageUrl }],
     ];
+
+    if (cleanRoute === "") {
+      const vq = encodeURIComponent(DOCS_EDITOR_BUILD_ID);
+      tags.push(
+        ["link", { rel: "modulepreload", href: `/assets/docs-editor/docs-editor-mount.js?v=${vq}` }],
+        ["link", { rel: "preload", as: "style", href: `/assets/docs-editor/docs-editor-mount.css?v=${vq}` }],
+        ["link", { rel: "modulepreload", href: "/lsp/server/dist/esm/browserServerMain.js" }],
+      );
+    }
 
     if (typeof fm.ogAlt === "string" && fm.ogAlt.trim()) {
       tags.push(["meta", { property: "og:image:alt", content: fm.ogAlt.trim() }]);

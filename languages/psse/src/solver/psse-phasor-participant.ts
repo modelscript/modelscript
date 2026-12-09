@@ -38,10 +38,42 @@ interface DynamicGenState {
   busNumber: number;
   id: string;
   mbase: number;
+  ratingScale: number;
   hSec: number;
   damping: number;
+  useSubtransient: boolean;
+  isSalient: boolean;
+  isExpSat: boolean;
+  kis: number;
+  raMach: number;
+  xdMach: number;
+  xqMach: number;
+  xdpMach: number;
+  xqpMach: number;
+  xdppMach: number;
+  xqppMach: number;
+  xlMach: number;
+  td0ppSec: number;
+  tq0pSec: number;
+  tq0ppSec: number;
+  k1d: number;
+  k3d: number;
+  k4d: number;
+  k1q: number;
+  k3q: number;
+  k4q: number;
+  satQScale: number;
+  s10: number;
+  s12: number;
+  ygMachRe: number;
+  ygMachIm: number;
+  ygSysRe: number;
+  ygSysIm: number;
   xdPrimePu: number; // on system MVA base
-  ePrimeMag: number;
+  ePrimeMag: number; // Epq for 6th/5th-order or E' for 3rd/2nd-order
+  epdPu: number;
+  psikdPu: number;
+  psikqPu: number;
   deltaRad: number;
   omegaPu: number;
   pmPu: number;
@@ -64,6 +96,23 @@ interface DynamicGenState {
   pMaxPu: number;
 }
 
+function evalPhasorQuadraticSe(u: number, s10: number, s12: number): number {
+  if (s10 <= 0.0 || s12 <= 0.0 || u <= 0.0) return 0.0;
+  const a = Math.sqrt((s10 * 1.0) / (s12 * 1.2));
+  if (!Number.isFinite(a) || Math.abs(a - 1.0) < 1e-9) return 0.0;
+  const A = 1.2 - (1.0 - 1.2) / (a - 1.0);
+  if (u <= A) return 0.0;
+  const B = (s12 * 1.2 * Math.pow(a - 1.0, 2)) / Math.pow(1.0 - 1.2, 2);
+  return (B * Math.pow(u - A, 2)) / u;
+}
+
+function evalPhasorExponentialSe(u: number, s10: number, s12: number): number {
+  if (s10 <= 0.0 || s12 <= 0.0 || u <= 0.0) return 0.0;
+  const x = Math.log(s12 / s10) / Math.log(1.2);
+  if (!Number.isFinite(x)) return 0.0;
+  return s10 * Math.pow(u, x);
+}
+
 interface DynamicIbrState {
   busIdx: number;
   busNumber: number;
@@ -84,6 +133,9 @@ export interface PssePhasorSnapshot {
   genDeltas: Float64Array;
   genOmegas: Float64Array;
   genEPrimes: Float64Array;
+  genEdPrimes?: Float64Array | undefined;
+  genPsikds?: Float64Array | undefined;
+  genPsikqs?: Float64Array | undefined;
   genEfds: Float64Array;
   genPms: Float64Array;
   ibrIps: Float64Array;
@@ -227,7 +279,18 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     this.gens = [];
     this.ibrs = [];
     this.stateNames = [];
-    const dyrHMap = new Map<string, { h: number; d: number; xdPrime: number; td0p: number }>();
+    const dyrGenMap = new Map<
+      string,
+      {
+        model: string;
+        arch: string | undefined;
+        h: number;
+        d: number;
+        xdPrime: number;
+        td0p: number;
+        np: Record<string, number>;
+      }
+    >();
     const dyrExcMap = new Map<string, { ka: number; ta: number; efdMin: number; efdMax: number }>();
     const dyrGovMap = new Map<string, { r: number; t1: number; pMin: number; pMax: number }>();
     const dyrIbrKeys = new Set<string>();
@@ -235,7 +298,7 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     if (this.dyrCase) {
       for (const rec of this.dyrCase.records) {
         const schema = resolveDyrModelSchema(rec.model);
-        const model = (schema?.model ?? rec.model).toUpperCase();
+        const model = (schema?.model ?? rec.canonicalModel ?? rec.model).toUpperCase();
         const np = rec.namedParams;
         const key = `${rec.ibus}:${(rec.id ?? "1").trim() || "1"}`;
         if (schema?.category === "generator" || model === "GENCLS" || model === "GENROU" || model === "GENSAL") {
@@ -248,21 +311,27 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
             dyrIbrKeys.add(key);
           } else if (model === "GENCLS") {
             const hVal = np["H"] ?? rec.con[0];
-            dyrHMap.set(key, {
+            dyrGenMap.set(key, {
+              model,
+              arch: schema?.daeArchetype,
               h: hVal !== undefined && hVal > 0 ? hVal : 4.0,
               d: np["D"] ?? rec.con[1] ?? 2.0,
               xdPrime: 0.25,
               td0p: 6.0,
+              np,
             });
           } else {
             const hVal = np["H"] ?? rec.con[4];
             const xdpVal = np["Xdp"] ?? rec.con[8];
             const td0pVal = np["Td0p"] ?? rec.con[0];
-            dyrHMap.set(key, {
+            dyrGenMap.set(key, {
+              model,
+              arch: schema?.daeArchetype,
               h: hVal !== undefined && hVal > 0 ? hVal : 4.0,
               d: np["D"] ?? rec.con[5] ?? 2.0,
               xdPrime: xdpVal !== undefined && xdpVal > 0 ? xdpVal : 0.25,
               td0p: td0pVal !== undefined && td0pVal > 0.1 ? td0pVal : 6.0,
+              np,
             });
           }
         } else if (
@@ -350,50 +419,219 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
         continue;
       }
 
-      const dyrP = dyrHMap.get(dyrKey);
+      const dyrP = dyrGenMap.get(dyrKey);
       const excP = dyrExcMap.get(dyrKey);
       const govP = dyrGovMap.get(dyrKey);
-      const xdPrimeOnSys = ((dyrP?.xdPrime ?? (gen.zx > 0 ? gen.zx : 0.2)) * this.sbaseMva) / mbase;
-      const hSec = (dyrP?.h ?? 4.0) * (mbase / this.sbaseMva);
-      const damping = dyrP?.d ?? 2.0;
+      const ratingScale = mbase / this.sbaseMva;
+      const mbaseRatio = 1.0 / Math.max(1e-6, ratingScale);
+      const rawXdp = dyrP?.xdPrime ?? (gen.zx > 0 ? gen.zx : 0.2);
+      const xdPrimeOnSys = rawXdp * mbaseRatio;
+      const hSec = (dyrP?.h ?? 4.0) * ratingScale;
+      const damping = (dyrP?.d ?? 2.0) * ratingScale;
 
-      // I_g = (P - j Q) / V* = ((P*Vr + Q*Vi) + j(P*Vi - Q*Vr)) / |V|^2
+      // I_g = (P - j Q) / V* on system base and machine base
       const igRe = (pgPu * vr + qgPu * vi) / v2;
       const igIm = (pgPu * vi - qgPu * vr) / v2;
 
-      // E' = V + j * Xd' * I_g = (Vr - Xd' * IgIm) + j * (Vi + Xd' * IgRe)
+      const modelUpper = dyrP?.model ?? "";
+      const arch = dyrP?.arch;
+      const isSalient =
+        arch === "sync_subtrans_salient_5o" ||
+        modelUpper === "GENSAL" ||
+        modelUpper === "GENSAE" ||
+        modelUpper === "GENSDO";
+      const isGentpj = arch === "sync_gentpj_6o" || modelUpper === "GENTPJ";
+      const isExpSat = modelUpper === "GENROE" || modelUpper === "GENSAE";
+      const isSubArch =
+        arch === "sync_subtrans_round_6o" ||
+        isGentpj ||
+        isSalient ||
+        modelUpper === "GENROU" ||
+        modelUpper === "GENROE";
+
+      const np = dyrP?.np ?? {};
+      const rawXppCand = np["Xdpp"];
+      const validSubtransient =
+        isSubArch &&
+        rawXppCand !== undefined &&
+        rawXppCand > 0.02 &&
+        rawXppCand < rawXdp - 1e-4 &&
+        (!isSalient ? (np["Xqp"] ?? rawXdp) > rawXppCand + 1e-4 : true);
+
+      let useSubtransient = false;
+      const kis = isGentpj ? Math.max(0.0, np["Kis"] ?? 0.05) : 0.0;
+      const raMach = Math.max(0.0, np["Ra"] ?? gen.zr);
+      const xdMach = Math.max(rawXdp * 1.1, np["Xd"] ?? rawXdp * 2.4);
+      const xqMach = np["Xq"] ?? xdMach * 0.94;
+      const xdpMach = rawXdp;
+      const xqpMach = isSalient ? xqMach : Math.max((rawXppCand ?? rawXdp * 0.7) + 1e-3, np["Xqp"] ?? rawXdp * 1.5);
+      const xdppMach = validSubtransient ? rawXppCand! : rawXdp;
+      const xlMach = validSubtransient ? Math.min(xdppMach - 1e-3, Math.max(0.0, np["Xl"] ?? xdppMach * 0.6)) : 0.0;
+      const rawXqpp = np["Xqpp"] ?? xdppMach;
+      const xqppMach = validSubtransient
+        ? isSalient
+          ? Math.max(xlMach + 1e-3, rawXqpp)
+          : Math.min(xqpMach - 1e-4, Math.max(xlMach + 1e-3, rawXqpp))
+        : xdppMach;
+      const td0ppSec = Math.max(0.005, np["Td0pp"] ?? 0.035);
+      const tq0pSec = Math.max(0.02, np["Tq0p"] ?? 0.6);
+      const tq0ppSec = Math.max(0.005, np["Tq0pp"] ?? 0.055);
+      const s10 = Math.max(0.0, np["S10"] ?? 0.0);
+      const s12 = Math.max(s10, np["S12"] ?? 0.0);
+
+      let k1d = 0.0;
+      let k3d = 1.0;
+      let k4d = 0.0;
+      let k1q = 0.0;
+      let k3q = 1.0;
+      let k4q = 0.0;
+      let satQScale = 1.0;
+      let ygMachRe = 0.0;
+      let ygMachIm = -1.0 / Math.max(0.02, xdPrimeOnSys);
+      let ygSysRe = 0.0;
+      let ygSysIm = -1.0 / Math.max(0.02, xdPrimeOnSys);
+
+      // Classical fallback E' = V + j * Xd' * I_g
       const epRe = vr - xdPrimeOnSys * igIm;
       const epIm = vi + xdPrimeOnSys * igRe;
-      const ePrimeMag = Math.hypot(epRe, epIm);
-      const deltaRad = Math.atan2(epIm, epRe);
+      let ePrimeMag = Math.hypot(epRe, epIm);
+      let epdPu = 0.0;
+      let psikdPu = ePrimeMag;
+      let psikqPu = 0.0;
+      let deltaRad = Math.atan2(epIm, epRe);
+      let pmPu = pgPu;
+      let efd0 = ePrimeMag;
+
+      if (validSubtransient) {
+        useSubtransient = true;
+        const irM0 = igRe * mbaseRatio;
+        const iiM0 = igIm * mbaseRatio;
+        const psippR = vr + raMach * irM0 - xdppMach * iiM0;
+        const psippI = vi + raMach * iiM0 + xdppMach * irM0;
+        const absPsipp0 = Math.hypot(psippR, psippI);
+        const iMag0 = Math.hypot(irM0, iiM0);
+        const satArg0 = kis > 0.0 ? absPsipp0 + kis * iMag0 : absPsipp0;
+        const dsat0 = isExpSat ? evalPhasorExponentialSe(satArg0, s10, s12) : evalPhasorQuadraticSe(satArg0, s10, s12);
+        satQScale = (xqMach - xlMach) / Math.max(1e-6, xdMach - xlMach);
+
+        if (isSalient && !isExpSat) {
+          deltaRad = Math.atan2(psippI + (xqMach - xqppMach) * irM0, psippR - (xqMach - xqppMach) * iiM0);
+        } else {
+          const aRot = absPsipp0 * (1.0 + dsat0 * satQScale);
+          const bRot = iMag0 * (xqppMach - xqMach);
+          const angPsipp0 = Math.atan2(psippI, psippR);
+          const angIt = Math.atan2(iiM0, irM0);
+          const angDiff = angPsipp0 - angIt;
+          deltaRad = Math.atan((bRot * Math.cos(angDiff)) / (bRot * Math.sin(angDiff) - aRot)) + angPsipp0;
+        }
+
+        const cosD = Math.cos(deltaRad);
+        const sinD = Math.sin(deltaRad);
+        const psippd0 = psippR * cosD + psippI * sinD;
+        const psippq0Pos = psippR * sinD - psippI * cosD;
+        const id0Q = irM0 * sinD - iiM0 * cosD;
+        const iq0Q = irM0 * cosD + iiM0 * sinD;
+
+        const dGap = Math.max(1e-6, xdpMach - xlMach);
+        k3d = (xdppMach - xlMach) / dGap;
+        k4d = (xdpMach - xdppMach) / dGap;
+        k1d = ((xdpMach - xdppMach) * (xdMach - xdpMach)) / (dGap * dGap);
+
+        psikdPu = psippd0 - k3d * (xdpMach - xlMach) * id0Q;
+        ePrimeMag = psikdPu + (xdpMach - xlMach) * id0Q;
+
+        if (!isSalient) {
+          const qGap = Math.max(1e-6, xqpMach - xlMach);
+          k3q = (xqppMach - xlMach) / qGap;
+          k4q = (xqpMach - xqppMach) / qGap;
+          k1q = ((xqpMach - xqppMach) * (xqMach - xqpMach)) / (qGap * qGap);
+          psikqPu = psippq0Pos + k3q * (xqpMach - xlMach) * iq0Q;
+          epdPu = psikqPu - (xqpMach - xlMach) * iq0Q;
+          efd0 = (1.0 + dsat0) * psippd0 + (xdMach - xdppMach) * id0Q;
+        } else {
+          k3q = 0.0;
+          k4q = 1.0;
+          k1q = 0.0;
+          epdPu = 0.0;
+          psikqPu = psippq0Pos;
+          if (isExpSat) {
+            efd0 = ePrimeMag + (xdMach - xdpMach) * id0Q + dsat0 * psippd0;
+          } else {
+            const seEpq0 = evalPhasorQuadraticSe(ePrimeMag + kis * iMag0, s10, s12);
+            efd0 = ePrimeMag * (1.0 + seEpq0) + (xdMach - xdpMach) * id0Q;
+          }
+        }
+
+        const psid0 = psippd0 - xdppMach * id0Q;
+        const psiq0 = -psippq0Pos - xqppMach * iq0Q;
+        pmPu = (psid0 * iq0Q - psiq0 * id0Q) * ratingScale;
+
+        const zSq = Math.max(1e-12, raMach * raMach + xdppMach * xdppMach);
+        ygMachRe = raMach / zSq;
+        ygMachIm = -xdppMach / zSq;
+        ygSysRe = ratingScale * ygMachRe;
+        ygSysIm = ratingScale * ygMachIm;
+      }
 
       this.gens.push({
         busIdx: bIdx,
         busNumber: gen.i,
         id: genIdTrim,
         mbase,
+        ratingScale,
         hSec: Math.max(0.5, hSec),
         damping,
+        useSubtransient,
+        isSalient,
+        isExpSat,
+        kis,
+        raMach,
+        xdMach,
+        xqMach,
+        xdpMach,
+        xqpMach,
+        xdppMach,
+        xqppMach,
+        xlMach,
+        td0ppSec,
+        tq0pSec,
+        tq0ppSec,
+        k1d,
+        k3d,
+        k4d,
+        k1q,
+        k3q,
+        k4q,
+        satQScale,
+        s10,
+        s12,
+        ygMachRe,
+        ygMachIm,
+        ygSysRe,
+        ygSysIm,
         xdPrimePu: Math.max(0.02, xdPrimeOnSys),
         ePrimeMag,
+        epdPu,
+        psikdPu,
+        psikqPu,
         deltaRad,
         omegaPu: 1.0,
-        pmPu: pgPu,
+        pmPu,
         hasExciter: Boolean(excP),
         vRefPu: vm,
         ka: excP?.ka ?? 50.0,
         taSec: excP?.ta ?? 0.05,
         td0pSec: dyrP?.td0p ?? 6.0,
-        efd0: ePrimeMag,
-        efdPu: ePrimeMag,
+        efd0,
+        efdPu: efd0,
         efdMin: excP?.efdMin ?? -3.0,
         efdMax: excP?.efdMax ?? 5.0,
         hasGovernor: Boolean(govP),
-        pRefPu: pgPu,
+        pRefPu: pmPu,
         droopR: govP?.r ?? 0.05,
         tGovSec: govP?.t1 ?? 0.5,
-        pMinPu: govP ? govP.pMin * (mbase / this.sbaseMva) : 0.0,
-        pMaxPu: govP ? govP.pMax * (mbase / this.sbaseMva) : Math.max(pgPu * 1.2, mbase / this.sbaseMva),
+        pMinPu: govP ? govP.pMin * ratingScale : 0.0,
+        pMaxPu: govP ? govP.pMax * ratingScale : Math.max(pmPu * 1.2, ratingScale),
       });
       this.stateNames.push(`gen_${gen.i}_${genIdTrim}_delta_deg`, `gen_${gen.i}_${genIdTrim}_omega_pu`);
     }
@@ -512,10 +750,14 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
         if (gL !== 0 || bL !== 0) stamp2x2(i, i, gL, bL);
       }
 
-      // Generator Norton admittance 1 / (j * Xd') = -j / Xd' on diagonal
+      // Generator Norton admittance (subtransient 1/(Ra + j X''d) or classical -j/X'd)
       for (const gen of this.gens) {
-        const bGen = (-1.0 / gen.xdPrimePu) * seqScale;
-        stamp2x2(gen.busIdx, gen.busIdx, 0, bGen);
+        if (gen.useSubtransient) {
+          stamp2x2(gen.busIdx, gen.busIdx, gen.ygSysRe * seqScale, gen.ygSysIm * seqScale);
+        } else {
+          const bGen = (-1.0 / gen.xdPrimePu) * seqScale;
+          stamp2x2(gen.busIdx, gen.busIdx, 0, bGen);
+        }
       }
 
       // Tiny diagonal guard for isolated buses
@@ -545,7 +787,15 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     }
   }
 
-  private solveAllNetworks(tSec: number, injections: PhasorBoundaryInjection[], deltas: Float64Array): void {
+  private solveAllNetworks(
+    tSec: number,
+    injections: PhasorBoundaryInjection[],
+    deltas: Float64Array,
+    epqs?: Float64Array,
+    epds?: Float64Array,
+    psikds?: Float64Array,
+    psikqs?: Float64Array,
+  ): void {
     const N = this.netlist.nBuses;
     const rhsPosRe = new Float64Array(N);
     const rhsPosIm = new Float64Array(N);
@@ -554,15 +804,30 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     const rhsZeroRe = new Float64Array(N);
     const rhsZeroIm = new Float64Array(N);
 
-    // Generator Norton current injections: I_norton = E' / (j * Xd') = (E'_im - j E'_re) / Xd'
+    // Generator Norton current injections
     for (let g = 0; g < this.gens.length; g++) {
       const gen = this.gens[g]!;
       const d = deltas[g]!;
-      const epRe = gen.ePrimeMag * Math.cos(d);
-      const epIm = gen.ePrimeMag * Math.sin(d);
-      const invX = 1.0 / gen.xdPrimePu;
-      rhsPosRe[gen.busIdx] = rhsPosRe[gen.busIdx]! + epIm * invX;
-      rhsPosIm[gen.busIdx] = rhsPosIm[gen.busIdx]! - epRe * invX;
+      const cosD = Math.cos(d);
+      const sinD = Math.sin(d);
+      if (gen.useSubtransient) {
+        const epq = epqs ? epqs[g]! : gen.ePrimeMag;
+        const epd = epds ? epds[g]! : gen.epdPu;
+        const psikd = psikds ? psikds[g]! : gen.psikdPu;
+        const psikq = psikqs ? psikqs[g]! : gen.psikqPu;
+        const psippd = gen.k3d * epq + gen.k4d * psikd;
+        const psippqPos = gen.isSalient ? psikq : gen.k3q * epd + gen.k4q * psikq;
+        const er = psippd * cosD + psippqPos * sinD;
+        const ei = psippd * sinD - psippqPos * cosD;
+        rhsPosRe[gen.busIdx] = rhsPosRe[gen.busIdx]! + (gen.ygSysRe * er - gen.ygSysIm * ei);
+        rhsPosIm[gen.busIdx] = rhsPosIm[gen.busIdx]! + (gen.ygSysRe * ei + gen.ygSysIm * er);
+      } else {
+        const epRe = gen.ePrimeMag * cosD;
+        const epIm = gen.ePrimeMag * sinD;
+        const invX = 1.0 / gen.xdPrimePu;
+        rhsPosRe[gen.busIdx] = rhsPosRe[gen.busIdx]! + epIm * invX;
+        rhsPosIm[gen.busIdx] = rhsPosIm[gen.busIdx]! - epRe * invX;
+      }
     }
 
     // IBR (REGC_A/REEC_A/REPC_A) current injections rotated to network frame
@@ -838,82 +1103,240 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     }
   }
 
-  private computeSwingDerivatives(
+  private computeGenDerivatives(
     deltas: Float64Array,
     omegas: Float64Array,
+    epqs: Float64Array,
+    epds: Float64Array,
+    psikds: Float64Array,
+    psikqs: Float64Array,
     dDelta: Float64Array,
     dOmega: Float64Array,
+    dEpq: Float64Array,
+    dEpd: Float64Array,
+    dPsikd: Float64Array,
+    dPsikq: Float64Array,
   ): void {
     for (let g = 0; g < this.gens.length; g++) {
       const gen = this.gens[g]!;
       const vr = this.vPosRe[gen.busIdx]!;
       const vi = this.vPosIm[gen.busIdx]!;
-      const vm = Math.hypot(vr, vi);
-      const va = Math.atan2(vi, vr);
-      const pePu = (gen.ePrimeMag * vm * Math.sin(deltas[g]! - va)) / gen.xdPrimePu;
+      const d = deltas[g]!;
       dDelta[g] = this.omega0 * (omegas[g]! - 1.0);
-      dOmega[g] = (gen.pmPu - pePu - gen.damping * (omegas[g]! - 1.0)) / (2.0 * gen.hSec);
+
+      if (gen.useSubtransient) {
+        const cosD = Math.cos(d);
+        const sinD = Math.sin(d);
+        const epq = epqs[g]!;
+        const epd = epds[g]!;
+        const psikd = psikds[g]!;
+        const psikq = psikqs[g]!;
+        const psippd = gen.k3d * epq + gen.k4d * psikd;
+        const psippqPos = gen.isSalient ? psikq : gen.k3q * epd + gen.k4q * psikq;
+        const er = psippd * cosD + psippqPos * sinD;
+        const ei = psippd * sinD - psippqPos * cosD;
+        const dvr = er - vr;
+        const dvi = ei - vi;
+        const irM = gen.ygMachRe * dvr - gen.ygMachIm * dvi;
+        const iiM = gen.ygMachRe * dvi + gen.ygMachIm * dvr;
+        const idM = irM * sinD - iiM * cosD;
+        const iqM = irM * cosD + iiM * sinD;
+
+        const psid = psippd - gen.xdppMach * idM;
+        const psiq = -psippqPos - gen.xqppMach * iqM;
+        const pePu = (psid * iqM - psiq * idM) * gen.ratingScale;
+        dOmega[g] = (gen.pmPu - pePu - gen.damping * (omegas[g]! - 1.0)) / (2.0 * gen.hSec);
+
+        const psipp = Math.hypot(psippd, psippqPos);
+        const iMag = Math.hypot(idM, iqM);
+        let xadIfd: number;
+        let xaqIlq: number;
+        if (gen.isSalient) {
+          if (gen.isExpSat) {
+            const se = evalPhasorExponentialSe(psipp, gen.s10, gen.s12);
+            xadIfd =
+              gen.k1d * (epq - psikd - (gen.xdpMach - gen.xlMach) * idM) +
+              epq +
+              (gen.xdMach - gen.xdpMach) * idM +
+              se * psippd;
+            xaqIlq = se * psippqPos * gen.satQScale;
+          } else {
+            const seEpq = evalPhasorQuadraticSe(epq + (gen.kis > 0 ? gen.kis * iMag : 0.0), gen.s10, gen.s12);
+            xadIfd =
+              gen.k1d * (epq - psikd - (gen.xdpMach - gen.xlMach) * idM) +
+              epq * (1.0 + seEpq) +
+              (gen.xdMach - gen.xdpMach) * idM;
+            xaqIlq = 0.0;
+          }
+          dEpd[g] = 0.0;
+          dPsikq[g] = (-psikq + (gen.xqMach - gen.xqppMach) * iqM - (gen.isExpSat ? xaqIlq : 0.0)) / gen.tq0ppSec;
+        } else {
+          const satArg = gen.kis > 0 ? psipp + gen.kis * iMag : psipp;
+          const se = gen.isExpSat
+            ? evalPhasorExponentialSe(satArg, gen.s10, gen.s12)
+            : evalPhasorQuadraticSe(satArg, gen.s10, gen.s12);
+          xadIfd =
+            gen.k1d * (epq - psikd - (gen.xdpMach - gen.xlMach) * idM) +
+            epq +
+            (gen.xdMach - gen.xdpMach) * idM +
+            se * psippd;
+          xaqIlq =
+            gen.k1q * (epd - psikq + (gen.xqpMach - gen.xlMach) * iqM) +
+            epd -
+            (gen.xqMach - gen.xqpMach) * iqM +
+            se * psippqPos * gen.satQScale;
+          dEpd[g] = -xaqIlq / gen.tq0pSec;
+          dPsikq[g] = (epd - psikq + (gen.xqpMach - gen.xlMach) * iqM) / gen.tq0ppSec;
+        }
+        dEpq[g] = (gen.efdPu - xadIfd) / gen.td0pSec;
+        dPsikd[g] = (epq - psikd - (gen.xdpMach - gen.xlMach) * idM) / gen.td0ppSec;
+      } else {
+        const vm = Math.hypot(vr, vi);
+        const va = Math.atan2(vi, vr);
+        const pePu = (epqs[g]! * vm * Math.sin(d - va)) / gen.xdPrimePu;
+        dOmega[g] = (gen.pmPu - pePu - gen.damping * (omegas[g]! - 1.0)) / (2.0 * gen.hSec);
+        dEpq[g] = 0.0;
+        dEpd[g] = 0.0;
+        dPsikd[g] = 0.0;
+        dPsikq[g] = 0.0;
+      }
     }
   }
 
   public stepMacro(tSec: number, dtSec: number, injections: PhasorBoundaryInjection[]): PhasorMacroStepResult {
     if (dtSec > 0) this.currentDtSec = dtSec;
     const nG = this.gens.length;
-    const d0 = new Float64Array(nG);
-    const w0 = new Float64Array(nG);
+    let tMinSub = dtSec;
     for (let g = 0; g < nG; g++) {
-      d0[g] = this.gens[g]!.deltaRad;
-      w0[g] = this.gens[g]!.omegaPu;
+      const gen = this.gens[g]!;
+      if (gen.useSubtransient) {
+        tMinSub = Math.min(tMinSub, gen.td0ppSec, gen.tq0ppSec);
+      }
+    }
+    const subSteps = dtSec > 0.6 * tMinSub ? Math.min(8, Math.ceil(dtSec / (0.6 * tMinSub))) : 1;
+    const hSub = dtSec / subSteps;
+
+    // 6 states per generator flattened into fixedFloat64Arrays: [delta, omega, epq, epd, psikd, psikq]
+    const cur = [
+      new Float64Array(nG),
+      new Float64Array(nG),
+      new Float64Array(nG),
+      new Float64Array(nG),
+      new Float64Array(nG),
+      new Float64Array(nG),
+    ];
+    for (let g = 0; g < nG; g++) {
+      const gen = this.gens[g]!;
+      cur[0]![g] = gen.deltaRad;
+      cur[1]![g] = gen.omegaPu;
+      cur[2]![g] = gen.ePrimeMag;
+      cur[3]![g] = gen.epdPu;
+      cur[4]![g] = gen.psikdPu;
+      cur[5]![g] = gen.psikqPu;
+    }
+    const ks = [0, 1, 2, 3].map(() => [0, 1, 2, 3, 4, 5].map(() => new Float64Array(nG)));
+    const tmp = [0, 1, 2, 3, 4, 5].map(() => new Float64Array(nG));
+
+    for (let sub = 0; sub < subSteps; sub++) {
+      const tCur = tSec + sub * hSub;
+
+      this.solveAllNetworks(tCur, injections, cur[0]!, cur[2]!, cur[3]!, cur[4]!, cur[5]!);
+      this.computeGenDerivatives(
+        cur[0]!,
+        cur[1]!,
+        cur[2]!,
+        cur[3]!,
+        cur[4]!,
+        cur[5]!,
+        ks[0]![0]!,
+        ks[0]![1]!,
+        ks[0]![2]!,
+        ks[0]![3]!,
+        ks[0]![4]!,
+        ks[0]![5]!,
+      );
+
+      for (let st = 0; st < 6; st++) {
+        for (let g = 0; g < nG; g++) tmp[st]![g] = cur[st]![g]! + 0.5 * hSub * ks[0]![st]![g]!;
+      }
+      this.solveAllNetworks(tCur + 0.5 * hSub, injections, tmp[0]!, tmp[2]!, tmp[3]!, tmp[4]!, tmp[5]!);
+      this.computeGenDerivatives(
+        tmp[0]!,
+        tmp[1]!,
+        tmp[2]!,
+        tmp[3]!,
+        tmp[4]!,
+        tmp[5]!,
+        ks[1]![0]!,
+        ks[1]![1]!,
+        ks[1]![2]!,
+        ks[1]![3]!,
+        ks[1]![4]!,
+        ks[1]![5]!,
+      );
+
+      for (let st = 0; st < 6; st++) {
+        for (let g = 0; g < nG; g++) tmp[st]![g] = cur[st]![g]! + 0.5 * hSub * ks[1]![st]![g]!;
+      }
+      this.solveAllNetworks(tCur + 0.5 * hSub, injections, tmp[0]!, tmp[2]!, tmp[3]!, tmp[4]!, tmp[5]!);
+      this.computeGenDerivatives(
+        tmp[0]!,
+        tmp[1]!,
+        tmp[2]!,
+        tmp[3]!,
+        tmp[4]!,
+        tmp[5]!,
+        ks[2]![0]!,
+        ks[2]![1]!,
+        ks[2]![2]!,
+        ks[2]![3]!,
+        ks[2]![4]!,
+        ks[2]![5]!,
+      );
+
+      for (let st = 0; st < 6; st++) {
+        for (let g = 0; g < nG; g++) tmp[st]![g] = cur[st]![g]! + hSub * ks[2]![st]![g]!;
+      }
+      this.solveAllNetworks(tCur + hSub, injections, tmp[0]!, tmp[2]!, tmp[3]!, tmp[4]!, tmp[5]!);
+      this.computeGenDerivatives(
+        tmp[0]!,
+        tmp[1]!,
+        tmp[2]!,
+        tmp[3]!,
+        tmp[4]!,
+        tmp[5]!,
+        ks[3]![0]!,
+        ks[3]![1]!,
+        ks[3]![2]!,
+        ks[3]![3]!,
+        ks[3]![4]!,
+        ks[3]![5]!,
+      );
+
+      for (let st = 0; st < 6; st++) {
+        for (let g = 0; g < nG; g++) {
+          cur[st]![g] =
+            cur[st]![g]! +
+            (hSub / 6.0) * (ks[0]![st]![g]! + 2.0 * ks[1]![st]![g]! + 2.0 * ks[2]![st]![g]! + ks[3]![st]![g]!);
+        }
+      }
     }
 
-    const k1d = new Float64Array(nG);
-    const k1w = new Float64Array(nG);
-    const k2d = new Float64Array(nG);
-    const k2w = new Float64Array(nG);
-    const k3d = new Float64Array(nG);
-    const k3w = new Float64Array(nG);
-    const k4d = new Float64Array(nG);
-    const k4w = new Float64Array(nG);
-    const tmpD = new Float64Array(nG);
-    const tmpW = new Float64Array(nG);
-
-    // RK4 stage 1
-    this.solveAllNetworks(tSec, injections, d0);
-    this.computeSwingDerivatives(d0, w0, k1d, k1w);
-
-    // RK4 stage 2
     for (let g = 0; g < nG; g++) {
-      tmpD[g] = d0[g]! + 0.5 * dtSec * k1d[g]!;
-      tmpW[g] = w0[g]! + 0.5 * dtSec * k1w[g]!;
+      const gen = this.gens[g]!;
+      gen.deltaRad = cur[0]![g]!;
+      gen.omegaPu = cur[1]![g]!;
+      if (gen.useSubtransient) {
+        gen.ePrimeMag = cur[2]![g]!;
+        gen.epdPu = cur[3]![g]!;
+        gen.psikdPu = cur[4]![g]!;
+        gen.psikqPu = cur[5]![g]!;
+      }
     }
-    this.solveAllNetworks(tSec + 0.5 * dtSec, injections, tmpD);
-    this.computeSwingDerivatives(tmpD, tmpW, k2d, k2w);
 
-    // RK4 stage 3
-    for (let g = 0; g < nG; g++) {
-      tmpD[g] = d0[g]! + 0.5 * dtSec * k2d[g]!;
-      tmpW[g] = w0[g]! + 0.5 * dtSec * k2w[g]!;
-    }
-    this.solveAllNetworks(tSec + 0.5 * dtSec, injections, tmpD);
-    this.computeSwingDerivatives(tmpD, tmpW, k3d, k3w);
-
-    // RK4 stage 4
-    for (let g = 0; g < nG; g++) {
-      tmpD[g] = d0[g]! + dtSec * k3d[g]!;
-      tmpW[g] = w0[g]! + dtSec * k3w[g]!;
-    }
     const tNext = tSec + dtSec;
-    this.solveAllNetworks(tNext, injections, tmpD);
-    this.computeSwingDerivatives(tmpD, tmpW, k4d, k4w);
-
-    for (let g = 0; g < nG; g++) {
-      this.gens[g]!.deltaRad = d0[g]! + (dtSec / 6.0) * (k1d[g]! + 2.0 * k2d[g]! + 2.0 * k3d[g]! + k4d[g]!);
-      this.gens[g]!.omegaPu = w0[g]! + (dtSec / 6.0) * (k1w[g]! + 2.0 * k2w[g]! + 2.0 * k3w[g]! + k4w[g]!);
-      tmpD[g] = this.gens[g]!.deltaRad;
-    }
-
-    // Final algebraic solve at tNext with updated rotor angles
-    this.solveAllNetworks(tNext, injections, tmpD);
+    // Final algebraic solve at tNext with updated rotor angles and subtransient fluxes
+    this.solveAllNetworks(tNext, injections, cur[0]!, cur[2]!, cur[3]!, cur[4]!, cur[5]!);
 
     // Advance closed-loop DYR exciters, governors, IBRs, and `fmi-ls-rms` companions
     for (const gen of this.gens) {
@@ -923,8 +1346,10 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
         const efdTarget = Math.max(gen.efdMin, Math.min(gen.efdMax, gen.efd0 + gen.ka * vErr));
         const alphaExc = Math.min(1.0, dtSec / Math.max(1e-3, gen.taSec));
         gen.efdPu = Math.max(gen.efdMin, Math.min(gen.efdMax, gen.efdPu + alphaExc * (efdTarget - gen.efdPu)));
-        const alphaField = Math.min(1.0, dtSec / Math.max(0.05, gen.td0pSec));
-        gen.ePrimeMag = Math.max(0.2, Math.min(2.5, gen.ePrimeMag + alphaField * (gen.efdPu - gen.ePrimeMag)));
+        if (!gen.useSubtransient) {
+          const alphaField = Math.min(1.0, dtSec / Math.max(0.05, gen.td0pSec));
+          gen.ePrimeMag = Math.max(0.2, Math.min(2.5, gen.ePrimeMag + alphaField * (gen.efdPu - gen.ePrimeMag)));
+        }
       }
       if (gen.hasGovernor) {
         const dOmega = gen.omegaPu - 1.0;
@@ -1001,12 +1426,18 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     const genDeltas = new Float64Array(nG);
     const genOmegas = new Float64Array(nG);
     const genEPrimes = new Float64Array(nG);
+    const genEdPrimes = new Float64Array(nG);
+    const genPsikds = new Float64Array(nG);
+    const genPsikqs = new Float64Array(nG);
     const genEfds = new Float64Array(nG);
     const genPms = new Float64Array(nG);
     for (let g = 0; g < nG; g++) {
       genDeltas[g] = this.gens[g]!.deltaRad;
       genOmegas[g] = this.gens[g]!.omegaPu;
       genEPrimes[g] = this.gens[g]!.ePrimeMag;
+      genEdPrimes[g] = this.gens[g]!.epdPu;
+      genPsikds[g] = this.gens[g]!.psikdPu;
+      genPsikqs[g] = this.gens[g]!.psikqPu;
       genEfds[g] = this.gens[g]!.efdPu;
       genPms[g] = this.gens[g]!.pmPu;
     }
@@ -1027,6 +1458,9 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
       genDeltas,
       genOmegas,
       genEPrimes,
+      genEdPrimes,
+      genPsikds,
+      genPsikqs,
       genEfds,
       genPms,
       ibrIps,
@@ -1051,6 +1485,9 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
       this.gens[g]!.deltaRad = snap.genDeltas[g]!;
       this.gens[g]!.omegaPu = snap.genOmegas[g]!;
       if (snap.genEPrimes) this.gens[g]!.ePrimeMag = snap.genEPrimes[g]!;
+      if (snap.genEdPrimes) this.gens[g]!.epdPu = snap.genEdPrimes[g]!;
+      if (snap.genPsikds) this.gens[g]!.psikdPu = snap.genPsikds[g]!;
+      if (snap.genPsikqs) this.gens[g]!.psikqPu = snap.genPsikqs[g]!;
       if (snap.genEfds) this.gens[g]!.efdPu = snap.genEfds[g]!;
       if (snap.genPms) this.gens[g]!.pmPu = snap.genPms[g]!;
     }

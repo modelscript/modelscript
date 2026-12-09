@@ -15,6 +15,7 @@ export interface BlogPostSummary {
   description: string;
   ogImage: string;
   featured: boolean;
+  aiDisclosure?: string[];
   hasInteractiveArtifact: boolean;
   readingTimeMinutes: number;
   social: {
@@ -52,8 +53,9 @@ function estimateReadingMinutes(src?: string): number {
 export default createContentLoader("blog/posts/*/index.md", {
   includeSrc: true,
   transform(rawData): BlogPostSummary[] {
+    const includeDrafts = process.env.INCLUDE_DRAFTS === "1";
     return rawData
-      .filter((page) => page.frontmatter?.draft !== true)
+      .filter((page) => includeDrafts || page.frontmatter?.draft !== true)
       .map((page) => {
         const fm = page.frontmatter ?? {};
         const urlFolderMatch = /\/posts\/((\d{4}-\d{2}-\d{2})-([^/]+))\/?$/.exec(page.url);
@@ -68,6 +70,21 @@ export default createContentLoader("blog/posts/*/index.md", {
         const title = expandMetricTokens(String(fm.title || slug));
         const description = expandMetricTokens(String(fm.description || ""));
 
+        const rawAi = fm.aiDisclosure;
+        const aiDisclosure: string[] | undefined =
+          typeof rawAi === "string" && rawAi.trim()
+            ? [rawAi.trim()]
+            : Array.isArray(rawAi)
+              ? rawAi.map((m: unknown) => String(m).trim()).filter(Boolean)
+              : rawAi && typeof rawAi === "object"
+                ? Array.isArray((rawAi as { models?: unknown }).models)
+                  ? ((rawAi as { models: unknown[] }).models).map((m: unknown) => String(m).trim()).filter(Boolean)
+                  : typeof (rawAi as { model?: unknown }).model === "string" &&
+                      (rawAi as { model: string }).model.trim()
+                    ? [(rawAi as { model: string }).model.trim()]
+                    : undefined
+                : undefined;
+
         return {
           title,
           slug,
@@ -81,6 +98,7 @@ export default createContentLoader("blog/posts/*/index.md", {
           ogImage:
             typeof fm.ogImage === "string" && fm.ogImage.trim() ? fm.ogImage.trim() : `/blog/og/${urlSlug}.png`,
           featured: fm.featured === true,
+          ...(aiDisclosure && aiDisclosure.length > 0 ? { aiDisclosure } : {}),
           hasInteractiveArtifact: /:::\s*modelscript-artifact\b|<BlogLiveEditor\b/.test(page.src ?? ""),
           readingTimeMinutes: estimateReadingMinutes(page.src),
           social: {

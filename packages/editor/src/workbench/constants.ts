@@ -220,7 +220,7 @@ export function isLanguageFlagEnabled(langIdOrFlagKey?: string, defaultEnabled =
 const BASE_EDITOR_LANGUAGES: readonly EditorLanguageInfo[] = [
   {
     id: "modelica",
-    name: "Modelica",
+    name: "Modelica-compat",
     tier: "beta",
     ext: "mo",
     extensions: [".mo", ".mos", ".msim"],
@@ -262,7 +262,7 @@ end Oscillator;
   },
   {
     id: "ampl",
-    name: "AMPL",
+    name: "AMPL-compat",
     tier: "beta",
     ext: "ampl",
     extensions: [".ampl", ".mod", ".dat"],
@@ -289,7 +289,7 @@ s.t. Resource:
   },
   {
     id: "sysml2",
-    name: "SysML v2",
+    name: "SysML v2-compat",
     tier: "beta",
     ext: "sysml",
     extensions: [".sysml", ".sysml2", ".kerml"],
@@ -475,7 +475,7 @@ C1 out 0 100n
   },
   {
     id: "verilog-a",
-    name: "Verilog-A",
+    name: "Verilog-A-compat",
     tier: "pre-alpha",
     ext: "va",
     extensions: [".va", ".vams"],
@@ -498,7 +498,7 @@ endmodule
   },
   {
     id: "pscad",
-    name: "PSCAD",
+    name: "PSCAD-compat",
     tier: "beta",
     ext: "pscx",
     extensions: [".pscx", ".pslx", ".pswx", ".psmx"],
@@ -536,7 +536,7 @@ endmodule
   },
   {
     id: "psse",
-    name: "PSS/E",
+    name: "PSS/E-compat",
     tier: "beta",
     ext: "raw",
     extensions: [".raw", ".dyr", ".seq", ".sav", ".sld", ".drw", ".con", ".mon", ".sub", ".out"],
@@ -580,7 +580,7 @@ Solve
   },
   {
     id: "powerfactory",
-    name: "DIgSILENT PowerFactory",
+    name: "PowerFactory-compat",
     tier: "beta",
     ext: "dgs",
     extensions: [".dgs", ".pfd", ".dz", ".dsl", ".xml"],
@@ -675,7 +675,7 @@ ASCII
   },
   {
     id: "plcopen",
-    name: "PLCopen / IEC 61131-3",
+    name: "PLCopen-compat / IEC 61131-3",
     tier: "pre-alpha",
     ext: "st",
     extensions: [".st", ".plcopen", ".iec"],
@@ -711,7 +711,7 @@ END_PROGRAM
   },
   {
     id: "simulink",
-    name: "MATLAB Simulink",
+    name: "Simulink-compat",
     tier: "alpha",
     ext: "mdl",
     extensions: [".mdl", ".slx"],
@@ -819,7 +819,7 @@ END_PROGRAM
   },
   {
     id: "usd",
-    name: "OpenUSD (Universal Scene Description)",
+    name: "OpenUSD-compat (Universal Scene Description)",
     tier: "alpha",
     ext: "usda",
     extensions: [".usd", ".usda", ".usdz"],
@@ -916,7 +916,7 @@ def Xform "DigitalTwinCell" (
   },
   {
     id: "adams",
-    name: "MSC Adams",
+    name: "Adams-compat",
     tier: "alpha",
     ext: "adm",
     extensions: [".adm", ".cmd", ".acf"],
@@ -936,7 +936,7 @@ END
   },
   {
     id: "simpack",
-    name: "SIMPACK",
+    name: "SIMPACK-compat",
     tier: "alpha",
     ext: "spck",
     extensions: [".spck", ".sim", ".sub"],
@@ -955,7 +955,7 @@ force.damper.c = 1800.0
   },
   {
     id: "gensys",
-    name: "GENSYS",
+    name: "GENSYS-compat",
     tier: "beta",
     ext: "tsimf",
     extensions: [".tsimf", ".gen", ".runf", ".mplotf", ".optif", ".fresf"],
@@ -971,7 +971,7 @@ coupl k_primary k_z  c_body c_bogie  1.2e6
   },
   {
     id: "cfd",
-    name: "CFD (SU2)",
+    name: "CFD (SU2/OpenFOAM-compat)",
     tier: "pre-alpha",
     ext: "su2",
     extensions: [".su2", ".cfd", ".cfg", ".cfgt"],
@@ -992,7 +992,7 @@ MESH_FILENAME= mesh_naca0012.su2
   },
   {
     id: "fea",
-    name: "FEA (Abaqus / Nastran)",
+    name: "FEA (Abaqus/NASTRAN-compat)",
     tier: "pre-alpha",
     ext: "inp",
     extensions: [".inp", ".fea", ".inpt", ".bdf", ".fem", ".k"],
@@ -1016,7 +1016,7 @@ Cantilever Beam Linear Static Analysis
   },
   {
     id: "easy5",
-    name: "EASY5",
+    name: "EASY5-compat",
     tier: "alpha",
     ext: "ez5",
     extensions: [".ez5", ".ezmf", ".easy5", ".ezm", ".ezd", ".eas"],
@@ -1034,8 +1034,8 @@ CONNECT TF01.S_OUT TO INT1.S_IN
   },
   {
     id: "twentysim",
-    name: "20-sim Bond Graphs",
-    label: "20-sim Bond Graphs",
+    name: "20-sim-compat Bond Graphs",
+    label: "20-sim-compat Bond Graphs",
     tier: "beta",
     ext: "emx",
     extensions: [".emx", ".20sim"],
@@ -1084,7 +1084,7 @@ CONNECT TP_LOX.OUT -> MAIN_CC.LOX_IN
   },
   {
     id: "olga",
-    name: "OLGA",
+    name: "OLGA-compat",
     tier: "beta",
     ext: "opi",
     extensions: [".opi", ".olga", ".genkey", ".key"],
@@ -1101,7 +1101,7 @@ GEOMETRY X = (0.0, 2500.0, 5000.0), Y = (-450.0, -420.0, -100.0)
   },
   {
     id: "sima",
-    name: "SIMA",
+    name: "SIMA-compat",
     tier: "pre-alpha",
     ext: "sima",
     extensions: [".sima", ".stask"],
@@ -1125,7 +1125,7 @@ Task FloatingWindTurbine {
   },
   {
     id: "gtsuite",
-    name: "GT-SUITE",
+    name: "GT-SUITE-compat",
     tier: "alpha",
     ext: "gtm",
     extensions: [".gtm", ".gtp"],
@@ -1147,7 +1147,7 @@ Object OrificeConn "Throttle" {
   },
   {
     id: "lps",
-    name: "LPS",
+    name: "PipelineStudio-compat (LPS)",
     tier: "beta",
     ext: "lps",
     extensions: [".lps", ".lpsx"],
@@ -1169,7 +1169,7 @@ if tank_low at T1 then
   },
   {
     id: "aspen",
-    name: "Aspen Plus",
+    name: "Aspen-compat",
     tier: "pre-alpha",
     ext: "bkp",
     extensions: [".bkp", ".apw"],
@@ -1354,7 +1354,7 @@ C_pkg 0.6p 0.4p 0.8p
   },
   {
     id: "relap5",
-    name: "RELAP5",
+    name: "RELAP5-compat",
     tier: "alpha",
     ext: "r5",
     extensions: [".r5", ".relap", ".i"],
@@ -1372,7 +1372,7 @@ C_pkg 0.6p 0.4p 0.8p
   },
   {
     id: "eclipse",
-    name: "ECLIPSE",
+    name: "ECLIPSE-compat",
     tier: "pre-alpha",
     ext: "data",
     extensions: [".data", ".grdecl", ".inc"],
@@ -1492,7 +1492,7 @@ META_STOP
   },
   {
     id: "autosar",
-    name: "AUTOSAR",
+    name: "AUTOSAR-compat",
     tier: "pre-alpha",
     ext: "arxml",
     extensions: [".arxml"],
@@ -1645,7 +1645,7 @@ META_STOP
   },
   {
     id: "automationml",
-    name: "AutomationML (IEC 62714)",
+    name: "AutomationML-compat (IEC 62714)",
     tier: "pre-alpha",
     ext: "aml",
     extensions: [".aml", ".caex"],
@@ -1711,7 +1711,7 @@ META_STOP
   },
   {
     id: "gproms",
-    name: "gPROMS",
+    name: "gPROMS / PML-compat",
     tier: "pre-alpha",
     ext: "gproms",
     extensions: [".gproms", ".gPJ"],
@@ -1955,7 +1955,7 @@ END
   },
   {
     id: "nmtran",
-    name: "NONMEM NM-TRAN",
+    name: "NMTRAN / NONMEM-compat",
     tier: "alpha",
     ext: "ctl",
     extensions: [".ctl", ".mod", ".nmtran"],
@@ -2150,7 +2150,7 @@ R2,METRO,2,Blue Line Crosstown,3
   },
   {
     id: "pslf",
-    name: "GE Vernova PSLF",
+    name: "PSLF-compat",
     tier: "alpha",
     ext: "epc",
     extensions: [".epc", ".dyd"],
@@ -2361,7 +2361,7 @@ AI_0 = "Bus_1_Voltage_kV", class=2, deadband=0.5
   },
   {
     id: "oneliner",
-    name: "ASPEN OneLiner / CAPE",
+    name: "OneLiner / CAPE-compat",
     tier: "alpha",
     ext: "olx",
     extensions: [".olx", ".dxt"],
@@ -2384,7 +2384,7 @@ FrequencyHz = 60.0
   },
   {
     id: "sel",
-    name: "SEL Relay Settings",
+    name: "SEL-compat Relay Settings",
     tier: "alpha",
     ext: "rdb",
     extensions: [".rdb", ".txt"],
@@ -2405,7 +2405,7 @@ Z1ANG = 82.5
   },
   {
     id: "optical",
-    name: "OpenROADM & Telcordia .sor",
+    name: "OpenROADM & OTDR (.sor)",
     tier: "pre-alpha",
     ext: "sor",
     extensions: [".sor", ".opt"],
@@ -2427,7 +2427,7 @@ events = [
   },
   {
     id: "ran",
-    name: "NSMA WG16 & Planet Antenna",
+    name: "NSMA WG16 & RAN Antenna",
     tier: "pre-alpha",
     ext: "adf",
     extensions: [".adf", ".pat", ".msi"],
@@ -2616,7 +2616,7 @@ Y_H = 0.67
   },
   {
     id: "mlxtran",
-    name: "MLXTRAN (Monolix)",
+    name: "MLXTRAN / Monolix-compat",
     tier: "alpha",
     ext: "mlxtran",
     extensions: [".mlxtran"],
@@ -2678,7 +2678,7 @@ BREAKPOINT {
   },
   {
     id: "apdl",
-    name: "ANSYS APDL",
+    name: "APDL-compat",
     tier: "beta",
     ext: "apdl",
     extensions: [".apdl"],
@@ -2788,7 +2788,7 @@ BREAKPOINT {
   },
   {
     id: "chemkin",
-    name: "CHEMKIN",
+    name: "CHEMKIN-compat",
     tier: "beta",
     ext: "inp",
     extensions: [".inp"],
@@ -2816,7 +2816,7 @@ BREAKPOINT {
   },
   {
     id: "cplex-lp",
-    name: "CPLEX LP",
+    name: "CPLEX LP-compat",
     tier: "beta",
     ext: "lp",
     extensions: [".lp"],
@@ -2844,7 +2844,7 @@ BREAKPOINT {
   },
   {
     id: "cyme",
-    name: "CYME",
+    name: "CYME-compat",
     tier: "pre-alpha",
     ext: "sxst",
     extensions: [".sxst"],
@@ -2886,7 +2886,7 @@ BREAKPOINT {
   },
   {
     id: "dxf",
-    name: "DXF",
+    name: "DXF-compat",
     tier: "beta",
     ext: "dxf",
     extensions: [".dxf"],
@@ -2984,7 +2984,7 @@ BREAKPOINT {
   },
   {
     id: "gams",
-    name: "GAMS",
+    name: "GAMS-compat",
     tier: "beta",
     ext: "gms",
     extensions: [".gms"],
@@ -2998,7 +2998,7 @@ BREAKPOINT {
   },
   {
     id: "gaussian",
-    name: "Gaussian",
+    name: "Gaussian-compat",
     tier: "beta",
     ext: "gjf",
     extensions: [".gjf"],
@@ -3178,7 +3178,7 @@ BREAKPOINT {
   },
   {
     id: "ihex",
-    name: "Intel HEX",
+    name: "HEX-compat (Intel HEX)",
     tier: "beta",
     ext: "hex",
     extensions: [".hex"],
@@ -3274,7 +3274,7 @@ BREAKPOINT {
   },
   {
     id: "lsdyna",
-    name: "LS-DYNA",
+    name: "LS-DYNA-compat",
     tier: "beta",
     ext: "k",
     extensions: [".k"],
@@ -3302,7 +3302,7 @@ BREAKPOINT {
   },
   {
     id: "magicdraw",
-    name: "MAGICDRAW",
+    name: "MagicDraw-compat",
     tier: "beta",
     ext: "mdzip",
     extensions: [".mdzip"],
@@ -3344,7 +3344,7 @@ BREAKPOINT {
   },
   {
     id: "molfile",
-    name: "MDL Molfile",
+    name: "Molfile / SDF-compat",
     tier: "beta",
     ext: "mol",
     extensions: [".mol"],
@@ -3358,7 +3358,7 @@ BREAKPOINT {
   },
   {
     id: "mps",
-    name: "IBM MPS",
+    name: "MPS-compat",
     tier: "beta",
     ext: "mps",
     extensions: [".mps"],
@@ -3427,7 +3427,7 @@ BREAKPOINT {
   },
   {
     id: "obj",
-    name: "Wavefront OBJ",
+    name: "OBJ / MTL (Wavefront-compat)",
     tier: "beta",
     ext: "obj",
     extensions: [".obj"],
@@ -3454,7 +3454,7 @@ BREAKPOINT {
   },
   {
     id: "plscadd",
-    name: "PLSCADD",
+    name: "PLS-CADD-compat",
     tier: "pre-alpha",
     ext: "pol",
     extensions: [".pol"],
@@ -3468,7 +3468,7 @@ BREAKPOINT {
   },
   {
     id: "powerworld",
-    name: "POWERWORLD",
+    name: "PowerWorld-compat",
     tier: "pre-alpha",
     ext: "aux",
     extensions: [".aux"],
@@ -3510,7 +3510,7 @@ BREAKPOINT {
   },
   {
     id: "rtds",
-    name: "RTDS",
+    name: "RTDS-compat",
     tier: "pre-alpha",
     ext: "dft",
     extensions: [".dft"],
@@ -3566,7 +3566,7 @@ BREAKPOINT {
   },
   {
     id: "simscript",
-    name: "SIMSCRIPT",
+    name: "SIMSCRIPT-compat",
     tier: "beta",
     ext: "sim",
     extensions: [".sim"],
@@ -3580,7 +3580,7 @@ BREAKPOINT {
   },
   {
     id: "sinda",
-    name: "SINDA",
+    name: "SINDA-compat",
     tier: "beta",
     ext: "sin",
     extensions: [".sin"],
@@ -3594,7 +3594,7 @@ BREAKPOINT {
   },
   {
     id: "slam",
-    name: "SLAM II",
+    name: "SLAM II-compat",
     tier: "beta",
     ext: "slam",
     extensions: [".slam"],
@@ -3622,7 +3622,7 @@ BREAKPOINT {
   },
   {
     id: "srec",
-    name: "Motorola SREC",
+    name: "S-Record (SREC)-compat",
     tier: "beta",
     ext: "srec",
     extensions: [".srec"],
@@ -3636,7 +3636,7 @@ BREAKPOINT {
   },
   {
     id: "stl",
-    name: "STL",
+    name: "STL (3D Mesh)-compat",
     tier: "beta",
     ext: "stl",
     extensions: [".stl"],
@@ -3664,7 +3664,7 @@ BREAKPOINT {
   },
   {
     id: "trnsys",
-    name: "TRNSYS",
+    name: "TRNSYS-compat",
     tier: "beta",
     ext: "dck",
     extensions: [".dck"],
@@ -3692,7 +3692,7 @@ BREAKPOINT {
   },
   {
     id: "verilog",
-    name: "Verilog",
+    name: "Verilog-compat",
     tier: "beta",
     ext: "v",
     extensions: [".v"],
@@ -3750,7 +3750,7 @@ BREAKPOINT {
   },
   {
     id: "can-dbc",
-    name: "CAN DBC",
+    name: "CAN DBC-compat",
     tier: "alpha",
     ext: "dbc",
     extensions: [".dbc"],
@@ -4283,7 +4283,7 @@ MDF4_HEADER version="4.11"
   },
   {
     id: "lef-def",
-    name: "Cadence LEF / DEF",
+    name: "LEF / DEF-compat",
     tier: "pre-alpha",
     ext: "lef",
     extensions: [".lef", ".def"],
@@ -4311,7 +4311,7 @@ MDF4_HEADER version="4.11"
   },
   {
     id: "matlab",
-    name: "MATLAB / Octave",
+    name: "MATLAB / Octave-compat",
     tier: "pre-alpha",
     ext: "m",
     extensions: [".m"],
@@ -4409,7 +4409,7 @@ MDF4_HEADER version="4.11"
   },
   {
     id: "sap",
-    name: "SAP IV / SAP2000",
+    name: "SAP IV / SAP2000-compat",
     tier: "pre-alpha",
     ext: "sap",
     extensions: [".sap", ".s2k", ".sap4"],
@@ -4521,7 +4521,7 @@ MDF4_HEADER version="4.11"
   },
   {
     id: "zemax",
-    name: "Zemax ZMX",
+    name: "Zemax ZMX-compat",
     tier: "pre-alpha",
     ext: "zmx",
     extensions: [".zmx", ".len", ".seq"],

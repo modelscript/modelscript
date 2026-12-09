@@ -12,6 +12,26 @@ import {
 import { tryRunAtopileSimulation, tryRunKicadSimulation, tryRunSpiceSimulation } from "./spice-pcb-simulators.js";
 import type { SimParameterInfo, SimulateRequestParams, SimulateResponse, VariableMeta } from "./types.js";
 
+async function ensureBltWasmReady(context: LspContext): Promise<void> {
+  const { getDefaultWasmExports, initBltWasm } = await import("@modelscript/runtime");
+  if (getDefaultWasmExports()) return;
+  const base = (context.parserService?.serverDistBase || "").replace(/\/+$/, "");
+  if (base) {
+    try {
+      await initBltWasm(`${base}/modelscript-core.wasm`);
+      return;
+    } catch {
+      try {
+        await initBltWasm(`${base}/release.wasm`);
+        return;
+      } catch {
+        // Fall through to default ambient loader
+      }
+    }
+  }
+  await initBltWasm();
+}
+
 async function tryRunPolyglotCosimPlan(
   context: LspContext,
   params: SimulateRequestParams,
@@ -44,6 +64,7 @@ async function tryRunPolyglotCosimPlan(
   }
 
   if (polyglotPlan.kind === "psse-pscad" || polyglotPlan.kind === "psse-pscad-modelica") {
+    await ensureBltWasmReady(context);
     const { getMergedPsseCase, parseRaw } = await import("@modelscript/psse");
     const psseUri = polyglotPlan.psseUri ?? params.uri;
     const psseText = readUriText(psseUri) ?? "";
@@ -55,17 +76,22 @@ async function tryRunPolyglotCosimPlan(
       moText && moUri ? (flattenModelicaForCosim(moText, moUri, params.className) ?? undefined) : undefined;
     const pscadText = readUriText(polyglotPlan.pscadUri);
     const bindings = extractPolyglotBoundaryBindings(moText, psseCase);
+    const cosimStopTime =
+      typeof params.stopTime === "number" && params.stopTime > 0 ? Math.min(params.stopTime, 0.25) : 0.2;
+    const cosimDtTs =
+      typeof params.interval === "number" && params.interval > 0 ? Math.min(params.interval, 2e-3) : 1e-3;
     return await runHybridPssePscadModelicaCosim({
       psseCase,
       pscadText,
       boundaryBusNumber: bindings.boundaryBusNumber,
       modelicaDae,
-      stopTime: typeof params.stopTime === "number" && params.stopTime > 0 ? params.stopTime : undefined,
-      dtTsSec: typeof params.interval === "number" && params.interval > 0 ? params.interval : undefined,
+      stopTime: cosimStopTime,
+      dtTsSec: cosimDtTs,
     });
   }
 
   if (polyglotPlan.kind === "modelica-pscad") {
+    await ensureBltWasmReady(context);
     const moUri = polyglotPlan.modelicaUri ?? params.uri;
     const moText = readUriText(moUri) ?? "";
     const modelicaDae = flattenModelicaForCosim(moText, moUri, params.className);
@@ -214,24 +240,10 @@ async function tryRunPsseSimulation(
     return { t: [], y: [], states: [], error: `Could not read PSS/E source for ${params.uri}` };
   }
   const t0 = Date.now();
-  const [{ getDefaultWasmExports, initBltWasm }, { getMergedPsseCase, parseRaw, simulatePsseTransient }] =
-    await Promise.all([import("@modelscript/runtime"), import("@modelscript/psse")]);
-  if (!getDefaultWasmExports()) {
-    const base = (context.parserService?.serverDistBase || "").replace(/\/+$/, "");
-    if (base) {
-      try {
-        await initBltWasm(`${base}/modelscript-core.wasm`);
-      } catch {
-        try {
-          await initBltWasm(`${base}/release.wasm`);
-        } catch {
-          await initBltWasm();
-        }
-      }
-    } else {
-      await initBltWasm();
-    }
-  }
+  const [, { getMergedPsseCase, parseRaw, simulatePsseTransient }] = await Promise.all([
+    ensureBltWasmReady(context),
+    import("@modelscript/psse"),
+  ]);
   const unifiedWs = context.workspaceManager?.unifiedWorkspace;
   const parsed = unifiedWs ? getMergedPsseCase(unifiedWs, params.uri, text) : parseRaw(text);
   const startTime = params.startTime ?? 0;
@@ -335,6 +347,8 @@ async function tryRunPscadSimulation(
   registerPscadSource(params.uri, effectiveText);
   const pscxDurMatch = /<param\s+name="time_duration"\s+value="([^"]+)"/i.exec(effectiveText);
   const pscxDeclDur = pscxDurMatch ? Number.parseFloat(pscxDurMatch[1]!) : undefined;
+  const pscxDtMatch = /<param\s+name="time_step"\s+value="([^"]+)"/i.exec(effectiveText);
+  const pscxDeclDtSec = pscxDtMatch ? Number.parseFloat(pscxDtMatch[1]!) * 1e-6 : undefined;
   const resolvedDur =
     typeof params.stopTime === "number" &&
     params.stopTime > 0 &&
@@ -343,14 +357,20 @@ async function tryRunPscadSimulation(
       : pscxDeclDur && pscxDeclDur > 0
         ? pscxDeclDur
         : undefined;
-  const estDt = typeof params.interval === "number" && params.interval > 0 ? params.interval : 50e-6;
+  const resolvedDt =
+    typeof params.interval === "number" &&
+    params.interval > 0 &&
+    !(pscxDeclDtSec && pscxDeclDtSec > 0 && params.interval > 10 * pscxDeclDtSec && params.interval >= 1e-3)
+      ? params.interval
+      : undefined;
+  const estDt = resolvedDt ?? (pscxDeclDtSec && pscxDeclDtSec > 0 ? pscxDeclDtSec : 50e-6);
   const estDur = resolvedDur ?? 0.2;
   const streamStride = Math.max(1, Math.floor(estDur / estDt / 40));
   const result = runPscadSimulationPipeline({
     documentText: effectiveText,
     runSimulation: true,
     durationSec: resolvedDur,
-    timeStepSec: typeof params.interval === "number" && params.interval > 0 ? params.interval : undefined,
+    timeStepSec: resolvedDt,
     exportComtrade: true,
     exportOut: true,
     exportPsout: true,

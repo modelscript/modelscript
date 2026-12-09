@@ -54,8 +54,8 @@ function param(p: Record<string, number>, keys: string[], dflt: number): number 
 
 /** Output limits of a limiter-like block (`limit`, `pi`, `integral`). */
 export function outputLimits(b: Pick<EmtControlBlock, "params">): { lo: number; hi: number } {
-  const lo = param(b.params, ["min", "LL", "Min", "LLim", "YLO", "Ymin", "ymin"], -Infinity);
-  const hi = param(b.params, ["max", "UL", "Max", "ULim", "YHI", "Ymax", "ymax"], Infinity);
+  const lo = param(b.params, ["min", "LL", "Min", "LLim", "YLO", "YLo", "Ymin", "ymin"], -Infinity);
+  const hi = param(b.params, ["max", "UL", "Max", "ULim", "YHI", "YHi", "Ymax", "ymax"], Infinity);
   return { lo, hi };
 }
 
@@ -70,7 +70,7 @@ function transfer(b: EmtControlBlock, ins: Interval[]): Interval {
   const u1 = ins[1] ?? ZERO;
   switch (b.kind) {
     case "const":
-      return pt(param(p, ["value", "K", "k"], 0));
+      return pt(param(p, ["value", "Value", "K", "k"], 0));
     case "gain":
       return smul(param(p, ["K", "k", "G"], 1), u0);
     case "sum": {

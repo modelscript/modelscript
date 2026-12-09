@@ -84,14 +84,17 @@ export const FilmGrainOverlay: React.FC<{ opacity?: number; idPrefix?: string }>
   );
 };
 
+export const LIGHT_BG = "#f1f5f9";
+
 /**
- * Subtle Linear & Arc Browser-inspired dark aurora mesh gradient backdrop
+ * Subtle Linear & Arc Browser-inspired aurora mesh gradient backdrop
  * with gentle breathing light pools and fine architectural dot matrix.
  */
-export const LinearMeshBackdrop: React.FC = () => {
+export const LinearMeshBackdrop: React.FC<{ theme?: "dark" | "light" }> = ({ theme = "dark" }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / Math.max(1, fps);
+  const isLight = theme === "light";
 
   const cyanX = 26 + Math.sin(t * 0.35) * 6;
   const cyanY = 22 + Math.cos(t * 0.28) * 5;
@@ -99,27 +102,37 @@ export const LinearMeshBackdrop: React.FC = () => {
   const indigoY = 74 + Math.sin(t * 0.26) * 5;
 
   return (
-    <AbsoluteFill style={{ backgroundColor: OBSIDIAN_BG, overflow: "hidden", pointerEvents: "none" }}>
+    <AbsoluteFill
+      style={{ backgroundColor: isLight ? LIGHT_BG : OBSIDIAN_BG, overflow: "hidden", pointerEvents: "none" }}
+    >
       <AbsoluteFill
         style={{
-          background: [
-            `radial-gradient(58% 54% at ${cyanX.toFixed(2)}% ${cyanY.toFixed(2)}%, rgba(56, 189, 248, 0.13) 0%, rgba(14, 165, 233, 0.04) 48%, transparent 78%)`,
-            `radial-gradient(56% 54% at ${indigoX.toFixed(2)}% ${indigoY.toFixed(2)}%, rgba(99, 102, 241, 0.14) 0%, rgba(16, 185, 129, 0.05) 46%, transparent 78%)`,
-            "radial-gradient(85% 85% at 50% 50%, rgba(24, 24, 27, 0.1) 0%, rgba(9, 9, 11, 0.88) 100%)",
-          ].join(", "),
+          background: isLight
+            ? [
+                `radial-gradient(58% 54% at ${cyanX.toFixed(2)}% ${cyanY.toFixed(2)}%, rgba(56, 189, 248, 0.16) 0%, rgba(14, 165, 233, 0.05) 48%, transparent 78%)`,
+                `radial-gradient(56% 54% at ${indigoX.toFixed(2)}% ${indigoY.toFixed(2)}%, rgba(99, 102, 241, 0.12) 0%, rgba(16, 185, 129, 0.04) 46%, transparent 78%)`,
+                "radial-gradient(90% 90% at 50% 50%, rgba(255, 255, 255, 0.45) 0%, rgba(226, 232, 240, 0.85) 100%)",
+              ].join(", ")
+            : [
+                `radial-gradient(58% 54% at ${cyanX.toFixed(2)}% ${cyanY.toFixed(2)}%, rgba(56, 189, 248, 0.13) 0%, rgba(14, 165, 233, 0.04) 48%, transparent 78%)`,
+                `radial-gradient(56% 54% at ${indigoX.toFixed(2)}% ${indigoY.toFixed(2)}%, rgba(99, 102, 241, 0.14) 0%, rgba(16, 185, 129, 0.05) 46%, transparent 78%)`,
+                "radial-gradient(85% 85% at 50% 50%, rgba(24, 24, 27, 0.1) 0%, rgba(9, 9, 11, 0.88) 100%)",
+              ].join(", "),
         }}
       />
       {/* Subtle 28px architectural grid hairline */}
       <AbsoluteFill
         style={{
-          opacity: 0.16,
-          backgroundImage: "radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.18) 1px, transparent 0)",
+          opacity: isLight ? 0.24 : 0.16,
+          backgroundImage: isLight
+            ? "radial-gradient(circle at 1px 1px, rgba(15, 23, 42, 0.16) 1px, transparent 0)"
+            : "radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.18) 1px, transparent 0)",
           backgroundSize: "28px 28px",
           maskImage: "radial-gradient(ellipse 75% 70% at 50% 48%, #000 25%, transparent 92%)",
           WebkitMaskImage: "radial-gradient(ellipse 75% 70% at 50% 48%, #000 25%, transparent 92%)",
         }}
       />
-      <FilmGrainOverlay opacity={0.028} idPrefix="studio-bg-grain" />
+      <FilmGrainOverlay opacity={isLight ? 0.015 : 0.028} idPrefix="studio-bg-grain" />
     </AbsoluteFill>
   );
 };

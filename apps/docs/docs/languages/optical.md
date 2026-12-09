@@ -1,6 +1,6 @@
 ---
 title: "Optical Transmission & OTDR Codecs (.sor, OpenROADM)"
-description: "@modelscript/optical (languages/optical) provides Telcordia GR-196 OTDR binary codecs, OpenROADM multi-degree topology parsing, Generalized Gaussian Noise (EGN) transmission solvers, and dynamic EDFA gain saturation DAE lowering."
+description: "@modelscript/optical (languages/optical) provides GR-196 OTDR-compatible binary codecs, OpenROADM multi-degree topology parsing, Generalized Gaussian Noise (EGN) transmission solvers, and dynamic EDFA gain saturation DAE lowering."
 ---
 
 # Optical Transmission & OTDR Codecs (`.sor`, OpenROADM)
@@ -11,11 +11,11 @@ description: "@modelscript/optical (languages/optical) provides Telcordia GR-196
 
 ## Supported Standards & Formats
 
-| Format / Standard             | File Extensions  | Description                                                                                   |
-| :---------------------------- | :--------------- | :-------------------------------------------------------------------------------------------- |
-| **Telcordia / Bellcore OTDR** | `.sor`           | Telcordia GR-196-CORE & SR-4731 standard binary OTDR backscatter traces and key event tables  |
-| **OpenROADM MSA**             | `.json`, `.yang` | OpenROADM Multi-Source Agreement (v7.1 / v13.1) ROADM nodes, CDC SRGs, degrees, and spans     |
-| **TIP GNPy**                  | `.json`          | Telecom Infra Project Open Optical & Packet Transport (OOPT) network and equipment topologies |
+| Format / Standard                  | File Extensions  | Description                                                                                   |
+| :--------------------------------- | :--------------- | :-------------------------------------------------------------------------------------------- |
+| **OTDR Trace (GR-196-compatible)** | `.sor`           | GR-196-CORE & SR-4731-compatible binary OTDR backscatter traces and key event tables          |
+| **OpenROADM MSA**                  | `.json`, `.yang` | OpenROADM Multi-Source Agreement (v7.1 / v13.1) ROADM nodes, CDC SRGs, degrees, and spans     |
+| **TIP GNPy**                       | `.json`          | Telecom Infra Project Open Optical & Packet Transport (OOPT) network and equipment topologies |
 
 ---
 

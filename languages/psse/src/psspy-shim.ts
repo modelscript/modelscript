@@ -6,12 +6,15 @@
  * Provides a programmatic TypeScript API (`PsspySession`) and an in-memory Python
  * automation script runner (`executePythonPsspyScript`) matching the standard
  * `psspy` function signatures and return-code conventions (`ierr = 0` on success):
- *   - `psseinit`, `read`, `case`, `save`, `dyre_new`, `rdseq`
+ *   - `psseinit`, `read`, `case`, `save`, `dyre_new`, `rdseq`, `snap`, `rstr`
  *   - `fnsl` (Full Newton-Raphson), `fdns` (Fast Decoupled BX)
+ *   - `cong`, `conl`, `ordr`, `fact`, `tysl` (Dynamic simulation network conditioning)
  *   - `dcsc` / `scmu` (IEC 60909 / ANSI C37 short-circuit fault study)
  *   - `accc` (N-1 AC contingency ranking)
- *   - `strt`, `run`, `dist_bus_fault`, `dist_clear_fault` (Dynamic transient stability + `.out` export)
+ *   - `chsb`, `strt`, `strt_2`, `change_channel_out_file`, `run`
+ *   - `dist_bus_fault`, `dist_clear_fault`, `dist_branch_trip`, `dist_machine_trip`
  *   - `busdat`, `brndat`, `gendat` (Post-solution subsystem data retrieval)
+ *   - `bus_chng_3`, `bus_chng_4`, `load_chng_4`, `machine_chng_2`, `branch_chng_2`, `branch_chng_3`
  */
 
 import { parseDyr } from "./parser/dyr-parser.js";
@@ -38,6 +41,45 @@ import {
 } from "./solver/ac-powerflow.js";
 import type { PsseCase } from "./types.js";
 
+const SNAP_MAGIC = "PSSE_SNP_V1\n";
+
+export interface ChsbChannelSpec {
+  sid: number;
+  all: number;
+  status: number[];
+  deviceGroup: number;
+  quantityCode: number;
+  labels: string[];
+}
+
+export interface DynamicPrepState {
+  generatorsConverted: boolean;
+  loadsConverted: boolean;
+  loadConversionInitialized: boolean;
+  matrixOrdered: boolean;
+  matrixFactorized: boolean;
+  networkSolved: boolean;
+  loadin: [number, number, number, number];
+}
+
+function serializeWithMaps(value: unknown): string {
+  return JSON.stringify(value, (_key, v) =>
+    v instanceof Map ? { __msMap: true, entries: Array.from(v.entries()) } : v,
+  );
+}
+
+function deserializeWithMaps<T>(jsonText: string): T {
+  return JSON.parse(jsonText, (_key, v) => {
+    if (v && typeof v === "object" && (v as Record<string, unknown>)["__msMap"] === true) {
+      const entries = (v as { entries?: unknown }).entries;
+      if (Array.isArray(entries)) {
+        return new Map(entries as Array<[unknown, unknown]>);
+      }
+    }
+    return v;
+  }) as T;
+}
+
 function cloneCaseSnapshot(c: PsseCase): PsseCase {
   return {
     ...c,
@@ -63,6 +105,16 @@ export class PsspySession {
   public lastTransient: PsseTransientResult | null = null;
   public virtualFiles = new Map<string, string | Uint8Array>();
   public messages: string[] = [];
+  public channelSpecs: ChsbChannelSpec[] = [];
+  public dynamicPrep: DynamicPrepState = {
+    generatorsConverted: false,
+    loadsConverted: false,
+    loadConversionInitialized: false,
+    matrixOrdered: false,
+    matrixFactorized: false,
+    networkSolved: false,
+    loadin: [100.0, 0.0, 0.0, 100.0],
+  };
   private simInitialCase: PsseCase | null = null;
   private simEvents: PsseDynamicEvent[] = [];
 
@@ -76,6 +128,10 @@ export class PsspySession {
 
   public getLastTransient(): PsseTransientResult | null {
     return this.lastTransient;
+  }
+
+  public getSelectedChannels(): ChsbChannelSpec[] {
+    return this.channelSpecs;
   }
 
   // Dynamic simulation state staged between strt(), dist_bus_fault(), dist_clear_fault(), and run()
@@ -117,6 +173,19 @@ export class PsspySession {
     this.activeFaultBus = undefined;
     this.faultStartSec = undefined;
     this.faultClearSec = undefined;
+    this.simEvents = [];
+    this.simInitialCase = null;
+    this.lastTransient = null;
+    this.channelSpecs = [];
+    this.dynamicPrep = {
+      generatorsConverted: false,
+      loadsConverted: false,
+      loadConversionInitialized: false,
+      matrixOrdered: false,
+      matrixFactorized: false,
+      networkSolved: false,
+      loadin: [100.0, 0.0, 0.0, 100.0],
+    };
     return 0;
   }
 
@@ -130,6 +199,14 @@ export class PsspySession {
       typeof stored === "string" ? stored : stored instanceof Uint8Array ? new TextDecoder().decode(stored) : rawfile;
     this.activeCase = parseRaw(rawText);
     this.lastPowerFlow = null;
+    this.lastTransient = null;
+    this.simInitialCase = null;
+    this.simEvents = [];
+    this.dynamicPrep.generatorsConverted = false;
+    this.dynamicPrep.loadsConverted = false;
+    this.dynamicPrep.matrixOrdered = false;
+    this.dynamicPrep.matrixFactorized = false;
+    this.dynamicPrep.networkSolved = false;
     return 0;
   }
 
@@ -245,6 +322,259 @@ export class PsspySession {
   }
 
   /**
+   * Converts generators from power flow to dynamic Norton/Thevenin equivalents (`psspy.cong(optnf)`).
+   */
+  public cong(optnf = 0): number {
+    if (!this.activeCase) return 1;
+    this.dynamicPrep.generatorsConverted = true;
+    this.messages.push(`CONG: Converted generators for dynamic simulation (optnf=${optnf}).`);
+    return 0;
+  }
+
+  /**
+   * Converts constant-MVA loads to ZIP dynamic representation (`psspy.conl(sid, all, apiopt, status, loadin)`).
+   * `apiopt`: 1 = initialize, 2 = convert loads, 3 = post-processing.
+   * `loadin`: `[P_const_I_pct, P_const_Z_pct, Q_const_I_pct, Q_const_Z_pct]`.
+   */
+  public conl(
+    sid = -1,
+    all = 1,
+    apiopt = 1,
+    _status: number[] = [0, 0],
+    loadin: number[] = [100.0, 0.0, 0.0, 100.0],
+  ): number {
+    if (!this.activeCase) return 1;
+    if (apiopt === 1) {
+      this.dynamicPrep.loadConversionInitialized = true;
+      this.messages.push("CONL: Initialized dynamic load conversion.");
+      return 0;
+    }
+    if (apiopt === 2) {
+      const pI = Number.isFinite(loadin[0]) ? Math.max(0, Math.min(100, loadin[0]!)) : 0;
+      const pZ = Number.isFinite(loadin[1]) ? Math.max(0, Math.min(100, loadin[1]!)) : 0;
+      const qI = Number.isFinite(loadin[2]) ? Math.max(0, Math.min(100, loadin[2]!)) : 0;
+      const qZ = Number.isFinite(loadin[3]) ? Math.max(0, Math.min(100, loadin[3]!)) : 0;
+      const pSum = pI + pZ;
+      const qSum = qI + qZ;
+      const fpi = (pSum > 100 ? (pI / pSum) * 100 : pI) / 100.0;
+      const fpz = (pSum > 100 ? (pZ / pSum) * 100 : pZ) / 100.0;
+      const fqi = (qSum > 100 ? (qI / qSum) * 100 : qI) / 100.0;
+      const fqz = (qSum > 100 ? (qZ / qSum) * 100 : qZ) / 100.0;
+
+      const applyAll = all === 1 || sid <= 0;
+      for (const load of this.activeCase.loads) {
+        if (load.status !== 1) continue;
+        if (!applyAll && load.area !== sid) continue;
+        const solvedBus = this.lastPowerFlow?.buses.find((b) => b.busNumber === load.i);
+        const v0 = Math.max(0.1, solvedBus?.vm ?? this.activeCase.buses.get(load.i)?.vm ?? 1.0);
+        const pl0 = load.pl;
+        const ql0 = load.ql;
+        load.ip += (pl0 * fpi) / v0;
+        load.yp += (pl0 * fpz) / (v0 * v0);
+        load.pl = pl0 * Math.max(0.0, 1.0 - fpi - fpz);
+        load.iq += (ql0 * fqi) / v0;
+        // PSS/E ZIP sign convention: Q_absorbed = -yq * V^2 (B = +yq / sbase)
+        load.yq -= (ql0 * fqz) / (v0 * v0);
+        load.ql = ql0 * Math.max(0.0, 1.0 - fqi - fqz);
+      }
+      this.dynamicPrep.loadsConverted = true;
+      this.dynamicPrep.loadin = [pI, pZ, qI, qZ];
+      this.messages.push(`CONL: Converted loads to ZIP (P: ${pI}% I / ${pZ}% Z, Q: ${qI}% I / ${qZ}% Z).`);
+      return 0;
+    }
+    if (apiopt === 3) {
+      this.messages.push("CONL: Completed dynamic load conversion post-processing.");
+      return 0;
+    }
+    return 2;
+  }
+
+  /**
+   * Orders network buses for optimal sparsity factorization (`psspy.ordr(optn)`).
+   */
+  public ordr(optn = 0): number {
+    if (!this.activeCase) return 1;
+    this.dynamicPrep.matrixOrdered = true;
+    this.messages.push(`ORDR: Network matrix ordered for sparsity (optn=${optn}).`);
+    return 0;
+  }
+
+  /**
+   * Factorizes the network admittance matrix (`psspy.fact()`).
+   */
+  public fact(): number {
+    if (!this.activeCase) return 1;
+    this.dynamicPrep.matrixFactorized = true;
+    this.messages.push("FACT: Network admittance matrix factorized.");
+    return 0;
+  }
+
+  /**
+   * Solves the switching network algebraic equations (`psspy.tysl(opt)`).
+   */
+  public tysl(opt = 0): number {
+    if (!this.activeCase) return 1;
+    if (!this.lastPowerFlow) {
+      const sol = solvePowerFlow(this.activeCase, { algorithm: "newton_raphson" });
+      this.lastPowerFlow = sol;
+      this.syncBusVoltagesFromSolution(sol);
+    }
+    this.dynamicPrep.networkSolved = true;
+    this.messages.push(`TYSL: Switching network solution complete (opt=${opt}).`);
+    return 0;
+  }
+
+  /**
+   * Selects subsystem output channels for dynamic simulation (`psspy.chsb(sid, all, status)`).
+   */
+  public chsb(sid = 0, all = 1, status: number[] = [-1, -1, -1, 1, 1, 0]): number {
+    if (!this.activeCase) return 1;
+    const deviceGroup = Number.isFinite(status[3]) ? status[3]! : 1;
+    const quantityCode = Number.isFinite(status[4]) ? status[4]! : 1;
+    const applyAll = all === 1 || sid <= 0;
+    const labels: string[] = [];
+
+    const busFilter = (busNum: number): boolean => {
+      if (applyAll) return true;
+      const b = this.activeCase?.buses.get(busNum);
+      return b ? b.area === sid : false;
+    };
+
+    if (quantityCode >= 1 && quantityCode <= 7) {
+      const qtyPrefix: Record<number, { prefix: string; unit: string }> = {
+        1: { prefix: "delta", unit: "deg" },
+        2: { prefix: "Pe", unit: "pu" },
+        3: { prefix: "Qe", unit: "pu" },
+        4: { prefix: "Vm", unit: "pu" },
+        5: { prefix: "Efd", unit: "pu" },
+        6: { prefix: "Pm", unit: "pu" },
+        7: { prefix: "omega", unit: "pu" },
+      };
+      const meta = qtyPrefix[quantityCode] ?? { prefix: "delta", unit: "deg" };
+      for (const gen of this.activeCase.generators) {
+        if (gen.stat !== 0 && busFilter(gen.i)) {
+          labels.push(`${meta.prefix}_Bus${gen.i}_${meta.unit}`);
+        }
+      }
+    } else if (quantityCode === 12 || quantityCode === 13 || quantityCode === 14) {
+      const meta =
+        quantityCode === 12
+          ? { prefix: "f", unit: "Hz" }
+          : quantityCode === 13
+            ? { prefix: "Vm", unit: "pu" }
+            : { prefix: "Va", unit: "deg" };
+      for (const bus of this.activeCase.buses.values()) {
+        if (bus.ide !== 4 && busFilter(bus.i)) {
+          labels.push(`${meta.prefix}_Bus${bus.i}_${meta.unit}`);
+        }
+      }
+    } else if (quantityCode >= 15 && quantityCode <= 17) {
+      const prefix = quantityCode === 15 ? "MVA" : quantityCode === 16 ? "P" : "Q";
+      for (const br of this.activeCase.branches) {
+        if (br.st !== 0 && (busFilter(br.i) || busFilter(Math.abs(br.j)))) {
+          labels.push(`${prefix}_${br.i}_${Math.abs(br.j)}_${br.ckt.trim() || "1"}`);
+        }
+      }
+    }
+
+    this.channelSpecs.push({
+      sid,
+      all,
+      status: [...status],
+      deviceGroup,
+      quantityCode,
+      labels,
+    });
+    this.messages.push(`CHSB: Added ${labels.length} dynamic channel(s) (code=${quantityCode}).`);
+    return 0;
+  }
+
+  /**
+   * Saves a dynamic simulation snapshot (`.snp`) to the virtual workspace (`psspy.snap(options, sfile)`).
+   */
+  public snap(options: number[] = [-1, -1, -1, -1, -1], sfile = ""): number {
+    if (!this.activeCase) return 1;
+    const cleanFile = sfile.trim();
+    if (!cleanFile) return 2;
+    const payload = {
+      version: 1,
+      options: [...options],
+      maxBuses: this.maxBuses,
+      activeCase: this.activeCase,
+      simInitialCase: this.simInitialCase,
+      lastPowerFlow: this.lastPowerFlow,
+      lastTransient: this.lastTransient,
+      currentSimTime: this.currentSimTime,
+      simEvents: this.simEvents,
+      activeFaultBus: this.activeFaultBus,
+      faultStartSec: this.faultStartSec,
+      faultClearSec: this.faultClearSec,
+      faultReactancePu: this.faultReactancePu,
+      activeOutFile: this.activeOutFile,
+      dynamicPrep: this.dynamicPrep,
+      channelSpecs: this.channelSpecs,
+    };
+    const encoded = new TextEncoder().encode(SNAP_MAGIC + serializeWithMaps(payload));
+    this.virtualFiles.set(cleanFile, encoded);
+    this.messages.push(`SNAP: Saved dynamic snapshot to '${cleanFile}'.`);
+    return 0;
+  }
+
+  /**
+   * Restores a dynamic simulation snapshot (`.snp`) from the virtual workspace (`psspy.rstr(sfile)`).
+   */
+  public rstr(sfile: string | Uint8Array): number {
+    const raw = typeof sfile === "string" ? this.virtualFiles.get(sfile.trim()) : sfile;
+    if (!raw) return 1;
+    const text = raw instanceof Uint8Array ? new TextDecoder().decode(raw) : raw;
+    if (!text.startsWith(SNAP_MAGIC)) return 2;
+    try {
+      const payload = deserializeWithMaps<{
+        version: number;
+        maxBuses: number;
+        activeCase: PsseCase;
+        simInitialCase: PsseCase | null;
+        lastPowerFlow: PowerFlowSolution | null;
+        lastTransient: PsseTransientResult | null;
+        currentSimTime: number;
+        simEvents: PsseDynamicEvent[];
+        activeFaultBus: number | undefined;
+        faultStartSec: number | undefined;
+        faultClearSec: number | undefined;
+        faultReactancePu: number;
+        activeOutFile: string | undefined;
+        dynamicPrep: DynamicPrepState;
+        channelSpecs: ChsbChannelSpec[];
+      }>(text.slice(SNAP_MAGIC.length));
+      if (!payload || !payload.activeCase) return 2;
+      this.maxBuses = payload.maxBuses ?? this.maxBuses;
+      this.activeCase = cloneCaseSnapshot(payload.activeCase);
+      this.simInitialCase = payload.simInitialCase ? cloneCaseSnapshot(payload.simInitialCase) : null;
+      this.lastPowerFlow = payload.lastPowerFlow ?? null;
+      this.lastTransient = payload.lastTransient ?? null;
+      this.currentSimTime = payload.currentSimTime ?? 0.0;
+      this.simEvents = Array.isArray(payload.simEvents) ? payload.simEvents.map((e) => ({ ...e })) : [];
+      this.activeFaultBus = payload.activeFaultBus;
+      this.faultStartSec = payload.faultStartSec;
+      this.faultClearSec = payload.faultClearSec;
+      this.faultReactancePu = payload.faultReactancePu ?? 0.02;
+      this.activeOutFile = payload.activeOutFile;
+      if (payload.dynamicPrep) {
+        this.dynamicPrep = { ...payload.dynamicPrep, loadin: [...payload.dynamicPrep.loadin] };
+      }
+      this.channelSpecs = Array.isArray(payload.channelSpecs)
+        ? payload.channelSpecs.map((c) => ({ ...c, status: [...c.status], labels: [...c.labels] }))
+        : [];
+      this.messages.push(
+        `RSTR: Restored dynamic snapshot${typeof sfile === "string" ? ` from '${sfile.trim()}'` : ""}.`,
+      );
+      return 0;
+    } catch {
+      return 2;
+    }
+  }
+
+  /**
    * Initializes dynamic simulation state and binds an optional `.out` channel file (`psspy.strt(options, outfile)`).
    */
   public strt(_options?: number[], outfile?: string): number {
@@ -261,13 +591,41 @@ export class PsspySession {
   }
 
   /**
+   * Initializes dynamic simulation state (PSS/E v33+ `psspy.strt_2(options, outfile)`).
+   */
+  public strt_2(options?: number[], outfile?: string): number {
+    return this.strt(options, outfile);
+  }
+
+  /**
+   * Redirects dynamic channel output to a new `.out` file (`psspy.change_channel_out_file(outfile)`).
+   */
+  public change_channel_out_file(outfile: string): number {
+    if (!this.activeCase) return 1;
+    const cleanOut = outfile.trim();
+    if (!cleanOut) return 2;
+    this.activeOutFile = cleanOut;
+    if (this.lastTransient) {
+      const outBytes = serializePsseOut(this.lastTransient, this.activeCase.title1 || "PSS/E Dynamic Run");
+      this.virtualFiles.set(cleanOut, outBytes);
+    }
+    this.messages.push(`CHANGE_CHANNEL_OUT_FILE: Switched output file to '${cleanOut}'.`);
+    return 0;
+  }
+
+  /**
    * Applies a three-phase bus fault at the current simulation timestamp (`psspy.dist_bus_fault(ibus, units, basekv, values)`).
    */
   public dist_bus_fault(ibus: number, _units = 1, _basekv = 0.0, values: [number, number] = [0.0, -2e9]): number {
-    this.activeFaultBus = ibus;
-    this.faultStartSec = this.currentSimTime;
-    const bMag = Math.abs(values[1]);
-    this.faultReactancePu = bMag > 1.0 ? Math.max(0.005, 100.0 / bMag) : 0.02;
+    if (!this.activeCase) return 1;
+    if (!this.activeCase.buses.has(ibus)) return 2;
+    if (this.faultStartSec === undefined) {
+      this.activeFaultBus = ibus;
+      this.faultStartSec = this.currentSimTime;
+      this.faultClearSec = undefined;
+      const bMag = Math.abs(values[1]);
+      this.faultReactancePu = bMag > 1.0 ? Math.max(0.005, 100.0 / bMag) : 0.02;
+    }
     this.simEvents.push({
       timeSec: this.currentSimTime,
       type: "bus_fault",
@@ -280,12 +638,75 @@ export class PsspySession {
    * Clears an active bus fault at the current simulation timestamp (`psspy.dist_clear_fault(ifault)`).
    */
   public dist_clear_fault(_ifault = 1): number {
-    this.faultClearSec = this.currentSimTime;
+    if (!this.activeCase) return 1;
+    if (this.faultStartSec !== undefined && this.faultClearSec === undefined) {
+      this.faultClearSec = this.currentSimTime;
+    }
     this.simEvents.push({
       timeSec: this.currentSimTime,
       type: "clear_fault",
       busNumber: this.activeFaultBus,
     });
+    return 0;
+  }
+
+  /**
+   * Trips an AC branch at the current simulation timestamp (`psspy.dist_branch_trip(ibus, jbus, id)`).
+   */
+  public dist_branch_trip(ibus: number, jbus: number, id = "1"): number {
+    if (!this.activeCase) return 1;
+    const cleanCkt = id.trim() || "1";
+    const refCase = this.simInitialCase ?? this.activeCase;
+    const exists = refCase.branches.some(
+      (b) =>
+        ((b.i === ibus && Math.abs(b.j) === jbus) || (b.i === jbus && Math.abs(b.j) === ibus)) &&
+        (b.ckt.trim() || "1") === cleanCkt,
+    );
+    if (!exists) return 2;
+    for (const b of this.activeCase.branches) {
+      if (
+        ((b.i === ibus && Math.abs(b.j) === jbus) || (b.i === jbus && Math.abs(b.j) === ibus)) &&
+        (b.ckt.trim() || "1") === cleanCkt
+      ) {
+        b.st = 0;
+      }
+    }
+    this.simEvents.push({
+      timeSec: this.currentSimTime,
+      type: "trip_branch",
+      busNumber: ibus,
+      toBusNumber: jbus,
+      ckt: cleanCkt,
+    });
+    this.messages.push(
+      `DIST_BRANCH_TRIP: Scheduled branch ${ibus}-${jbus} ckt '${cleanCkt}' trip at t=${this.currentSimTime.toFixed(3)}s.`,
+    );
+    return 0;
+  }
+
+  /**
+   * Trips a synchronous machine/generator at the current simulation timestamp (`psspy.dist_machine_trip(ibus, id)`).
+   */
+  public dist_machine_trip(ibus: number, id = "1"): number {
+    if (!this.activeCase) return 1;
+    const cleanId = id.trim() || "1";
+    const refCase = this.simInitialCase ?? this.activeCase;
+    const exists = refCase.generators.some((g) => g.i === ibus && (g.id.trim() || "1") === cleanId);
+    if (!exists) return 2;
+    for (const g of this.activeCase.generators) {
+      if (g.i === ibus && (g.id.trim() || "1") === cleanId) {
+        g.stat = 0;
+      }
+    }
+    this.simEvents.push({
+      timeSec: this.currentSimTime,
+      type: "trip_generator",
+      busNumber: ibus,
+      ckt: cleanId,
+    });
+    this.messages.push(
+      `DIST_MACHINE_TRIP: Scheduled machine ${ibus} id '${cleanId}' trip at t=${this.currentSimTime.toFixed(3)}s.`,
+    );
     return 0;
   }
 
@@ -302,10 +723,17 @@ export class PsspySession {
     this.currentSimTime = Math.max(this.currentSimTime, tpause);
     if (this.currentSimTime <= 0) return 0;
 
-    const faultStart = this.faultStartSec ?? 0.5;
+    const hasFaultEvt = this.faultStartSec !== undefined;
+    const faultStart = hasFaultEvt ? this.faultStartSec! : this.currentSimTime + 100.0;
     const hasClear = this.simEvents.some((ev) => ev.type === "clear_fault");
     const faultClear =
-      this.faultClearSec !== undefined ? this.faultClearSec : hasClear ? faultStart + 0.12 : this.currentSimTime + 10.0;
+      this.faultClearSec !== undefined
+        ? this.faultClearSec
+        : hasFaultEvt
+          ? hasClear
+            ? faultStart + 0.12
+            : this.currentSimTime + 10.0
+          : this.currentSimTime + 101.0;
 
     const full = simulatePsseTransient(this.simInitialCase ?? this.activeCase, {
       stopTime: this.currentSimTime,
@@ -318,7 +746,8 @@ export class PsspySession {
     });
 
     if (prevTime > 0 && this.lastTransient && full.states.length === this.lastTransient.states.length) {
-      const startIdx = full.t.findIndex((tVal) => tVal > prevTime + 1e-9);
+      const lastRecordedT = this.lastTransient.t[this.lastTransient.t.length - 1] ?? prevTime;
+      const startIdx = full.t.findIndex((tVal) => tVal > lastRecordedT + 1e-9);
       if (startIdx >= 0) {
         const mergedT = [...this.lastTransient.t, ...full.t.slice(startIdx)];
         const mergedY = this.lastTransient.y.map((row, sIdx) => [...row, ...(full.y[sIdx]?.slice(startIdx) ?? [])]);
@@ -333,6 +762,8 @@ export class PsspySession {
           y: mergedY,
           variables: mergedVars,
         };
+      } else if (this.lastTransient.t.length < full.t.length) {
+        this.lastTransient = full;
       }
     } else {
       this.lastTransient = full;
@@ -549,19 +980,30 @@ export class PsspySession {
   }
 
   /**
+   * Modifies bus data (`psspy.bus_chng_3(ibus, intgar, realar, name)`).
+   */
+  public bus_chng_3(ibus: number, intgar: number[] = [], realar: number[] = [], name?: string): number {
+    return this.bus_chng_4(ibus, intgar, realar, name);
+  }
+
+  /**
    * Modifies bus data (`psspy.bus_chng_4(ibus, intgar, realar, name)`).
    */
   public bus_chng_4(ibus: number, intgar: number[] = [], realar: number[] = [], name?: string): number {
     if (!this.activeCase) return 1;
     const bus = this.activeCase.buses.get(ibus);
     if (!bus) return 2;
-    if (intgar[0] !== undefined && intgar[0] >= 1 && intgar[0] <= 4) bus.ide = intgar[0];
-    if (intgar[1] !== undefined && intgar[1] > 0) bus.area = intgar[1];
-    if (intgar[2] !== undefined && intgar[2] > 0) bus.zone = intgar[2];
-    if (intgar[3] !== undefined && intgar[3] > 0) bus.owner = intgar[3];
-    if (realar[0] !== undefined && realar[0] > 0) bus.baseKv = realar[0];
-    if (realar[1] !== undefined && realar[1] > 0) bus.vm = realar[1];
-    if (realar[2] !== undefined) bus.va = realar[2];
+    if (Number.isFinite(intgar[0]) && intgar[0]! >= 1 && intgar[0]! <= 4) bus.ide = intgar[0]!;
+    if (Number.isFinite(intgar[1]) && intgar[1]! > 0) bus.area = intgar[1]!;
+    if (Number.isFinite(intgar[2]) && intgar[2]! > 0) bus.zone = intgar[2]!;
+    if (Number.isFinite(intgar[3]) && intgar[3]! > 0) bus.owner = intgar[3]!;
+    if (Number.isFinite(realar[0]) && realar[0]! > 0) bus.baseKv = realar[0]!;
+    if (Number.isFinite(realar[1]) && realar[1]! > 0) bus.vm = realar[1]!;
+    if (Number.isFinite(realar[2])) bus.va = realar[2]!;
+    if (Number.isFinite(realar[3]) && realar[3]! > 0) bus.nvhi = realar[3]!;
+    if (Number.isFinite(realar[4]) && realar[4]! > 0) bus.nvlo = realar[4]!;
+    if (Number.isFinite(realar[5]) && realar[5]! > 0) bus.evhi = realar[5]!;
+    if (Number.isFinite(realar[6]) && realar[6]! > 0) bus.evlo = realar[6]!;
     if (typeof name === "string" && name.trim().length > 0) bus.name = name.trim();
     return 0;
   }
@@ -574,13 +1016,27 @@ export class PsspySession {
     const cleanId = id.trim() || "1";
     const load = this.activeCase.loads.find((l) => l.i === ibus && (l.id.trim() || "1") === cleanId);
     if (!load) return 2;
-    if (intgar[0] !== undefined) load.status = intgar[0] === 0 ? 0 : 1;
-    if (realar[0] !== undefined) load.pl = realar[0];
-    if (realar[1] !== undefined) load.ql = realar[1];
-    if (realar[2] !== undefined) load.ip = realar[2];
-    if (realar[3] !== undefined) load.iq = realar[3];
-    if (realar[4] !== undefined) load.yp = realar[4];
-    if (realar[5] !== undefined) load.yq = realar[5];
+    if (Number.isFinite(intgar[0])) {
+      load.status = intgar[0] === 0 ? 0 : 1;
+      if (this.simInitialCase && this.lastTransient && load.status === 0) {
+        this.simEvents.push({
+          timeSec: this.currentSimTime,
+          type: "shed_load",
+          busNumber: ibus,
+          loadScale: 0.0,
+        });
+      }
+    }
+    if (Number.isFinite(intgar[1]) && intgar[1]! > 0) load.area = intgar[1]!;
+    if (Number.isFinite(intgar[2]) && intgar[2]! > 0) load.zone = intgar[2]!;
+    if (Number.isFinite(intgar[3]) && intgar[3]! > 0) load.owner = intgar[3]!;
+    if (Number.isFinite(intgar[4])) load.scale = intgar[4]!;
+    if (Number.isFinite(realar[0])) load.pl = realar[0]!;
+    if (Number.isFinite(realar[1])) load.ql = realar[1]!;
+    if (Number.isFinite(realar[2])) load.ip = realar[2]!;
+    if (Number.isFinite(realar[3])) load.iq = realar[3]!;
+    if (Number.isFinite(realar[4])) load.yp = realar[4]!;
+    if (Number.isFinite(realar[5])) load.yq = realar[5]!;
     return 0;
   }
 
@@ -592,13 +1048,35 @@ export class PsspySession {
     const cleanId = id.trim() || "1";
     const gen = this.activeCase.generators.find((g) => g.i === ibus && (g.id.trim() || "1") === cleanId);
     if (!gen) return 2;
-    if (intgar[0] !== undefined) gen.stat = intgar[0] === 0 ? 0 : 1;
-    if (realar[0] !== undefined) gen.pg = realar[0];
-    if (realar[1] !== undefined) gen.qg = realar[1];
-    if (realar[2] !== undefined) gen.qt = realar[2];
-    if (realar[3] !== undefined) gen.qb = realar[3];
-    if (realar[4] !== undefined && realar[4] > 0) gen.vs = realar[4];
+    if (Number.isFinite(intgar[0])) {
+      gen.stat = intgar[0] === 0 ? 0 : 1;
+      if (this.simInitialCase && this.lastTransient && gen.stat === 0) {
+        this.simEvents.push({
+          timeSec: this.currentSimTime,
+          type: "trip_generator",
+          busNumber: ibus,
+          ckt: cleanId,
+        });
+      }
+    }
+    if (Number.isFinite(realar[0])) gen.pg = realar[0]!;
+    if (Number.isFinite(realar[1])) gen.qg = realar[1]!;
+    if (Number.isFinite(realar[2])) gen.qt = realar[2]!;
+    if (Number.isFinite(realar[3])) gen.qb = realar[3]!;
+    if (Number.isFinite(realar[4]) && realar[4]! > 0) gen.vs = realar[4]!;
+    if (Number.isFinite(realar[5]) && realar[5]! > 0) gen.mbase = realar[5]!;
+    if (Number.isFinite(realar[6])) gen.zr = realar[6]!;
+    if (Number.isFinite(realar[7])) gen.zx = realar[7]!;
+    if (Number.isFinite(realar[12])) gen.pt = realar[12]!;
+    if (Number.isFinite(realar[13])) gen.pb = realar[13]!;
     return 0;
+  }
+
+  /**
+   * Modifies AC branch data (`psspy.branch_chng_2(ibus, jbus, ckt, intgar, realar)`).
+   */
+  public branch_chng_2(ibus: number, jbus: number, ckt = "1", intgar: number[] = [], realar: number[] = []): number {
+    return this.branch_chng_3(ibus, jbus, ckt, intgar, realar);
   }
 
   /**
@@ -611,7 +1089,7 @@ export class PsspySession {
       (b) => ((b.i === ibus && b.j === jbus) || (b.i === jbus && b.j === ibus)) && (b.ckt.trim() || "1") === cleanCkt,
     );
     if (!br) return 2;
-    if (intgar[0] !== undefined) {
+    if (Number.isFinite(intgar[0])) {
       br.st = intgar[0] === 0 ? 0 : 1;
       if (this.simInitialCase && this.lastTransient && br.st === 0) {
         this.simEvents.push({
@@ -623,10 +1101,14 @@ export class PsspySession {
         });
       }
     }
-    if (realar[0] !== undefined) br.r = realar[0];
-    if (realar[1] !== undefined) br.x = realar[1];
-    if (realar[2] !== undefined) br.b = realar[2];
-    if (realar[3] !== undefined) br.rateA = realar[3];
+    if (Number.isFinite(intgar[1])) br.met = intgar[1]!;
+    if (Number.isFinite(realar[0])) br.r = realar[0]!;
+    if (Number.isFinite(realar[1])) br.x = realar[1]!;
+    if (Number.isFinite(realar[2])) br.b = realar[2]!;
+    if (Number.isFinite(realar[3])) br.rateA = realar[3]!;
+    if (Number.isFinite(realar[4])) br.rateB = realar[4]!;
+    if (Number.isFinite(realar[5])) br.rateC = realar[5]!;
+    if (Number.isFinite(realar[10])) br.len = realar[10]!;
     return 0;
   }
 
@@ -670,9 +1152,12 @@ def _wrap(name):
     return _fn
 for _api in [
     "psseinit", "read", "case", "save", "dyre_new", "rdseq",
-    "fnsl", "fdns", "dcsc", "scmu", "accc", "strt",
-    "dist_bus_fault", "dist_clear_fault", "run",
-    "bus_chng_4", "load_chng_4", "machine_chng_2", "branch_chng_3",
+    "fnsl", "fdns", "dcsc", "scmu", "accc",
+    "cong", "conl", "ordr", "fact", "tysl",
+    "chsb", "snap", "rstr", "strt", "strt_2", "change_channel_out_file",
+    "dist_bus_fault", "dist_clear_fault", "dist_branch_trip", "dist_machine_trip", "run",
+    "busdat", "brndat", "gendat", "abuscount", "abusint", "abusreal", "abrnreal", "amachreal",
+    "bus_chng_3", "bus_chng_4", "load_chng_4", "machine_chng_2", "branch_chng_2", "branch_chng_3",
 ]:
     setattr(_psspy, _api, _wrap(_api))
 sys.modules["psspy"] = _psspy
@@ -918,26 +1403,103 @@ export function executePythonPsspyScript(
       case "accc":
         session.accc();
         break;
+      case "cong":
+        session.cong(typeof args[0] === "number" && Number.isFinite(args[0]) ? args[0] : 0);
+        break;
+      case "conl":
+        session.conl(
+          typeof args[0] === "number" && Number.isFinite(args[0]) ? args[0] : -1,
+          typeof args[1] === "number" && Number.isFinite(args[1]) ? args[1] : 1,
+          typeof args[2] === "number" && Number.isFinite(args[2]) ? args[2] : 1,
+          Array.isArray(args[3]) ? args[3] : [0, 0],
+          Array.isArray(args[4]) ? args[4] : [100.0, 0.0, 0.0, 100.0],
+        );
+        break;
+      case "ordr":
+        session.ordr(typeof args[0] === "number" && Number.isFinite(args[0]) ? args[0] : 0);
+        break;
+      case "fact":
+        session.fact();
+        break;
+      case "tysl":
+        session.tysl(typeof args[0] === "number" && Number.isFinite(args[0]) ? args[0] : 0);
+        break;
+      case "chsb":
+        session.chsb(
+          typeof args[0] === "number" && Number.isFinite(args[0]) ? args[0] : 0,
+          typeof args[1] === "number" && Number.isFinite(args[1]) ? args[1] : 1,
+          Array.isArray(args[2]) ? args[2] : [-1, -1, -1, 1, 1, 0],
+        );
+        break;
+      case "snap": {
+        const sfile = args.find((a): a is string => typeof a === "string") ?? "";
+        const opts = Array.isArray(args[0]) ? args[0] : [-1, -1, -1, -1, -1];
+        session.snap(opts, sfile);
+        break;
+      }
+      case "rstr": {
+        const sfile = args.find((a): a is string => typeof a === "string");
+        if (sfile) session.rstr(sfile);
+        break;
+      }
       case "strt": {
         const outFile = args.find((a): a is string => typeof a === "string");
-        session.strt([0, 0], outFile);
+        const opts = Array.isArray(args[0]) ? args[0] : [0, 0];
+        session.strt(opts, outFile);
+        break;
+      }
+      case "strt_2": {
+        const outFile = args.find((a): a is string => typeof a === "string");
+        const opts = Array.isArray(args[0]) ? args[0] : [0, 0];
+        session.strt_2(opts, outFile);
+        break;
+      }
+      case "change_channel_out_file": {
+        const outFile = args.find((a): a is string => typeof a === "string");
+        if (outFile) session.change_channel_out_file(outFile);
         break;
       }
       case "dist_bus_fault": {
-        const ibus = typeof args[0] === "number" ? args[0] : 1;
-        session.dist_bus_fault(ibus);
+        const ibus = typeof args[0] === "number" && Number.isFinite(args[0]) ? args[0] : 1;
+        const units = typeof args[1] === "number" && Number.isFinite(args[1]) ? args[1] : 1;
+        const basekv = typeof args[2] === "number" && Number.isFinite(args[2]) ? args[2] : 0.0;
+        const values: [number, number] =
+          Array.isArray(args[3]) && args[3].length >= 2 && Number.isFinite(args[3][0]) && Number.isFinite(args[3][1])
+            ? [args[3][0]!, args[3][1]!]
+            : [0.0, -2e9];
+        session.dist_bus_fault(ibus, units, basekv, values);
         break;
       }
       case "dist_clear_fault":
-        session.dist_clear_fault();
+        session.dist_clear_fault(typeof args[0] === "number" && Number.isFinite(args[0]) ? args[0] : 1);
+        break;
+      case "dist_branch_trip":
+        if (typeof args[0] === "number" && typeof args[1] === "number") {
+          session.dist_branch_trip(args[0], args[1], typeof args[2] === "string" ? args[2] : "1");
+        }
+        break;
+      case "dist_machine_trip":
+        if (typeof args[0] === "number") {
+          session.dist_machine_trip(args[0], typeof args[1] === "string" ? args[1] : "1");
+        }
         break;
       case "run": {
         // psspy.run(option, tpause, nprt, nplt, crtplt) or psspy.run(tpause=5.0)
-        const numArgs = args.filter((a): a is number => typeof a === "number");
+        const numArgs = args.filter((a): a is number => typeof a === "number" && Number.isFinite(a));
         const tpause = numArgs.length >= 2 ? numArgs[1]! : (numArgs[0] ?? 5.0);
         session.run(0, tpause);
         break;
       }
+      case "bus_chng_3":
+        if (typeof args[0] === "number") {
+          session.bus_chng_3(
+            args[0],
+            Array.isArray(args[1]) ? args[1] : [],
+            Array.isArray(args[2]) ? args[2] : [],
+            typeof args[3] === "string" ? args[3] : undefined,
+          );
+        }
+        break;
       case "bus_chng_4":
         if (typeof args[0] === "number") {
           session.bus_chng_4(
@@ -968,6 +1530,17 @@ export function executePythonPsspyScript(
           );
         }
         break;
+      case "branch_chng_2":
+        if (typeof args[0] === "number" && typeof args[1] === "number") {
+          session.branch_chng_2(
+            args[0],
+            args[1],
+            typeof args[2] === "string" ? args[2] : "1",
+            Array.isArray(args[3]) ? args[3] : [],
+            Array.isArray(args[4]) ? args[4] : [],
+          );
+        }
+        break;
       case "branch_chng_3":
         if (typeof args[0] === "number" && typeof args[1] === "number") {
           session.branch_chng_3(
@@ -985,9 +1558,9 @@ export function executePythonPsspyScript(
   return session;
 }
 
-function parsePythonCallArgs(rawArgs: string): Array<number | string | number[]> {
+function parsePythonCallArgs(rawArgs: string): Array<number | string | number[] | undefined> {
   if (!rawArgs) return [];
-  const results: Array<number | string | number[]> = [];
+  const results: Array<number | string | number[] | undefined> = [];
   let i = 0;
   while (i < rawArgs.length) {
     while (i < rawArgs.length && /[\s,]/.test(rawArgs[i]!)) i++;
@@ -1018,11 +1591,16 @@ function parsePythonCallArgs(rawArgs: string): Array<number | string | number[]>
         i++;
       }
       i++; // closing bracket
-      const nums = listStr
-        .split(",")
-        .map((x) => Number(x.trim()))
-        .filter((n) => !Number.isNaN(n));
-      results.push(nums);
+      if (listStr.trim().length === 0) {
+        results.push([]);
+      } else {
+        const nums = listStr.split(",").map((x) => {
+          const t = x.trim();
+          if (t === "_i" || t === "_f" || t === "None" || t === "") return Number.NaN;
+          return Number(t);
+        });
+        results.push(nums);
+      }
     } else {
       let tok = "";
       while (i < rawArgs.length && rawArgs[i] !== ",") {
@@ -1030,11 +1608,15 @@ function parsePythonCallArgs(rawArgs: string): Array<number | string | number[]>
         i++;
       }
       const trimmed = tok.trim();
-      const num = Number(trimmed);
-      if (!Number.isNaN(num) && trimmed.length > 0) {
-        results.push(num);
-      } else if (trimmed.length > 0) {
-        results.push(trimmed);
+      if (trimmed === "_i" || trimmed === "_f" || trimmed === "_s" || trimmed === "None") {
+        results.push(undefined);
+      } else {
+        const num = Number(trimmed);
+        if (!Number.isNaN(num) && trimmed.length > 0) {
+          results.push(num);
+        } else if (trimmed.length > 0) {
+          results.push(trimmed);
+        }
       }
     }
   }

@@ -427,6 +427,12 @@ registerDocumentLifecycleHandlers({
 
 // Custom request: get CAD components for the webview
 import { cadComponentsCache } from "./handlers/diagramHandler.js";
+const clearDiagramAndCadCaches = () => {
+  diagramService.clearCache();
+  cadComponentsCache.clear();
+};
+parserService.setClearDiagramCache(clearDiagramAndCadCaches);
+validationService.setClearDiagramCache(clearDiagramAndCadCaches);
 // ── Unified Diagram API (dispatch-based) ──
 
 // Lazy-initialized dispatch — backends require runtime state that isn't available at import time.

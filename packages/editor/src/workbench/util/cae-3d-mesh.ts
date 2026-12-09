@@ -1,5 +1,53 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { CadComponent } from "@modelscript/cad-viewer";
+
+function computeVertexNormals(positions: number[], triangles: number[]): Float32Array {
+  const normals = new Float32Array(positions.length);
+  for (let i = 0; i + 2 < triangles.length; i += 3) {
+    const a = triangles[i]!;
+    const b = triangles[i + 1]!;
+    const c = triangles[i + 2]!;
+    const ax = positions[a * 3]!,
+      ay = positions[a * 3 + 1]!,
+      az = positions[a * 3 + 2]!;
+    const ux = positions[b * 3]! - ax,
+      uy = positions[b * 3 + 1]! - ay,
+      uz = positions[b * 3 + 2]! - az;
+    const vx = positions[c * 3]! - ax,
+      vy = positions[c * 3 + 1]! - ay,
+      vz = positions[c * 3 + 2]! - az;
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    normals[a * 3]! += nx;
+    normals[a * 3 + 1]! += ny;
+    normals[a * 3 + 2]! += nz;
+    normals[b * 3]! += nx;
+    normals[b * 3 + 1]! += ny;
+    normals[b * 3 + 2]! += nz;
+    normals[c * 3]! += nx;
+    normals[c * 3 + 1]! += ny;
+    normals[c * 3 + 2]! += nz;
+  }
+  for (let i = 0; i + 2 < normals.length; i += 3) {
+    const nx = normals[i]!;
+    const ny = normals[i + 1]!;
+    const nz = normals[i + 2]!;
+    const len = Math.hypot(nx, ny, nz);
+    if (len > 1e-8) {
+      normals[i] = nx / len;
+      normals[i + 1] = ny / len;
+      normals[i + 2] = nz / len;
+    } else {
+      normals[i] = 0;
+      normals[i + 1] = 1;
+      normals[i + 2] = 0;
+    }
+  }
+  return normals;
+}
+
 function encodePolyDataVtk(
   positions: number[],
   triangles: number[],
@@ -57,11 +105,11 @@ function naca0012HalfThickness(xc: number): number {
   return 5 * t * (0.2969 * Math.sqrt(c) - 0.126 * c - 0.3516 * c * c + 0.2843 * c * c * c - 0.1015 * c * c * c * c);
 }
 
-/**
- * Generates a clean 3D swept NACA 0012 wing surface VTK PolyData payload
- * colored by transonic surface Mach number.
- */
-export function buildCfdAirfoilVtkBuffer(source: string): Uint8Array {
+function buildCfdAirfoilMesh(source: string): {
+  positions: number[];
+  triangles: number[];
+  scalars: number[];
+} {
   const machMatch = /^\s*MACH_NUMBER\s*=\s*([0-9eE.+-]+)/im.exec(source);
   const aoaMatch = /^\s*AOA\s*=\s*([0-9eE.+-]+)/im.exec(source);
   const machInf = machMatch ? Math.max(0.1, Math.min(2.5, Number(machMatch[1]) || 0.8)) : 0.8;
@@ -150,14 +198,43 @@ export function buildCfdAirfoilVtkBuffer(source: string): Uint8Array {
     }
   }
 
-  return encodePolyDataVtk(positions, triangles, "Mach Number", scalars);
+  return { positions, triangles, scalars };
 }
 
 /**
- * Generates a clean 3D subdivided cantilever structural bracket VTK PolyData payload
- * colored by Von Mises stress with subtle bending deflection.
+ * Generates a neutral metallic swept NACA 0012 wing CadComponent for pre-simulation preview.
  */
-export function buildFeaBracketVtkBuffer(source: string): Uint8Array {
+export function buildCfdAirfoilCadComponents(source: string): CadComponent[] {
+  const { positions, triangles } = buildCfdAirfoilMesh(source);
+  return [
+    {
+      name: "NACA0012_Wing",
+      cad: { uri: "cae-preview://cfd-airfoil" },
+      proceduralMesh: {
+        vertices: new Float32Array(positions),
+        normals: computeVertexNormals(positions, triangles),
+        indices: new Uint32Array(triangles),
+        color: [0.68, 0.73, 0.8, 1.0],
+        material: "metal",
+      },
+      transformCapabilities: { translate: false, rotate: false, scale: false },
+    },
+  ];
+}
+
+/**
+ * Generates a clean 3D swept NACA 0012 wing surface VTK PolyData payload
+ * colored by transonic surface Mach number.
+ */
+export function buildCfdAirfoilVtkBuffer(source: string): Uint8Array {
+  const { positions, triangles, scalars } = buildCfdAirfoilMesh(source);
+  return encodePolyDataVtk(positions, triangles, "Mach Number", scalars);
+}
+
+function buildFeaBracketMesh(
+  source: string,
+  includeDeformation: boolean,
+): { positions: number[]; triangles: number[]; scalars: number[] } {
   // Extract approximate aspect ratio from *NODE coordinates if available
   let minX = Infinity;
   let maxX = -Infinity;
@@ -204,8 +281,8 @@ export function buildFeaBracketVtkBuffer(source: string): Uint8Array {
   const evalPoint = (u: number, v: number, w: number): [number, number, number, number] => {
     // Cantilever beam: u=0 clamped root, u=1 free loaded tip
     const x = (u - 0.5) * lenX;
-    // Euler-Bernoulli cantilever deflection curve: u^2 * (3 - u) / 2
-    const bend = -0.14 * u * u * (3 - u) * 0.5;
+    // Undeformed straight geometry before solve; Euler-Bernoulli deflection only when requested
+    const bend = includeDeformation ? -0.14 * u * u * (3 - u) * 0.5 : 0;
     const y = (v - 0.5) * lenY + 0.48 + bend;
     const z = (w - 0.5) * lenZ;
 
@@ -252,5 +329,35 @@ export function buildFeaBracketVtkBuffer(source: string): Uint8Array {
   addGridFace(ny, nz, (v, w) => [0, v, w], false); // -X clamped root
   addGridFace(ny, nz, (v, w) => [1, v, w], true); // +X free tip
 
+  return { positions, triangles, scalars };
+}
+
+/**
+ * Generates an undeformed, neutral metallic cantilever bracket CadComponent for pre-simulation preview.
+ */
+export function buildFeaBracketCadComponents(source: string): CadComponent[] {
+  const { positions, triangles } = buildFeaBracketMesh(source, false);
+  return [
+    {
+      name: "TitaniumBracket",
+      cad: { uri: "cae-preview://fea-bracket" },
+      proceduralMesh: {
+        vertices: new Float32Array(positions),
+        normals: computeVertexNormals(positions, triangles),
+        indices: new Uint32Array(triangles),
+        color: [0.64, 0.68, 0.74, 1.0],
+        material: "metal",
+      },
+      transformCapabilities: { translate: false, rotate: false, scale: false },
+    },
+  ];
+}
+
+/**
+ * Generates a clean 3D subdivided cantilever structural bracket VTK PolyData payload
+ * colored by Von Mises stress with subtle bending deflection.
+ */
+export function buildFeaBracketVtkBuffer(source: string): Uint8Array {
+  const { positions, triangles, scalars } = buildFeaBracketMesh(source, true);
   return encodePolyDataVtk(positions, triangles, "Von Mises Stress", scalars);
 }

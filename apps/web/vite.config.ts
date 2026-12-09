@@ -530,7 +530,7 @@ function unifiedDocsPlugin(): Plugin {
     const child = spawn("pnpm", ["nx", "build", "@modelscript/docs"], {
       cwd: docsWorkspaceDir,
       stdio: "ignore",
-      env: { ...process.env, NODE_ENV: "production" },
+      env: { ...process.env, NODE_ENV: "production", INCLUDE_DRAFTS: "1" },
     });
     child.on("close", (code) => {
       isBuildingDocs = false;
@@ -553,11 +553,13 @@ function unifiedDocsPlugin(): Plugin {
           execFileSync("pnpm", ["nx", "build", "@modelscript/docs"], {
             cwd: docsWorkspaceDir,
             stdio: "inherit",
-            env: { ...process.env, NODE_ENV: "production" },
+            env: { ...process.env, NODE_ENV: "production", INCLUDE_DRAFTS: "1" },
           });
         } catch {
           triggerDocsBuild(true);
         }
+      } else if (fs.existsSync(docsWorkspaceDir) && !fs.existsSync(path.join(docsDistDir, ".drafts-included"))) {
+        triggerDocsBuild(true);
       }
 
       if (fs.existsSync(docsSourceDir)) {
@@ -604,11 +606,6 @@ function unifiedDocsPlugin(): Plugin {
           return;
         }
 
-        if (!fs.existsSync(docsDistDir)) {
-          next();
-          return;
-        }
-
         const matchesPrefix = DOCS_ROUTE_PREFIXES.some((p) => rawUrl === p || rawUrl.startsWith(`${p}/`));
         const matchesExact = DOCS_EXACT_PATHS.has(rawUrl);
         const isDocsAsset = rawUrl.startsWith("/assets/");
@@ -629,28 +626,75 @@ function unifiedDocsPlugin(): Plugin {
           .normalize(strippedPath)
           .replace(/^(\.\.[/\\])+/, "")
           .replace(/^[/\\]+/, "");
-        const candidates = [
-          path.resolve(docsDistDir, safeRel),
-          path.resolve(docsDistDir, `${safeRel}.html`),
-          path.resolve(docsDistDir, safeRel, "index.html"),
-        ];
 
-        for (const candidate of candidates) {
-          const relToRoot = path.relative(docsDistDir, candidate);
-          if (!relToRoot || relToRoot.startsWith("..") || path.isAbsolute(relToRoot)) {
-            continue;
+        if (fs.existsSync(docsDistDir)) {
+          const candidates = [
+            path.resolve(docsDistDir, safeRel),
+            path.resolve(docsDistDir, `${safeRel}.html`),
+            path.resolve(docsDistDir, safeRel, "index.html"),
+          ];
+
+          for (const candidate of candidates) {
+            const relToRoot = path.relative(docsDistDir, candidate);
+            if (!relToRoot || relToRoot.startsWith("..") || path.isAbsolute(relToRoot)) {
+              continue;
+            }
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+              if (
+                candidate.endsWith(".html") ||
+                rawUrl === "/assets/docs-editor/docs-editor-mount.js" ||
+                rawUrl === "/assets/docs-editor/docs-editor-mount.css"
+              ) {
+                res.setHeader("Cache-Control", "no-store");
+              }
+              res.setHeader("Content-Type", getMimeTypeForDocFile(candidate));
+              fs.createReadStream(candidate).pipe(res);
+              return;
+            }
           }
-          if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        }
+
+        if (rawUrl.startsWith("/assets/docs-editor/")) {
+          const cachedEditorRoot = path.resolve(docsWorkspaceDir, ".cache/docs-editor");
+          const editorRel = path
+            .normalize(rawUrl.slice("/assets/docs-editor/".length))
+            .replace(/^(\.\.[/\\])+/, "")
+            .replace(/^[/\\]+/, "");
+          const cachedCandidate = path.resolve(cachedEditorRoot, editorRel);
+          const relToCache = path.relative(cachedEditorRoot, cachedCandidate);
+          if (
+            relToCache &&
+            !relToCache.startsWith("..") &&
+            !path.isAbsolute(relToCache) &&
+            fs.existsSync(cachedCandidate) &&
+            fs.statSync(cachedCandidate).isFile()
+          ) {
             if (
-              candidate.endsWith(".html") ||
               rawUrl === "/assets/docs-editor/docs-editor-mount.js" ||
               rawUrl === "/assets/docs-editor/docs-editor-mount.css"
             ) {
               res.setHeader("Cache-Control", "no-store");
             }
-            res.setHeader("Content-Type", getMimeTypeForDocFile(candidate));
-            fs.createReadStream(candidate).pipe(res);
+            res.setHeader("Content-Type", getMimeTypeForDocFile(cachedCandidate));
+            fs.createReadStream(cachedCandidate).pipe(res);
             return;
+          }
+        }
+
+        if (rawUrl.startsWith("/lsp/server/dist/")) {
+          const assetFile = rawUrl.slice("/lsp/server/dist/".length);
+          if (
+            assetFile === "ModelicaStandardLibrary_v4.1.0.zip" ||
+            assetFile === "OpenIPSL_v3.1.0.zip" ||
+            assetFile === "SysML-v2-Release-2026-03.zip" ||
+            assetFile === "SPICE-Standard-1.0.0.zip"
+          ) {
+            const scriptZipPath = path.resolve(import.meta.dirname, "../../scripts", assetFile);
+            if (fs.existsSync(scriptZipPath)) {
+              res.setHeader("Content-Type", "application/zip");
+              fs.createReadStream(scriptZipPath).pipe(res);
+              return;
+            }
           }
         }
 

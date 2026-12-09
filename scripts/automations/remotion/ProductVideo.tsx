@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import React, { useMemo } from "react";
-import { AbsoluteFill, Audio, Sequence, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
 import { BrowserShowcase } from "./components/BrowserShowcase.js";
 import { HookSequence } from "./components/HookSequence.js";
 import { OutroLockup } from "./components/OutroLockup.js";
-import { OBSIDIAN_BG, joinMediaUrl } from "./components/StudioBackdrop.js";
+import { LIGHT_BG, OBSIDIAN_BG, SANS_FONT_STACK, joinMediaUrl } from "./components/StudioBackdrop.js";
 import { buildSpeechEnvelopeRegions, computeSmoothDuckedVolume } from "./lib/audio-ducking.js";
-import type { AudioClip, HookSectionSpec, OutroSectionSpec, ProductVideoProps, ShowcaseSectionSpec } from "./types.js";
+import type {
+  AudioClip,
+  HookSectionSpec,
+  OutroSectionSpec,
+  ProductVideoProps,
+  ShowcaseSectionSpec,
+  V3CaptionClip,
+} from "./types.js";
 
 /**
  * Synthesizes a fallback 3-act layout if a minimal/legacy `timeline.json` (e.g. `DEFAULT_PROPS`)
@@ -107,9 +114,58 @@ function deriveFallbackActs(timeline: ProductVideoProps["timeline"]): {
   return { hook, showcase, outro };
 }
 
+const SubtitleOverlay: React.FC<{ clips: V3CaptionClip[]; theme?: "dark" | "light" }> = ({ clips, theme = "dark" }) => {
+  const frame = useCurrentFrame();
+  if (!clips.length) return null;
+  const active = clips.find((c) => frame >= c.startFrame && frame < c.endFrame);
+  if (!active?.text) return null;
+  const isLight = theme === "light";
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 160,
+        right: 160,
+        bottom: 24,
+        display: "flex",
+        justifyContent: "center",
+        pointerEvents: "none",
+        zIndex: 40,
+      }}
+    >
+      <div
+        style={{
+          maxWidth: 1320,
+          padding: "10px 24px",
+          borderRadius: 12,
+          background: isLight ? "rgba(255, 255, 255, 0.92)" : "rgba(9, 13, 24, 0.84)",
+          border: isLight ? "1px solid rgba(15, 23, 42, 0.14)" : "1px solid rgba(255, 255, 255, 0.14)",
+          boxShadow: isLight ? "0 12px 32px rgba(15, 23, 42, 0.14)" : "0 12px 32px rgba(0, 0, 0, 0.55)",
+          backdropFilter: "blur(12px)",
+          WebkitBackdropFilter: "blur(12px)",
+          color: isLight ? "#0f172a" : "#f8fafc",
+          fontFamily: SANS_FONT_STACK,
+          fontSize: 23,
+          fontWeight: isLight ? 600 : 500,
+          lineHeight: 1.38,
+          textAlign: "center",
+          textShadow: isLight ? "none" : "0 1px 4px rgba(0, 0, 0, 0.85)",
+        }}
+      >
+        {active.text}
+      </div>
+    </div>
+  );
+};
+
 export const ProductVideo: React.FC<ProductVideoProps> = ({ timeline, mediaBaseUrl }) => {
   const { fps } = useVideoConfig();
   const { tracks, media, speechIntervals } = timeline;
+  const theme: "dark" | "light" = timeline.theme === "light" ? "light" : "dark";
+  const isLight = theme === "light";
+  const frame = useCurrentFrame();
+  void frame;
   const logoUrl = joinMediaUrl(mediaBaseUrl, media.logoDark ?? "media/overlays/ms-logo-light.png");
 
   const { hook, showcase, outro } = useMemo(() => deriveFallbackActs(timeline), [timeline]);
@@ -143,18 +199,23 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ timeline, mediaBaseU
   };
 
   return (
-    <AbsoluteFill style={{ backgroundColor: OBSIDIAN_BG }}>
-      {/* Act 1 (10–15s): Fast 2–3s OffthreadVideo B-Roll Hook + Vignette + Film Grain + Ken Burns + Kinetic Type */}
+    <AbsoluteFill style={{ backgroundColor: isLight ? LIGHT_BG : OBSIDIAN_BG }}>
+      {/* Act 1 (10–15s): Fast 2–3s OffthreadVideo B-Roll Hook + Vignette + Film Grain + Kinetic Type */}
       {hook ? (
         <Sequence from={hook.startFrame} durationInFrames={Math.max(1, hook.endFrame - hook.startFrame)}>
-          <HookSequence hook={hook} mediaBaseUrl={mediaBaseUrl} logoUrl={logoUrl} />
+          <HookSequence hook={hook} mediaBaseUrl={mediaBaseUrl} logoUrl={logoUrl} theme={theme} />
         </Sequence>
       ) : null}
 
-      {/* Act 2 (35–45s): Sleek Rounded Browser Showcase via @remotion/transitions + Damped Spring 2D Camera */}
+      {/* Act 2 (35–45s): Sleek Rounded Browser Showcase via @remotion/transitions */}
       {showcase ? (
         <Sequence from={showcase.startFrame} durationInFrames={Math.max(1, showcase.endFrame - showcase.startFrame)}>
-          <BrowserShowcase showcase={showcase} mediaBaseUrl={mediaBaseUrl} />
+          <BrowserShowcase
+            showcase={showcase}
+            mediaBaseUrl={mediaBaseUrl}
+            hideCalloutPill={tracks.v3.length > 0}
+            theme={theme}
+          />
         </Sequence>
       ) : null}
 
@@ -164,6 +225,9 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ timeline, mediaBaseU
           <OutroLockup outro={outro} mediaBaseUrl={mediaBaseUrl} logoUrl={logoUrl} />
         </Sequence>
       ) : null}
+
+      {/* V3: Burned-in English Subtitle Overlay */}
+      <SubtitleOverlay clips={tracks.v3} theme={theme} />
 
       {/* A1: Pause-Synced Voiceover Stems */}
       {tracks.a1.map((clip) => {

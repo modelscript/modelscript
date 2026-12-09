@@ -1665,6 +1665,12 @@ int16_t foc_safety_step(double vla_torque_nm, double winding_temp_c, double phas
         (pin power_in line (at 0 0 90) (length 0) (name "GND") (number "1"))
       )
     )
+    (symbol "power:PWR_FLAG"
+      (power)
+      (symbol "PWR_FLAG_0_1"
+        (pin power_out line (at 0 0 90) (length 0) (name "pwr") (number "1"))
+      )
+    )
   )
   (symbol (lib_id "MCU_ST_STM32G4:STM32G431") (at 60 80 0)
     (property "Reference" "U_MCU")
@@ -1697,6 +1703,10 @@ int16_t foc_safety_step(double vla_torque_nm, double winding_temp_c, double phas
   (symbol (lib_id "power:GND") (at 175 103.81 0)
     (property "Reference" "#PWR02")
     (property "Value" "GND")
+  )
+  (symbol (lib_id "power:PWR_FLAG") (at 60 90 0)
+    (property "Reference" "#FLG01")
+    (property "Value" "PWR_FLAG")
   )
   (wire (pts (xy 75 75) (xy 105 75)))
   (wire (pts (xy 75 85) (xy 105 85)))
@@ -1788,10 +1798,12 @@ int16_t foc_safety_step(double vla_torque_nm, double winding_temp_c, double phas
   (zone (net 2) (net_name "GND") (layer "In1.Cu")
     (connect_pads (clearance 0.25))
     (polygon (pts (xy 1 1) (xy 59 1) (xy 59 59) (xy 1 59)))
+    (filled_polygon (layer "In1.Cu") (pts (xy 1 1) (xy 59 1) (xy 59 59) (xy 1 59)))
   )
   (zone (net 1) (net_name "V_BUS") (layer "In2.Cu")
     (connect_pads (clearance 0.25))
     (polygon (pts (xy 1 1) (xy 59 1) (xy 59 59) (xy 1 59)))
+    (filled_polygon (layer "In2.Cu") (pts (xy 1 1) (xy 59 1) (xy 59 59) (xy 1 59)))
   )
 )`,
       },
@@ -2802,6 +2814,7 @@ FORCE coilover m_chassis m_upright 0 0 36000.0 0 0 2400.0`,
     code: `<?xml version="1.0" encoding="UTF-8"?>
 <project name="SyriaBadiaSolarIbr" version="5.0.0" type="normal">
   <param name="time_step" value="40.0"/>
+  <param name="sample_step" value="200.0"/>
   <param name="time_duration" value="0.40"/>
   <param name="start_type" value="0"/>
   <param name="f_base" value="50.0"/>

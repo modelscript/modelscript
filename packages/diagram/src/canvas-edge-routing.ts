@@ -16,6 +16,7 @@ import {
   getNodeBBox,
   getPortOutwardNormal,
   healOrthogonalVertices,
+  isContainerDiagramNode,
   pruneOrthogonalLoops,
   regularizeOrthogonalPolyline,
   resolveNodePortWorldPoint,
@@ -124,7 +125,7 @@ export function rerouteEdgeOrthogonal(
   const obstacles: RectLike[] = [];
   for (const node of g.getNodes()) {
     if (node.id === source?.cell || node.id === target?.cell) continue;
-    if (isEphemeralDiagramNode(node.id)) continue;
+    if (isEphemeralDiagramNode(node.id) || isContainerDiagramNode(node)) continue;
     const bbox = getNodeBBox(node);
     if (bbox) {
       obstacles.push(bbox);

@@ -1,13 +1,13 @@
 ---
-title: "ACSL (.csl)"
-description: "Advanced Continuous Simulation Language (1975) ODE/hybrid solver"
+title: "ACSL-Compatible Continuous Simulation (.csl)"
+description: "ACSL-compatible (Advanced Continuous Simulation Language) ODE/hybrid solver"
 ---
 
-# ACSL (`.csl`)
+# ACSL-Compatible (`.csl`)
 
 **Package:** `@modelscript/acsl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.csl`
 
-ModelScript Pre-Alpha language package for **ACSL** (Advanced Continuous Simulation Language, 1975).
+ModelScript Pre-Alpha language package for **ACSL-compatible** (Advanced Continuous Simulation Language, 1975) models.
 
 ## Features
 

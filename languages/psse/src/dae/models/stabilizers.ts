@@ -70,10 +70,14 @@ export function lowerStabilizerUnitToDae(
     const w3 = emitWashout(ctx, `xw3_pss_${gId}`, pePu, addReal(dae, ks2), addReal(dae, tw3), tw3, pePu0, ks2);
     const pEq = emitFirstOrderLag(ctx, `xp2_pss_${gId}`, w3, addReal(dae, 1.0), addReal(dae, t7), t7, 0.0);
 
-    // Ramp-tracking filter + 3 lead-lag stages
+    // IEEE 421.5 PSS2B accelerating-power ramp-tracking filter:
+    //   sigSum = w2 + Ks3 * pEq,  rtf = LeadLag(sigSum, T8, T9),  accelProxy = rtf - pEq
+    // Subtracting pEq after the ramp-tracking filter cancels mechanical power ramps and gives
+    // the correct sign (-ΔPe) when electrical power drops during a fault.
     const sigSum = add(dae, w2, mul(dae, addReal(dae, ks3), pEq));
     const rtf = emitLeadLag(ctx, `xrtf_pss_${gId}`, sigSum, addReal(dae, t8), addReal(dae, t9), t9, 0.0);
-    const scaled = mul(dae, addReal(dae, ks1), rtf);
+    const accelProxy = sub(dae, rtf, pEq);
+    const scaled = mul(dae, addReal(dae, ks1), accelProxy);
     const ll1 = emitLeadLag(ctx, `xll1_pss_${gId}`, scaled, addReal(dae, t1), addReal(dae, t2), t2, 0.0);
     const ll2 = emitLeadLag(ctx, `xll2_pss_${gId}`, ll1, addReal(dae, t3), addReal(dae, t4), t4, 0.0);
     const ll3 = emitLeadLag(ctx, `xll3_pss_${gId}`, ll2, addReal(dae, t10), addReal(dae, t11), t11, 0.0);

@@ -269,6 +269,8 @@ export interface CaeQuickActionBarProps {
   onTogglePlayTimesteps: () => void;
   onChangeActiveVtkFrame: (frame: number) => void;
   onTriggerHpcRun?: (() => void) | undefined;
+  /** Stretch to fill a uniform-width floating rail with translucent glass styling */
+  fullWidth?: boolean | undefined;
 }
 
 const compactActionBtnStyle: React.CSSProperties = {
@@ -323,19 +325,40 @@ export function CaeQuickActionBar({
   onTogglePlayTimesteps,
   onChangeActiveVtkFrame,
   onTriggerHpcRun,
+  fullWidth = false,
 }: CaeQuickActionBarProps) {
   return (
     <div
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        gap: 4,
-        padding: "6px 8px",
-        borderRadius: 10,
-        background: dark ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.96)",
-        border: `1px solid ${dark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)"}`,
-        maxWidth: 272,
-      }}
+      style={
+        fullWidth
+          ? {
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 4,
+              padding: "6px 8px",
+              borderRadius: "var(--ms-radius-md, 10px)",
+              background: "var(--ms-surface-glass, var(--ms-bg))",
+              backdropFilter: "blur(14px)",
+              WebkitBackdropFilter: "blur(14px)",
+              border: "1px solid var(--ms-border, var(--color-border-default))",
+              boxShadow: "var(--ms-shadow-card, 0 8px 24px rgba(15, 23, 42, 0.14))",
+              width: "100%",
+              maxWidth: "100%",
+              boxSizing: "border-box",
+              pointerEvents: "auto",
+              flexShrink: 0,
+            }
+          : {
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 4,
+              padding: "6px 8px",
+              borderRadius: 10,
+              background: dark ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.96)",
+              border: `1px solid ${dark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)"}`,
+              maxWidth: 272,
+            }
+      }
     >
       <button type="button" onClick={onOpenStudyWizard} style={compactActionBtnStyle}>
         + Study

@@ -1,14 +1,192 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { inBrowser, withBase } from "vitepress";
-import { computed, onMounted, ref } from "vue";
+import { inBrowser, useData, withBase } from "vitepress";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { resolveAuthor } from "../data/blog-authors";
 import { data as allPosts } from "../data/blog-posts.data";
 import { isEnterpriseEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
+const { isDark } = useData();
+
+function themedOgImage(ogImage: string): string {
+  if (!isDark.value && /^\/blog\/og\/([^/]+)\.png$/.test(ogImage) && !ogImage.endsWith("-light.png") && !ogImage.endsWith("-dark.png")) {
+    return ogImage.replace(/\.png$/, "-light.png");
+  }
+  return ogImage;
+}
+
+type HeroMode = "transient" | "blt" | "oracle";
+
+const HERO_MODES: ReadonlyArray<{ id: HeroMode; label: string; summary: string }> = [
+  { id: "transient", label: "Transient", summary: "ODE / DAE PARITY" },
+  { id: "blt", label: "BLT", summary: "SPARSE TEARING" },
+  { id: "oracle", label: "Oracle", summary: "ZONOTOPE SAFE" },
+];
+
 const selectedTag = ref<string | null>(null);
+const manualMode = ref<HeroMode | null>(null);
+const hoveredPost = ref<(typeof allPosts)[number] | null>(null);
+const transientAmplitude = ref(1);
+const transientPhase = ref(0);
+const perturbCount = ref(0);
+let rafId: number | null = null;
+
+function inferHeroMode(tags: string[]): HeroMode {
+  const normalized = tags.map((t) => t.toLowerCase());
+  if (normalized.some((t) => ["power-systems", "psse", "openipsl", "simulation", "solver"].includes(t))) {
+    return "transient";
+  }
+  if (normalized.some((t) => ["physical-ai", "rlvr", "verification", "smt", "formal", "launch"].includes(t))) {
+    return "oracle";
+  }
+  if (normalized.some((t) => ["wasm", "blt", "algorithms", "compiler", "digital-engineering"].includes(t))) {
+    return "blt";
+  }
+  if (normalized.some((t) => ["modelica"].includes(t))) {
+    return "transient";
+  }
+  return "transient";
+}
+
+const activeMode = computed<HeroMode>(() => {
+  if (manualMode.value) return manualMode.value;
+  if (hoveredPost.value) return inferHeroMode(hoveredPost.value.tags);
+  if (selectedTag.value) return inferHeroMode([selectedTag.value]);
+  return "transient";
+});
+
+const activeModeMeta = computed(
+  () => HERO_MODES.find((m) => m.id === activeMode.value) ?? HERO_MODES[0]!,
+);
+
+const interactivePostCount = computed(() => allPosts.filter((p) => p.hasInteractiveArtifact).length);
+
+const activeBadgeLabel = computed(() => {
+  if (hoveredPost.value?.tags.length) {
+    return `#${hoveredPost.value.tags[0]!.toUpperCase()}`;
+  }
+  if (selectedTag.value) {
+    return `#${selectedTag.value.toUpperCase()}`;
+  }
+  return activeModeMeta.value.summary;
+});
+
+const transientTrace = computed(() => {
+  const amp = transientAmplitude.value;
+  const phase = transientPhase.value;
+  const primaryPts: string[] = [];
+  const refPts: string[] = [];
+  const markers: Array<{ x: number; y: number }> = [];
+
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32;
+    const x = 18 + t * 304;
+    const env = Math.exp(-2.1 * t);
+    const yPrimary = 68 - Math.sin(t * Math.PI * 3.6 + phase) * 42 * amp * env;
+    const yRef = 68 - Math.sin(t * Math.PI * 3.6 + phase + 0.08) * 40 * Math.min(amp, 1.15) * env;
+    primaryPts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${yPrimary.toFixed(1)}`);
+    refPts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${yRef.toFixed(1)}`);
+    if (i > 0 && i < 32 && i % 6 === 0) {
+      markers.push({ x, y: yPrimary });
+    }
+  }
+
+  return {
+    primaryPath: primaryPts.join(" "),
+    refPath: refPts.join(" "),
+    markers,
+  };
+});
+
+const BLT_CELL = 12;
+const BLT_ORIGIN_X = 24;
+const BLT_ORIGIN_Y = 18;
+const BLT_BLOCKS = [
+  { start: 0, size: 2, color: "brand" },
+  { start: 2, size: 3, color: "indigo" },
+  { start: 5, size: 1, color: "emerald" },
+  { start: 6, size: 2, color: "brand" },
+] as const;
+
+const BLT_LOWER_DOTS: ReadonlyArray<{ r: number; c: number }> = [
+  { r: 2, c: 0 },
+  { r: 3, c: 1 },
+  { r: 4, c: 0 },
+  { r: 5, c: 2 },
+  { r: 5, c: 4 },
+  { r: 6, c: 1 },
+  { r: 6, c: 3 },
+  { r: 7, c: 2 },
+  { r: 7, c: 5 },
+];
+
+const ZONOTOPE_STEPS = [
+  { x: 34, y: 82, rx: 14, ry: 15, skew: -3 },
+  { x: 88, y: 66, rx: 17, ry: 18, skew: 2 },
+  { x: 142, y: 52, rx: 20, ry: 21, skew: 4 },
+  { x: 196, y: 58, rx: 21, ry: 22, skew: -2 },
+  { x: 250, y: 74, rx: 19, ry: 19, skew: 3 },
+  { x: 304, y: 64, rx: 18, ry: 17, skew: -1 },
+].map((step) => {
+  const pts = [
+    `${(step.x - step.rx * 0.45 + step.skew).toFixed(1)},${(step.y - step.ry).toFixed(1)}`,
+    `${(step.x + step.rx).toFixed(1)},${(step.y - step.ry * 0.35).toFixed(1)}`,
+    `${(step.x + step.rx * 0.45 - step.skew).toFixed(1)},${(step.y + step.ry).toFixed(1)}`,
+    `${(step.x - step.rx).toFixed(1)},${(step.y + step.ry * 0.35).toFixed(1)}`,
+  ].join(" ");
+  return { ...step, points: pts };
+});
+
+function stopTransientAnim(): void {
+  if (rafId !== null && inBrowser) {
+    window.cancelAnimationFrame(rafId);
+  }
+  rafId = null;
+}
+
+function perturbTransient(): void {
+  perturbCount.value += 1;
+  manualMode.value = "transient";
+
+  const reducedMotion =
+    inBrowser && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false;
+
+  if (!inBrowser || reducedMotion) {
+    transientPhase.value = (perturbCount.value * 0.85) % (Math.PI * 2);
+    transientAmplitude.value = 1;
+    return;
+  }
+
+  stopTransientAnim();
+  const startTime = performance.now();
+  const startPhase = transientPhase.value;
+  const targetPhaseDelta = 1.45;
+  const durationMs = 1350;
+
+  const tick = (now: number): void => {
+    const progress = Math.min(1, (now - startTime) / durationMs);
+    const easeOut = 1 - Math.pow(1 - progress, 3);
+    transientPhase.value = startPhase + targetPhaseDelta * easeOut;
+    transientAmplitude.value = 1 + 0.32 * Math.sin(progress * Math.PI) * (1 - progress * 0.65);
+
+    if (progress < 1) {
+      rafId = window.requestAnimationFrame(tick);
+    } else {
+      transientAmplitude.value = 1;
+      rafId = null;
+    }
+  };
+
+  rafId = window.requestAnimationFrame(tick);
+}
+
+function selectHeroMode(mode: HeroMode): void {
+  manualMode.value = mode;
+}
 
 const allTags = computed(() => {
   const counts = new Map<string, number>();
@@ -23,23 +201,14 @@ const allTags = computed(() => {
 });
 
 const filteredPosts = computed(() => {
-  if (!selectedTag.value) return allPosts;
-  return allPosts.filter((p) => p.tags.includes(selectedTag.value!));
-});
-
-const featuredPost = computed(() => {
-  if (selectedTag.value) return null;
-  return allPosts.find((p) => p.featured) ?? allPosts[0] ?? null;
-});
-
-const feedPosts = computed(() => {
-  if (!featuredPost.value) return filteredPosts.value;
-  return filteredPosts.value.filter((p) => p.urlSlug !== featuredPost.value!.urlSlug);
+  const list = selectedTag.value ? allPosts.filter((p) => p.tags.includes(selectedTag.value!)) : allPosts;
+  return [...list].sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
 });
 
 function setSelectedTag(tag: string | null): void {
   const next = tag && selectedTag.value === tag ? null : tag;
   selectedTag.value = next;
+  manualMode.value = null;
   if (!inBrowser) return;
   const url = new URL(window.location.href);
   if (next) {
@@ -56,6 +225,10 @@ onMounted(() => {
   if (param && allTags.value.some((item) => item.tag === param)) {
     selectedTag.value = param;
   }
+});
+
+onUnmounted(() => {
+  stopTransientAnim();
 });
 
 function initialsFor(name: string): string {
@@ -80,25 +253,235 @@ function formatDate(isoDate: string): string {
 <template>
   <div class="ms-blog-home">
     <header class="ms-blog-hero">
-      <h1 class="ms-blog-headline">ModelScript Research &amp; Engineering Blog</h1>
-      <p class="ms-blog-lead">
-        Deep dives on polyglot simulation, formal verification, and trustworthy Physical AI — with runnable models in
-        every post.
-      </p>
-      <div class="ms-blog-utility-row">
-        <a :href="withBase('/blog/rss.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
-          RSS Feed
-        </a>
-        <a :href="withBase('/blog/atom.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
-          Atom Feed
-        </a>
-        <a
-          :href="withBase(isEnterpriseEnabled ? '/enterprise' : '/guide/air-gapped-appliance')"
-          class="ms-utility-link accent"
-        >
-          Enterprise Appliance
-          <MsIcon name="arrowRight" :size="13" :stroke="2" />
-        </a>
+      <div class="ms-blog-hero-copy">
+        <h1 class="ms-blog-headline">ModelScript Research &amp; Engineering Blog</h1>
+        <p class="ms-blog-lead">
+          Deep dives on polyglot simulation, formal verification, and trustworthy Physical AI — with runnable models in
+          every post.
+        </p>
+        <div class="ms-blog-utility-row">
+          <a :href="withBase('/blog/rss.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
+            RSS Feed
+          </a>
+          <a :href="withBase('/blog/atom.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
+            Atom Feed
+          </a>
+          <a
+            :href="withBase(isEnterpriseEnabled ? '/enterprise' : '/guide/air-gapped-appliance')"
+            class="ms-utility-link accent"
+          >
+            Enterprise Appliance
+            <MsIcon name="arrowRight" :size="13" :stroke="2" />
+          </a>
+        </div>
+      </div>
+
+      <div class="ms-blog-hero-visual">
+        <div class="ms-hero-workbench" :data-mode="activeMode">
+          <div class="ms-hero-workbench-bar">
+            <div class="ms-hero-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <div class="ms-hero-mode-tabs" role="tablist" aria-label="Workbench view">
+              <button
+                v-for="mode in HERO_MODES"
+                :key="mode.id"
+                type="button"
+                role="tab"
+                class="ms-hero-mode-tab"
+                :class="{ active: activeMode === mode.id }"
+                :aria-selected="activeMode === mode.id"
+                @click="selectHeroMode(mode.id)"
+              >
+                {{ mode.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="ms-hero-workbench-stage">
+            <!-- Transient Oscilloscope -->
+            <div v-if="activeMode === 'transient'" class="ms-hero-pane">
+              <div class="ms-hero-pane-head">
+                <span class="ms-hero-pane-label">TRANSIENT PARITY · DAE</span>
+                <button
+                  type="button"
+                  class="ms-hero-perturb-btn"
+                  title="Inject step perturbation"
+                  @click="perturbTransient"
+                >
+                  Perturb
+                </button>
+              </div>
+              <svg viewBox="0 0 340 132" class="ms-hero-pane-svg" aria-hidden="true">
+                <defs>
+                  <linearGradient id="ms-blog-wave" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#38bdf8" />
+                    <stop offset="55%" stop-color="#818cf8" />
+                    <stop offset="100%" stop-color="#34d399" />
+                  </linearGradient>
+                </defs>
+                <line x1="18" y1="68" x2="322" y2="68" class="wb-axis" />
+                <line x1="18" y1="34" x2="322" y2="34" class="wb-grid" />
+                <line x1="18" y1="102" x2="322" y2="102" class="wb-grid" />
+                <line x1="94" y1="14" x2="94" y2="118" class="wb-grid" />
+                <line x1="170" y1="14" x2="170" y2="118" class="wb-grid" />
+                <line x1="246" y1="14" x2="246" y2="118" class="wb-grid" />
+                <path
+                  :d="transientTrace.refPath"
+                  fill="none"
+                  stroke="#34d399"
+                  stroke-opacity="0.72"
+                  stroke-width="1.5"
+                  stroke-dasharray="4 3"
+                />
+                <path
+                  :d="transientTrace.primaryPath"
+                  fill="none"
+                  stroke="url(#ms-blog-wave)"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                />
+                <circle
+                  v-for="(pt, idx) in transientTrace.markers"
+                  :key="idx"
+                  :cx="pt.x"
+                  :cy="pt.y"
+                  r="3"
+                  class="wb-marker"
+                />
+              </svg>
+            </div>
+
+            <!-- BLT Incidence Matrix -->
+            <div v-else-if="activeMode === 'blt'" class="ms-hero-pane">
+              <div class="ms-hero-pane-head">
+                <span class="ms-hero-pane-label">BLT CAUSALIZATION · 8×8</span>
+                <span class="ms-hero-pane-meta">4 SCC BLOCKS</span>
+              </div>
+              <svg viewBox="0 0 340 132" class="ms-hero-pane-svg" aria-hidden="true">
+                <rect
+                  :x="BLT_ORIGIN_X - 6"
+                  :y="BLT_ORIGIN_Y - 6"
+                  :width="8 * BLT_CELL + 12"
+                  :height="8 * BLT_CELL + 12"
+                  rx="7"
+                  class="wb-box"
+                />
+                <template v-for="i in 7" :key="`grid-${i}`">
+                  <line
+                    :x1="BLT_ORIGIN_X + i * BLT_CELL"
+                    :y1="BLT_ORIGIN_Y"
+                    :x2="BLT_ORIGIN_X + i * BLT_CELL"
+                    :y2="BLT_ORIGIN_Y + 8 * BLT_CELL"
+                    class="wb-grid-solid"
+                  />
+                  <line
+                    :x1="BLT_ORIGIN_X"
+                    :y1="BLT_ORIGIN_Y + i * BLT_CELL"
+                    :x2="BLT_ORIGIN_X + 8 * BLT_CELL"
+                    :y2="BLT_ORIGIN_Y + i * BLT_CELL"
+                    class="wb-grid-solid"
+                  />
+                </template>
+                <g v-for="(blk, bIdx) in BLT_BLOCKS" :key="bIdx">
+                  <rect
+                    :x="BLT_ORIGIN_X + blk.start * BLT_CELL + 1"
+                    :y="BLT_ORIGIN_Y + blk.start * BLT_CELL + 1"
+                    :width="blk.size * BLT_CELL - 2"
+                    :height="blk.size * BLT_CELL - 2"
+                    rx="2.5"
+                    class="wb-blt-block"
+                    :class="blk.color"
+                  />
+                  <template v-for="r in blk.size" :key="`r-${r}`">
+                    <rect
+                      v-for="c in blk.size"
+                      :key="`c-${c}`"
+                      :x="BLT_ORIGIN_X + (blk.start + c - 1) * BLT_CELL + 3"
+                      :y="BLT_ORIGIN_Y + (blk.start + r - 1) * BLT_CELL + 3"
+                      :width="BLT_CELL - 6"
+                      :height="BLT_CELL - 6"
+                      rx="1.5"
+                      class="wb-blt-cell"
+                      :class="[blk.color, { diag: r === c }]"
+                    />
+                  </template>
+                </g>
+                <circle
+                  v-for="(dot, dIdx) in BLT_LOWER_DOTS"
+                  :key="`dot-${dIdx}`"
+                  :cx="BLT_ORIGIN_X + dot.c * BLT_CELL + BLT_CELL / 2"
+                  :cy="BLT_ORIGIN_Y + dot.r * BLT_CELL + BLT_CELL / 2"
+                  r="2.2"
+                  class="wb-blt-dot"
+                />
+                <text :x="BLT_ORIGIN_X + 7 * BLT_CELL" :y="BLT_ORIGIN_Y + 20" text-anchor="middle" class="wb-zero">
+                  0
+                </text>
+
+                <g transform="translate(148, 22)">
+                  <rect x="0" y="0" width="174" height="24" rx="6" class="wb-stat-row" />
+                  <text x="10" y="15.5" class="wb-stat-key">STRONG COMPONENTS</text>
+                  <text x="164" y="15.5" text-anchor="end" class="wb-stat-val">4</text>
+
+                  <rect x="0" y="32" width="174" height="24" rx="6" class="wb-stat-row" />
+                  <text x="10" y="47.5" class="wb-stat-key">TEARING VARIABLES</text>
+                  <text x="164" y="47.5" text-anchor="end" class="wb-stat-val">1</text>
+
+                  <rect x="0" y="64" width="174" height="24" rx="6" class="wb-stat-row" />
+                  <text x="10" y="79.5" class="wb-stat-key">UPPER TRIANGLE</text>
+                  <text x="164" y="79.5" text-anchor="end" class="wb-stat-val">ZERO</text>
+                </g>
+              </svg>
+            </div>
+
+            <!-- Zonotope / Formal Oracle -->
+            <div v-else class="ms-hero-pane">
+              <div class="ms-hero-pane-head">
+                <span class="ms-hero-pane-label">ZONOTOPE REACHABILITY</span>
+                <span class="ms-hero-pane-meta safe">SAFE · SAT</span>
+              </div>
+              <svg viewBox="0 0 340 132" class="ms-hero-pane-svg" aria-hidden="true">
+                <path d="M 34 42 L 88 26 L 142 12 L 196 18 L 250 36 L 304 28" fill="none" class="wb-envelope" />
+                <path d="M 34 116 L 88 106 L 142 92 L 196 98 L 250 112 L 304 100" fill="none" class="wb-envelope" />
+                <polygon
+                  v-for="(step, idx) in ZONOTOPE_STEPS"
+                  :key="idx"
+                  :points="step.points"
+                  class="wb-zonotope"
+                  :class="idx % 2 === 0 ? 'emerald' : 'indigo'"
+                />
+                <path
+                  d="M 34 82 L 88 66 L 142 52 L 196 58 L 250 74 L 304 64"
+                  fill="none"
+                  stroke="#34d399"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+                <circle
+                  v-for="(step, idx) in ZONOTOPE_STEPS"
+                  :key="`zpt-${idx}`"
+                  :cx="step.x"
+                  :cy="step.y"
+                  r="3"
+                  class="wb-marker"
+                />
+              </svg>
+            </div>
+          </div>
+
+          <div class="ms-hero-workbench-footer">
+            <span class="ms-hero-status-pill">
+              <span class="ms-hero-status-dot" aria-hidden="true" />
+              {{ activeBadgeLabel }}
+            </span>
+            <span class="ms-hero-telemetry-text">
+              {{ interactivePostCount }} runnable posts · {{ METRICS.engineeringLanguages }} formats
+            </span>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -124,52 +507,23 @@ function formatDate(isoDate: string): string {
       </button>
     </div>
 
-    <!-- Featured Post -->
-    <a v-if="featuredPost" :href="withBase(featuredPost.url)" class="ms-featured-card">
-      <div class="ms-featured-media">
-        <img :src="withBase(featuredPost.ogImage)" :alt="featuredPost.title" loading="eager" />
-      </div>
-      <div class="ms-featured-body">
-        <div class="ms-post-meta">
-          <span class="ms-featured-badge">{{ featuredPost.featured ? "Featured" : "Latest" }}</span>
-          <span v-if="featuredPost.hasInteractiveArtifact" class="ms-interactive-badge">
-            <MsIcon name="play" :size="10" :stroke="2.2" />
-            Interactive Model
-          </span>
-          <time :datetime="featuredPost.date">{{ formatDate(featuredPost.date) }}</time>
-          <span aria-hidden="true">·</span>
-          <span>{{ featuredPost.readingTimeMinutes }} min read</span>
-        </div>
-        <h2 class="ms-featured-title">{{ featuredPost.title }}</h2>
-        <p class="ms-featured-desc">{{ featuredPost.description }}</p>
-        <div class="ms-post-footer-row">
-          <div class="ms-author-chip">
-            <img
-              v-if="resolveAuthor(featuredPost.author).avatar"
-              :src="withBase(resolveAuthor(featuredPost.author).avatar!)"
-              :alt="resolveAuthor(featuredPost.author).name"
-              class="ms-author-avatar ms-author-avatar--img"
-            />
-            <span v-else class="ms-author-avatar" aria-hidden="true">
-              {{ initialsFor(resolveAuthor(featuredPost.author).name) }}
-            </span>
-            <span class="ms-author-name">{{ resolveAuthor(featuredPost.author).name }}</span>
-          </div>
-          <span class="ms-read-cta">
-            Read post
-            <MsIcon name="arrowRight" :size="14" :stroke="2.1" />
-          </span>
-        </div>
-      </div>
-    </a>
-
-    <!-- Chronological Feed -->
-    <section v-if="feedPosts.length > 0" class="ms-post-grid" aria-label="Blog posts">
-      <a v-for="post in feedPosts" :key="post.urlSlug" :href="withBase(post.url)" class="ms-post-card">
+    <!-- Reverse-Chronological Feed -->
+    <section v-if="filteredPosts.length > 0" class="ms-post-grid" aria-label="Blog posts">
+      <a
+        v-for="post in filteredPosts"
+        :key="post.urlSlug"
+        :href="withBase(post.url)"
+        class="ms-post-card"
+        @mouseenter="hoveredPost = post"
+        @mouseleave="hoveredPost = null"
+        @focusin="hoveredPost = post"
+        @focusout="hoveredPost = null"
+      >
         <div class="ms-post-card-media">
-          <img :src="withBase(post.ogImage)" :alt="post.title" loading="lazy" />
+          <img :src="withBase(themedOgImage(post.ogImage))" :alt="post.title" loading="lazy" />
         </div>
         <div class="ms-post-meta">
+          <span v-if="post.featured" class="ms-featured-badge">Featured</span>
           <time :datetime="post.date">{{ formatDate(post.date) }}</time>
           <span aria-hidden="true">·</span>
           <span>{{ post.readingTimeMinutes }} min read</span>
@@ -178,7 +532,7 @@ function formatDate(isoDate: string): string {
             Interactive
           </span>
         </div>
-        <h3 class="ms-post-card-title">{{ post.title }}</h3>
+        <h2 class="ms-post-card-title">{{ post.title }}</h2>
         <p class="ms-post-card-desc">{{ post.description }}</p>
         <div class="ms-post-footer-row">
           <div class="ms-author-chip">
@@ -257,8 +611,332 @@ function formatDate(isoDate: string): string {
 }
 
 .ms-blog-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  align-items: center;
+  gap: 36px;
   margin-bottom: 36px;
-  max-width: 780px;
+}
+
+.ms-blog-hero-copy {
+  min-width: 0;
+}
+
+.ms-blog-hero-visual {
+  width: 100%;
+}
+
+.ms-hero-workbench {
+  border-radius: 16px;
+  border: 1px solid var(--vp-c-divider);
+  background:
+    radial-gradient(circle at 82% 18%, color-mix(in srgb, var(--vp-c-brand-1) 14%, transparent), transparent 55%),
+    radial-gradient(circle at 18% 85%, color-mix(in srgb, #818cf8 12%, transparent), transparent 52%),
+    color-mix(in srgb, var(--vp-c-bg-soft) 88%, var(--vp-c-bg));
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.14);
+}
+
+.ms-hero-workbench-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--vp-c-divider);
+  background: color-mix(in srgb, var(--vp-c-bg) 55%, transparent);
+}
+
+.ms-hero-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ms-hero-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--vp-c-text-3);
+  opacity: 0.42;
+}
+
+.ms-hero-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+}
+
+.ms-hero-mode-tab {
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--vp-c-text-3);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.ms-hero-mode-tab:hover {
+  color: var(--vp-c-text-1);
+}
+
+.ms-hero-mode-tab.active {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+
+.ms-hero-workbench-stage {
+  padding: 10px 12px 6px;
+}
+
+.ms-hero-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ms-hero-pane-label {
+  font-family: var(--vp-font-family-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--vp-c-text-3);
+}
+
+.ms-hero-pane-meta {
+  font-family: var(--vp-font-family-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--vp-c-brand-1);
+}
+
+.ms-hero-pane-meta.safe {
+  color: #10b981;
+}
+
+.ms-hero-perturb-btn {
+  font-family: var(--vp-font-family-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 40%, var(--vp-c-divider));
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    border-color 0.15s ease;
+}
+
+.ms-hero-perturb-btn:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+.ms-hero-perturb-btn:active {
+  transform: scale(0.96);
+}
+
+.ms-hero-pane-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.wb-axis {
+  stroke: var(--vp-c-divider);
+  stroke-width: 1.1;
+}
+
+.wb-grid {
+  stroke: var(--vp-c-divider);
+  stroke-opacity: 0.55;
+  stroke-width: 0.9;
+  stroke-dasharray: 3 3;
+}
+
+.wb-grid-solid {
+  stroke: var(--vp-c-divider);
+  stroke-opacity: 0.45;
+  stroke-width: 0.8;
+}
+
+.wb-box {
+  fill: color-mix(in srgb, var(--vp-c-bg) 72%, transparent);
+  stroke: var(--vp-c-divider);
+  stroke-width: 1;
+}
+
+.wb-marker {
+  fill: var(--vp-c-bg);
+  stroke: var(--vp-c-brand-1);
+  stroke-width: 1.6;
+}
+
+.wb-blt-block.brand {
+  fill: color-mix(in srgb, var(--vp-c-brand-1) 14%, transparent);
+  stroke: color-mix(in srgb, var(--vp-c-brand-1) 65%, transparent);
+  stroke-width: 1.2;
+}
+
+.wb-blt-block.indigo {
+  fill: color-mix(in srgb, #818cf8 14%, transparent);
+  stroke: color-mix(in srgb, #818cf8 65%, transparent);
+  stroke-width: 1.2;
+}
+
+.wb-blt-block.emerald {
+  fill: color-mix(in srgb, #10b981 14%, transparent);
+  stroke: color-mix(in srgb, #10b981 65%, transparent);
+  stroke-width: 1.2;
+}
+
+.wb-blt-cell.brand {
+  fill: var(--vp-c-brand-1);
+  fill-opacity: 0.48;
+}
+
+.wb-blt-cell.indigo {
+  fill: #818cf8;
+  fill-opacity: 0.48;
+}
+
+.wb-blt-cell.emerald {
+  fill: #10b981;
+  fill-opacity: 0.55;
+}
+
+.wb-blt-cell.diag {
+  fill-opacity: 0.92;
+}
+
+.wb-blt-dot {
+  fill: var(--vp-c-text-2);
+  fill-opacity: 0.6;
+}
+
+.wb-zero {
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  font-weight: 700;
+  fill: var(--vp-c-text-3);
+  opacity: 0.65;
+}
+
+.wb-stat-row {
+  fill: color-mix(in srgb, var(--vp-c-bg) 76%, transparent);
+  stroke: var(--vp-c-divider);
+  stroke-width: 0.9;
+}
+
+.wb-stat-key {
+  font-family: var(--vp-font-family-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  fill: var(--vp-c-text-3);
+}
+
+.wb-stat-val {
+  font-family: var(--vp-font-family-mono);
+  font-size: 9px;
+  font-weight: 700;
+  fill: var(--vp-c-text-1);
+}
+
+.wb-envelope {
+  stroke: #10b981;
+  stroke-opacity: 0.42;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+}
+
+.wb-zonotope.emerald {
+  fill: color-mix(in srgb, #10b981 16%, transparent);
+  stroke: color-mix(in srgb, #10b981 68%, transparent);
+  stroke-width: 1.2;
+}
+
+.wb-zonotope.indigo {
+  fill: color-mix(in srgb, #818cf8 16%, transparent);
+  stroke: color-mix(in srgb, #818cf8 68%, transparent);
+  stroke-width: 1.2;
+}
+
+.ms-hero-workbench-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--vp-c-divider);
+  background: color-mix(in srgb, var(--vp-c-bg) 60%, transparent);
+}
+
+.ms-hero-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #10b981 15%, transparent);
+  border: 1px solid color-mix(in srgb, #10b981 36%, transparent);
+  color: #10b981;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ms-hero-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #10b981;
+}
+
+.ms-hero-telemetry-text {
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--vp-c-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-hero-mode-tab,
+  .ms-hero-perturb-btn {
+    transition: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .ms-blog-hero {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .ms-blog-hero-visual {
+    max-width: 420px;
+  }
 }
 
 .ms-blog-eyebrow {
@@ -354,49 +1032,11 @@ function formatDate(isoDate: string): string {
   margin-left: 2px;
 }
 
-.ms-featured-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  gap: 28px;
-  padding: 24px;
-  border-radius: 18px;
-  border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg-soft);
-  text-decoration: none;
-  color: inherit;
-  margin-bottom: 36px;
-  transition:
-    border-color 0.2s ease,
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.ms-featured-card:hover {
-  border-color: var(--vp-c-brand-1);
-  transform: translateY(-2px);
-  box-shadow: 0 18px 40px -18px rgba(2, 6, 23, 0.3);
-}
-
-.ms-featured-media {
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--vp-c-divider);
-  aspect-ratio: 1200 / 630;
-  background: var(--vp-c-bg-alt);
-}
-
-.ms-featured-media img,
 .ms-post-card-media img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
-}
-
-.ms-featured-body {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
 }
 
 .ms-featured-badge {
@@ -424,25 +1064,10 @@ function formatDate(isoDate: string): string {
   border: 1px solid color-mix(in srgb, #10b981 28%, transparent);
 }
 
-.ms-featured-title {
-  font-size: 1.55rem;
-  line-height: 1.24;
-  font-weight: 800;
-  margin: 12px 0 12px;
-  color: var(--vp-c-text-1);
-}
-
-.ms-featured-desc {
-  font-size: 0.98rem;
-  line-height: 1.62;
-  color: var(--vp-c-text-2);
-  margin: 0 0 20px;
-}
-
 .ms-post-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
   margin-bottom: 36px;
 }
 
@@ -664,7 +1289,7 @@ function formatDate(isoDate: string): string {
 }
 
 @media (max-width: 860px) {
-  .ms-featured-card {
+  .ms-post-grid {
     grid-template-columns: 1fr;
   }
 

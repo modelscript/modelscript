@@ -2771,7 +2771,7 @@ export const PolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = (props) =
                 lines={sysmlLines}
                 colorMode={props.colorMode}
                 projectFiles={props.projectFiles}
-                defaultSubView="seasonal"
+                defaultSubView="variants"
                 variantsOnly
                 onRevealLine={props.onRevealLine}
               />

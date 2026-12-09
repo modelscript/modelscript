@@ -44,6 +44,7 @@ export * from "./parser/idv-interpreter.js";
 export * from "./parser/raw-parser.js";
 export * from "./parser/raw-serializer.js";
 export * from "./parser/raw-soa.js";
+export * from "./parser/rawx-parser.js";
 export * from "./parser/sav-parser.js";
 export * from "./parser/seq-parser.js";
 export * from "./parser/seq-serializer.js";

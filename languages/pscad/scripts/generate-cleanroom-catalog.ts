@@ -444,17 +444,17 @@ for (const sym of existingSymbols) {
     }));
     outDiagrams.push({
       ...diag,
-      svg:
-        diag.svg ??
-        generateCleanroomSvgIcon({
-          name: sym.name,
-          label: diag.label,
-          category: diag.category ?? "CSMF Control Blocks",
-          domain: (diag.domain as "electrical" | "control" | "meter" | "bus") ?? "electrical",
-          width: diag.width,
-          height: diag.height,
-          ports,
-        }),
+      svg: generateCleanroomSvgIcon({
+        name: sym.name,
+        label: diag.label ?? sym.name,
+        category: diag.category ?? "CSMF Control Blocks",
+        domain: (diag.domain as "electrical" | "control" | "meter" | "bus") ?? "electrical",
+        group: sym.metadata?.["group"] as string | undefined,
+        isModule: Boolean(sym.metadata?.["isModule"]),
+        width: diag.width,
+        height: diag.height,
+        ports,
+      }),
     });
   }
 }

@@ -549,8 +549,10 @@ services:
       - MSX_BUILD_SHA=${MSX_BUILD_SHA:-${IMAGE_TAG:-}}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
-      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to a cryptographically strong secret (e.g., openssl rand -hex 32)}
-      - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:?Set AUDIT_HMAC_SECRET to a cryptographically strong secret (e.g., openssl rand -hex 32)}
+      # Runtime enforces strong JWT_SECRET and AUDIT_HMAC_SECRET in production;
+      # use optional interpolation here so `docker buildx bake` and non-appliance profiles parse cleanly.
+      - JWT_SECRET=${JWT_SECRET:-}
+      - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:-}
       - TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY:-${BOT_SECRET_ENCRYPTION_KEY:-}}
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
       - DEPLOYMENT_PRESET=${DEPLOYMENT_PRESET:-enterprise}

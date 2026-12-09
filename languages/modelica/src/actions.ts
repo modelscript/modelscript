@@ -14,7 +14,7 @@ import {
   Variability,
   VarType,
 } from "@modelscript/runtime";
-import { type ArenaSimulateOptions, simulateArenaAsync } from "@modelscript/simulate";
+import type { ArenaSimulateOptions } from "@modelscript/simulate";
 import { Context } from "./context.js";
 import { createModelicaWorkspaceIndex } from "./factory.js";
 import { ModelicaFlattener } from "./flattener.js";
@@ -678,6 +678,7 @@ export const modelicaActionHandlers: Record<
       // ignore if already initialized
     }
 
+    const { simulateArenaAsync } = await import("@modelscript/simulate");
     const result = await simulateArenaAsync(arena, simOpts);
     context.notifyProgress?.("Simulation complete", 100);
 

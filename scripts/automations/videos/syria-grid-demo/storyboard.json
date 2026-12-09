@@ -1,0 +1,152 @@
+{
+  "title": "Syria 400 kV Power Grid — PSS/E-Compat & OpenIPSL Parity",
+  "subtitle": "Browser-Native Case Study",
+  "theme": "dark",
+  "browserUrl": "modelscript.org",
+  "statusBadge": "WASM · PSS/E-compat",
+  "burnInCaptions": true,
+  "intro": {
+    "durationMs": 0
+  },
+  "hook": {
+    "cuts": [
+      {
+        "id": "title-card",
+        "src": "assets/title-bg.jpg",
+        "durationMs": 4200,
+        "glassPanel": true,
+        "showLogo": true,
+        "kenBurns": {
+          "fromScale": 1.0,
+          "toScale": 1.0,
+          "fromX": 0,
+          "toX": 0,
+          "fromY": 0,
+          "toY": 0
+        },
+        "basmalaArabic": "بِسْمِ ٱللَّٰهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+        "basmalaEnglish": "In the Name of God, the Most Gracious, the Most Merciful",
+        "kicker": "ModelScript Case Study · 400 kV Grid",
+        "headline": "Syria's Post-War Power Grid Reconstruction",
+        "subheadline": "Clean-Room PSS/E-Compat Solvers & OpenIPSL 3.1.0 Parity in the Browser",
+        "narration": "محاكاة وإعادة إعمار شبكة الكهرباء السورية بجهد أربعمئة كيلوفولت مباشرةً في المتصفح عبر موديل سكريبت.",
+        "caption": "Simulating Syria's 400 kV post-war power grid reconstruction directly in the browser with ModelScript."
+      }
+    ]
+  },
+  "outro": {
+    "durationMs": 0
+  },
+  "speedRampWaits": {
+    "enabled": false,
+    "minWaitMs": 2200,
+    "rate": 1.0
+  },
+  "audio": {
+    "tts": {
+      "enabled": true,
+      "provider": "edge-tts",
+      "voice": "ar-SY-LaithNeural",
+      "rate": "+0%"
+    },
+    "clickSfx": true,
+    "clickVolume": 0.28,
+    "transitionSfx": false,
+    "ambientPad": false,
+    "musicVolume": 0.0,
+    "musicDuckVolume": 0.0
+  },
+  "scenes": {
+    "landing-open": {
+      "callout": {
+        "title": "ModelScript Studio",
+        "subtitle": "In-Browser WASM Compiler & Simulator",
+        "position": "bottom-left"
+      },
+      "narration": "نبدأ من بيئة المحاكاة التفاعلية المدمجة على الصفحة الرئيسية.",
+      "caption": "Open the interactive engineering workbench directly on the ModelScript landing page.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "select-syria": {
+      "callout": {
+        "title": "SyriaGrid400kV · 28-Bus 50 Hz",
+        "subtitle": "PSS/E-Compatible RAW & DYR",
+        "position": "bottom-left"
+      },
+      "narration": "نختار حزمة بي إس إس إي لتحميل نموذج شبكة النقل السورية من ثمانٍ وعشرين عقدة.",
+      "caption": "Select PSS/E-compat to load the 28-bus, 50 Hz Syria 400/230 kV transmission deck.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "diagram-explore": {
+      "callout": {
+        "title": "Substation Topology Diagram",
+        "subtitle": "400 / 230 kV Geographic Layout",
+        "position": "bottom-left"
+      },
+      "narration": "نستعرض المخطط التفاعلي لمحطات التحويل وخطوط النقل بجهد أربعمئة ومئتين وثلاثين كيلوفولت.",
+      "caption": "Explore the live auto-laid-out 400 kV and 230 kV substation topology diagram.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "code-inspect": {
+      "callout": {
+        "title": "SyriaGrid400kV.raw & .dyr",
+        "subtitle": "GENROU · ESST4B · TGOV1 Models",
+        "position": "bottom-left"
+      },
+      "narration": "نعاين ملفات الشبكة وسجلات المولدات المتزامنة ومنظمات الجهد والسرعة.",
+      "caption": "Inspect the .raw power flow deck and .dyr IEEE generator, exciter, and governor records.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "inspector-view": {
+      "callout": {
+        "title": "AC Power Flow & Telemetry",
+        "subtitle": "Newton-Raphson Bus & Line Results",
+        "position": "bottom-left"
+      },
+      "narration": "نراجع نتائج سريان القدرة المتردد وجهود المحطات انطلاقاً من محطة دير علي.",
+      "caption": "Review solved AC Newton-Raphson bus voltages and flows anchored at Deir Ali 400 kV.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "simulate-fault": {
+      "callout": {
+        "title": "Transient Fault Recovery",
+        "subtitle": "3.0 s Bus Voltage Dip & Recovery",
+        "position": "bottom-left"
+      },
+      "narration": "نشغل المحاكاة الزمنية العابرة لمتابعة هبوط الجهد واستقرار الزوايا بعد إزالة العطل.",
+      "caption": "Run the 10-second transient simulation tracking 400 kV rotor angles after a 3.0 s disturbance.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "cross-verify": {
+      "callout": {
+        "title": "OpenIPSL 3.1.0 Parity Verified",
+        "subtitle": "Dual-Engine Cross-Verification",
+        "position": "bottom-left"
+      },
+      "narration": "أخيراً نتحقق من تطابق النتائج عبر محركين مع حزمة أوبن آي بي إس إل القياسية.",
+      "caption": "Cross-verify clean-room waveforms against projected OpenIPSL 3.1.0 Modelica — PASS.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    }
+  }
+}

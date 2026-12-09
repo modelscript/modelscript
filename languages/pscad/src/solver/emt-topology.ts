@@ -1001,15 +1001,18 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
   for (const fmu of (ctx.netlist.fmuInstances ?? []) as FmuState["fmu"][]) {
     const busId = fmu.busConnection ?? fmu.bus ?? "";
     const busIdx = ctx.busIdxMap.get(busId) ?? 0;
-    const busKv =
-      (ctx.netlist.buses instanceof Map ? ctx.netlist.buses.get(busId)?.baseKv : undefined) ??
-      (fmu.ratedKv > 0 ? fmu.ratedKv : 230.0);
+    const busInfo = ctx.netlist.buses instanceof Map ? ctx.netlist.buses.get(busId) : undefined;
+    const hasOtherConnection =
+      (busInfo?.connectedBranchIds ?? []).some((id) => id !== fmu.id) ||
+      (ctx.netlist.sources ?? []).some((s) => s.bus === busId);
+    const busKv = busInfo?.baseKv ?? (fmu.ratedKv > 0 ? fmu.ratedKv : 230.0);
     const iRatedPeak = ((fmu.ratedMva || 100.0) * 1e6 * Math.SQRT2) / (Math.sqrt(3.0) * Math.max(0.1, busKv) * 1e3);
     const { ia, ib, ic } = ctx.registerBranchBuffers(fmu.id);
     const companion = ctx.options.fmuCompanions?.get(fmu.id);
     ctx.fmuStates.push({
       fmu,
       busIdx,
+      isolated: !hasOtherConnection && !companion,
       iRatedPeak,
       iqState: 0.0,
       ia,
@@ -1023,6 +1026,8 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
 
   // Register sources
   for (const src of (ctx.netlist.sources ?? []) as LegacySourceLike[]) {
+    const srcBusLow = (src.bus ?? "").trim().toLowerCase();
+    if (srcBusLow === "0" || srcBusLow === "gnd" || srcBusLow === "ground") continue;
     const bIdx = ctx.busIdxMap.get(src.bus) ?? 0;
     const isDc = Boolean(src.dc) || src.frequencyHz === 0 || src.freqHz === 0;
     const rSrcRaw = src.rSourceOhm ?? src.rSource;

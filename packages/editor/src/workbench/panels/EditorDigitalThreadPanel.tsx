@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  previewThreadWhatIf,
-  type GenericSuggestedEdit,
-  type GenericWorkspaceFile,
-  type ThreadRelationTag,
-  type ThreadSyncPolicy,
-  type WhatIfPreviewResult,
+import type {
+  GenericSuggestedEdit,
+  GenericWorkspaceFile,
+  ThreadRelationTag,
+  ThreadSyncPolicy,
+  WhatIfPreviewResult,
 } from "@modelscript/runtime";
 import {
   AlertIcon,
@@ -533,7 +532,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
     [fileNames, symbolsByFile],
   );
 
-  const handleRunWhatIf = useCallback(() => {
+  const handleRunWhatIf = useCallback(async () => {
     if (!projectFiles || fileNames.length < 2) return;
     const fIdx = Math.max(0, Math.min(whatIfFileIndex, fileNames.length - 1));
     const pName = whatIfParamName.trim();
@@ -548,6 +547,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
       content: projectFiles[fName] ?? "",
     }));
     try {
+      const { previewThreadWhatIf } = await import("@modelscript/runtime");
       const result = previewThreadWhatIf(workspaceFiles, {
         fileIndex: fIdx,
         paramName: pName,

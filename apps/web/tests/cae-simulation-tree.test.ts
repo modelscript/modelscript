@@ -202,6 +202,16 @@ MULTIPHASE= VOF`;
     const okReport = evaluateCaeReadiness(complete);
     assert.strictEqual(okReport.ready, true);
     assert.strictEqual(okReport.errorCount, 0);
+
+    const cfdDeck = buildCaeSimulationModel(`SOLVER= EULER
+MACH_NUMBER= 0.80
+MARKER_EULER= ( airfoil )
+MARKER_FAR= ( farfield )
+ITER= 500`);
+    const cfdReport = evaluateCaeReadiness(cfdDeck);
+    assert.strictEqual(cfdReport.ready, true);
+    assert.strictEqual(cfdReport.errorCount, 0);
+    assert.strictEqual(cfdReport.warningCount, 0);
   });
 
   it("persists generated Tet4 mesh (with Element Quality) directly into runLocalFeaStudy", async () => {
@@ -265,5 +275,104 @@ MULTIPHASE= VOF`;
     assert.ok(Math.abs(summary.surfaceIntegral - 10.0) < 1e-6);
     assert.ok(Math.abs(summary.areaWeightedMean - 10.0) < 1e-6);
     assert.strictEqual(summary.triangleCount, 2);
+  });
+
+  it("solves landing-page FEA TitaniumCantileverBracket.inp deck and emits Von Mises Stress VTK", async () => {
+    const inp = `*HEADING
+Ti-6Al-4V Aerospace Actuator Bracket Static Stress Study
+*NODE
+1, 0.0, 0.0, 0.0
+2, 0.12, 0.0, 0.0
+3, 0.12, 0.04, 0.0
+4, 0.0, 0.04, 0.0
+5, 0.0, 0.0, 0.025
+6, 0.12, 0.0, 0.025
+7, 0.12, 0.04, 0.025
+8, 0.0, 0.04, 0.025
+*ELEMENT, TYPE=C3D8, ELSET=EALL
+1, 1, 2, 3, 4, 5, 6, 7, 8
+*MATERIAL, NAME=TI6AL4V
+*ELASTIC
+114.0E9, 0.34
+*SOLID SECTION, ELSET=EALL, MATERIAL=TI6AL4V
+*BOUNDARY
+1, 1, 3, 0.0
+4, 1, 3, 0.0
+5, 1, 3, 0.0
+8, 1, 3, 0.0
+*STEP
+*STATIC
+*CLOAD
+2, 3, -2250.0
+6, 3, -2250.0
+*END STEP`;
+
+    const res = await runLocalFeaStudy(inp, "run-1", "Run 1");
+    assert.strictEqual(res.runEntry.status, "finished");
+    assert.ok(Number.isFinite(res.maxStressMpa) && res.maxStressMpa > 0);
+    assert.ok(Number.isFinite(res.maxDisplacementMm) && res.maxDisplacementMm > 0);
+    const vtkText = new TextDecoder().decode(res.vtkBuffer);
+    assert.ok(vtkText.includes('Name="Von Mises Stress"'));
+    assert.ok(vtkText.includes('Name="Displacement"'));
+  });
+
+  it("solves landing-page CFD TransonicNACA0012.su2 deck and emits Velocity Magnitude VTK", async () => {
+    const su2 = `% SU2 Transonic Compressible Flow Configuration
+SOLVER= EULER
+MATH_PROBLEM= DIRECT
+MACH_NUMBER= 0.80
+AOA= 1.25
+FREESTREAM_PRESSURE= 101325.0
+FREESTREAM_TEMPERATURE= 288.15
+REF_AREA= 1.0
+REF_LENGTH= 1.0
+MARKER_EULER= ( airfoil )
+MARKER_FAR= ( farfield )
+CONV_NUM_METHOD_FLOW= ROE
+TIME_DISCRE_FLOW= EULER_IMPLICIT
+ITER= 500
+MESH_FILENAME= mesh_NACA0012_transonic.su2`;
+
+    const res = await runLocalCfdStudy(su2, "run-1", "Run 1");
+    assert.strictEqual(res.runEntry.status, "finished");
+    assert.ok(Number.isFinite(res.maxVelocity) && res.maxVelocity > 0);
+    const vtkText = new TextDecoder().decode(res.vtkBuffer);
+    assert.ok(vtkText.includes('Name="Velocity"'));
+    assert.ok(vtkText.includes('Name="Pressure"'));
+    assert.ok(res.runEntry.fields?.includes("Velocity Magnitude"));
+  });
+
+  it("maps solved CFD Velocity & Pressure fields directly onto the 3D obstacle surface mesh", async () => {
+    const su2 = `% SU2 Transonic Compressible Flow Configuration
+SOLVER= EULER
+MACH_NUMBER= 0.80
+AOA= 1.25
+MARKER_EULER= ( airfoil )
+MARKER_FAR= ( farfield )`;
+
+    const obstacleMesh = {
+      vertices: [
+        -0.5, 0.35, -0.6, 0.65, 0.35, -0.6, 0.65, 0.62, -0.6, -0.5, 0.62, -0.6, -0.5, 0.35, 0.6, 0.65, 0.35, 0.6, 0.65,
+        0.62, 0.6, -0.5, 0.62, 0.6,
+      ],
+      indices: [
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+      ],
+    };
+
+    const res = await runLocalCfdStudy(su2, "run-1", "Run 1", undefined, {
+      steps: 8,
+      obstacleMesh,
+    });
+    assert.strictEqual(res.runEntry.status, "finished");
+    assert.ok(
+      Number.isFinite(res.maxVelocity) && res.maxVelocity > 0,
+      `expected maxVelocity > 0, got ${res.maxVelocity}`,
+    );
+    const vtkText = new TextDecoder().decode(res.vtkBuffer);
+    assert.ok(vtkText.includes('NumberOfPoints="8"'), "expected VTK output to preserve the 8 obstacle vertices");
+    assert.ok(vtkText.includes('NumberOfPolys="12"'), "expected VTK output to preserve the 12 obstacle triangles");
+    assert.ok(vtkText.includes('Name="Velocity"'));
+    assert.ok(vtkText.includes('Name="Pressure"'));
   });
 });

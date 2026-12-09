@@ -276,7 +276,7 @@ export function lowerGeneratorUnitToDae(
       const satQ = mul(dae, mul(dae, satExpr, addReal(dae, (xq - xl) / Math.max(0.1, xd - xl))), edpExpr);
       const kqDamperDiff = sub(dae, sub(dae, psikqExpr, edpExpr), mul(dae, addReal(dae, denomQ), iqExpr));
       const kqCoeff = (xqp - xqpp) / (denomQ * denomQ);
-      const iqEff = sub(dae, iqExpr, mul(dae, addReal(dae, kqCoeff), kqDamperDiff));
+      const iqEff = add(dae, iqExpr, mul(dae, addReal(dae, kqCoeff), kqDamperDiff));
       // Tq0' * der(Ed') = -Ed' + (Xq - X'q)*Iq_eff - S_q
       dae.addEquation(
         EqKind.Simple,

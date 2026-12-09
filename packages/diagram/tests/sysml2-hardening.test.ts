@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { prepareDiagramRenderModel } from "../src/canvas-render-normalize.js";
 import { buildPolyglotDiagram } from "../src/polyglot-diagram-builder.js";
 import { evaluateModelScriptPortCompatibility } from "../src/port-compatibility.js";
+import { portOrthogonalRouter } from "../src/port-router.js";
 
 describe("SysML v2 Diagram Hardening (Ports, Conjugation & Views)", () => {
   it("allows symmetric undirected SysML v2 ports and enforces conjugation on directed or conjugated ports", () => {
@@ -241,5 +242,414 @@ describe("SysML v2 Diagram Hardening (Ports, Conjugation & Views)", () => {
       inv.y >= ev.y + preExpandHeight,
       `Child inverter.y (${inv.y}) must clear parent compartment height (${ev.y} + ${preExpandHeight})`,
     );
+  });
+
+  it("places conjugated *In inherited ports on the left ('in') and *Out on the right ('out')", () => {
+    const fakeIndex = {
+      symbols: new Map([
+        ["pkg", { id: "pkg", ruleName: "Package", name: "Pkg", parentId: null, metadata: {} }],
+        ["portDef", { id: "portDef", ruleName: "PortDefinition", name: "CanFdPort", parentId: "pkg", metadata: {} }],
+        ["hostDef", { id: "hostDef", ruleName: "PartDefinition", name: "Host", parentId: "pkg", metadata: {} }],
+        ["hostOut", { id: "hostOut", ruleName: "PortUsage", name: "canOut", parentId: "hostDef", metadata: {} }],
+        [
+          "hostOutType",
+          { id: "hostOutType", ruleName: "OwnedFeatureTyping", name: "CanFdPort", parentId: "hostOut", metadata: {} },
+        ],
+        ["ctrlDef", { id: "ctrlDef", ruleName: "PartDefinition", name: "Controller", parentId: "pkg", metadata: {} }],
+        ["ctrlIn", { id: "ctrlIn", ruleName: "PortUsage", name: "canIn", parentId: "ctrlDef", metadata: {} }],
+        [
+          "ctrlInType",
+          { id: "ctrlInType", ruleName: "ConjugatedPortTyping", name: "CanFdPort", parentId: "ctrlIn", metadata: {} },
+        ],
+        ["sys", { id: "sys", ruleName: "PartDefinition", name: "System", parentId: "pkg", metadata: {} }],
+        ["uHost", { id: "uHost", ruleName: "PartUsage", name: "host", parentId: "sys", metadata: {} }],
+        [
+          "uHostType",
+          { id: "uHostType", ruleName: "OwnedFeatureTyping", name: "Host", parentId: "uHost", metadata: {} },
+        ],
+        ["uCtrl", { id: "uCtrl", ruleName: "PartUsage", name: "ctrl", parentId: "sys", metadata: {} }],
+        [
+          "uCtrlType",
+          { id: "uCtrlType", ruleName: "OwnedFeatureTyping", name: "Controller", parentId: "uCtrl", metadata: {} },
+        ],
+      ]),
+      childrenOf: new Map([
+        ["pkg", ["portDef", "hostDef", "ctrlDef", "sys"]],
+        ["hostDef", ["hostOut"]],
+        ["hostOut", ["hostOutType"]],
+        ["ctrlDef", ["ctrlIn"]],
+        ["ctrlIn", ["ctrlInType"]],
+        ["sys", ["uHost", "uCtrl"]],
+        ["uHost", ["uHostType"]],
+        ["uCtrl", ["uCtrlType"]],
+      ]),
+    };
+
+    const gfxConfig: any = {
+      Package: { role: "group", node: { shape: "rect", size: { width: 200, height: 100 } } },
+      PartDefinition: { role: "node", node: { shape: "rect", size: { width: 180, height: 80 } } },
+      PartUsage: { role: "node", node: { shape: "rect", size: { width: 160, height: 70 } } },
+      PortUsage: { role: "port" },
+    };
+
+    const data = buildPolyglotDiagram(fakeIndex as any, gfxConfig, "file:///ports.sysml", undefined, "IBD", {
+      customProjections: {
+        IBD: {
+          label: "IBD",
+          excludeRules: ["Package", "PortDefinition"],
+          groupRules: ["PartDefinition"],
+        },
+      },
+      structuralKinds: new Set(["Package", "PartDefinition", "PartUsage"]),
+      standaloneKinds: new Set(["PartUsage", "PartDefinition", "PortUsage"]),
+    });
+
+    const hostNode = data.nodes.find((n) => n.id === "n_uHost");
+    const ctrlNode = data.nodes.find((n) => n.id === "n_uCtrl");
+    assert.ok(hostNode && ctrlNode);
+    const outPort = hostNode.ports?.items?.find((p) => p.id === "canOut");
+    const inPort = ctrlNode.ports?.items?.find((p) => p.id === "canIn");
+    assert.ok(outPort && inPort);
+    assert.strictEqual(outPort.group, "out");
+    assert.strictEqual(inPort.group, "in");
+    assert.strictEqual(inPort.isConjugated, true);
+  });
+
+  it("lays out port-connected container children horizontally and adapts light-authored edge labels in dark mode", () => {
+    const diagramData: any = {
+      nodes: [
+        {
+          id: "sys",
+          shape: "rect",
+          width: 240,
+          height: 120,
+          autoLayout: true,
+          attrs: { body: { fill: "#ffffff", stroke: "#059669" }, label: { text: "System" } },
+          data: { sections: [{ header: "attributes", entries: ["a : Real"] }] },
+        },
+        {
+          id: "p1",
+          parent: "sys",
+          shape: "rect",
+          width: 140,
+          height: 60,
+          autoLayout: true,
+          ports: {
+            groups: { in: { position: "left" }, out: { position: "right" } },
+            items: [{ id: "out1", group: "out" }],
+          },
+          attrs: { body: { fill: "#ffffff", stroke: "#0284c7" }, label: { text: "p1" } },
+        },
+        {
+          id: "p2",
+          parent: "sys",
+          shape: "rect",
+          width: 140,
+          height: 60,
+          autoLayout: true,
+          ports: {
+            groups: { in: { position: "left" }, out: { position: "right" } },
+            items: [{ id: "in1", group: "in" }],
+          },
+          attrs: { body: { fill: "#ffffff", stroke: "#0284c7" }, label: { text: "p2" } },
+        },
+      ],
+      edges: [
+        {
+          id: "e1",
+          shape: "edge",
+          source: { cell: "p1", port: "out1" },
+          target: { cell: "p2", port: "in1" },
+          labels: [
+            {
+              attrs: {
+                text: { text: "«connect»", fill: "#334155", fontSize: 10 },
+                rect: { fill: "#ffffff", stroke: "#cbd5e1", strokeWidth: 1, rx: 4, ry: 4 },
+              },
+              position: { distance: 0.5, offset: -8 },
+            },
+          ],
+        },
+      ],
+    };
+
+    const normalized = prepareDiagramRenderModel({} as any, diagramData, true);
+    const p1 = normalized.nodes.find((n) => n.id === "p1")!;
+    const p2 = normalized.nodes.find((n) => n.id === "p2")!;
+    assert.ok(p2.x > p1.x, `Expected p2.x (${p2.x}) > p1.x (${p1.x}) for horizontal LR container flow`);
+    assert.strictEqual(Math.round(p1.y), Math.round(p2.y), "Expected p1 and p2 to align on the same horizontal rank");
+
+    const edge = normalized.edges[0]!;
+    const labelRect = edge.labels?.[0]?.attrs?.["rect"] as Record<string, unknown> | undefined;
+    const labelText = edge.labels?.[0]?.attrs?.["text"] as Record<string, unknown> | undefined;
+    assert.strictEqual(labelRect?.["fill"], "#0f172a");
+    assert.strictEqual(labelRect?.["stroke"], "#334155");
+    assert.strictEqual(labelText?.["fill"], "#cbd5e1");
+  });
+
+  it("marks Package as container, raises ConnectionUsage zIndex, aligns undirected target ports, and routes inside Package bounds", () => {
+    const fakeIndex = {
+      symbols: new Map([
+        ["pkg", { id: "pkg", ruleName: "Package", name: "CubeSatPowerSystem", parentId: null, metadata: {} }],
+        ["solarDef", { id: "solarDef", ruleName: "PartDefinition", name: "SolarArray", parentId: "pkg", metadata: {} }],
+        ["dcOut", { id: "dcOut", ruleName: "PortUsage", name: "dcOut", parentId: "solarDef", metadata: {} }],
+        ["batDef", { id: "batDef", ruleName: "PartDefinition", name: "BatteryPack", parentId: "pkg", metadata: {} }],
+        ["powerBus", { id: "powerBus", ruleName: "PortUsage", name: "powerBus", parentId: "batDef", metadata: {} }],
+        [
+          "payDef",
+          { id: "payDef", ruleName: "PartDefinition", name: "AvionicsPayload", parentId: "pkg", metadata: {} },
+        ],
+        ["powerIn", { id: "powerIn", ruleName: "PortUsage", name: "powerIn", parentId: "payDef", metadata: {} }],
+        ["cubeSat", { id: "cubeSat", ruleName: "PartUsage", name: "cubeSat", parentId: "pkg", metadata: {} }],
+        ["solar", { id: "solar", ruleName: "PartUsage", name: "solar", parentId: "cubeSat", metadata: {} }],
+        [
+          "solarRef",
+          { id: "solarRef", ruleName: "OwnedFeatureTyping", name: "SolarArray", parentId: "solar", metadata: {} },
+        ],
+        ["battery", { id: "battery", ruleName: "PartUsage", name: "battery", parentId: "cubeSat", metadata: {} }],
+        [
+          "batRef",
+          { id: "batRef", ruleName: "OwnedFeatureTyping", name: "BatteryPack", parentId: "battery", metadata: {} },
+        ],
+        ["payload", { id: "payload", ruleName: "PartUsage", name: "payload", parentId: "cubeSat", metadata: {} }],
+        [
+          "payRef",
+          { id: "payRef", ruleName: "OwnedFeatureTyping", name: "AvionicsPayload", parentId: "payload", metadata: {} },
+        ],
+        [
+          "conn1",
+          {
+            id: "conn1",
+            ruleName: "ConnectionUsage",
+            name: "c1",
+            parentId: "cubeSat",
+            metadata: { source: "solar.dcOut", target: "battery.powerBus" },
+          },
+        ],
+        [
+          "conn2",
+          {
+            id: "conn2",
+            ruleName: "ConnectionUsage",
+            name: "c2",
+            parentId: "cubeSat",
+            metadata: { source: "battery.powerBus", target: "payload.powerIn" },
+          },
+        ],
+      ]),
+      childrenOf: new Map([
+        ["pkg", ["solarDef", "batDef", "payDef", "cubeSat"]],
+        ["solarDef", ["dcOut"]],
+        ["batDef", ["powerBus"]],
+        ["payDef", ["powerIn"]],
+        ["cubeSat", ["solar", "battery", "payload", "conn1", "conn2"]],
+        ["solar", ["solarRef"]],
+        ["battery", ["batRef"]],
+        ["payload", ["payRef"]],
+      ]),
+    };
+
+    const gfxConfig: any = {
+      Package: { role: "group", node: { shape: "rect", size: { width: 300, height: 200 } } },
+      PartDefinition: { role: "node", node: { shape: "rect", size: { width: 180, height: 60 } } },
+      PartUsage: { role: "node", node: { shape: "rect", size: { width: 140, height: 40 } } },
+      PortUsage: { role: "port" },
+      ConnectionUsage: {
+        role: "edge",
+        edge: {
+          shape: "edge",
+          router: "port-orthogonal-astar",
+          connector: "jumpover",
+          labels: [{ attrs: { text: { text: "«connect»", fill: "#334155" }, rect: { fill: "#ffffff" } } }],
+        },
+      },
+    };
+
+    const data = buildPolyglotDiagram(fakeIndex as any, gfxConfig, "file:///cubesat.sysml", undefined, "All");
+    const pkgNode = data.nodes.find((n) => n.id === "n_pkg")!;
+    assert.strictEqual(pkgNode.data?.["isContainer"], true, "Package group node must be marked as container");
+
+    const connEdges = data.edges.filter((e) => e.id.startsWith("ConnectionUsage_"));
+    assert.ok(connEdges.length >= 1);
+    for (const ce of connEdges) {
+      assert.ok(
+        (ce.zIndex ?? 0) > (pkgNode.zIndex ?? 0),
+        `Connection edge zIndex (${ce.zIndex}) must exceed Package zIndex (${pkgNode.zIndex})`,
+      );
+    }
+
+    const batteryNode = data.nodes.find((n) => n.id === "n_battery")!;
+    const powerBusPort = batteryNode.ports?.items?.find((p) => p.id === "powerBus");
+    assert.strictEqual(powerBusPort?.group, "in", "Undirected powerBus targeted by solar.dcOut should align on left");
+
+    const normalized = prepareDiagramRenderModel({} as any, data as any, true);
+    const normPkg = normalized.nodes.find((n) => n.id === "n_pkg")!;
+    const normSolar = normalized.nodes.find((n) => n.id === "n_solar")!;
+    const normBattery = normalized.nodes.find((n) => n.id === "n_battery")!;
+
+    const mockNodes = normalized.nodes.map((n) => ({
+      id: n.id,
+      getData: () => n.data,
+      getPosition: () => ({ x: n.x, y: n.y }),
+      getSize: () => ({ width: n.width, height: n.height }),
+      getPorts: () => (n.ports as { items?: any[] } | undefined)?.items ?? [],
+    }));
+    const mockGraph = {
+      getNodes: () => mockNodes,
+      getEdges: () => [],
+      getCellById: (id: string) => mockNodes.find((n) => n.id === id) ?? null,
+    };
+    const edgeView = {
+      graph: mockGraph,
+      cell: {
+        id: "ConnectionUsage_conn1",
+        source: { cell: "n_solar", port: "dcOut" },
+        target: { cell: "n_battery", port: "powerBus" },
+      },
+    };
+    const srcPt = { x: normSolar.x + normSolar.width, y: normSolar.y + normSolar.height / 2 };
+    const tgtPt = { x: normBattery.x, y: normBattery.y + normBattery.height / 2 };
+    const vertices = portOrthogonalRouter([srcPt, tgtPt], {}, edgeView);
+    const allPts = [srcPt, ...vertices, tgtPt];
+    for (const pt of allPts) {
+      assert.ok(
+        pt.y >= normPkg.y,
+        `Route point y (${pt.y}) must stay inside Package top (${normPkg.y}) rather than detouring above it`,
+      );
+    }
+  });
+
+  it("lays out nested containers bottom-up with label-aware horizontal spacing and adapts dark-mode port labels", () => {
+    const diagramData: any = {
+      nodes: [
+        {
+          id: "pkg",
+          shape: "rect",
+          width: 300,
+          height: 200,
+          autoLayout: true,
+          data: { isContainer: true },
+        },
+        {
+          id: "cubeSat",
+          parent: "pkg",
+          shape: "rect",
+          width: 200,
+          height: 120,
+          autoLayout: true,
+          data: { isContainer: true },
+        },
+        {
+          id: "solar",
+          parent: "cubeSat",
+          shape: "rect",
+          width: 140,
+          height: 50,
+          autoLayout: true,
+          ports: {
+            groups: { in: { position: "left" }, out: { position: "right" } },
+            items: [
+              {
+                id: "dcOut",
+                group: "out",
+                label: { position: { name: "right" }, attrs: { text: { text: "dcOut", fill: "#334155" } } },
+              },
+            ],
+          },
+        },
+        {
+          id: "battery",
+          parent: "cubeSat",
+          shape: "rect",
+          width: 140,
+          height: 50,
+          autoLayout: true,
+          ports: {
+            groups: { in: { position: "left" }, out: { position: "right" } },
+            items: [
+              {
+                id: "powerBus",
+                group: "in",
+                label: { position: { name: "left" }, attrs: { text: { text: "powerBus", fill: "#334155" } } },
+              },
+            ],
+          },
+        },
+        {
+          id: "payload",
+          parent: "cubeSat",
+          shape: "rect",
+          width: 140,
+          height: 50,
+          autoLayout: true,
+          ports: {
+            groups: { in: { position: "left" }, out: { position: "right" } },
+            items: [
+              {
+                id: "powerIn",
+                group: "in",
+                label: { position: { name: "left" }, attrs: { text: { text: "powerIn", fill: "#334155" } } },
+              },
+            ],
+          },
+        },
+      ],
+      edges: [
+        {
+          id: "e1",
+          shape: "edge",
+          source: { cell: "solar", port: "dcOut" },
+          target: { cell: "battery", port: "powerBus" },
+          labels: [{ attrs: { text: { text: "«connect»", fill: "#334155" }, rect: { fill: "#ffffff" } } }],
+        },
+        {
+          id: "e2",
+          shape: "edge",
+          source: { cell: "battery", port: "powerBus" },
+          target: { cell: "payload", port: "powerIn" },
+          labels: [{ attrs: { text: { text: "«connect»", fill: "#334155" }, rect: { fill: "#ffffff" } } }],
+        },
+      ],
+    };
+
+    const normalized = prepareDiagramRenderModel({} as any, diagramData, true);
+    const pkg = normalized.nodes.find((n) => n.id === "pkg")!;
+    const cubeSat = normalized.nodes.find((n) => n.id === "cubeSat")!;
+    const solar = normalized.nodes.find((n) => n.id === "solar")!;
+    const battery = normalized.nodes.find((n) => n.id === "battery")!;
+    const payload = normalized.nodes.find((n) => n.id === "payload")!;
+
+    assert.ok(
+      cubeSat.x >= pkg.x && cubeSat.x + cubeSat.width <= pkg.x + pkg.width,
+      "cubeSat must fit inside pkg width",
+    );
+    assert.ok(
+      cubeSat.y >= pkg.y && cubeSat.y + cubeSat.height <= pkg.y + pkg.height,
+      "cubeSat must fit inside pkg height",
+    );
+    for (const child of [solar, battery, payload]) {
+      assert.ok(
+        child.x >= cubeSat.x && child.x + child.width <= cubeSat.x + cubeSat.width,
+        `${child.id} must fit inside cubeSat width`,
+      );
+      assert.ok(
+        child.y >= cubeSat.y && child.y + child.height <= cubeSat.y + cubeSat.height,
+        `${child.id} must fit inside cubeSat height`,
+      );
+    }
+
+    const gapSolarBattery = battery.x - (solar.x + solar.width);
+    const gapBatteryPayload = payload.x - (battery.x + battery.width);
+    assert.ok(
+      gapSolarBattery >= 100,
+      `Expected label-aware gap >= 100 between solar and battery, got ${gapSolarBattery}`,
+    );
+    assert.ok(
+      gapBatteryPayload >= 100,
+      `Expected label-aware gap >= 100 between battery and payload, got ${gapBatteryPayload}`,
+    );
+
+    const dcOutPort = (solar.ports as { items?: any[] })?.items?.[0];
+    assert.strictEqual(dcOutPort?.label?.attrs?.text?.fill, "#cbd5e1", "Dark-mode port label must adapt to light text");
   });
 });

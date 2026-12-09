@@ -34,6 +34,12 @@ import type {
   PswxProjectEntry,
   PswxWorkspace,
 } from "../types.js";
+import {
+  parseCableDefnElement,
+  parseTLineDefnElement,
+  type PscxCableDefn,
+  type PscxTLineDefn,
+} from "./tline-cable-parser.js";
 import { parsePscadXmlDocument } from "./wasm-loader.js";
 
 /**
@@ -424,10 +430,89 @@ export function parsePscxCst(
   // Find all definitions
   const definitionPorts = new Map<string, PscxPort[]>();
   const projectDefinitions = new Map<string, PscxDefinitionGraphic>();
+  const tlineDefinitions = new Map<string, PscxTLineDefn>();
+  const cableDefinitions = new Map<string, PscxCableDefn>();
   const excludedElements = new Set<XmlElement>();
   const subModuleDefs: { name: string; element: XmlElement }[] = [];
   const rawProjectXml: string[] = [];
   const rawDefinitionsXml: string[] = [];
+  const globalSubstitutions: Record<string, string> = {};
+  const projectDisabledLayers = new Set<string>();
+
+  const collectDisabledLayers = (containerEl: XmlElement, target: Set<string>): void => {
+    for (const child of containerEl.children) {
+      if (child.name.toLowerCase() !== "layers") continue;
+      for (const lEl of child.children) {
+        if (lEl.name.toLowerCase() !== "layer") continue;
+        const lName = (attr(lEl, "name") ?? attr(lEl, "id") ?? "").trim();
+        if (!lName) continue;
+        const state = (attr(lEl, "state") ?? "").trim().toLowerCase();
+        const disAttr = (attr(lEl, "disable") ?? attr(lEl, "disabled") ?? "").trim().toLowerCase();
+        const enAttr = (attr(lEl, "enabled") ?? attr(lEl, "enable") ?? "").trim().toLowerCase();
+        const isDisabled =
+          state === "disabled" ||
+          state === "off" ||
+          disAttr === "true" ||
+          disAttr === "1" ||
+          enAttr === "false" ||
+          enAttr === "0";
+        if (isDisabled) target.add(lName.toLowerCase());
+      }
+    }
+  };
+  collectDisabledLayers(rootEl, projectDisabledLayers);
+
+  for (const ch of rootEl.children) {
+    if (ch.name.toLowerCase() !== "globalsubstitutions") continue;
+    let activeSetName = "";
+    const subDefaults: Record<string, string> = {};
+    const valueSets = new Map<string, Record<string, string>>();
+    for (const gChild of ch.children) {
+      const gt = gChild.name.toLowerCase();
+      if (gt === "paramlist") {
+        for (const p of gChild.children) {
+          if (p.name.toLowerCase() === "param" && attr(p, "name")?.toLowerCase() === "current") {
+            activeSetName = (attr(p, "value") ?? p.text).trim();
+          }
+        }
+      } else if (gt === "param") {
+        const pName = attr(gChild, "name")?.trim();
+        const pVal = attr(gChild, "value") ?? gChild.text.trim();
+        if (pName && pVal !== undefined && pName.toLowerCase() !== "current") {
+          globalSubstitutions[pName] = String(pVal);
+        }
+      } else if (gt === "sub") {
+        const sName = attr(gChild, "name")?.trim();
+        const sVal = attr(gChild, "value") ?? attr(gChild, "default");
+        if (sName && sVal !== undefined) globalSubstitutions[sName] = sVal;
+      } else if (gt === "list") {
+        const listCid = (attr(gChild, "classid") ?? "").toLowerCase();
+        if (listCid === "sub") {
+          for (const subEl of gChild.children) {
+            const sName = attr(subEl, "name")?.trim();
+            const sVal = attr(subEl, "value") ?? attr(subEl, "default");
+            if (sName && sVal !== undefined) subDefaults[sName] = sVal;
+          }
+        } else if (listCid === "valueset") {
+          for (const vsEl of gChild.children) {
+            const vsName = (attr(vsEl, "name") ?? "").trim();
+            const vsMap: Record<string, string> = {};
+            for (const p of vsEl.children) {
+              if (p.name.toLowerCase() === "param") {
+                const pName = attr(p, "name")?.trim();
+                const pVal = attr(p, "value") ?? p.text.trim();
+                if (pName && pVal !== undefined) vsMap[pName] = pVal;
+              }
+            }
+            if (vsName) valueSets.set(vsName, vsMap);
+            else if (Object.keys(vsMap).length > 0 && valueSets.size === 0) valueSets.set("__first__", vsMap);
+          }
+        }
+      }
+    }
+    const chosenSet = (activeSetName ? valueSets.get(activeSetName) : undefined) ?? valueSets.values().next().value;
+    Object.assign(globalSubstitutions, subDefaults, chosenSet ?? {});
+  }
 
   const modeledProjectTags = new Set([
     "definitions",
@@ -492,6 +577,13 @@ export function parsePscxCst(
     if (classId === "StationDefn" || classId === "TLineDefn" || classId === "CableDefn" || defName === "DS") {
       excludedElements.add(defEl);
       if (!isHeadless) rawDefinitionsXml.push(xmlContent.slice(defEl.start, defEl.end));
+      if (classId === "TLineDefn") {
+        const parsedTl = parseTLineDefnElement(defEl);
+        if (parsedTl) tlineDefinitions.set(parsedTl.name, parsedTl);
+      } else if (classId === "CableDefn") {
+        const parsedCab = parseCableDefnElement(defEl);
+        if (parsedCab) cableDefinitions.set(parsedCab.name, parsedCab);
+      }
       continue;
     }
 
@@ -650,6 +742,11 @@ export function parsePscxCst(
   }
 
   function parseModule(modId: string, modName: string, container: XmlElement, skipExcluded: boolean): PscxModule {
+    const moduleDisabledLayers = new Set<string>(projectDisabledLayers);
+    collectDisabledLayers(container, moduleDisabledLayers);
+    for (const ch of container.children) {
+      if (ch.name.toLowerCase() === "schematic") collectDisabledLayers(ch, moduleDisabledLayers);
+    }
     const mod: PscxModule = {
       id: modId,
       name: modName,
@@ -933,7 +1030,9 @@ export function parsePscxCst(
         const mirrorAttr = attr(el, "mirror");
         const mirror = mirrorAttr === "true" || mirrorAttr === "1" || (orientRaw >= 4 && orientRaw <= 7);
         const disableAttr = attr(el, "disable");
-        const disabled = disableAttr === "true" || disableAttr === "1";
+        const layerName = attr(el, "layer")?.trim() || undefined;
+        const disabledByLayer = layerName !== undefined && moduleDisabledLayers.has(layerName.toLowerCase());
+        const disabled = disableAttr === "true" || disableAttr === "1" || disabledByLayer;
 
         const rotation =
           orientRaw >= 0 && orientRaw <= 3
@@ -1028,6 +1127,7 @@ export function parsePscxCst(
           rotation,
           mirror: mirror || undefined,
           disabled: disabled || undefined,
+          ...(layerName ? { layer: layerName } : {}),
           z,
           parameters: params,
           paramLocations,
@@ -1301,6 +1401,9 @@ export function parsePscxCst(
     subModules,
     linkedLibraries,
     definitions: projectDefinitions,
+    ...(tlineDefinitions.size > 0 ? { tlineDefinitions } : {}),
+    ...(cableDefinitions.size > 0 ? { cableDefinitions } : {}),
+    ...(Object.keys(globalSubstitutions).length > 0 ? { globalSubstitutions } : {}),
     ...(rawProjectXml.length > 0 ? { rawProjectXml } : {}),
     ...(rawDefinitionsXml.length > 0 ? { rawDefinitionsXml } : {}),
     ...(doc.errors.length > 0 ? { xmlErrors: doc.errors } : {}),

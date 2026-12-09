@@ -280,7 +280,25 @@ export function extractExperimentFromCode(code: string): {
   solver?: string;
 } | null {
   const body = findBalancedExperimentBody(code);
-  if (!body) return null;
+  if (!body) {
+    if (/<project\b/i.test(code)) {
+      const durMatch = /<param\s+name="time_duration"\s+value="([^"]+)"/i.exec(code);
+      const stepMatch = /<param\s+name="time_step"\s+value="([^"]+)"/i.exec(code);
+      const parsedStop = durMatch ? Number.parseFloat(durMatch[1]!) : Number.NaN;
+      const parsedStepUs = stepMatch ? Number.parseFloat(stepMatch[1]!) : Number.NaN;
+      const stopTime = Number.isFinite(parsedStop) && parsedStop > 0 ? parsedStop : undefined;
+      const interval = Number.isFinite(parsedStepUs) && parsedStepUs > 0 ? parsedStepUs * 1e-6 : undefined;
+      if (stopTime !== undefined || interval !== undefined) {
+        return {
+          startTime: 0,
+          StartTime: 0,
+          ...(stopTime !== undefined ? { stopTime, StopTime: stopTime } : {}),
+          ...(interval !== undefined ? { interval, Interval: interval } : {}),
+        };
+      }
+    }
+    return null;
+  }
   const attrs = parseExperimentAttributes(body);
   const numAttr = (name: string): number | undefined => {
     const entry = attrs.get(name.toLowerCase());

@@ -23,6 +23,7 @@ import {
   sparseLuRefactorize,
   sparseLuSolve,
   SparseTripletBuilder,
+  Variability,
   type SparseCCSMatrix,
   type SparseLU,
 } from "@modelscript/runtime";
@@ -47,6 +48,7 @@ import {
 } from "../netlist/powerflow-netlist.js";
 import { parseRaw } from "../parser/raw-parser.js";
 import { allocateWasmSoaArena, parseRawToSoa, type PsseSoaTables } from "../parser/raw-soa.js";
+import { resolveDyrModelSchema } from "../schema/index.js";
 import type {
   PsseCase,
   PsseConCase,
@@ -82,6 +84,10 @@ export interface PowerFlowOptions {
   remoteVoltageControl?: boolean | undefined;
   /** Optional Newton step damping factor in `(0, 1]` (default: `1.0`). */
   dampingFactor?: number | undefined;
+  /** Low-voltage ZIP load rolloff threshold `PQBRAK` in p.u. (default: `0.5`). */
+  pqbrak?: number | undefined;
+  /** Optional per-iteration callback reporting the current mismatch before the solver step. */
+  onIteration?: ((info: { iteration: number; maxMismatchPu: number }) => void) | undefined;
   /** Internal callback delivering the post-outer-control working `PsseCase` (taps/shunts/dispatch) when converged. */
   onAdjustedCase?: ((adjustedCase: PsseCase) => void) | undefined;
 }
@@ -1001,10 +1007,10 @@ function solvePowerFlowFromNetlist(
   }
   yRowPtr[N] = yPos;
 
-  // Evaluate ZIP load and derivatives at bus i with C1-smooth narrow-collar constant-Z regularization around 0.5 pu
-  const V_ZIP_REG = 0.5;
-  const V_ZIP_LOW = 0.48;
-  const V_ZIP_HIGH = 0.52;
+  // Evaluate ZIP load and derivatives at bus i with C1-smooth narrow-collar constant-Z regularization around PQBRAK
+  const V_ZIP_REG = Math.max(0.05, options.pqbrak ?? 0.5);
+  const V_ZIP_LOW = 0.96 * V_ZIP_REG;
+  const V_ZIP_HIGH = 1.04 * V_ZIP_REG;
   const V_ZIP_SPAN = V_ZIP_HIGH - V_ZIP_LOW;
   const evalZipC1 = (p0: number, ip: number, yp: number, v: number): number => {
     if (v <= 0.0) return 0.0;
@@ -1203,6 +1209,7 @@ function solvePowerFlowFromNetlist(
       mismatch[nP + m] = dQ;
       if (Math.abs(dQ) > maxMismatch) maxMismatch = Math.abs(dQ);
     }
+    options.onIteration?.({ iteration: iter, maxMismatchPu: maxMismatch });
 
     // Check convergence (ensuring no PV Q-limits are violated before accepting convergence)
     if (maxMismatch < tol) {
@@ -1278,7 +1285,7 @@ function solvePowerFlowFromNetlist(
                 const b = yB[p]!;
                 bppTriplets.add(r, c, g * Math.sin(deltaTheta) - b * Math.cos(deltaTheta));
               } else {
-                bppTriplets.add(r, c, Qcalc[i]! / (vi * vi) - yDiagB[i]!);
+                bppTriplets.add(r, c, Qcalc[i]! / (vi * vi) - yDiagB[i]! + evalDQloadDv(i, vi) / vi);
               }
             }
           }
@@ -1470,13 +1477,15 @@ function solvePowerFlowFromNetlist(
         else if (dTh < -0.5) dTh = -0.5;
         Va[idx] = (prevVa[idx] ?? 0) + dTh;
       }
+      const minVoltageFloor =
+        options.pqbrak !== undefined && options.pqbrak < 0.25 ? Math.max(0.05, options.pqbrak * 0.5) : 0.2;
       for (let m = 0; m < nQ; m++) {
         const idx = pqIndices[m]!;
         let dV = (delta[nP + m] ?? 0) * alpha;
         if (dV > 0.2) dV = 0.2;
         else if (dV < -0.2) dV = -0.2;
         const newV = (prevVm[idx] ?? 0) + dV;
-        Vm[idx] = Math.max(0.2, Math.min(1.5, newV));
+        Vm[idx] = Math.max(minVoltageFloor, Math.min(1.5, newV));
       }
     };
 
@@ -1901,74 +1910,115 @@ function simulatePsseTransientDae(psseCase: PsseCase, options: PsseTransientOpti
   let stateNames: string[] = [];
   const lastValues = new Map<string, number>();
 
-  let evIdx = 0;
-  for (let seg = 0; seg < breakpoints.length - 1; seg++) {
-    const t0 = breakpoints[seg]!;
-    const t1 = breakpoints[seg + 1]!;
-    while (evIdx < effectiveEvents.length && effectiveEvents[evIdx]!.timeSec <= t0 + 1e-9) {
-      const ev = effectiveEvents[evIdx++]!;
-      if (ev.type === "bus_fault" && ev.busNumber !== undefined) {
-        const fb = -faultB * sbase;
-        workCase.fixedShunts.push({ i: ev.busNumber, id: "FLT", status: 1, gl: 0, bl: fb });
-      } else if (ev.type === "clear_fault") {
-        workCase.fixedShunts = workCase.fixedShunts.filter((s) => s.id !== "FLT");
-      } else if (ev.type === "shed_load" && ev.busNumber !== undefined) {
-        const scale = ev.loadScale ?? 0.0;
-        for (const l of workCase.loads) {
-          if (l.i === ev.busNumber) {
-            l.pl *= scale;
-            l.ql *= scale;
-          }
-        }
-      } else if (ev.type === "trip_branch" && ev.busNumber !== undefined && ev.toBusNumber !== undefined) {
-        for (const br of workCase.branches) {
-          if (
-            ((br.i === ev.busNumber && Math.abs(br.j) === ev.toBusNumber) ||
-              (br.i === ev.toBusNumber && Math.abs(br.j) === ev.busNumber)) &&
-            (!ev.ckt || br.ckt.trim() === ev.ckt.trim())
-          ) {
-            br.st = 0;
-          }
-        }
-      } else if (ev.type === "trip_generator" && ev.busNumber !== undefined) {
-        for (const g of workCase.generators) {
-          if (g.i === ev.busNumber && (!ev.ckt || g.id.trim() === ev.ckt.trim())) {
-            g.stat = 0;
-          }
-        }
+  const isSingleFaultOnly =
+    sortedEvents.length === 0 ||
+    (sortedEvents.every((e) => e.type === "bus_fault" || e.type === "clear_fault") &&
+      sortedEvents.filter((e) => e.type === "bus_fault").length <= 1);
+
+  if (isSingleFaultOnly) {
+    const dae = lowerPsseToDae(workCase, {
+      mode: "transient",
+      baseFrequency: f0,
+      smoothLimits: false,
+      ...(faultStart < stopTime && faultClear > faultStart
+        ? { fault: { busNumber: defaultFaultBus, startSec: faultStart, clearSec: faultClear, susceptancePu: faultB } }
+        : {}),
+    });
+    const outputIdSet = new Set<number>();
+    for (let v = 0; v < dae.varCount; v++) {
+      if (dae.getVarVariability(v) === Variability.Continuous) {
+        outputIdSet.add(dae.getVarNameId(v));
       }
     }
-
-    const dae = lowerPsseToDae(workCase, { mode: "transient", baseFrequency: f0, smoothLimits: false });
-    if (lastValues.size > 0) {
-      for (const [name, val] of lastValues) {
-        const vIdx = dae.getVarIdxByName(name);
-        if (vIdx >= 0 && Number.isFinite(val)) {
-          dae.setVarStartValue(vIdx, val);
-        }
-      }
-    }
-
     const segRes = simulateArena(dae, {
-      startTime: t0,
-      stopTime: t1,
+      startTime: 0,
+      stopTime,
       step: dt,
       solver: "bdf",
+      rtol: 1e-6,
+      atol: 1e-6,
       skipPantelides: true,
+      ...(outputIdSet.size > 0 ? { outputStringIds: Array.from(outputIdSet) } : {}),
     });
-
-    if (seg === 0) {
-      stateNames = segRes.states;
-    }
-    const startRow = seg === 0 ? 0 : 1;
-    for (let r = startRow; r < segRes.t.length; r++) {
+    stateNames = segRes.states;
+    for (let r = 0; r < segRes.t.length; r++) {
       tAll.push(segRes.t[r]!);
       yAll.push(segRes.y[r] ?? []);
     }
-    const lastRow = segRes.y[segRes.y.length - 1];
-    if (lastRow) {
-      for (let c = 0; c < segRes.states.length; c++) {
-        lastValues.set(segRes.states[c]!, lastRow[c]!);
+  } else {
+    let evIdx = 0;
+    for (let seg = 0; seg < breakpoints.length - 1; seg++) {
+      const t0 = breakpoints[seg]!;
+      const t1 = breakpoints[seg + 1]!;
+      while (evIdx < effectiveEvents.length && effectiveEvents[evIdx]!.timeSec <= t0 + 1e-9) {
+        const ev = effectiveEvents[evIdx++]!;
+        if (ev.type === "bus_fault" && ev.busNumber !== undefined) {
+          const fb = -faultB * sbase;
+          workCase.fixedShunts.push({ i: ev.busNumber, id: "FLT", status: 1, gl: 0, bl: fb });
+        } else if (ev.type === "clear_fault") {
+          workCase.fixedShunts = workCase.fixedShunts.filter((s) => s.id !== "FLT");
+        } else if (ev.type === "shed_load" && ev.busNumber !== undefined) {
+          const scale = ev.loadScale ?? 0.0;
+          for (const l of workCase.loads) {
+            if (l.i === ev.busNumber) {
+              l.pl *= scale;
+              l.ql *= scale;
+              l.ip *= scale;
+              l.iq *= scale;
+              l.yp *= scale;
+              l.yq *= scale;
+            }
+          }
+        } else if (ev.type === "trip_branch" && ev.busNumber !== undefined && ev.toBusNumber !== undefined) {
+          for (const br of workCase.branches) {
+            if (
+              ((br.i === ev.busNumber && Math.abs(br.j) === ev.toBusNumber) ||
+                (br.i === ev.toBusNumber && Math.abs(br.j) === ev.busNumber)) &&
+              (!ev.ckt || br.ckt.trim() === ev.ckt.trim())
+            ) {
+              br.st = 0;
+            }
+          }
+        } else if (ev.type === "trip_generator" && ev.busNumber !== undefined) {
+          for (const g of workCase.generators) {
+            if (g.i === ev.busNumber && (!ev.ckt || g.id.trim() === ev.ckt.trim())) {
+              g.stat = 0;
+            }
+          }
+        }
+      }
+
+      const dae = lowerPsseToDae(workCase, { mode: "transient", baseFrequency: f0, smoothLimits: false });
+      if (lastValues.size > 0) {
+        for (const [name, val] of lastValues) {
+          const vIdx = dae.getVarIdxByName(name);
+          if (vIdx >= 0 && Number.isFinite(val)) {
+            dae.setVarStartValue(vIdx, val);
+          }
+        }
+      }
+
+      const segRes = simulateArena(dae, {
+        startTime: t0,
+        stopTime: t1,
+        step: dt,
+        solver: "bdf",
+        skipPantelides: true,
+      });
+
+      if (seg === 0) {
+        stateNames = segRes.states;
+      }
+      const startRow = seg === 0 ? 0 : 1;
+      for (let r = startRow; r < segRes.t.length; r++) {
+        tAll.push(segRes.t[r]!);
+        yAll.push(segRes.y[r] ?? []);
+      }
+      const lastRow = segRes.y[segRes.y.length - 1];
+      if (lastRow) {
+        for (let c = 0; c < segRes.states.length; c++) {
+          lastValues.set(segRes.states[c]!, lastRow[c]!);
+        }
       }
     }
   }
@@ -1999,13 +2049,16 @@ function simulatePsseTransientDae(psseCase: PsseCase, options: PsseTransientOpti
       }
       variables[`Bus_${busNum}_Vm`] = vmArr;
       variables[`Bus_${busNum}_Va`] = vaArr;
+      variables[`Vm_Bus${busNum}_pu`] = vmArr;
     } else {
       const bSol = pfBusMap.get(busNum);
       const vm = bSol?.vm ?? 1.0;
       const va = bSol?.va ?? 0.0;
       if (vm < minBusVoltagePu) minBusVoltagePu = vm;
-      variables[`Bus_${busNum}_Vm`] = new Array<number>(tAll.length).fill(vm);
+      const staticVm = new Array<number>(tAll.length).fill(vm);
+      variables[`Bus_${busNum}_Vm`] = staticVm;
       variables[`Bus_${busNum}_Va`] = new Array<number>(tAll.length).fill(va);
+      variables[`Vm_Bus${busNum}_pu`] = staticVm;
     }
   }
 
@@ -2121,16 +2174,44 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     return (B * Math.pow(u - A, 2)) / u;
   };
 
+  const evalPsseExponentialSe = (u: number, s10: number, s12: number): number => {
+    if (s10 <= 0.0 || s12 <= 0.0 || u <= 0.0) return 0.0;
+    const x = Math.log(s12 / s10) / Math.log(1.2);
+    if (!Number.isFinite(x)) return 0.0;
+    return s10 * Math.pow(u, x);
+  };
+
   // Initialize synchronous machines from online generators
   interface MachineModel {
     label: string;
     busNum: number;
     busIdx: number;
+    useSubtransient: boolean;
+    isSalient: boolean;
+    isExpSat: boolean;
+    kis: number;
     xd: number;
+    xq: number;
     xdPrime: number;
+    xqPrime: number;
+    xdpp: number;
+    xqpp: number;
+    xl: number;
     td0Prime: number;
+    tq0Prime: number;
+    td0pp: number;
+    tq0pp: number;
+    k1d: number;
+    k3d: number;
+    k4d: number;
+    k1q: number;
+    k3q: number;
+    k4q: number;
+    satQScale: number;
     ra: number;
     ratingScale: number;
+    ygMachReal: number;
+    ygMachImag: number;
     H: number;
     D: number;
     govDroopInv: number;
@@ -2150,6 +2231,10 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     deltaOutputOffsetRad: number;
     ksPss: number;
     EprimeMag: number;
+    epq0: number;
+    epd0: number;
+    psikd0: number;
+    psikq0: number;
     delta0: number;
     Pm0: number;
     ygReal: number;
@@ -2191,16 +2276,26 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     const dyrGov = dyrCase?.governorsByBusId.get(dyrKey) ?? dyrCase?.governorsByBusId.get(String(g.i));
     const dyrPss = dyrCase?.stabilizersByBusId.get(dyrKey) ?? dyrCase?.stabilizersByBusId.get(String(g.i));
 
-    // Machine transient & synchronous reactance on system MVA base (prefer .dyr X'd & Xd if provided)
     const genModelUpper = (dyrGen?.canonicalModel ?? dyrGen?.model ?? "").toUpperCase();
-    const isClassicalGen = genModelUpper === "GENCLS";
-    const isRoundOrSalient =
-      genModelUpper === "GENROU" ||
-      genModelUpper === "GENROE" ||
+    const genSchema = dyrGen ? resolveDyrModelSchema(genModelUpper) : undefined;
+    const genArch = genSchema?.daeArchetype;
+    const isClassicalGen = genModelUpper === "GENCLS" || genArch === "sync_classical_2o";
+    const isSalient =
+      genArch === "sync_subtrans_salient_5o" ||
       genModelUpper === "GENSAL" ||
-      genModelUpper === "GENSAE";
+      genModelUpper === "GENSAE" ||
+      genModelUpper === "GENSDO";
+    const isGentpj = genArch === "sync_gentpj_6o" || genModelUpper === "GENTPJ";
+    const isExpSat = genModelUpper === "GENROE" || genModelUpper === "GENSAE";
+    const isRoundOrSalient =
+      genArch === "sync_subtrans_round_6o" ||
+      isGentpj ||
+      isSalient ||
+      genModelUpper === "GENROU" ||
+      genModelUpper === "GENROE";
 
-    const mbaseRatio = g.mbase > 0 ? sbase / g.mbase : 1.0;
+    const ratingScale = g.mbase > 0 ? g.mbase / sbase : 1.0;
+    const mbaseRatio = 1.0 / ratingScale;
     const dyrXdp = dyrGen?.namedParams["Xdp"];
     const rawXdp = dyrXdp !== undefined && dyrXdp > 0 ? dyrXdp : g.zx > 0 && g.zx < 1.0 ? g.zx : 0.22;
     const xdPrime = rawXdp * mbaseRatio;
@@ -2210,66 +2305,167 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     const td0Prime = Math.max(0.5, dyrGen?.namedParams["Td0p"] ?? 6.0);
     const ra = Math.max(0.0, g.zr * mbaseRatio);
 
-    // Internal EMF E' = V + (ra + j xd') I_g
+    // Classical single-axis internal EMF fallback
     const er = vr + ra * ir - xdPrime * ii;
     const ei = vi + ra * ii + xdPrime * ir;
     const EprimeMag = Math.sqrt(er * er + ei * ei);
-    const delta0 = Math.atan2(ei, er);
-
-    // d-axis current component Id = I_r * sin(delta0) - I_i * cos(delta0)
-    const id0 = ir * Math.sin(delta0) - ii * Math.cos(delta0);
-    let efd0 = EprimeMag + (xd - xdPrime) * id0;
+    let delta0 = Math.atan2(ei, er);
+    const id0Simple = ir * Math.sin(delta0) - ii * Math.cos(delta0);
+    let efd0 = EprimeMag + (xd - xdPrime) * id0Simple;
     let s10 = 0.0;
     let s12 = 0.0;
-    let deltaOutputOffsetRad = 0.0;
+    const deltaOutputOffsetRad = 0.0;
     let efdEquilibOffset = 0.08 * Math.pow(Math.max(0.0, EprimeMag - 0.8), 2);
+    let Pm0 = er * ir + ei * ii;
+
+    // Default 3rd-order Norton admittance on system base
+    let zSq = ra * ra + xdPrime * xdPrime;
+    let ygReal = ra / zSq;
+    let ygImag = -xdPrime / zSq;
+
+    // Full 6th-order OpenIPSL/PSS/E subtransient fields (machine base)
+    let useSubtransient = false;
+    let kis = 0.0;
+    let xq = rawXd * 0.94;
+    let xqp = rawXdp;
+    let xdpp = rawXdp;
+    let xqpp = rawXdp;
+    let xl = rawXdp * 0.5;
+    let td0pp = 0.035;
+    let tq0p = 0.6;
+    let tq0pp = 0.055;
+    let k1d = 0.0;
+    let k3d = 1.0;
+    let k4d = 0.0;
+    let k1q = 0.0;
+    let k3q = 1.0;
+    let k4q = 0.0;
+    let satQScale = 1.0;
+    let raMach = Math.max(0.0, g.zr);
+    let ygMachReal = raMach / Math.max(1e-12, raMach * raMach + rawXdp * rawXdp);
+    let ygMachImag = -rawXdp / Math.max(1e-12, raMach * raMach + rawXdp * rawXdp);
+    let epq0 = EprimeMag;
+    let epd0 = 0.0;
+    let psikd0 = EprimeMag;
+    let psikq0 = 0.0;
 
     if (isRoundOrSalient && dyrGen) {
-      const rawXpp = dyrGen.namedParams["Xdpp"] ?? rawXdp;
-      const xpp = rawXpp * mbaseRatio;
-      const rawXq = dyrGen.namedParams["Xq"] ?? rawXd * 0.94;
-      const xq = rawXq * mbaseRatio;
-      const rawXl = Math.min(rawXpp * 0.9, dyrGen.namedParams["Xl"] ?? 0.12);
-      const xl = rawXl * mbaseRatio;
-      s10 = Math.max(0.0, dyrGen.namedParams["S10"] ?? 0.0);
-      s12 = Math.max(s10, dyrGen.namedParams["S12"] ?? 0.0);
+      const rawXppCand = dyrGen.namedParams["Xdpp"];
+      const rawXlCand = dyrGen.namedParams["Xl"];
+      const validSubtransient =
+        rawXppCand !== undefined &&
+        rawXppCand > 0.02 &&
+        rawXppCand < rawXdp - 1e-4 &&
+        (!isSalient ? (dyrGen.namedParams["Xqp"] ?? rawXdp) > rawXppCand + 1e-4 : true);
 
-      const psippR = vr + ra * ir - xpp * ii;
-      const psippI = vi + ra * ii + xpp * ir;
-      const absPsipp0 = Math.hypot(psippR, psippI);
-      const dsat0 = evalPsseQuadraticSe(absPsipp0, s10, s12);
-      const aRot = absPsipp0 * (1 + dsat0 * ((xq - xl) / Math.max(1e-6, xd - xl)));
-      const bRot = Math.hypot(ir, ii) * (xpp - xq);
-      const angPsipp0 = Math.atan2(psippI, psippR);
-      const angIt = Math.atan2(ii, ir);
-      const angDiff = angPsipp0 - angIt;
-      const deltaQ0 = Math.atan((bRot * Math.cos(angDiff)) / (bRot * Math.sin(angDiff) - aRot)) + angPsipp0;
-      const psippd0 = psippR * Math.cos(deltaQ0) + psippI * Math.sin(deltaQ0);
-      const id0Q = ir * Math.sin(deltaQ0) - ii * Math.cos(deltaQ0);
+      if (validSubtransient) {
+        useSubtransient = true;
+        kis = isGentpj ? Math.max(0.0, dyrGen.namedParams["Kis"] ?? 0.05) : 0.0;
+        xdpp = rawXppCand;
+        xl = Math.min(xdpp - 1e-3, Math.max(0.0, rawXlCand ?? xdpp * 0.6));
+        xq = dyrGen.namedParams["Xq"] ?? rawXd * 0.94;
+        xqp = isSalient ? xq : Math.max(xdpp + 1e-3, dyrGen.namedParams["Xqp"] ?? rawXdp * 1.5);
+        const rawXqpp = dyrGen.namedParams["Xqpp"] ?? xdpp;
+        xqpp = isSalient ? Math.max(xl + 1e-3, rawXqpp) : Math.min(xqp - 1e-4, Math.max(xl + 1e-3, rawXqpp));
+        if (Math.abs(xqpp - xdpp) < 1e-6) {
+          xqpp = xdpp;
+        }
+        td0pp = Math.max(0.005, dyrGen.namedParams["Td0pp"] ?? 0.035);
+        tq0p = Math.max(0.02, dyrGen.namedParams["Tq0p"] ?? 0.6);
+        tq0pp = Math.max(0.005, dyrGen.namedParams["Tq0pp"] ?? 0.055);
+        s10 = Math.max(0.0, dyrGen.namedParams["S10"] ?? 0.0);
+        s12 = Math.max(s10, dyrGen.namedParams["S12"] ?? 0.0);
+        raMach = Math.max(0.0, dyrGen.namedParams["Ra"] ?? g.zr);
 
-      efd0 = dsat0 * psippd0 + psippd0 + (xd - xpp) * id0Q;
-      deltaOutputOffsetRad = deltaQ0 - delta0;
-      const sat0 =
-        s10 > 0 && s12 > 0
-          ? evalPsseQuadraticSe(EprimeMag, s10, s12) * EprimeMag
-          : 0.08 * Math.pow(Math.max(0.0, EprimeMag - 0.8), 2);
-      efdEquilibOffset = EprimeMag + sat0 + (xd - xdPrime) * id0 - efd0;
+        // Machine-base power & current: I_m = conj(S_m / V)
+        const p0m = pgPu * mbaseRatio;
+        const q0m = qgPu * mbaseRatio;
+        const irM0 = (p0m * vr + q0m * vi) / vSq;
+        const iiM0 = (p0m * vi - q0m * vr) / vSq;
+
+        const psippR = vr + raMach * irM0 - xdpp * iiM0;
+        const psippI = vi + raMach * iiM0 + xdpp * irM0;
+        const absPsipp0 = Math.hypot(psippR, psippI);
+        const iMag0 = Math.hypot(irM0, iiM0);
+        const satArg0 = kis > 0 ? absPsipp0 + kis * iMag0 : absPsipp0;
+        const dsat0 = isExpSat ? evalPsseExponentialSe(satArg0, s10, s12) : evalPsseQuadraticSe(satArg0, s10, s12);
+        satQScale = (xq - xl) / Math.max(1e-6, rawXd - xl);
+        if (isSalient && !isExpSat) {
+          delta0 = Math.atan2(psippI + (xq - xqpp) * irM0, psippR - (xq - xqpp) * iiM0);
+        } else {
+          const aRot = absPsipp0 * (1.0 + dsat0 * satQScale);
+          const bRot = iMag0 * (xqpp - xq);
+          const angPsipp0 = Math.atan2(psippI, psippR);
+          const angIt = Math.atan2(iiM0, irM0);
+          const angDiff = angPsipp0 - angIt;
+          delta0 = Math.atan((bRot * Math.cos(angDiff)) / (bRot * Math.sin(angDiff) - aRot)) + angPsipp0;
+        }
+
+        const cosD = Math.cos(delta0);
+        const sinD = Math.sin(delta0);
+        const psippd0 = psippR * cosD + psippI * sinD;
+        // Positive q-axis flux convention matching OpenIPSL GENROU.mo dynamic equations
+        const psippq0Pos = psippR * sinD - psippI * cosD;
+        const id0Q = irM0 * sinD - iiM0 * cosD;
+        const iq0Q = irM0 * cosD + iiM0 * sinD;
+
+        const dGap = Math.max(1e-6, rawXdp - xl);
+        k3d = (xdpp - xl) / dGap;
+        k4d = (rawXdp - xdpp) / dGap;
+        k1d = ((rawXdp - xdpp) * (rawXd - rawXdp)) / (dGap * dGap);
+
+        psikd0 = psippd0 - k3d * (rawXdp - xl) * id0Q;
+        epq0 = psikd0 + (rawXdp - xl) * id0Q;
+
+        if (!isSalient) {
+          const qGap = Math.max(1e-6, xqp - xl);
+          k3q = (xqpp - xl) / qGap;
+          k4q = (xqp - xqpp) / qGap;
+          k1q = ((xqp - xqpp) * (xq - xqp)) / (qGap * qGap);
+          psikq0 = psippq0Pos + k3q * (xqp - xl) * iq0Q;
+          epd0 = psikq0 - (xqp - xl) * iq0Q;
+          efd0 = (1.0 + dsat0) * psippd0 + (rawXd - xdpp) * id0Q;
+        } else {
+          k3q = 0.0;
+          k4q = 1.0;
+          k1q = 0.0;
+          epd0 = 0.0;
+          psikq0 = psippq0Pos;
+          if (isExpSat) {
+            efd0 = epq0 + (rawXd - rawXdp) * id0Q + dsat0 * psippd0;
+          } else {
+            const satEpq0 = evalPsseQuadraticSe(epq0 + kis * iMag0, s10, s12);
+            efd0 = epq0 * (1.0 + satEpq0) + (rawXd - rawXdp) * id0Q;
+          }
+        }
+        efdEquilibOffset = 0.0;
+
+        // Air-gap torque on system base
+        const psid0 = psippd0 - xdpp * id0Q;
+        const psiq0 = -psippq0Pos - xqpp * iq0Q;
+        Pm0 = (psid0 * iq0Q - psiq0 * id0Q) * ratingScale;
+
+        zSq = raMach * raMach + xdpp * xdpp;
+        ygMachReal = raMach / zSq;
+        ygMachImag = -xdpp / zSq;
+        ygReal = ratingScale * ygMachReal;
+        ygImag = ratingScale * ygMachImag;
+      } else {
+        s10 = Math.max(0.0, dyrGen.namedParams["S10"] ?? 0.0);
+        s12 = Math.max(s10, dyrGen.namedParams["S12"] ?? 0.0);
+        const sat0 =
+          s10 > 0 && s12 > 0
+            ? evalPsseQuadraticSe(EprimeMag, s10, s12) * EprimeMag
+            : 0.08 * Math.pow(Math.max(0.0, EprimeMag - 0.8), 2);
+        efdEquilibOffset = EprimeMag + sat0 + (xd - xdPrime) * id0Simple - efd0;
+      }
     }
 
-    // Norton admittance y_g = 1 / (ra + j xd')
-    const zSq = ra * ra + xdPrime * xdPrime;
-    const ygReal = ra / zSq;
-    const ygImag = -xdPrime / zSq;
-
-    // Steady-state electrical power Pe0 = Re(E' * I_g^*) = Pm0
-    const Pm0 = er * ir + ei * ii;
-
     // Inertia constant H and damping D scaled by machine rating (prefer .dyr H and D when available)
-    const ratingScale = g.mbase > 0 ? g.mbase / sbase : 1.0;
     const dyrH = dyrGen?.namedParams["H"];
     const dyrD = dyrGen?.namedParams["D"];
     const H = (dyrH !== undefined && dyrH > 0 ? dyrH : 3.5) * ratingScale;
-    const D = (dyrD !== undefined && dyrD > 0 ? dyrD : 2.0) * ratingScale;
+    const D = (dyrD !== undefined && dyrD >= 0 ? dyrD : 2.0) * ratingScale;
 
     // Turbine-governor speed droop response (1/R) and servo time constant (TGOV1, HYGOV, GGOV1, GAST, WPID, PIDGOV, CCGOV1, DEGOV1)
     const dyrR =
@@ -2306,13 +2502,19 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     const esst4bVb = isEsst4b
       ? Math.min(dyrExc!.namedParams["VBMAX"] ?? 8.0, Math.max(1.0, (dyrExc!.namedParams["KP"] ?? 5.0) * vMag))
       : 1.0;
+    const isSexs = excModelUpper === "SEXS" && Boolean(dyrExc);
+    const isIeeet1 = (excModelUpper === "IEEET1" || excModelUpper === "EXDC2") && Boolean(dyrExc);
     const rawKa = isEsst4b
       ? (dyrExc!.namedParams["KPR"] ?? 10.0) * Math.max(0.1, dyrExc!.namedParams["KPM"] ?? 1.0) * esst4bVb
-      : (dyrExc?.namedParams["KA"] ?? dyrExc?.namedParams["KPR"] ?? dyrExc?.namedParams["K"] ?? 40.0);
+      : isSexs
+        ? (dyrExc!.namedParams["K"] ?? 100.0) * Math.max(0.05, dyrExc!.namedParams["TATB"] ?? 0.1)
+        : (dyrExc?.namedParams["KA"] ?? dyrExc?.namedParams["KPR"] ?? dyrExc?.namedParams["K"] ?? 40.0);
     const ka = Math.min(500.0, Math.max(1.0, rawKa));
     const ta = Math.max(
       0.03,
-      dyrExc?.namedParams["TA"] ?? dyrExc?.namedParams["TE"] ?? dyrExc?.namedParams["TB"] ?? 0.06,
+      isIeeet1
+        ? (dyrExc!.namedParams["TA"] ?? 0.05) + (dyrExc!.namedParams["TE"] ?? 0.3)
+        : (dyrExc?.namedParams["TA"] ?? dyrExc?.namedParams["TE"] ?? dyrExc?.namedParams["TB"] ?? 0.06),
     );
     const efdMax = isEsst4b
       ? Math.max(efd0 + 0.5, dyrExc!.namedParams["VBMAX"] ?? 8.0)
@@ -2327,13 +2529,34 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       label,
       busNum: g.i,
       busIdx,
-      xd,
-      xdPrime,
+      useSubtransient,
+      isSalient,
+      isExpSat,
+      kis,
+      xd: useSubtransient ? (dyrGen?.namedParams["Xd"] ?? rawXd) : xd,
+      xq,
+      xdPrime: useSubtransient ? rawXdp : xdPrime,
+      xqPrime: xqp,
+      xdpp,
+      xqpp,
+      xl,
       td0Prime,
-      ra,
+      tq0Prime: tq0p,
+      td0pp,
+      tq0pp,
+      k1d,
+      k3d,
+      k4d,
+      k1q,
+      k3q,
+      k4q,
+      satQScale,
+      ra: useSubtransient ? raMach : ra,
       ratingScale,
+      ygMachReal,
+      ygMachImag,
       H: Math.max(1.5, H),
-      D: Math.max(0.8, D),
+      D: Math.max(0.0, D),
       govDroopInv,
       tGov,
       pMinPu,
@@ -2351,6 +2574,10 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       deltaOutputOffsetRad,
       ksPss,
       EprimeMag,
+      epq0,
+      epd0,
+      psikd0,
+      psikq0,
       delta0,
       Pm0,
       ygReal,
@@ -2504,23 +2731,56 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
   let cachedNortonKey = "";
   const netSolVec = new Float64Array(2 * N);
 
-  // Solve network voltages V_r, V_i for given machine rotor angles delta[], transient EMFs eqPrime[], and fault state
+  // Solve network voltages V_r, V_i for given machine states and fault state
   const solveNetworkVoltages = (
     deltas: Float64Array,
     eqPrimes: Float64Array,
+    edPrimes: Float64Array,
+    psikds: Float64Array,
+    psikqs: Float64Array,
     faultActive: boolean,
     tSec: number = 0.0,
-  ): { vr: Float64Array; vi: Float64Array; pe: Float64Array; id: Float64Array; vt: Float64Array } => {
+  ): {
+    vr: Float64Array;
+    vi: Float64Array;
+    pe: Float64Array;
+    id: Float64Array;
+    iq: Float64Array;
+    vt: Float64Array;
+    xadIfd: Float64Array;
+    xaqIlq: Float64Array;
+    irMach: Float64Array;
+    iiMach: Float64Array;
+  } => {
     const dim = 2 * N;
     const rhs = new Float64Array(dim);
+    const internalEr = new Float64Array(M);
+    const internalEi = new Float64Array(M);
+    const ppdArr = new Float64Array(M);
+    const ppqArr = new Float64Array(M);
 
     for (let m = 0; m < M; m++) {
       const mach = machines[m]!;
       const trip = wasmMachTripMult[m] ?? 1.0;
       const d = deltas[m]!;
-      const eqp = eqPrimes[m]!;
-      const er = eqp * Math.cos(d);
-      const ei = eqp * Math.sin(d);
+      const cosD = Math.cos(d);
+      const sinD = Math.sin(d);
+      let er: number;
+      let ei: number;
+      if (mach.useSubtransient) {
+        const psippd = mach.k3d * eqPrimes[m]! + mach.k4d * psikds[m]!;
+        const psippqPos = mach.k3q * edPrimes[m]! + mach.k4q * psikqs[m]!;
+        ppdArr[m] = psippd;
+        ppqArr[m] = psippqPos;
+        er = psippd * cosD + psippqPos * sinD;
+        ei = psippd * sinD - psippqPos * cosD;
+      } else {
+        const eqp = eqPrimes[m]!;
+        er = eqp * cosD;
+        ei = eqp * sinD;
+      }
+      internalEr[m] = er;
+      internalEi[m] = ei;
       // Norton current I_N = trip * (ygReal + j ygImag) * (er + j ei)
       const ir = trip * (mach.ygReal * er - mach.ygImag * ei);
       const ii = trip * (mach.ygReal * ei + mach.ygImag * er);
@@ -2634,28 +2894,94 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
 
     const pe = new Float64Array(M);
     const id = new Float64Array(M);
+    const iq = new Float64Array(M);
     const vt = new Float64Array(M);
+    const xadIfd = new Float64Array(M);
+    const xaqIlq = new Float64Array(M);
+    const irMach = new Float64Array(M);
+    const iiMach = new Float64Array(M);
     for (let m = 0; m < M; m++) {
       const mach = machines[m]!;
+      const trip = wasmMachTripMult[m] ?? 1.0;
       const d = deltas[m]!;
-      const eqp = eqPrimes[m]!;
-      const er = eqp * Math.cos(d);
-      const ei = eqp * Math.sin(d);
+      const cosD = Math.cos(d);
+      const sinD = Math.sin(d);
+      const er = internalEr[m]!;
+      const ei = internalEi[m]!;
       const vrm = vr[mach.busIdx]!;
       const vim = vi[mach.busIdx]!;
-      vt[m] = Math.sqrt(vrm * vrm + vim * vim);
+      vt[m] = Math.hypot(vrm, vim);
       const dvr = er - vrm;
       const dvi = ei - vim;
-      // Machine armature current I_g = y_g * (E' - V)
-      const igr = mach.ygReal * dvr - mach.ygImag * dvi;
-      const igi = mach.ygReal * dvi + mach.ygImag * dvr;
-      // Air-gap electrical power Pe = Re(E' * I_g^*)
-      pe[m] = er * igr + ei * igi;
-      // d-axis current Id = I_r * sin(delta) - I_i * cos(delta)
-      id[m] = igr * Math.sin(d) - igi * Math.cos(d);
+
+      if (mach.useSubtransient) {
+        const irM = trip * (mach.ygMachReal * dvr - mach.ygMachImag * dvi);
+        const iiM = trip * (mach.ygMachReal * dvi + mach.ygMachImag * dvr);
+        irMach[m] = irM;
+        iiMach[m] = iiM;
+        const idM = irM * sinD - iiM * cosD;
+        const iqM = irM * cosD + iiM * sinD;
+        id[m] = idM;
+        iq[m] = iqM;
+        const psippd = ppdArr[m]!;
+        const psippq = ppqArr[m]!;
+        const psid = psippd - mach.xdpp * idM;
+        const psiq = -psippq - mach.xqpp * iqM;
+        pe[m] = (psid * iqM - psiq * idM) * mach.ratingScale;
+        const psipp = Math.hypot(psippd, psippq);
+        const iMag = Math.hypot(idM, iqM);
+        const epqM = eqPrimes[m]!;
+        const epdM = edPrimes[m]!;
+        const psikdM = psikds[m]!;
+        const psikqM = psikqs[m]!;
+        if (mach.isSalient) {
+          if (mach.isExpSat) {
+            const se = evalPsseExponentialSe(psipp, mach.s10, mach.s12);
+            xadIfd[m] =
+              mach.k1d * (epqM - psikdM - (mach.xdPrime - mach.xl) * idM) +
+              epqM +
+              (mach.xd - mach.xdPrime) * idM +
+              se * psippd;
+            xaqIlq[m] = se * psippq * mach.satQScale;
+          } else {
+            const seEpq = evalPsseQuadraticSe(epqM + (mach.kis > 0 ? mach.kis * iMag : 0.0), mach.s10, mach.s12);
+            xadIfd[m] =
+              mach.k1d * (epqM - psikdM - (mach.xdPrime - mach.xl) * idM) +
+              epqM * (1.0 + seEpq) +
+              (mach.xd - mach.xdPrime) * idM;
+            xaqIlq[m] = 0.0;
+          }
+        } else {
+          const satArg = mach.kis > 0 ? psipp + mach.kis * iMag : psipp;
+          const se = mach.isExpSat
+            ? evalPsseExponentialSe(satArg, mach.s10, mach.s12)
+            : evalPsseQuadraticSe(satArg, mach.s10, mach.s12);
+          xadIfd[m] =
+            mach.k1d * (epqM - psikdM - (mach.xdPrime - mach.xl) * idM) +
+            epqM +
+            (mach.xd - mach.xdPrime) * idM +
+            se * psippd;
+          xaqIlq[m] =
+            mach.k1q * (epdM - psikqM + (mach.xqPrime - mach.xl) * iqM) +
+            epdM -
+            (mach.xq - mach.xqPrime) * iqM +
+            se * psippq * mach.satQScale;
+        }
+      } else {
+        // Machine armature current I_g = y_g * (E' - V)
+        const igr = trip * (mach.ygReal * dvr - mach.ygImag * dvi);
+        const igi = trip * (mach.ygReal * dvi + mach.ygImag * dvr);
+        irMach[m] = igr / mach.ratingScale;
+        iiMach[m] = igi / mach.ratingScale;
+        pe[m] = er * igr + ei * igi;
+        id[m] = igr * sinD - igi * cosD;
+        iq[m] = igr * cosD + igi * sinD;
+        xadIfd[m] = eqPrimes[m]! + (mach.xd - mach.xdPrime) * id[m]!;
+        xaqIlq[m] = 0.0;
+      }
     }
 
-    return { vr, vi, pe, id, vt };
+    return { vr, vi, pe, id, iq, vt, xadIfd, xaqIlq, irMach, iiMach };
   };
 
   // Prepare trajectory series
@@ -2691,17 +3017,23 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
   const ySeries: number[][] = stateNames.map(() => []);
   const tArr: number[] = [];
 
-  // State vectors per machine: delta[m] (rad), dOmega[m] (rad/s), eqPrime[m] (pu), efd[m] (pu), pm[m] (pu)
+  // State vectors per machine: delta, dOmega, eqPrime (Epq), edPrime (Epd), psikd, psikq, efd, pm
   const delta = new Float64Array(M);
   const dOmega = new Float64Array(M);
   const eqPrime = new Float64Array(M);
+  const edPrime = new Float64Array(M);
+  const psikd = new Float64Array(M);
+  const psikq = new Float64Array(M);
   const efd = new Float64Array(M);
   const pm = new Float64Array(M);
   for (let m = 0; m < M; m++) {
     const mach = machines[m]!;
     delta[m] = mach.delta0;
     dOmega[m] = 0.0;
-    eqPrime[m] = mach.EprimeMag;
+    eqPrime[m] = mach.useSubtransient ? mach.epq0 : mach.EprimeMag;
+    edPrime[m] = mach.epd0;
+    psikd[m] = mach.psikd0;
+    psikq[m] = mach.psikq0;
     efd[m] = mach.efd0;
     pm[m] = mach.Pm0;
   }
@@ -2740,7 +3072,9 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
   // Initialize zero-copy batched AssemblyScript standard-library session + optional FMU models
   const wasmCaseWithDyr = options.dyr ? { ...psseCase, dyr: options.dyr } : psseCase;
   const wasmBatchSession = options.useWasmStdLib !== false ? createWasmDyrBatchSession(wasmCaseWithDyr) : undefined;
-  const initNetForWasm = wasmBatchSession ? solveNetworkVoltages(delta, eqPrime, false, 0) : undefined;
+  const initNetForWasm = wasmBatchSession
+    ? solveNetworkVoltages(delta, eqPrime, edPrime, psikd, psikq, false, 0)
+    : undefined;
   const wasmBatchBinding = wasmBatchSession
     ? wasmBatchSession.slots.map((slot) => {
         const machIdx = machines.findIndex((m) => m.busNum === slot.busNumber);
@@ -2750,6 +3084,9 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
         const eterm0 = Math.max(0.05, Math.hypot(vr0, vi0));
         const efdInit = machIdx >= 0 ? efd[machIdx]! : 1.0;
         const pmechInit = machIdx >= 0 ? pm[machIdx]! / machines[machIdx]!.ratingScale : 0.8;
+        const ifdInit = machIdx >= 0 ? (initNetForWasm?.xadIfd[machIdx] ?? efdInit) : efdInit;
+        const irInit = machIdx >= 0 ? -(initNetForWasm?.irMach[machIdx] ?? 0) : 0;
+        const iiInit = machIdx >= 0 ? -(initNetForWasm?.iiMach[machIdx] ?? 0) : 0;
         wasmBatchSession.writeSlotIo(slot.index, {
           eterm: eterm0,
           speedDev: 0.0,
@@ -2757,6 +3094,9 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
           pmech: pmechInit,
           vr: vr0,
           vi: vi0,
+          ifd: ifdInit,
+          irMach: irInit,
+          iiMach: iiInit,
         });
         return { slot, machIdx, busIdx };
       })
@@ -2891,7 +3231,8 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     }
     const faultActive = t >= faultStart - 1e-9 && t < faultClear - 1e-9;
 
-    const { vr, vi, pe } = solveNetworkVoltages(delta, eqPrime, faultActive, t);
+    const netStep = solveNetworkVoltages(delta, eqPrime, edPrime, psikd, psikq, faultActive, t);
+    const { vr, vi, pe } = netStep;
 
     tArr.push(t);
     let sIdx = 0;
@@ -2991,14 +3332,27 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       curDelta: Float64Array,
       curDOmega: Float64Array,
       curEqPrime: Float64Array,
+      curEdPrime: Float64Array,
+      curPsikd: Float64Array,
+      curPsikq: Float64Array,
       curEfd: Float64Array,
       curPm: Float64Array,
       isFault: boolean,
     ) => {
-      const { pe: curPe, id: curId, vt: curVt } = solveNetworkVoltages(curDelta, curEqPrime, isFault);
+      const {
+        pe: curPe,
+        id: curId,
+        iq: curIq,
+        vt: curVt,
+        xadIfd: curXadIfd,
+        xaqIlq: curXaqIlq,
+      } = solveNetworkVoltages(curDelta, curEqPrime, curEdPrime, curPsikd, curPsikq, isFault);
       const dDelta = new Float64Array(M);
       const ddOmega = new Float64Array(M);
       const dEqPrime = new Float64Array(M);
+      const dEdPrime = new Float64Array(M);
+      const dPsikd = new Float64Array(M);
+      const dPsikq = new Float64Array(M);
       const dEfd = new Float64Array(M);
       const dPm = new Float64Array(M);
 
@@ -3007,7 +3361,6 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
         dDelta[m] = curDOmega[m]!;
         const speedDevPu = curDOmega[m]! / omega0;
 
-        // Turbine-governor first-order servo dynamics (delegated to WASM/FMU when externally owned)
         if (!hasExternalGovernor[m]) {
           if (mach.govDroopInv <= 0) {
             dPm[m] = 0.0;
@@ -3017,89 +3370,205 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
           }
         }
 
-        // Swing equation
         const pAccel = curPm[m]! - curPe[m]! - mach.D * speedDevPu;
         ddOmega[m] = (omega0 / (2 * mach.H)) * pAccel;
 
-        // Flux-decay transient EMF equation + open-circuit saturation S(E'q) + AVR excitation system
         if (mach.hasExciter) {
           if (!hasExternalExciter[m]) {
             const vPss = mach.ksPss * speedDevPu + extVsPss[m]!;
             const efdTarget = Math.min(mach.efdMax, Math.max(mach.efdMin, mach.ka * (mach.vRef - curVt[m]! + vPss)));
             dEfd[m] = (efdTarget - curEfd[m]!) / mach.ta;
           }
-          const satTerm =
-            mach.s10 > 0 && mach.s12 > 0
-              ? evalPsseQuadraticSe(curEqPrime[m]!, mach.s10, mach.s12) * curEqPrime[m]!
-              : 0.08 * Math.pow(Math.max(0.0, curEqPrime[m]! - 0.8), 2);
-          dEqPrime[m] =
-            (curEfd[m]! + mach.efdEquilibOffset - curEqPrime[m]! - satTerm - (mach.xd - mach.xdPrime) * curId[m]!) /
-            mach.td0Prime;
+          if (mach.useSubtransient) {
+            dEqPrime[m] = (curEfd[m]! - curXadIfd[m]!) / mach.td0Prime;
+            dEdPrime[m] = mach.isSalient ? 0.0 : -curXaqIlq[m]! / mach.tq0Prime;
+            dPsikd[m] = (curEqPrime[m]! - curPsikd[m]! - (mach.xdPrime - mach.xl) * curId[m]!) / mach.td0pp;
+            dPsikq[m] = mach.isSalient
+              ? (-curPsikq[m]! + (mach.xq - mach.xqpp) * curIq[m]! - (mach.isExpSat ? curXaqIlq[m]! : 0.0)) / mach.tq0pp
+              : (curEdPrime[m]! - curPsikq[m]! + (mach.xqPrime - mach.xl) * curIq[m]!) / mach.tq0pp;
+          } else {
+            const satTerm =
+              mach.s10 > 0 && mach.s12 > 0
+                ? evalPsseQuadraticSe(curEqPrime[m]!, mach.s10, mach.s12) * curEqPrime[m]!
+                : 0.08 * Math.pow(Math.max(0.0, curEqPrime[m]! - 0.8), 2);
+            dEqPrime[m] =
+              (curEfd[m]! + mach.efdEquilibOffset - curEqPrime[m]! - satTerm - (mach.xd - mach.xdPrime) * curId[m]!) /
+              mach.td0Prime;
+          }
         }
       }
-      return { dDelta, ddOmega, dEqPrime, dEfd, dPm };
+      return { dDelta, ddOmega, dEqPrime, dEdPrime, dPsikd, dPsikq, dEfd, dPm };
     };
 
-    const k1 = evalDerivs(delta, dOmega, eqPrime, efd, pm, faultActive);
+    const stepWasmAndFmModules = (tStart: number, hStep: number, netSnap: typeof netStep) => {
+      wasmInjR.fill(0);
+      wasmInjI.fill(0);
+      if (wasmBatchSession) {
+        for (let bi = 0; bi < wasmBatchBinding.length; bi++) {
+          const b = wasmBatchBinding[bi]!;
+          if (b.busIdx < 0) continue;
+          const vrCur = netSnap.vr[b.busIdx] ?? 1.0;
+          const viCur = netSnap.vi[b.busIdx] ?? 0.0;
+          const vtCur = Math.max(0.05, Math.hypot(vrCur, viCur));
+          const m = b.machIdx;
+          wasmBatchSession.writeSlotIo(b.slot.index, {
+            eterm: vtCur,
+            speedDev: m >= 0 ? dOmega[m]! / omega0 : 0.0,
+            efd: m >= 0 ? efd[m]! : 1.0,
+            pmech: m >= 0 ? pm[m]! / machines[m]!.ratingScale : 0.8,
+            vr: vrCur,
+            vi: viCur,
+            ifd: m >= 0 ? netSnap.xadIfd[m]! : 1.0,
+            irMach: m >= 0 ? -netSnap.irMach[m]! : 0.0,
+            iiMach: m >= 0 ? -netSnap.iiMach[m]! : 0.0,
+          });
+        }
+        wasmBatchSession.stepAll(tStart, hStep);
+        for (let bi = 0; bi < wasmBatchBinding.length; bi++) {
+          const b = wasmBatchBinding[bi]!;
+          if (b.busIdx < 0) continue;
+          const out = wasmBatchSession.readSlotOutput(b.slot.index);
+          const cat = b.slot.category;
+          const m = b.machIdx;
+          const mach = m >= 0 ? machines[m] : undefined;
+          if (mach && m >= 0) {
+            if ((cat === "exciter" || cat === "limiter") && Number.isFinite(out.efd)) {
+              efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, out.efd));
+            }
+            if (cat === "governor" && Number.isFinite(out.pmech)) {
+              pm[m] = Math.min(mach.pMaxPu, Math.max(mach.pMinPu, out.pmech * mach.ratingScale));
+            }
+            if (cat === "stabilizer" && Number.isFinite(out.vsPss)) {
+              if (!hasExternalExciter[m]) {
+                extVsPss[m] = out.vsPss;
+              } else {
+                efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, efd[m]! + out.vsPss));
+              }
+            }
+            if (cat === "relay" && Number.isFinite(out.tripMult) && out.tripMult < 0.5) {
+              wasmMachTripMult[m] = 0.0;
+            }
+          }
+          if ((cat === "facts" || cat === "load" || cat === "hvdc") && Number.isFinite(out.qSvc)) {
+            const vrCur = netSnap.vr[b.busIdx] ?? 1.0;
+            const viCur = netSnap.vi[b.busIdx] ?? 0.0;
+            const v2 = Math.max(0.01, vrCur * vrCur + viCur * viCur);
+            wasmInjR[b.busIdx] = (wasmInjR[b.busIdx] ?? 0) + (out.qSvc * viCur) / v2;
+            wasmInjI[b.busIdx] = (wasmInjI[b.busIdx] ?? 0) - (out.qSvc * vrCur) / v2;
+          }
+        }
+      }
+    };
 
-    const d2 = new Float64Array(M);
-    const w2 = new Float64Array(M);
-    const eq2 = new Float64Array(M);
-    const ef2 = new Float64Array(M);
-    const pm2 = new Float64Array(M);
-    for (let m = 0; m < M; m++) {
-      d2[m] = delta[m]! + 0.5 * dt * k1.dDelta[m]!;
-      w2[m] = dOmega[m]! + 0.5 * dt * k1.ddOmega[m]!;
-      eq2[m] = Math.max(0.2, eqPrime[m]! + 0.5 * dt * k1.dEqPrime[m]!);
-      ef2[m] = efd[m]! + 0.5 * dt * k1.dEfd[m]!;
-      pm2[m] = pm[m]! + 0.5 * dt * k1.dPm[m]!;
-    }
-    const k2 = evalDerivs(d2, w2, eq2, ef2, pm2, faultActive);
+    const advanceMachineRk4 = (hStep: number) => {
+      const k1 = evalDerivs(delta, dOmega, eqPrime, edPrime, psikd, psikq, efd, pm, faultActive);
+      const d2 = new Float64Array(M);
+      const w2 = new Float64Array(M);
+      const eq2 = new Float64Array(M);
+      const ed2 = new Float64Array(M);
+      const pkd2 = new Float64Array(M);
+      const pkq2 = new Float64Array(M);
+      const ef2 = new Float64Array(M);
+      const pm2 = new Float64Array(M);
+      for (let m = 0; m < M; m++) {
+        d2[m] = delta[m]! + 0.5 * hStep * k1.dDelta[m]!;
+        w2[m] = dOmega[m]! + 0.5 * hStep * k1.ddOmega[m]!;
+        eq2[m] = eqPrime[m]! + 0.5 * hStep * k1.dEqPrime[m]!;
+        ed2[m] = edPrime[m]! + 0.5 * hStep * k1.dEdPrime[m]!;
+        pkd2[m] = psikd[m]! + 0.5 * hStep * k1.dPsikd[m]!;
+        pkq2[m] = psikq[m]! + 0.5 * hStep * k1.dPsikq[m]!;
+        ef2[m] = efd[m]! + 0.5 * hStep * k1.dEfd[m]!;
+        pm2[m] = pm[m]! + 0.5 * hStep * k1.dPm[m]!;
+      }
+      const k2 = evalDerivs(d2, w2, eq2, ed2, pkd2, pkq2, ef2, pm2, faultActive);
 
-    const d3 = new Float64Array(M);
-    const w3 = new Float64Array(M);
-    const eq3 = new Float64Array(M);
-    const ef3 = new Float64Array(M);
-    const pm3 = new Float64Array(M);
-    for (let m = 0; m < M; m++) {
-      d3[m] = delta[m]! + 0.5 * dt * k2.dDelta[m]!;
-      w3[m] = dOmega[m]! + 0.5 * dt * k2.ddOmega[m]!;
-      eq3[m] = Math.max(0.2, eqPrime[m]! + 0.5 * dt * k2.dEqPrime[m]!);
-      ef3[m] = efd[m]! + 0.5 * dt * k2.dEfd[m]!;
-      pm3[m] = pm[m]! + 0.5 * dt * k2.dPm[m]!;
-    }
-    const k3 = evalDerivs(d3, w3, eq3, ef3, pm3, faultActive);
+      const d3 = new Float64Array(M);
+      const w3 = new Float64Array(M);
+      const eq3 = new Float64Array(M);
+      const ed3 = new Float64Array(M);
+      const pkd3 = new Float64Array(M);
+      const pkq3 = new Float64Array(M);
+      const ef3 = new Float64Array(M);
+      const pm3 = new Float64Array(M);
+      for (let m = 0; m < M; m++) {
+        d3[m] = delta[m]! + 0.5 * hStep * k2.dDelta[m]!;
+        w3[m] = dOmega[m]! + 0.5 * hStep * k2.ddOmega[m]!;
+        eq3[m] = eqPrime[m]! + 0.5 * hStep * k2.dEqPrime[m]!;
+        ed3[m] = edPrime[m]! + 0.5 * hStep * k2.dEdPrime[m]!;
+        pkd3[m] = psikd[m]! + 0.5 * hStep * k2.dPsikd[m]!;
+        pkq3[m] = psikq[m]! + 0.5 * hStep * k2.dPsikq[m]!;
+        ef3[m] = efd[m]! + 0.5 * hStep * k2.dEfd[m]!;
+        pm3[m] = pm[m]! + 0.5 * hStep * k2.dPm[m]!;
+      }
+      const k3 = evalDerivs(d3, w3, eq3, ed3, pkd3, pkq3, ef3, pm3, faultActive);
 
-    const d4 = new Float64Array(M);
-    const w4 = new Float64Array(M);
-    const eq4 = new Float64Array(M);
-    const ef4 = new Float64Array(M);
-    const pm4 = new Float64Array(M);
-    for (let m = 0; m < M; m++) {
-      d4[m] = delta[m]! + dt * k3.dDelta[m]!;
-      w4[m] = dOmega[m]! + dt * k3.ddOmega[m]!;
-      eq4[m] = Math.max(0.2, eqPrime[m]! + dt * k3.dEqPrime[m]!);
-      ef4[m] = efd[m]! + dt * k3.dEfd[m]!;
-      pm4[m] = pm[m]! + dt * k3.dPm[m]!;
-    }
-    const k4 = evalDerivs(d4, w4, eq4, ef4, pm4, faultActive);
+      const d4 = new Float64Array(M);
+      const w4 = new Float64Array(M);
+      const eq4 = new Float64Array(M);
+      const ed4 = new Float64Array(M);
+      const pkd4 = new Float64Array(M);
+      const pkq4 = new Float64Array(M);
+      const ef4 = new Float64Array(M);
+      const pm4 = new Float64Array(M);
+      for (let m = 0; m < M; m++) {
+        d4[m] = delta[m]! + hStep * k3.dDelta[m]!;
+        w4[m] = dOmega[m]! + hStep * k3.ddOmega[m]!;
+        eq4[m] = eqPrime[m]! + hStep * k3.dEqPrime[m]!;
+        ed4[m] = edPrime[m]! + hStep * k3.dEdPrime[m]!;
+        pkd4[m] = psikd[m]! + hStep * k3.dPsikd[m]!;
+        pkq4[m] = psikq[m]! + hStep * k3.dPsikq[m]!;
+        ef4[m] = efd[m]! + hStep * k3.dEfd[m]!;
+        pm4[m] = pm[m]! + hStep * k3.dPm[m]!;
+      }
+      const k4 = evalDerivs(d4, w4, eq4, ed4, pkd4, pkq4, ef4, pm4, faultActive);
 
-    for (let m = 0; m < M; m++) {
-      const mach = machines[m]!;
-      delta[m] = delta[m]! + (dt / 6.0) * (k1.dDelta[m]! + 2 * k2.dDelta[m]! + 2 * k3.dDelta[m]! + k4.dDelta[m]!);
-      dOmega[m] = dOmega[m]! + (dt / 6.0) * (k1.ddOmega[m]! + 2 * k2.ddOmega[m]! + 2 * k3.ddOmega[m]! + k4.ddOmega[m]!);
-      eqPrime[m] = Math.max(
-        0.2,
-        eqPrime[m]! + (dt / 6.0) * (k1.dEqPrime[m]! + 2 * k2.dEqPrime[m]! + 2 * k3.dEqPrime[m]! + k4.dEqPrime[m]!),
-      );
-      efd[m] = Math.min(
-        mach.efdMax,
-        Math.max(mach.efdMin, efd[m]! + (dt / 6.0) * (k1.dEfd[m]! + 2 * k2.dEfd[m]! + 2 * k3.dEfd[m]! + k4.dEfd[m]!)),
-      );
-      pm[m] = Math.min(
-        mach.pMaxPu,
-        Math.max(mach.pMinPu, pm[m]! + (dt / 6.0) * (k1.dPm[m]! + 2 * k2.dPm[m]! + 2 * k3.dPm[m]! + k4.dPm[m]!)),
-      );
+      for (let m = 0; m < M; m++) {
+        const mach = machines[m]!;
+        delta[m] = delta[m]! + (hStep / 6.0) * (k1.dDelta[m]! + 2 * k2.dDelta[m]! + 2 * k3.dDelta[m]! + k4.dDelta[m]!);
+        dOmega[m] =
+          dOmega[m]! + (hStep / 6.0) * (k1.ddOmega[m]! + 2 * k2.ddOmega[m]! + 2 * k3.ddOmega[m]! + k4.ddOmega[m]!);
+        eqPrime[m] = mach.useSubtransient
+          ? eqPrime[m]! +
+            (hStep / 6.0) * (k1.dEqPrime[m]! + 2 * k2.dEqPrime[m]! + 2 * k3.dEqPrime[m]! + k4.dEqPrime[m]!)
+          : Math.max(
+              0.2,
+              eqPrime[m]! +
+                (hStep / 6.0) * (k1.dEqPrime[m]! + 2 * k2.dEqPrime[m]! + 2 * k3.dEqPrime[m]! + k4.dEqPrime[m]!),
+            );
+        if (mach.useSubtransient) {
+          edPrime[m] =
+            edPrime[m]! +
+            (hStep / 6.0) * (k1.dEdPrime[m]! + 2 * k2.dEdPrime[m]! + 2 * k3.dEdPrime[m]! + k4.dEdPrime[m]!);
+          psikd[m] =
+            psikd[m]! + (hStep / 6.0) * (k1.dPsikd[m]! + 2 * k2.dPsikd[m]! + 2 * k3.dPsikd[m]! + k4.dPsikd[m]!);
+          psikq[m] =
+            psikq[m]! + (hStep / 6.0) * (k1.dPsikq[m]! + 2 * k2.dPsikq[m]! + 2 * k3.dPsikq[m]! + k4.dPsikq[m]!);
+        }
+        efd[m] = Math.min(
+          mach.efdMax,
+          Math.max(
+            mach.efdMin,
+            efd[m]! + (hStep / 6.0) * (k1.dEfd[m]! + 2 * k2.dEfd[m]! + 2 * k3.dEfd[m]! + k4.dEfd[m]!),
+          ),
+        );
+        pm[m] = Math.min(
+          mach.pMaxPu,
+          Math.max(mach.pMinPu, pm[m]! + (hStep / 6.0) * (k1.dPm[m]! + 2 * k2.dPm[m]! + 2 * k3.dPm[m]! + k4.dPm[m]!)),
+        );
+      }
+    };
+
+    // Symmetric 2nd-order Strang splitting for coupled WASM controls + generator RK4
+    if (wasmBatchSession && dt > 1e-4) {
+      stepWasmAndFmModules(t, 0.5 * dt, netStep);
+      advanceMachineRk4(dt);
+      const midNet = solveNetworkVoltages(delta, eqPrime, edPrime, psikd, psikq, faultActive, t + dt);
+      stepWasmAndFmModules(t + 0.5 * dt, 0.5 * dt, midNet);
+    } else {
+      advanceMachineRk4(dt);
+      if (wasmBatchSession) {
+        stepWasmAndFmModules(t, dt, netStep);
+      }
     }
 
     // Step Wasm-Machina user-written DLL models (`MODE = 2` derivatives & `MODE = 3` outputs)
@@ -3142,62 +3611,6 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       dm.dstate = res3.dstate;
       if (Number.isFinite(res3.efd) && res3.efd !== 0) {
         efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, res3.efd));
-      }
-    }
-
-    // Step zero-copy batched AssemblyScript standard-library dynamic models (single JS<->WASM call)
-    wasmInjR.fill(0);
-    wasmInjI.fill(0);
-    if (wasmBatchSession) {
-      for (let bi = 0; bi < wasmBatchBinding.length; bi++) {
-        const b = wasmBatchBinding[bi]!;
-        if (b.busIdx < 0) continue;
-        const vrCur = vr[b.busIdx] ?? 1.0;
-        const viCur = vi[b.busIdx] ?? 0.0;
-        const vtCur = Math.max(0.05, Math.hypot(vrCur, viCur));
-        const m = b.machIdx;
-        wasmBatchSession.writeSlotIo(b.slot.index, {
-          eterm: vtCur,
-          speedDev: m >= 0 ? dOmega[m]! / omega0 : 0.0,
-          efd: m >= 0 ? efd[m]! : 1.0,
-          pmech: m >= 0 ? pm[m]! / machines[m]!.ratingScale : 0.8,
-          vr: vrCur,
-          vi: viCur,
-        });
-      }
-      wasmBatchSession.stepAll(t, dt);
-      for (let bi = 0; bi < wasmBatchBinding.length; bi++) {
-        const b = wasmBatchBinding[bi]!;
-        if (b.busIdx < 0) continue;
-        const out = wasmBatchSession.readSlotOutput(b.slot.index);
-        const cat = b.slot.category;
-        const m = b.machIdx;
-        const mach = m >= 0 ? machines[m] : undefined;
-        if (mach && m >= 0) {
-          if ((cat === "exciter" || cat === "limiter") && Number.isFinite(out.efd)) {
-            efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, out.efd));
-          }
-          if (cat === "governor" && Number.isFinite(out.pmech)) {
-            pm[m] = Math.min(mach.pMaxPu, Math.max(mach.pMinPu, out.pmech * mach.ratingScale));
-          }
-          if (cat === "stabilizer" && Number.isFinite(out.vsPss)) {
-            if (!hasExternalExciter[m]) {
-              extVsPss[m] = out.vsPss;
-            } else {
-              efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, efd[m]! + out.vsPss));
-            }
-          }
-          if (cat === "relay" && Number.isFinite(out.tripMult) && out.tripMult < 0.5) {
-            wasmMachTripMult[m] = 0.0;
-          }
-        }
-        if ((cat === "facts" || cat === "load" || cat === "hvdc") && Number.isFinite(out.qSvc)) {
-          const vrCur = vr[b.busIdx] ?? 1.0;
-          const viCur = vi[b.busIdx] ?? 0.0;
-          const v2 = Math.max(0.01, vrCur * vrCur + viCur * viCur);
-          wasmInjR[b.busIdx] = (wasmInjR[b.busIdx] ?? 0) + (out.qSvc * viCur) / v2;
-          wasmInjI[b.busIdx] = (wasmInjI[b.busIdx] ?? 0) - (out.qSvc * vrCur) / v2;
-        }
       }
     }
 

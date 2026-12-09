@@ -31,6 +31,10 @@ const CYCLE_BREAKER_KINDS = new Set<EmtControlBlock["kind"]>([
   "rms3ph",
   "fft",
   "pwm",
+  "diffpole",
+  "rms_inst",
+  "edge",
+  "monostable",
 ]);
 
 function topoSortControlBlocks(blocks: EmtControlBlock[]): {
@@ -878,6 +882,75 @@ export class CsmfControlEvaluator {
           st[1] = st[1]! + ((iqTgt - st[1]!) / tg) * safeDt;
           this.customStates.set(b.id, st);
           out = (p["Mode"] ?? 0) === 1 ? st[1]! : st[0]!;
+          break;
+        }
+        case "sign": {
+          out = u0 > 0 ? 1 : u0 < 0 ? -1 : 0;
+          break;
+        }
+        case "deadband": {
+          const db = Math.abs(p["deadband"] ?? p["DB"] ?? p["db"] ?? p["Band"] ?? p["Width"] ?? 0.01);
+          const offset = p["offset"] ?? 0;
+          const gain = p["Gain"] ?? p["G"] ?? 1;
+          const shifted = u0 - offset;
+          out = Math.abs(shifted) <= db ? 0 : gain * (shifted - Math.sign(shifted) * db);
+          break;
+        }
+        case "exp": {
+          const k = p["K"] ?? p["k"] ?? p["Gain"] ?? 1;
+          out = k * Math.exp(Math.max(-50, Math.min(50, u0)));
+          break;
+        }
+        case "diffpole": {
+          // Washed-out derivative G*s / (1 + T*s) via Tustin
+          const g = p["G"] ?? p["K"] ?? 1;
+          const tConst = Math.max(1e-6, p["T"] ?? p["Tau"] ?? 0.001);
+          const yInit = p["YO"] ?? p["Y0"] ?? 0;
+          const st = this.filterStates.get(b.id) ?? { x1: u0, y1: yInit, x2: 0, y2: 0 };
+          const den = 2 * tConst + safeDt;
+          let y = ((2 * tConst - safeDt) * st.y1 + 2 * g * (u0 - st.x1)) / den;
+          if ((p["Limit"] ?? 0) !== 0) {
+            const lo = p["Min"] ?? -Infinity;
+            const hi = p["Max"] ?? Infinity;
+            y = Math.max(lo, Math.min(hi, y));
+          }
+          this.filterStates.set(b.id, { x1: u0, y1: y, x2: 0, y2: 0 });
+          out = y;
+          break;
+        }
+        case "rms_inst": {
+          const ts = Math.max(safeDt, p["Ts"] ?? 1 / Math.max(1, p["freq"] ?? p["F"] ?? 60));
+          const vInit = p["Vinit"] ?? 0;
+          const scale = p["Scale"] ?? 1;
+          const st = this.customStates.get(b.id) ?? new Float64Array([vInit * vInit]);
+          const alpha = 1 - Math.exp(-safeDt / ts);
+          st[0] = st[0]! + alpha * (u0 * u0 - st[0]!);
+          this.customStates.set(b.id, st);
+          out = scale * Math.sqrt(Math.max(0, st[0]!));
+          break;
+        }
+        case "edge": {
+          const tp = Math.round(p["TP"] ?? 1);
+          const st = this.customStates.get(b.id) ?? new Float64Array([u0]);
+          const prev = st[0]!;
+          st[0] = u0;
+          this.customStates.set(b.id, st);
+          const rising = prev <= 0.5 && u0 > 0.5;
+          const falling = prev > 0.5 && u0 <= 0.5;
+          out = tp === 2 ? (falling ? 1 : 0) : tp === 0 || tp === 3 ? (rising || falling ? 1 : 0) : rising ? 1 : 0;
+          break;
+        }
+        case "monostable": {
+          const dur = Math.max(safeDt, p["T"] ?? p["Tw"] ?? p["Duration"] ?? 1.0);
+          const st = this.customStates.get(b.id) ?? new Float64Array([u0, 0]);
+          if (st[0]! <= 0.5 && u0 > 0.5) {
+            st[1] = dur;
+          } else if (st[1]! > 0) {
+            st[1] = Math.max(0, st[1]! - safeDt);
+          }
+          st[0] = u0;
+          this.customStates.set(b.id, st);
+          out = st[1]! > 0 ? 1 : 0;
           break;
         }
         default: {

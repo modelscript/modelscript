@@ -25,6 +25,7 @@ interface MockModel {
   getLanguageId(): string;
   getLineCount(): number;
   getLineLength(lineNumber: number): number;
+  getLineContent(lineNumber: number): string;
   getWordUntilPosition(position: { lineNumber: number; column: number }): {
     word: string;
     startColumn: number;
@@ -41,6 +42,7 @@ function createMockModel(uriStr: string, lines: string[], languageId = "modelica
     getLanguageId: () => languageId,
     getLineCount: () => lines.length,
     getLineLength: (lineNumber: number) => lines[lineNumber - 1]?.length ?? 0,
+    getLineContent: (lineNumber: number) => lines[lineNumber - 1] ?? "",
     getWordUntilPosition: (pos) => ({
       word: "foo",
       startColumn: Math.max(1, pos.column - 3),
@@ -696,18 +698,19 @@ describe("setupMonacoLspAdapter language feature providers", () => {
     adapter.dispose();
   });
 
-  it("sanitizes Modelica semantic tokens, caches last valid result, and supports refresh", async () => {
-    const model = createMockModel("file:///tok.mo", ["model Foo", "  Real x;"], "modelica");
+  it("sanitizes Modelica semantic tokens, remaps builtin functions, caches last valid result, and supports refresh", async () => {
+    const model = createMockModel("file:///tok.mo", ["model Foo", "  Real x;", "  der(x) = 1;"], "modelica");
     const env = createMockMonaco([model]);
     let returnNull = false;
     const { connection, serverRequests, sentRequests } = createMockConnection(async (method) => {
       if (method === "textDocument/semanticTokens/full" || method === "textDocument/semanticTokens/range") {
         if (returnNull) return null;
         return {
-          // Token 1: line 0, col 0, len 5, type 0 (keyword -> skipped for modelica)
+          // Token 1: line 0, col 0, len 5, type 0 ('model' keyword -> preserved as type 0)
           // Token 2: line 0, col 6, len 10 (clamped to 3), type 2 (class), mod 1
           // Token 3: line 1, col 2, len 4, type 1 (type), mod 0
-          data: [0, 0, 5, 0, 0, 0, 6, 10, 2, 1, 1, 2, 4, 1, 0],
+          // Token 4: line 2, col 2, len 3, type 0 ('der' builtin -> remapped to type 5 function)
+          data: [0, 0, 5, 0, 0, 0, 6, 10, 2, 1, 1, 2, 4, 1, 0, 1, 2, 3, 0, 0],
         };
       }
       return null;
@@ -726,23 +729,25 @@ describe("setupMonacoLspAdapter language feature providers", () => {
     serverRequests.get("workspace/semanticTokens/refresh")?.(undefined);
     assert.equal(refreshCount, 1);
 
+    const expected = [0, 0, 5, 0, 0, 0, 6, 3, 2, 1, 1, 2, 4, 1, 0, 1, 2, 3, 5, 0];
+
     const tokens = await provider.provideDocumentSemanticTokens(
       model as unknown as Monaco.editor.ITextModel,
       null,
       dummyToken,
     );
-    assert.deepEqual(Array.from(tokens?.data ?? []), [0, 6, 3, 2, 1, 1, 2, 4, 1, 0]);
+    assert.deepEqual(Array.from(tokens?.data ?? []), expected);
 
     const rangeTokens = await rangeProvider.provideDocumentRangeSemanticTokens(
       model as unknown as Monaco.editor.ITextModel,
-      { startLineNumber: 1, startColumn: 1, endLineNumber: 2, endColumn: 10 },
+      { startLineNumber: 1, startColumn: 1, endLineNumber: 3, endColumn: 10 },
       dummyToken,
     );
-    assert.deepEqual(Array.from(rangeTokens?.data ?? []), [0, 6, 3, 2, 1, 1, 2, 4, 1, 0]);
+    assert.deepEqual(Array.from(rangeTokens?.data ?? []), expected);
     const rangeReq = sentRequests.find((r) => r.method === "textDocument/semanticTokens/range");
     assert.deepEqual(rangeReq?.params, {
       textDocument: { uri: "file:///tok.mo" },
-      range: { start: { line: 0, character: 0 }, end: { line: 1, character: 9 } },
+      range: { start: { line: 0, character: 0 }, end: { line: 2, character: 9 } },
     });
 
     // When server returns null, cached tokens are returned
@@ -752,11 +757,11 @@ describe("setupMonacoLspAdapter language feature providers", () => {
       null,
       dummyToken,
     );
-    assert.deepEqual(Array.from(cached?.data ?? []), [0, 6, 3, 2, 1, 1, 2, 4, 1, 0]);
+    assert.deepEqual(Array.from(cached?.data ?? []), expected);
 
     const rangeNull = await rangeProvider.provideDocumentRangeSemanticTokens(
       model as unknown as Monaco.editor.ITextModel,
-      { startLineNumber: 1, startColumn: 1, endLineNumber: 2, endColumn: 10 },
+      { startLineNumber: 1, startColumn: 1, endLineNumber: 3, endColumn: 10 },
       dummyToken,
     );
     assert.equal(rangeNull, null);

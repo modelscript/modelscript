@@ -1,0 +1,122 @@
+{
+  "ariaLabel": "ModelScript PSS/E-Compatible Architecture Pipeline: WASM GLR parsing, electrical linting, sparse Ybus assembly, steady-state and bulk grid solvers, clean-room RK4 dynamics, and OpenIPSL 3.1.0 cross-verification",
+  "frames": [
+    {
+      "id": "frontend",
+      "title": "ModelScript PSS/E-Compat Frontend & Static Analysis (WASM)",
+      "icon": "chip",
+      "columns": [
+        {
+          "title": "MS PSS/E-Compat Decks",
+          "dashed": true,
+          "width": 152,
+          "nodes": [
+            { "id": "raw", "title": ".raw (v30–v35)", "tone": "stone" },
+            { "id": "dyr", "title": ".dyr Dynamics", "tone": "stone" },
+            { "id": "sav", "title": ".sav / psspy-compat", "tone": "stone" }
+          ]
+        },
+        {
+          "width": 330,
+          "nodes": [
+            {
+              "id": "parse",
+              "title": "WASM GLR + SoA Parser",
+              "subtitle": "Streaming fallback · Zero-GC tables",
+              "tone": "rose",
+              "icon": "bars"
+            },
+            {
+              "id": "lint",
+              "title": "Electrical Linter & Workspace Index",
+              "tone": "rose",
+              "children": [
+                { "title": "Pre-Flight Lints", "subtitle": "P1001–P4010" },
+                { "title": "DYR & Formal", "subtitle": "P5001–P8023" }
+              ]
+            },
+            {
+              "id": "ybus",
+              "title": "Sparse Ybus Matrix Assembly",
+              "subtitle": "π-lines · Complex taps · Node-breaker",
+              "tone": "rose"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "execution",
+      "title": "Numerical Solvers & OpenIPSL Verification",
+      "icon": "chip",
+      "columns": [
+        {
+          "title": "Steady-State & Bulk Studies",
+          "dashed": true,
+          "width": 236,
+          "nodes": [
+            {
+              "id": "pf",
+              "title": "AC Power Flow",
+              "subtitle": "NR · FDPF · HELM · Multi-Island",
+              "detail": "3 iters · 0.57 ms on Syria 400/230 kV",
+              "tone": "peach"
+            },
+            {
+              "id": "bulk",
+              "title": "Contingency, Fault & Modal",
+              "subtitle": "WebGPU N-1/N-2 · CPF · IEC 60909",
+              "detail": "Sparse Arnoldi · 36 modes (4.85% min ζ)",
+              "tone": "peach"
+            }
+          ]
+        },
+        {
+          "width": 236,
+          "nodes": [
+            {
+              "id": "dyn",
+              "title": "Clean-Room RK4 Dynamics",
+              "subtitle": "6th-order GENROU · 50 Hz AVR/TG",
+              "detail": "16 ms full 28-bus · PssePhasorParticipant",
+              "tone": "peach"
+            },
+            {
+              "id": "openipsl",
+              "title": "OpenIPSL 3.1.0 Projection",
+              "subtitle": "t = 0 equilibrium · CONL Constant-Z",
+              "detail": "0.00073 pu RMSE vs OpenModelica (omc)",
+              "tone": "stone"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    { "from": "raw", "to": "parse", "kind": "primary", "step": 1 },
+    { "from": "dyr", "to": "parse", "kind": "primary" },
+    { "from": "sav", "to": "parse", "kind": "primary" },
+    { "from": "parse", "to": "lint", "kind": "primary", "step": 2 },
+    { "from": "lint", "to": "ybus", "kind": "primary", "step": 3 },
+    { "from": "ybus", "to": "pf", "kind": "primary", "step": 4 },
+    { "from": "ybus", "to": "bulk", "kind": "primary" },
+    { "from": "pf", "to": "dyn", "kind": "output", "step": 5 },
+    { "from": "pf", "to": "openipsl", "kind": "output", "step": 6 },
+    {
+      "from": "openipsl",
+      "to": "ybus",
+      "kind": "feedback",
+      "route": "bottom-loop",
+      "label": "46/46 signals cross-verified (1.46% max NRMSE) & traceMap feedback"
+    }
+  ],
+  "legend": [
+    { "type": "edge", "kind": "primary", "label": "AST / Ybus data flow" },
+    { "type": "edge", "kind": "output", "label": "Solved steady-state seeding" },
+    { "type": "edge", "kind": "feedback", "label": "Cross-verification loop" },
+    { "type": "tone", "tone": "rose", "label": "Parser, Linter & Ybus" },
+    { "type": "tone", "tone": "peach", "label": "Numerical Solvers" },
+    { "type": "tone", "tone": "stone", "label": "Decks & Projections" }
+  ]
+}

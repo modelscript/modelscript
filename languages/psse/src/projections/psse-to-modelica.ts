@@ -11,6 +11,8 @@
  *    cross-engine parity verification.
  */
 
+import { normalizeXfmrImpedance, normalizeXfmrMag, normalizeXfmrTap } from "../netlist/powerflow-netlist.js";
+import { resolveDyrModelSchema } from "../schema/index.js";
 import { solvePowerFlow, type PowerFlowSolution } from "../solver/ac-powerflow.js";
 import type { BusRecord, PsseCase, PsseDyrRecord } from "../types.js";
 
@@ -31,6 +33,8 @@ export interface PsseModelicaOptions {
   disturbance?: PsseOpenIpslDisturbance;
   /** Optional pre-solved AC power flow solution. */
   powerFlow?: PowerFlowSolution;
+  /** Load modeling strategy for OpenIPSL (`"constant_z"` or `"zip"`). */
+  loadModel?: "constant_z" | "zip" | undefined;
 }
 
 export interface PsseOpenIpslDisturbance {
@@ -48,6 +52,8 @@ export interface PsseOpenIpslOptions {
   focusBus?: number | undefined;
   disturbance?: PsseOpenIpslDisturbance | undefined;
   powerFlow?: PowerFlowSolution | undefined;
+  /** Load modeling strategy (`"constant_z"` forces `Shunt`, `"zip"` forces `Loads.PSSE.Load`, default auto-selects `Load` when `ip/iq/yp/yq` are non-zero). */
+  loadModel?: "constant_z" | "zip" | undefined;
 }
 
 export interface ProjectedSignalMap {
@@ -65,6 +71,13 @@ export interface ProjectedSignalMap {
   traceKey?: string | undefined;
 }
 
+export interface PsseOpenIpslUnmappedModel {
+  bus: number;
+  id: string;
+  model: string;
+  fallback: string;
+}
+
 export interface PsseOpenIpslProjectionResult {
   filename: string;
   modelName: string;
@@ -77,6 +90,10 @@ export interface PsseOpenIpslProjectionResult {
   faultClearSec: number;
   /** Effective PSS/E case used for the projection (full case or SMIB equivalent when `scope === "plant"`). */
   effectiveCase: PsseCase;
+  /** Human-readable warnings for unmapped or fallback `.dyr` equipment models. */
+  warnings: string[];
+  /** Structured records of `.dyr` equipment that fell back to simplified OpenIPSL models. */
+  unmappedModels: PsseOpenIpslUnmappedModel[];
 }
 
 /**
@@ -110,6 +127,7 @@ export function psseToModelica(psseCase: PsseCase, options?: PsseModelicaOptions
       focusBus: options.focusBus,
       disturbance: options.disturbance,
       powerFlow: options.powerFlow,
+      loadModel: options.loadModel,
     }).source;
   }
   const rawTitle = options?.modelName ?? (psseCase.title1 || "PowerGrid");
@@ -688,6 +706,8 @@ export function projectPsseToOpenIpsl(
   const equations: string[] = [];
   const signalMap: ProjectedSignalMap[] = [];
   const rawTrace: Record<string, { startIdx: number; endIdx: number }> = {};
+  const warnings: string[] = [];
+  const unmappedModels: PsseOpenIpslUnmappedModel[] = [];
 
   const pushDecl = (traceKey: string | undefined, lines: string[]) => {
     const startIdx = declarations.length;
@@ -702,8 +722,9 @@ export function projectPsseToOpenIpsl(
     `  inner OpenIPSL.Electrical.SystemBase SysData(S_b = ${fmtWatts(sbase)}, fn = ${fmtNum(fn, 2)});`,
   ]);
 
-  // Shared constant blocks for ESST4B limiters (lazy-emitted if any exciter uses them)
-  let needsEsst4bConstants = false;
+  // Shared constant blocks for exciter limiters (lazy-emitted if any exciter uses them)
+  let needsExcConstants = false;
+  let needsMinusInfConstant = false;
 
   // 1. Buses
   declarations.push(``, `  // --- Substation Busbars ---`);
@@ -742,6 +763,13 @@ export function projectPsseToOpenIpsl(
   const hasDyrModels = Boolean(dyr && dyr.records.length > 0);
   let genIdx = 0;
 
+  const pssSignalPin = (icsCode: number | undefined, defaultPin: "SPEED" | "PELEC" | "ETERM"): string => {
+    if (icsCode === 3 || icsCode === 6) return "PELEC";
+    if (icsCode === 5) return "ETERM";
+    if (icsCode === 1 || icsCode === 2 || icsCode === 4) return "SPEED";
+    return defaultPin;
+  };
+
   for (const g of onlineGens) {
     genIdx++;
     const bus = effectiveCase.buses.get(g.i)!;
@@ -762,9 +790,19 @@ export function projectPsseToOpenIpsl(
     const dyrGen = dyrLookup(dyr?.generatorsByBusId, g.i, cleanId);
     const dyrExc = dyrLookup(dyr?.excitersByBusId, g.i, cleanId);
     const dyrGov = dyrLookup(dyr?.governorsByBusId, g.i, cleanId);
-    const genModelUpper = (dyrGen?.canonicalModel ?? dyrGen?.model ?? "").toUpperCase();
-    const useGenrou = genModelUpper === "GENROU" || genModelUpper === "GENROE";
-    const useGensal = genModelUpper === "GENSAL" || genModelUpper === "GENSAE";
+    const dyrPss = dyrLookup(dyr?.stabilizersByBusId, g.i, cleanId);
+    const genRawUpper = (dyrGen?.model ?? "").trim().toUpperCase();
+    const genModelUpper = (dyrGen?.canonicalModel ?? dyrGen?.model ?? "").trim().toUpperCase();
+    const genSchema = dyrGen ? resolveDyrModelSchema(genModelUpper) : undefined;
+    const genArch = genSchema?.daeArchetype;
+    const isGentpj = genArch === "sync_gentpj_6o" || genModelUpper === "GENTPJ";
+    const useGenrou =
+      genArch === "sync_subtrans_round_6o" || isGentpj || genModelUpper === "GENROU" || genModelUpper === "GENROE";
+    const useGensal =
+      genArch === "sync_subtrans_salient_5o" ||
+      genModelUpper === "GENSAL" ||
+      genModelUpper === "GENSAE" ||
+      genModelUpper === "GENSDO";
 
     if ((useGenrou || useGensal) && dyrGen) {
       const p = dyrGen.namedParams;
@@ -779,41 +817,104 @@ export function projectPsseToOpenIpsl(
       const xpd = Math.max(0.02, p["Xdp"] ?? 0.28);
       const xpq = Math.max(0.02, p["Xqp"] ?? 0.45);
       const xppd = Math.max(0.01, p["Xdpp"] ?? 0.2);
-      const xl = Math.max(0.0, Math.min(xppd * 0.9, p["Xl"] ?? 0.12));
+      const xppq = Math.max(0.01, p["Xqpp"] ?? xppd);
+      const xl = Math.max(0.0, Math.min(Math.min(xppd, xppq) * 0.9, p["Xl"] ?? 0.12));
       const s10 = Math.max(0.0, p["S10"] ?? 0.1);
       const s12 = Math.max(s10, p["S12"] ?? 0.35);
-      const ra = Math.max(0.0, g.zr);
+      const ra = Math.max(0.0, p["Ra"] ?? g.zr);
+      const kis = Math.max(0.0, p["Kis"] ?? 0.05);
 
       if (useGenrou) {
-        pushDecl(traceKey, [
-          `  OpenIPSL.Electrical.Machines.PSSE.GENROU ${genVar}(`,
-          `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
-          `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
-          `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
-          `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
-          `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
-          `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
-          `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppd, 4)}, Xpp = ${fmtNum(xppd, 4)}, Xl = ${fmtNum(xl, 4)},`,
-          `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
-        ]);
+        if (isGentpj) {
+          pushDecl(traceKey, [
+            `  OpenIPSL.Electrical.Machines.PSSE.GENTPJ ${genVar}(`,
+            `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
+            `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
+            `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
+            `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
+            `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
+            `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
+            `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xl = ${fmtNum(xl, 4)},`,
+            `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)}, Kis = ${fmtNum(kis, 4)});`,
+          ]);
+        } else {
+          const modelCls =
+            genModelUpper === "GENROE"
+              ? "OpenIPSL.Electrical.Machines.PSSE.GENROE"
+              : "OpenIPSL.Electrical.Machines.PSSE.GENROU";
+          pushDecl(traceKey, [
+            `  ${modelCls} ${genVar}(`,
+            `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
+            `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
+            `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
+            `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
+            `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
+            `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
+            `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xpp = ${fmtNum(xppd, 4)}, Xl = ${fmtNum(xl, 4)},`,
+            `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
+          ]);
+        }
       } else {
+        const salientCls =
+          genModelUpper === "GENSAE"
+            ? "OpenIPSL.Electrical.Machines.PSSE.GENSAE"
+            : "OpenIPSL.Electrical.Machines.PSSE.GENSAL";
         pushDecl(traceKey, [
-          `  OpenIPSL.Electrical.Machines.PSSE.GENSAL ${genVar}(`,
+          `  ${salientCls} ${genVar}(`,
           `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
           `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
           `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
           `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
           `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
           `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)},`,
-          `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppd, 4)}, Xl = ${fmtNum(xl, 4)},`,
+          `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xl = ${fmtNum(xl, 4)},`,
           `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
         ]);
       }
 
-      const excModelUpper = (dyrExc?.canonicalModel ?? dyrExc?.model ?? "").toUpperCase();
+      // Determine PSS mapping before wiring exciter so exciter VOTHSG can be connected cleanly
+      const pssRawUpper = (dyrPss?.model ?? "").trim().toUpperCase();
+      const pssCanonUpper = (dyrPss?.canonicalModel ?? dyrPss?.model ?? "").trim().toUpperCase();
+      const pssVar = `pss_${g.i}_${idTag}`;
+      const pssTraceKey = `pss:${g.i}:${cleanId}`;
+      const MAPPED_PSS = new Set(["IEEEST", "PSS2A", "PSS2B", "STAB2A", "STAB3"]);
+      const resolvedPssModel = MAPPED_PSS.has(pssRawUpper)
+        ? pssRawUpper
+        : MAPPED_PSS.has(pssCanonUpper)
+          ? pssCanonUpper
+          : "";
+
+      const excRawUpper = (dyrExc?.model ?? "").trim().toUpperCase();
+      const excCanonUpper = (dyrExc?.canonicalModel ?? dyrExc?.model ?? "").trim().toUpperCase();
+      const MAPPED_EXC = new Set([
+        "ESST4B",
+        "SEXS",
+        "EXST1",
+        "IEEET1",
+        "ESAC1A",
+        "ESST1A",
+        "ESDC1A",
+        "IEEEX1",
+        "SCRX",
+        "EXAC1",
+      ]);
+      const resolvedExcModel = MAPPED_EXC.has(excRawUpper)
+        ? excRawUpper
+        : MAPPED_EXC.has(excCanonUpper)
+          ? excCanonUpper
+          : "";
+
       const excVar = `exc_${g.i}_${idTag}`;
       const excTraceKey = `exc:${g.i}:${cleanId}`;
-      const wireBaseExciter = (voelSource: "_constInf" | "_constZero", seriesBusPin: boolean) => {
+      const pssDrivesExciter = Boolean(dyrPss && resolvedPssModel && dyrExc && resolvedExcModel);
+      const esst1aVosFlag = Number(dyrExc?.namedIcons?.["vos"] ?? dyrExc?.icons?.[1] ?? 1);
+
+      const wireBaseExciter = (
+        vuelSource: "_constZero" | "_constMinusInf",
+        voelSource: "_constInf" | "_constZero",
+        seriesBusPin: boolean,
+        isEsst1a = false,
+      ) => {
         if (seriesBusPin) {
           equations.push(`  connect(${genVar}.p, ${excVar}.Gen_terminal);`);
           equations.push(`  connect(${excVar}.Bus, bus_${g.i}.p);`);
@@ -824,9 +925,28 @@ export function projectPsseToOpenIpsl(
         equations.push(`  connect(${genVar}.EFD0, ${excVar}.EFD0);`);
         equations.push(`  connect(${excVar}.EFD, ${genVar}.EFD);`);
         equations.push(`  connect(${genVar}.XADIFD, ${excVar}.XADIFD);`);
-        equations.push(`  connect(_constZero.y, ${excVar}.VUEL);`);
-        equations.push(`  connect(_constZero.y, ${excVar}.VOTHSG);`);
+        equations.push(`  connect(${vuelSource}.y, ${excVar}.VUEL);`);
         equations.push(`  connect(${voelSource}.y, ${excVar}.VOEL);`);
+
+        if (isEsst1a) {
+          equations.push(`  connect(${genVar}.ETERM, ${excVar}.VT);`);
+          equations.push(`  connect(_constMinusInf.y, ${excVar}.VUEL2);`);
+          equations.push(`  connect(_constMinusInf.y, ${excVar}.VUEL3);`);
+          if (pssDrivesExciter && esst1aVosFlag === 2) {
+            equations.push(`  connect(_constZero.y, ${excVar}.VOTHSG);`);
+            equations.push(`  connect(${pssVar}.VOTHSG, ${excVar}.VOTHSG2);`);
+          } else if (pssDrivesExciter) {
+            equations.push(`  connect(${pssVar}.VOTHSG, ${excVar}.VOTHSG);`);
+            equations.push(`  connect(_constZero.y, ${excVar}.VOTHSG2);`);
+          } else {
+            equations.push(`  connect(_constZero.y, ${excVar}.VOTHSG);`);
+            equations.push(`  connect(_constZero.y, ${excVar}.VOTHSG2);`);
+          }
+        } else if (pssDrivesExciter) {
+          equations.push(`  connect(${pssVar}.VOTHSG, ${excVar}.VOTHSG);`);
+        } else {
+          equations.push(`  connect(_constZero.y, ${excVar}.VOTHSG);`);
+        }
 
         if (hasDyrModels) {
           signalMap.push({
@@ -841,8 +961,8 @@ export function projectPsseToOpenIpsl(
         }
       };
 
-      if (dyrExc && excModelUpper === "ESST4B") {
-        needsEsst4bConstants = true;
+      if (dyrExc && resolvedExcModel === "ESST4B") {
+        needsExcConstants = true;
         const ep = dyrExc.namedParams;
         const tr = Math.max(0.001, ep["TR"] ?? 0.02);
         const kpr = ep["KPR"] ?? 10.0;
@@ -870,9 +990,9 @@ export function projectPsseToOpenIpsl(
           `    K_G = ${fmtNum(kg, 4)}, K_P = ${fmtNum(kp, 4)}, K_I = ${fmtNum(ki, 4)},`,
           `    V_BMAX = ${fmtNum(vbmax, 4)}, K_C = ${fmtNum(kc, 4)}, X_L = ${fmtNum(xlExc, 4)}, THETAP = ${fmtNum(thetaRad, 5)});`,
         ]);
-        wireBaseExciter("_constInf", true);
-      } else if (dyrExc && excModelUpper === "SEXS") {
-        needsEsst4bConstants = true;
+        wireBaseExciter("_constZero", "_constInf", true);
+      } else if (dyrExc && resolvedExcModel === "SEXS") {
+        needsExcConstants = true;
         const ep = dyrExc.namedParams;
         pushDecl(excTraceKey, [
           `  OpenIPSL.Electrical.Controls.PSSE.ES.SEXS ${excVar}(`,
@@ -880,9 +1000,9 @@ export function projectPsseToOpenIpsl(
           `    K = ${fmtNum(ep["K"] ?? 100.0, 4)}, T_E = ${fmtNum(Math.max(0.005, ep["TE"] ?? 0.1), 4)},`,
           `    E_MIN = ${fmtNum(ep["EMIN"] ?? -5.0, 4)}, E_MAX = ${fmtNum(ep["EMAX"] ?? 5.0, 4)});`,
         ]);
-        wireBaseExciter("_constZero", false);
-      } else if (dyrExc && excModelUpper === "EXST1") {
-        needsEsst4bConstants = true;
+        wireBaseExciter("_constZero", "_constZero", false);
+      } else if (dyrExc && resolvedExcModel === "EXST1") {
+        needsExcConstants = true;
         const ep = dyrExc.namedParams;
         pushDecl(excTraceKey, [
           `  OpenIPSL.Electrical.Controls.PSSE.ES.EXST1 ${excVar}(`,
@@ -893,9 +1013,9 @@ export function projectPsseToOpenIpsl(
           `    V_RMAX = ${fmtNum(ep["VRMAX"] ?? 5.0, 4)}, V_RMIN = ${fmtNum(ep["VRMIN"] ?? -5.0, 4)},`,
           `    K_C = ${fmtNum(ep["KC"] ?? 0.2, 4)}, K_F = ${fmtNum(ep["KF"] ?? 0.0, 4)}, T_F = ${fmtNum(Math.max(0.01, ep["TF"] ?? 1.0), 4)});`,
         ]);
-        wireBaseExciter("_constZero", false);
-      } else if (dyrExc && excModelUpper === "IEEET1") {
-        needsEsst4bConstants = true;
+        wireBaseExciter("_constZero", "_constZero", false);
+      } else if (dyrExc && resolvedExcModel === "IEEET1") {
+        needsExcConstants = true;
         const ep = dyrExc.namedParams;
         pushDecl(excTraceKey, [
           `  OpenIPSL.Electrical.Controls.PSSE.ES.IEEET1 ${excVar}(`,
@@ -907,19 +1027,209 @@ export function projectPsseToOpenIpsl(
           `    E_1 = ${fmtNum(ep["E1"] ?? 2.5, 4)}, S_EE_1 = ${fmtNum(ep["SE1"] ?? 0.1, 4)},`,
           `    E_2 = ${fmtNum(ep["E2"] ?? 3.5, 4)}, S_EE_2 = ${fmtNum(ep["SE2"] ?? 0.5, 4)});`,
         ]);
-        wireBaseExciter("_constZero", false);
+        wireBaseExciter("_constZero", "_constZero", false);
+      } else if (dyrExc && (resolvedExcModel === "ESAC1A" || resolvedExcModel === "EXAC1")) {
+        needsExcConstants = true;
+        const ep = dyrExc.namedParams;
+        const isEsac1a = resolvedExcModel === "ESAC1A";
+        const vrmax = ep["VRMAX"] ?? 8.0;
+        const vrmin = ep["VRMIN"] ?? -6.0;
+        const commonAcLines = [
+          `    T_R = ${fmtNum(Math.max(0.0, ep["TR"] ?? 0.02), 4)},`,
+          `    T_B = ${fmtNum(Math.max(0.0, ep["TB"] ?? 0.0), 4)}, T_C = ${fmtNum(Math.max(0.0, ep["TC"] ?? 0.0), 4)},`,
+          `    K_A = ${fmtNum(Math.max(0.1, ep["KA"] ?? 200.0), 4)}, T_A = ${fmtNum(Math.max(0.001, ep["TA"] ?? 0.04), 4)},`,
+          ...(isEsac1a
+            ? [`    V_AMAX = ${fmtNum(ep["VAMAX"] ?? vrmax, 4)}, V_AMIN = ${fmtNum(ep["VAMIN"] ?? vrmin, 4)},`]
+            : []),
+          `    T_E = ${fmtNum(Math.max(0.005, ep["TE"] ?? 0.8), 4)},`,
+          `    K_F = ${fmtNum(ep["KF"] ?? 0.03, 4)}, T_F = ${fmtNum(Math.max(0.01, ep["TF"] ?? 1.0), 4)},`,
+          `    K_C = ${fmtNum(ep["KC"] ?? 0.2, 4)}, K_D = ${fmtNum(ep["KD"] ?? 0.38, 4)}, K_E = ${fmtNum(ep["KE"] ?? 1.0, 4)},`,
+          `    E_1 = ${fmtNum(ep["E1"] ?? 3.1, 4)}, S_EE_1 = ${fmtNum(ep["SE1"] ?? 0.03, 4)},`,
+          `    E_2 = ${fmtNum(ep["E2"] ?? 4.2, 4)}, S_EE_2 = ${fmtNum(ep["SE2"] ?? 0.1, 4)},`,
+          `    V_RMAX = ${fmtNum(vrmax, 4)}, V_RMIN = ${fmtNum(vrmin, 4)});`,
+        ];
+        pushDecl(excTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.ES.${resolvedExcModel} ${excVar}(`,
+          ...commonAcLines,
+        ]);
+        if (isEsac1a) {
+          needsMinusInfConstant = true;
+          wireBaseExciter("_constMinusInf", "_constInf", false);
+        } else {
+          wireBaseExciter("_constZero", "_constZero", false);
+        }
+      } else if (dyrExc && resolvedExcModel === "ESST1A") {
+        needsExcConstants = true;
+        needsMinusInfConstant = true;
+        const ep = dyrExc.namedParams;
+        const klr = ep["KLR"] ?? dyrExc.con[16] ?? 0.0;
+        const ilr = ep["ILR"] ?? dyrExc.con[17] ?? 4.4;
+        pushDecl(excTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.ES.ESST1A ${excVar}(`,
+          `    T_R = ${fmtNum(Math.max(0.0, ep["TR"] ?? 0.02), 4)},`,
+          `    V_IMAX = ${fmtNum(ep["VIMAX"] ?? 0.2, 4)}, V_IMIN = ${fmtNum(ep["VIMIN"] ?? -0.2, 4)},`,
+          `    T_C = ${fmtNum(Math.max(0.0, ep["TC"] ?? 1.0), 4)}, T_B = ${fmtNum(Math.max(0.0, ep["TB"] ?? 1.0), 4)},`,
+          `    T_C1 = ${fmtNum(Math.max(0.0, ep["TC1"] ?? 0.0), 4)}, T_B1 = ${fmtNum(Math.max(0.0, ep["TB1"] ?? 0.0), 4)},`,
+          `    K_A = ${fmtNum(Math.max(0.1, ep["KA"] ?? 200.0), 4)}, T_A = ${fmtNum(Math.max(0.001, ep["TA"] ?? 0.02), 4)},`,
+          `    V_AMAX = ${fmtNum(ep["VAMAX"] ?? 5.0, 4)}, V_AMIN = ${fmtNum(ep["VAMIN"] ?? -5.0, 4)},`,
+          `    V_RMAX = ${fmtNum(ep["VRMAX"] ?? 5.0, 4)}, V_RMIN = ${fmtNum(ep["VRMIN"] ?? -5.0, 4)},`,
+          `    K_C = ${fmtNum(ep["KC"] ?? 0.05, 4)}, K_F = ${fmtNum(ep["KF"] ?? 0.0, 4)}, T_F = ${fmtNum(Math.max(0.01, ep["TF"] ?? 1.0), 4)},`,
+          `    K_LR = ${fmtNum(klr, 4)}, I_LR = ${fmtNum(ilr, 4)});`,
+        ]);
+        wireBaseExciter("_constZero", "_constInf", false, true);
+      } else if (dyrExc && (resolvedExcModel === "ESDC1A" || resolvedExcModel === "IEEEX1")) {
+        needsExcConstants = true;
+        const ep = dyrExc.namedParams;
+        const isEsdc1a = resolvedExcModel === "ESDC1A";
+        const tfParamName = isEsdc1a ? "T_F1" : "T_F";
+        const tfVal = Math.max(0.01, ep["TF1"] ?? ep["TF"] ?? 1.0);
+        pushDecl(excTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.ES.${resolvedExcModel} ${excVar}(`,
+          `    T_R = ${fmtNum(Math.max(0.0, ep["TR"] ?? 0.02), 4)},`,
+          `    K_A = ${fmtNum(Math.max(0.1, ep["KA"] ?? 50.0), 4)}, T_A = ${fmtNum(Math.max(0.001, ep["TA"] ?? 0.05), 4)},`,
+          `    T_B = ${fmtNum(Math.max(0.0, ep["TB"] ?? 0.0), 4)}, T_C = ${fmtNum(Math.max(0.0, ep["TC"] ?? 0.0), 4)},`,
+          `    V_RMAX = ${fmtNum(ep["VRMAX"] ?? 4.0, 4)}, V_RMIN = ${fmtNum(ep["VRMIN"] ?? -4.0, 4)},`,
+          `    K_E = ${fmtNum(ep["KE"] ?? 1.0, 4)}, T_E = ${fmtNum(Math.max(0.005, ep["TE"] ?? 0.5), 4)},`,
+          `    K_F = ${fmtNum(ep["KF"] ?? 0.03, 4)}, ${tfParamName} = ${fmtNum(tfVal, 4)},`,
+          `    E_1 = ${fmtNum(ep["E1"] ?? 2.5, 4)}, S_EE_1 = ${fmtNum(ep["SE1"] ?? 0.1, 4)},`,
+          `    E_2 = ${fmtNum(ep["E2"] ?? 3.5, 4)}, S_EE_2 = ${fmtNum(ep["SE2"] ?? 0.5, 4)});`,
+        ]);
+        if (isEsdc1a) {
+          needsMinusInfConstant = true;
+          wireBaseExciter("_constMinusInf", "_constZero", false);
+        } else {
+          wireBaseExciter("_constZero", "_constZero", false);
+        }
+      } else if (dyrExc && resolvedExcModel === "SCRX") {
+        needsExcConstants = true;
+        const ep = dyrExc.namedParams;
+        const cSwitch = (ep["CSWITCH"] ?? 0) !== 0 ? "true" : "false";
+        pushDecl(excTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.ES.SCRX ${excVar}(`,
+          `    T_AT_B = ${fmtNum(ep["TATB"] ?? 0.1, 4)}, T_B = ${fmtNum(Math.max(0.005, ep["TB"] ?? 10.0), 4)},`,
+          `    K = ${fmtNum(Math.max(0.1, ep["K"] ?? 100.0), 4)}, T_E = ${fmtNum(Math.max(0.001, ep["TE"] ?? 0.05), 4)},`,
+          `    E_MIN = ${fmtNum(ep["EMIN"] ?? -4.0, 4)}, E_MAX = ${fmtNum(ep["EMAX"] ?? 5.0, 4)},`,
+          `    C_SWITCH = ${cSwitch}, r_cr_fd = ${fmtNum(ep["RCFD"] ?? 0.0, 4)});`,
+        ]);
+        wireBaseExciter("_constZero", "_constZero", false);
       } else {
+        if (dyrExc) {
+          unmappedModels.push({ bus: g.i, id: cleanId, model: excRawUpper, fallback: "constant EFD" });
+          warnings.push(
+            `Exciter model '${excRawUpper}' at bus ${g.i} (id '${cleanId}') is not mapped in OpenIPSL 3.1.0; falling back to constant EFD.`,
+          );
+        }
         equations.push(`  connect(${genVar}.p, bus_${g.i}.p);`);
         equations.push(`  connect(${genVar}.EFD0, ${genVar}.EFD);`);
       }
 
-      const govModelUpper = (dyrGov?.canonicalModel ?? dyrGov?.model ?? "").toUpperCase();
+      // Stabilizer (PSS)
+      if (dyrPss && resolvedPssModel === "IEEEST") {
+        const sp = dyrPss.namedParams;
+        const ics = Number(dyrPss.namedIcons?.["ICS"] ?? dyrPss.icons?.[0] ?? 1);
+        const vsGenPin = pssSignalPin(ics, "SPEED");
+        pushDecl(pssTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.PSS.IEEEST ${pssVar}(`,
+          `    A_1 = ${fmtNum(sp["A1"] ?? 0.0, 4)}, A_2 = ${fmtNum(sp["A2"] ?? 0.0, 4)},`,
+          `    A_3 = ${fmtNum(sp["A3"] ?? 0.0, 4)}, A_4 = ${fmtNum(sp["A4"] ?? 0.0, 4)},`,
+          `    A_5 = ${fmtNum(sp["A5"] ?? 0.0, 4)}, A_6 = ${fmtNum(sp["A6"] ?? 0.0, 4)},`,
+          `    T_1 = ${fmtNum(sp["T1"] ?? 0.25, 4)}, T_2 = ${fmtNum(sp["T2"] ?? 0.04, 4)},`,
+          `    T_3 = ${fmtNum(sp["T3"] ?? 0.25, 4)}, T_4 = ${fmtNum(sp["T4"] ?? 0.04, 4)},`,
+          `    T_5 = ${fmtNum(sp["T5"] ?? 5.0, 4)}, T_6 = ${fmtNum(Math.max(1e-4, sp["T6"] ?? 5.0), 4)},`,
+          `    K_S = ${fmtNum(sp["KS"] ?? 10.0, 4)},`,
+          `    L_SMAX = ${fmtNum(sp["LSMAX"] ?? 0.1, 4)}, L_SMIN = ${fmtNum(sp["LSMIN"] ?? -0.1, 4)},`,
+          `    V_CU = ${fmtNum(sp["VCU"] ?? 0.0, 4)}, V_CL = ${fmtNum(sp["VCL"] ?? 0.0, 4)});`,
+        ]);
+        equations.push(`  connect(${genVar}.${vsGenPin}, ${pssVar}.V_S);`);
+        equations.push(`  connect(${genVar}.ETERM, ${pssVar}.V_CT);`);
+      } else if (dyrPss && (resolvedPssModel === "PSS2A" || resolvedPssModel === "PSS2B")) {
+        const sp = dyrPss.namedParams;
+        const ics1 = Number(dyrPss.namedIcons?.["ICS1"] ?? dyrPss.icons?.[0] ?? 1);
+        const ics2 = Number(dyrPss.namedIcons?.["ICS2"] ?? dyrPss.icons?.[2] ?? 3);
+        const vs1Pin = pssSignalPin(ics1, "SPEED");
+        const vs2Pin = pssSignalPin(ics2, "PELEC");
+        const mOrder = Math.trunc(Number(dyrPss.namedIcons?.["M"] ?? dyrPss.icons?.[4] ?? 5));
+        const nOrder = Math.trunc(Number(dyrPss.namedIcons?.["N"] ?? dyrPss.icons?.[5] ?? 1));
+        const isPss2b = resolvedPssModel === "PSS2B";
+        pushDecl(pssTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.PSS.${resolvedPssModel} ${pssVar}(`,
+          `    T_w1 = ${fmtNum(sp["Tw1"] ?? 5.0, 4)}, T_w2 = ${fmtNum(sp["Tw2"] ?? 5.0, 4)}, T_6 = ${fmtNum(sp["T6"] ?? 0.0, 4)},`,
+          `    T_w3 = ${fmtNum(sp["Tw3"] ?? 5.0, 4)}, T_w4 = ${fmtNum(sp["Tw4"] ?? 0.0, 4)}, T_7 = ${fmtNum(sp["T7"] ?? 5.0, 4)},`,
+          `    K_S2 = ${fmtNum(sp["Ks2"] ?? 0.5, 4)}, K_S3 = ${fmtNum(sp["Ks3"] ?? 1.0, 4)},`,
+          `    T_8 = ${fmtNum(sp["T8"] ?? 0.5, 4)}, T_9 = ${fmtNum(sp["T9"] ?? 0.1, 4)}, K_S1 = ${fmtNum(sp["Ks1"] ?? 10.0, 4)},`,
+          `    T_1 = ${fmtNum(sp["T1"] ?? 0.25, 4)}, T_2 = ${fmtNum(sp["T2"] ?? 0.04, 4)},`,
+          `    T_3 = ${fmtNum(sp["T3"] ?? 0.15, 4)}, T_4 = ${fmtNum(sp["T4"] ?? 0.03, 4)},`,
+          ...(isPss2b
+            ? [
+                `    T_10 = ${fmtNum(sp["T10"] ?? 0.0, 4)}, T_11 = ${fmtNum(sp["T11"] ?? 0.0, 4)},`,
+                `    V_S1MAX = 999.0, V_S1MIN = -999.0, V_S2MAX = 999.0, V_S2MIN = -999.0,`,
+              ]
+            : []),
+          `    V_STMAX = ${fmtNum(sp["Vstmax"] ?? 0.1, 4)}, V_STMIN = ${fmtNum(sp["Vstmin"] ?? -0.1, 4)},`,
+          `    M = ${mOrder}, N = ${nOrder});`,
+        ]);
+        equations.push(`  connect(${genVar}.${vs1Pin}, ${pssVar}.V_S1);`);
+        equations.push(`  connect(${genVar}.${vs2Pin}, ${pssVar}.V_S2);`);
+      } else if (dyrPss && resolvedPssModel === "STAB2A") {
+        const sp = dyrPss.namedParams;
+        const has8Params = dyrPss.con.length >= 8;
+        const k4Val = has8Params ? dyrPss.con[4]! : (sp["K4"] ?? sp["T4"] ?? 1.0);
+        const k5Val = has8Params ? dyrPss.con[5]! : (sp["K5"] ?? 1.0);
+        const t5Val = has8Params ? dyrPss.con[6]! : (sp["T5"] ?? 0.1);
+        const hLim = has8Params ? dyrPss.con[7]! : (sp["HLIM"] ?? 0.1);
+        pushDecl(pssTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.PSS.STAB2A ${pssVar}(`,
+          `    K_2 = ${fmtNum(sp["K2"] ?? 1.0, 4)}, T_2 = ${fmtNum(Math.max(1e-4, sp["T2"] ?? 2.0), 4)},`,
+          `    K_3 = ${fmtNum(sp["K3"] ?? 1.0, 4)}, T_3 = ${fmtNum(Math.max(1e-4, sp["T3"] ?? 1.5), 4)},`,
+          `    K_4 = ${fmtNum(k4Val, 4)}, K_5 = ${fmtNum(k5Val, 4)}, T_5 = ${fmtNum(Math.max(1e-4, t5Val), 4)},`,
+          `    H_LIM = ${fmtNum(hLim, 4)});`,
+        ]);
+        equations.push(`  connect(${genVar}.PELEC, ${pssVar}.PELEC);`);
+      } else if (dyrPss && resolvedPssModel === "STAB3") {
+        const sp = dyrPss.namedParams;
+        pushDecl(pssTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.PSS.STAB3 ${pssVar}(`,
+          `    T_t = ${fmtNum(Math.max(1e-4, sp["Tt"] ?? sp["T"] ?? 1.0), 4)},`,
+          `    T_X1 = ${fmtNum(Math.max(1e-4, sp["TX1"] ?? sp["T1"] ?? 1.0), 4)},`,
+          `    T_X2 = ${fmtNum(Math.max(1e-4, sp["TX2"] ?? sp["T2"] ?? 1.0), 4)},`,
+          `    K_X = ${fmtNum(sp["KX"] ?? sp["K"] ?? 10.0, 4)},`,
+          `    V_LIM = ${fmtNum(sp["VLIM"] ?? sp["HLIM"] ?? 0.1, 4)});`,
+        ]);
+        equations.push(`  connect(${genVar}.PELEC, ${pssVar}.PELEC);`);
+      } else if (dyrPss) {
+        const noteStab1 = pssRawUpper === "STAB1" ? " (STAB1 is absent from OpenIPSL 3.1.0)" : "";
+        unmappedModels.push({ bus: g.i, id: cleanId, model: pssRawUpper, fallback: "none (VOTHSG = 0)" });
+        warnings.push(
+          `Stabilizer model '${pssRawUpper}' at bus ${g.i} (id '${cleanId}') is not mapped in OpenIPSL 3.1.0${noteStab1}; VOTHSG set to 0.`,
+        );
+      }
+
+      if (dyrPss && resolvedPssModel && !resolvedExcModel) {
+        warnings.push(
+          `Stabilizer model '${pssRawUpper}' at bus ${g.i} (id '${cleanId}') has no mapped exciter; VOTHSG output is unconnected.`,
+        );
+      }
+
+      // Turbine-Governor
+      const govRawUpper = (dyrGov?.model ?? "").trim().toUpperCase();
+      const govCanonUpper = (dyrGov?.canonicalModel ?? dyrGov?.model ?? "").trim().toUpperCase();
+      const MAPPED_GOV = new Set(["TGOV1", "HYGOV", "IEEEG1", "IEESGO", "GAST"]);
+      const resolvedGovModel = MAPPED_GOV.has(govRawUpper)
+        ? govRawUpper
+        : MAPPED_GOV.has(govCanonUpper)
+          ? govCanonUpper
+          : "";
       const govVar = `gov_${g.i}_${idTag}`;
       const govTraceKey = `gov:${g.i}:${cleanId}`;
-      const wireBaseGovernor = () => {
-        equations.push(`  connect(${genVar}.SPEED, ${govVar}.SPEED);`);
-        equations.push(`  connect(${genVar}.PMECH0, ${govVar}.PMECH0);`);
-        equations.push(`  connect(${govVar}.PMECH, ${genVar}.PMECH);`);
+      const wireBaseGovernor = (isIeeeg1 = false) => {
+        if (isIeeeg1) {
+          equations.push(`  connect(${genVar}.SPEED, ${govVar}.SPEED_HP);`);
+          equations.push(`  connect(${govVar}.PMECH_HP, ${genVar}.PMECH);`);
+        } else {
+          equations.push(`  connect(${genVar}.SPEED, ${govVar}.SPEED);`);
+          equations.push(`  connect(${genVar}.PMECH0, ${govVar}.PMECH0);`);
+          equations.push(`  connect(${govVar}.PMECH, ${genVar}.PMECH);`);
+        }
         if (hasDyrModels) {
           signalMap.push({
             label: `Gen ${nativeLabel} Mechanical Power Pm`,
@@ -933,7 +1243,7 @@ export function projectPsseToOpenIpsl(
         }
       };
 
-      if (dyrGov && govModelUpper === "TGOV1") {
+      if (dyrGov && resolvedGovModel === "TGOV1") {
         const gp = dyrGov.namedParams;
         const rGov = Math.max(0.005, gp["R"] ?? 0.05);
         const t1Gov = Math.max(0.01, gp["T1"] ?? 0.5);
@@ -949,7 +1259,7 @@ export function projectPsseToOpenIpsl(
           `    V_MIN = ${fmtNum(vMinGov, 4)}, T_2 = ${fmtNum(t2Gov, 4)}, T_3 = ${fmtNum(t3Gov, 4)}, D_t = ${fmtNum(dtGov, 4)});`,
         ]);
         wireBaseGovernor();
-      } else if (dyrGov && govModelUpper === "HYGOV") {
+      } else if (dyrGov && resolvedGovModel === "HYGOV") {
         const gp = dyrGov.namedParams;
         pushDecl(govTraceKey, [
           `  OpenIPSL.Electrical.Controls.PSSE.TG.HYGOV ${govVar}(`,
@@ -961,7 +1271,49 @@ export function projectPsseToOpenIpsl(
           `    D_turb = ${fmtNum(gp["Dturb"] ?? 0.5, 4)}, q_NL = ${fmtNum(gp["qnl"] ?? 0.08, 4)});`,
         ]);
         wireBaseGovernor();
+      } else if (dyrGov && resolvedGovModel === "IEEEG1") {
+        const gp = dyrGov.namedParams;
+        const p0Pu = pgMw / mbase;
+        pushDecl(govTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.TG.IEEEG1 ${govVar}(`,
+          `    P0 = ${fmtNum(p0Pu, 6)}, K = ${fmtNum(gp["K"] ?? 20.0, 4)},`,
+          `    T_1 = ${fmtNum(Math.max(1e-8, gp["T1"] ?? 0.1), 8)}, T_2 = ${fmtNum(Math.max(0.0, gp["T2"] ?? 0.0), 8)}, T_3 = ${fmtNum(Math.max(1e-4, gp["T3"] ?? 0.25), 4)},`,
+          `    U_o = ${fmtNum(gp["UO"] ?? 0.1, 4)}, U_c = ${fmtNum(gp["UC"] ?? -0.2, 4)},`,
+          `    P_MAX = ${fmtNum(gp["PMAX"] ?? 1.05, 4)}, P_MIN = ${fmtNum(gp["PMIN"] ?? 0.0, 4)},`,
+          `    T_4 = ${fmtNum(Math.max(1e-8, gp["T4"] ?? 0.3), 8)}, K_1 = ${fmtNum(gp["K1"] ?? 0.3, 4)}, K_2 = ${fmtNum(gp["K2"] ?? 0.0, 4)},`,
+          `    T_5 = ${fmtNum(Math.max(1e-8, gp["T5"] ?? 7.0), 8)}, K_3 = ${fmtNum(gp["K3"] ?? 0.4, 4)}, K_4 = ${fmtNum(gp["K4"] ?? 0.0, 4)},`,
+          `    T_6 = ${fmtNum(Math.max(1e-8, gp["T6"] ?? 0.5), 8)}, K_5 = ${fmtNum(gp["K5"] ?? 0.3, 4)}, K_6 = ${fmtNum(gp["K6"] ?? 0.0, 4)},`,
+          `    T_7 = ${fmtNum(Math.max(1e-8, gp["T7"] ?? 0.0), 8)}, K_7 = ${fmtNum(gp["K7"] ?? 0.0, 4)}, K_8 = ${fmtNum(gp["K8"] ?? 0.0, 4)});`,
+        ]);
+        wireBaseGovernor(true);
+      } else if (dyrGov && resolvedGovModel === "IEESGO") {
+        const gp = dyrGov.namedParams;
+        pushDecl(govTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.TG.IEESGO ${govVar}(`,
+          `    T_1 = ${fmtNum(Math.max(1e-6, gp["T1"] ?? 0.1), 6)}, T_2 = ${fmtNum(Math.max(0.0, gp["T2"] ?? 0.0), 6)}, T_3 = ${fmtNum(Math.max(1e-6, gp["T3"] ?? 0.25), 6)},`,
+          `    T_4 = ${fmtNum(Math.max(1e-6, gp["T4"] ?? 0.3), 6)}, T_5 = ${fmtNum(Math.max(1e-6, gp["T5"] ?? 7.0), 6)}, T_6 = ${fmtNum(Math.max(1e-6, gp["T6"] ?? 0.5), 6)},`,
+          `    K_1 = ${fmtNum(gp["K"] ?? gp["K1"] ?? 20.0, 4)}, K_2 = ${fmtNum(gp["K2"] ?? 0.59, 4)}, K_3 = ${fmtNum(gp["K3"] ?? 0.43, 4)},`,
+          `    P_MAX = ${fmtNum(gp["PMAX"] ?? 1.05, 4)}, P_MIN = ${fmtNum(gp["PMIN"] ?? 0.0, 4)});`,
+        ]);
+        wireBaseGovernor();
+      } else if (dyrGov && resolvedGovModel === "GAST") {
+        const gp = dyrGov.namedParams;
+        pushDecl(govTraceKey, [
+          `  OpenIPSL.Electrical.Controls.PSSE.TG.GAST ${govVar}(`,
+          `    R = ${fmtNum(Math.max(0.005, gp["R"] ?? 0.05), 4)},`,
+          `    T_1 = ${fmtNum(Math.max(1e-4, gp["T1"] ?? 0.15), 4)}, T_2 = ${fmtNum(Math.max(1e-4, gp["T2"] ?? 0.4), 4)}, T_3 = ${fmtNum(Math.max(1e-4, gp["T3"] ?? 2.5), 4)},`,
+          `    AT = ${fmtNum(gp["AT"] ?? 1.0, 4)}, K_T = ${fmtNum(gp["KT"] ?? 1.5, 4)},`,
+          `    V_MAX = ${fmtNum(gp["VMAX"] ?? 1.05, 4)}, V_MIN = ${fmtNum(gp["VMIN"] ?? 0.0, 4)},`,
+          `    D_turb = ${fmtNum(gp["Dturb"] ?? 0.0, 4)});`,
+        ]);
+        wireBaseGovernor();
       } else {
+        if (dyrGov) {
+          unmappedModels.push({ bus: g.i, id: cleanId, model: govRawUpper, fallback: "constant PMECH" });
+          warnings.push(
+            `Governor model '${govRawUpper}' at bus ${g.i} (id '${cleanId}') is not mapped in OpenIPSL 3.1.0; falling back to constant PMECH.`,
+          );
+        }
         equations.push(`  connect(${genVar}.PMECH0, ${genVar}.PMECH);`);
       }
 
@@ -986,6 +1338,34 @@ export function projectPsseToOpenIpsl(
         },
       );
     } else {
+      if (dyrGen && genRawUpper !== "GENCLS") {
+        unmappedModels.push({ bus: g.i, id: cleanId, model: genRawUpper, fallback: "GENCLS" });
+        warnings.push(
+          `Generator model '${genRawUpper}' at bus ${g.i} (id '${cleanId}') is not mapped in OpenIPSL 3.1.0; falling back to GENCLS.`,
+        );
+      }
+      if (dyrExc) {
+        const excName = dyrExc.model.trim().toUpperCase();
+        unmappedModels.push({ bus: g.i, id: cleanId, model: excName, fallback: "constant EFD" });
+        warnings.push(
+          `Exciter model '${excName}' at bus ${g.i} (id '${cleanId}') cannot be wired to GENCLS; falling back to constant EFD.`,
+        );
+      }
+      if (dyrGov) {
+        const govName = dyrGov.model.trim().toUpperCase();
+        unmappedModels.push({ bus: g.i, id: cleanId, model: govName, fallback: "constant PMECH" });
+        warnings.push(
+          `Governor model '${govName}' at bus ${g.i} (id '${cleanId}') cannot be wired to GENCLS; falling back to constant PMECH.`,
+        );
+      }
+      if (dyrPss) {
+        const pssName = dyrPss.model.trim().toUpperCase();
+        unmappedModels.push({ bus: g.i, id: cleanId, model: pssName, fallback: "none (VOTHSG = 0)" });
+        warnings.push(
+          `Stabilizer model '${pssName}' at bus ${g.i} (id '${cleanId}') cannot be wired to GENCLS; omitted.`,
+        );
+      }
+
       const hVal = dyrGen?.namedParams["H"] ?? 4.0;
       const dVal = dyrGen?.namedParams["D"] ?? 1.0;
       const xdPrime = Math.max(0.01, dyrGen?.namedParams["Xdp"] ?? (g.zx > 0 ? g.zx : 0.2));
@@ -1023,33 +1403,57 @@ export function projectPsseToOpenIpsl(
     }
   }
 
-  if (needsEsst4bConstants) {
-    declarations.push(
-      ``,
-      `  // --- Exciter Limiter Reference Constants ---`,
-      `  Modelica.Blocks.Sources.Constant _constZero(k = 0);`,
-      `  Modelica.Blocks.Sources.Constant _constInf(k = Modelica.Constants.inf);`,
-    );
+  if (needsExcConstants || needsMinusInfConstant) {
+    declarations.push(``, `  // --- Exciter Limiter Reference Constants ---`);
+    if (needsExcConstants) {
+      declarations.push(
+        `  Modelica.Blocks.Sources.Constant _constZero(k = 0);`,
+        `  Modelica.Blocks.Sources.Constant _constInf(k = Modelica.Constants.inf);`,
+      );
+    }
+    if (needsMinusInfConstant) {
+      declarations.push(`  Modelica.Blocks.Sources.Constant _constMinusInf(k = -Modelica.Constants.inf);`);
+    }
   }
 
-  // 3. Loads (constant admittance Z equivalent to match transient network reduction)
+  // 3. Loads (ZIP via Loads.PSSE.Load when requested or ip/iq/yp/yq != 0, otherwise constant-Z Shunt)
   declarations.push(``, `  // --- Electrical Loads ---`);
   let loadIdx = 0;
   for (const load of effectiveCase.loads) {
     if (load.status === 0 || !effectiveCase.buses.has(load.i)) continue;
-    if (Math.abs(load.pl) < 1e-4 && Math.abs(load.ql) < 1e-4) continue;
+    const hasZipTerms =
+      Math.abs(load.ip) >= 1e-6 || Math.abs(load.iq) >= 1e-6 || Math.abs(load.yp) >= 1e-6 || Math.abs(load.yq) >= 1e-6;
+    if (Math.abs(load.pl) < 1e-4 && Math.abs(load.ql) < 1e-4 && !hasZipTerms) continue;
     loadIdx++;
     const bus = effectiveCase.buses.get(load.i)!;
     const bPf = pfByBus.get(load.i);
     const vm = bPf ? bPf.vm : bus.vm > 0 ? bus.vm : 1.0;
-    const vSq = Math.max(0.25, vm * vm);
-    const gLoadPu = load.pl / sbase / vSq;
-    const bLoadPu = -(load.ql / sbase) / vSq;
+    const vaRad = ((bPf ? bPf.va : bus.va) * Math.PI) / 180.0;
     const loadId = `load_${load.i}_${sanitizeSuffix(load.id, String(loadIdx))}_${loadIdx}`;
-    pushDecl(`load:${load.i}:${load.id.trim() || loadIdx}`, [
-      `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${loadId}(`,
-      `    G = ${fmtNum(gLoadPu, 6)}, B = ${fmtNum(bLoadPu, 6)}) "Constant-Z Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
-    ]);
+    const loadTraceKey = `load:${load.i}:${load.id.trim() || loadIdx}`;
+    const useZipLoad = options.loadModel === "zip" || (options.loadModel !== "constant_z" && hasZipTerms);
+
+    if (useZipLoad) {
+      pushDecl(loadTraceKey, [
+        `  OpenIPSL.Electrical.Loads.PSSE.Load ${loadId}(`,
+        `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
+        `    P_0 = ${fmtWatts(load.pl)}, Q_0 = ${fmtWatts(load.ql)},`,
+        `    S_p = Complex(${fmtWatts(load.pl)}, ${fmtWatts(load.ql)}),`,
+        `    S_i = Complex(${fmtWatts(load.ip)}, ${fmtWatts(load.iq)}),`,
+        `    S_y = Complex(${fmtWatts(load.yp)}, ${fmtWatts(-load.yq)}),`,
+        `    a = Complex(0.0, 0.0), b = Complex(0.0, 0.0)) "ZIP Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
+      ]);
+    } else {
+      const vSq = Math.max(0.25, vm * vm);
+      const pTot = load.pl + load.ip * vm + load.yp * vm * vm;
+      const qTot = load.ql + load.iq * vm - load.yq * vm * vm;
+      const gLoadPu = pTot / sbase / vSq;
+      const bLoadPu = -(qTot / sbase) / vSq;
+      pushDecl(loadTraceKey, [
+        `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${loadId}(`,
+        `    G = ${fmtNum(gLoadPu, 6)}, B = ${fmtNum(bLoadPu, 6)}) "Constant-Z Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
+      ]);
+    }
     equations.push(`  connect(${loadId}.p, bus_${load.i}.p);`);
   }
 
@@ -1102,7 +1506,7 @@ export function projectPsseToOpenIpsl(
     equations.push(`  connect(${lineVar}.n, bus_${toBusNum}.p);`);
   }
 
-  // 5. Power Transformers
+  // 5. Power Transformers (2-Winding & 3-Winding Star Decomposition)
   if (effectiveCase.transformers.length > 0) {
     declarations.push(``, `  // --- Power Transformers ---`);
     let xfIdx = 0;
@@ -1114,17 +1518,112 @@ export function projectPsseToOpenIpsl(
       const b2 = effectiveCase.buses.get(xf.j)!;
       const vb1 = (b1.baseKv > 0 ? b1.baseKv : 400.0) * 1e3;
       const vb2 = (b2.baseKv > 0 ? b2.baseKv : 230.0) * 1e3;
-      const t1 = xf.windv1 > 0 ? xf.windv1 : 1.0;
-      const t2 = xf.windv2 > 0 ? xf.windv2 : 1.0;
-      const xfVar = `xfmr_${xf.i}_${xf.j}_${sanitizeSuffix(xf.ckt, String(xfIdx))}_${xfIdx}`;
-      pushDecl(`xfmr:${xf.i}_${xf.j}_${xf.ckt.trim() || xfIdx}`, [
-        `  OpenIPSL.Electrical.Branches.PSSE.TwoWindingTransformer ${xfVar}(`,
-        `    CZ = 1, CW = 1, R = ${fmtNum(xf.r12, 6)}, X = ${fmtNum(Math.max(1e-5, xf.x12), 6)},`,
-        `    G = 0.0, B = 0.0, t1 = ${fmtNum(t1, 5)}, t2 = ${fmtNum(t2, 5)},`,
-        `    VB1 = ${fmtNum(vb1, 1)}, VB2 = ${fmtNum(vb2, 1)});`,
-      ]);
-      equations.push(`  connect(bus_${xf.i}.p, ${xfVar}.p);`);
-      equations.push(`  connect(${xfVar}.n, bus_${xf.j}.p);`);
+      const sbase12 = xf.sbase12 > 0 ? xf.sbase12 : sbase;
+      const [gMag, bMag] = normalizeXfmrMag(xf.mag1, xf.mag2, xf.cm, sbase, sbase12);
+      const cktTag = sanitizeSuffix(xf.ckt, String(xfIdx));
+      const traceKey = `xfmr:${xf.i}_${xf.j}_${xf.ckt.trim() || xfIdx}`;
+
+      if (xf.k !== 0 && effectiveCase.buses.has(xf.k)) {
+        const b3 = effectiveCase.buses.get(xf.k)!;
+        const vb3 = (b3.baseKv > 0 ? b3.baseKv : 13.8) * 1e3;
+        const sbase23 = (xf.sbase23 ?? 0) > 0 ? xf.sbase23! : sbase12;
+        const sbase31 = (xf.sbase31 ?? 0) > 0 ? xf.sbase31! : sbase12;
+        const [r12, x12] = normalizeXfmrImpedance(xf.r12, xf.x12, xf.cz, sbase, sbase12);
+        const [r23, x23] = normalizeXfmrImpedance(xf.r23 ?? 0.0, xf.x23 ?? xf.x12, xf.cz, sbase, sbase23);
+        const [r31, x31] = normalizeXfmrImpedance(xf.r31 ?? 0.0, xf.x31 ?? xf.x12, xf.cz, sbase, sbase31);
+
+        const clampStarZ = (rVal: number, xVal: number): [number, number] =>
+          Math.hypot(rVal, xVal) < 1e-6 ? [rVal, 1e-5] : [rVal, xVal];
+        const [r1, x1] = clampStarZ(0.5 * (r12 + r31 - r23), 0.5 * (x12 + x31 - x23));
+        const [r2, x2] = clampStarZ(0.5 * (r12 + r23 - r31), 0.5 * (x12 + x23 - x31));
+        const [r3, x3] = clampStarZ(0.5 * (r23 + r31 - r12), 0.5 * (x23 + x31 - x12));
+
+        const t1 = normalizeXfmrTap(xf.windv1, xf.cw, b1.baseKv, xf.nomv1);
+        const t2 = normalizeXfmrTap(xf.windv2, xf.cw, b2.baseKv, xf.nomv2);
+        const t3 = normalizeXfmrTap(xf.windv3 ?? 1.0, xf.cw, b3.baseKv, xf.nomv3);
+
+        const ang1Rad = (xf.ang1 * Math.PI) / 180.0;
+        const ang2Rad = ((xf.ang2 ?? 0.0) * Math.PI) / 180.0;
+        const ang3Rad = ((xf.ang3 ?? 0.0) * Math.PI) / 180.0;
+
+        const b1Pf = pfByBus.get(xf.i);
+        const hasSolvedStar =
+          xf.vmstar !== undefined && xf.vmstar > 0 && (xf.vmstar !== 1.0 || (xf.anstar ?? 0.0) !== 0.0);
+        const vStar = hasSolvedStar ? xf.vmstar! : b1Pf ? b1Pf.vm : b1.vm > 0 ? b1.vm : 1.0;
+        const aStarRad = hasSolvedStar
+          ? ((xf.anstar ?? 0.0) * Math.PI) / 180.0
+          : ((b1Pf ? b1Pf.va : b1.va) * Math.PI) / 180.0;
+
+        const xfBase = `xfmr_${xf.i}_${xf.j}_${xf.k}_${cktTag}_${xfIdx}`;
+        const starBusVar = `${xfBase}_star`;
+        const declLines = [
+          `  OpenIPSL.Electrical.Buses.Bus ${starBusVar}(v_0 = ${fmtNum(vStar, 6)}, angle_0 = ${fmtNum(aStarRad, 6)}) "3-Winding Star Bus ${xf.i}-${xf.j}-${xf.k}";`,
+        ];
+
+        const legs: Array<{
+          suffix: string;
+          busNum: number;
+          openStat: number;
+          r: number;
+          x: number;
+          t: number;
+          angRad: number;
+          vb: number;
+        }> = [
+          { suffix: "w1", busNum: xf.i, openStat: 4, r: r1, x: x1, t: t1, angRad: ang1Rad, vb: vb1 },
+          { suffix: "w2", busNum: xf.j, openStat: 2, r: r2, x: x2, t: t2, angRad: ang2Rad, vb: vb2 },
+          { suffix: "w3", busNum: xf.k, openStat: 3, r: r3, x: x3, t: t3, angRad: ang3Rad, vb: vb3 },
+        ];
+        for (const leg of legs) {
+          if (xf.stat === leg.openStat) continue;
+          const legVar = `${xfBase}_${leg.suffix}`;
+          declLines.push(
+            `  OpenIPSL.Electrical.Branches.PSSE.TwoWindingTransformer ${legVar}(`,
+            `    CZ = 1, CW = 1, R = ${fmtNum(leg.r, 6)}, X = ${fmtNum(leg.x, 6)},`,
+            `    G = 0.0, B = 0.0, t1 = ${fmtNum(leg.t, 5)}, t2 = 1.0, ANG1 = ${fmtNum(leg.angRad, 6)},`,
+            `    VB1 = ${fmtNum(leg.vb, 1)}, VB2 = ${fmtNum(vb1, 1)});`,
+          );
+          equations.push(`  connect(bus_${leg.busNum}.p, ${legVar}.p);`);
+          equations.push(`  connect(${legVar}.n, ${starBusVar}.p);`);
+        }
+
+        if (Math.abs(gMag) >= 1e-6 || Math.abs(bMag) >= 1e-6) {
+          const magVar = `${xfBase}_mag`;
+          declLines.push(
+            `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${magVar}(G = ${fmtNum(gMag, 6)}, B = ${fmtNum(bMag, 6)});`,
+          );
+          equations.push(`  connect(${magVar}.p, ${starBusVar}.p);`);
+        }
+        pushDecl(traceKey, declLines);
+      } else {
+        const xfVar = `xfmr_${xf.i}_${xf.j}_${cktTag}_${xfIdx}`;
+        const ang1Rad = (xf.ang1 * Math.PI) / 180.0;
+        const czCode = xf.cz === 2 ? 2 : 1;
+        const [rEff, xEff] = xf.cz === 3 ? normalizeXfmrImpedance(xf.r12, xf.x12, 3, sbase, sbase12) : [xf.r12, xf.x12];
+
+        const cwCode = xf.cw === 2 ? 2 : xf.cw === 3 ? 3 : 1;
+        let t1Eff = xf.windv1 > 0 ? xf.windv1 : 1.0;
+        let t2Eff = xf.windv2 > 0 ? xf.windv2 : 1.0;
+        if (cwCode === 2) {
+          t1Eff = xf.windv1 > 0 ? xf.windv1 * 1e3 : vb1;
+          t2Eff = xf.windv2 > 0 ? xf.windv2 * 1e3 : vb2;
+        }
+        const vnom1 = xf.nomv1 > 0 ? xf.nomv1 * 1e3 : vb1;
+        const vnom2 = xf.nomv2 > 0 ? xf.nomv2 * 1e3 : vb2;
+
+        const extraParams: string[] = [];
+        if (czCode === 2) extraParams.push(`S_n = ${fmtWatts(sbase12)}`);
+        if (cwCode === 3) extraParams.push(`VNOM1 = ${fmtNum(vnom1, 1)}`, `VNOM2 = ${fmtNum(vnom2, 1)}`);
+
+        pushDecl(traceKey, [
+          `  OpenIPSL.Electrical.Branches.PSSE.TwoWindingTransformer ${xfVar}(`,
+          `    CZ = ${czCode}, CW = ${cwCode}, R = ${fmtNum(rEff, 6)}, X = ${fmtNum(Math.max(1e-5, xEff), 6)},`,
+          `    G = ${fmtNum(gMag, 6)}, B = ${fmtNum(bMag, 6)}, t1 = ${fmtNum(t1Eff, 5)}, t2 = ${fmtNum(t2Eff, 5)},`,
+          `    ANG1 = ${fmtNum(ang1Rad, 6)}, VB1 = ${fmtNum(vb1, 1)}, VB2 = ${fmtNum(vb2, 1)}${extraParams.length > 0 ? `, ${extraParams.join(", ")}` : ""});`,
+        ]);
+        equations.push(`  connect(bus_${xf.i}.p, ${xfVar}.p);`);
+        equations.push(`  connect(${xfVar}.n, bus_${xf.j}.p);`);
+      }
     }
   }
 
@@ -1175,5 +1674,7 @@ export function projectPsseToOpenIpsl(
     faultStartSec,
     faultClearSec,
     effectiveCase,
+    warnings,
+    unmappedModels,
   };
 }

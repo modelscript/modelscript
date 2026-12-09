@@ -778,6 +778,9 @@ const selectedLangSlug = ref<string>(initialLangSlug);
 const editorKey = ref(1);
 const eagerEditor = ref(false);
 const editorMounted = ref(false);
+if (inBrowser && (props.hero || props.embedded)) {
+  void loadDocsEditorModule().catch(() => {});
+}
 const switchingLanguage = ref<{ name: string; slug: string; ext: string } | null>(
   initialTargetMeta ? { name: initialTargetMeta.name, slug: initialTargetMeta.slug, ext: initialTargetMeta.ext } : null,
 );
@@ -908,6 +911,7 @@ interface ParityResultPayload {
   scope: "plant" | "full";
   summary: {
     overallRmse: number;
+    maxNrmse?: number;
     maxAbsError: number;
     nativeMs: number;
     projectedMs: number;
@@ -928,7 +932,28 @@ interface ParityResultPayload {
   nativeError?: string;
 }
 
+interface ParityProgressState {
+  stage: string;
+  stageIndex: number;
+  totalStages: number;
+  label: string;
+  detail: string;
+  percent: number;
+  elapsedMs: number;
+}
+
 const parityRunning = ref(false);
+const parityProgress = ref<ParityProgressState>({
+  stage: "sync",
+  stageIndex: 1,
+  totalStages: 7,
+  label: "Preparing cross-verification…",
+  detail: "",
+  percent: 5,
+  elapsedMs: 0,
+});
+const parityElapsedTickMs = ref(0);
+let parityElapsedTimer: ReturnType<typeof setInterval> | null = null;
 const parityResult = ref<ParityResultPayload | null>(null);
 const parityError = ref<string | null>(null);
 const parityScope = ref<"plant" | "full">("plant");
@@ -1807,7 +1832,7 @@ function onWorkbenchMounted(): void {
 
 function onWorkbenchReady(): void {
   if (!verifying.value && !verifyResult.value) {
-    scheduleAutoVerify(150, "full", "cold");
+    scheduleAutoVerify(150, "fast", "cold");
   }
 }
 
@@ -2415,6 +2440,16 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
     hasSimulatedCurrentModel.value = false;
     resetParityState();
     activeView.value = fallbackViewForActiveLang();
+    if (companionTabs.length > 0 && editorMounted.value && inBrowser) {
+      const rawBase = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/").replace(
+        /\/$/,
+        "",
+      );
+      const filesToSync = tabs.value.map((t) => ({ fileName: t.fileName, langSlug: t.langSlug, code: t.code }));
+      void loadDocsEditorModule().then((mod) =>
+        mod.syncSandboxFilesToSharedLsp(filesToSync, freshTab.fileName, `${rawBase}/lsp`),
+      );
+    }
     await nextTick();
     didSwapLanguage = true;
   } finally {
@@ -2979,6 +3014,21 @@ async function runProjectionParity(overrideScope?: "plant" | "full"): Promise<vo
   parityError.value = null;
   parityPanelOpen.value = true;
   paritySelectedTrace.value = null;
+  const startWall = performance.now();
+  parityElapsedTickMs.value = 0;
+  parityProgress.value = {
+    stage: "sync",
+    stageIndex: 1,
+    totalStages: 7,
+    label: "Initializing WebAssembly & worker pipeline",
+    detail: sourceTab.fileName,
+    percent: 6,
+    elapsedMs: 0,
+  };
+  if (parityElapsedTimer) clearInterval(parityElapsedTimer);
+  parityElapsedTimer = setInterval(() => {
+    parityElapsedTickMs.value = Math.round(performance.now() - startWall);
+  }, 100);
 
   try {
     const mod = await loadDocsEditorModule();
@@ -3002,6 +3052,18 @@ async function runProjectionParity(overrideScope?: "plant" | "full"): Promise<vo
         generatedMoDetached.value && parityResult.value?.generatedModel?.modelName
           ? parityResult.value.generatedModel.modelName
           : undefined,
+      onProgress: (ev) => {
+        if (reqSeq !== parityReqSeq) return;
+        parityProgress.value = {
+          stage: ev.stage,
+          stageIndex: ev.stageIndex,
+          totalStages: ev.totalStages,
+          label: ev.label,
+          detail: ev.detail ?? "",
+          percent: ev.percent,
+          elapsedMs: ev.elapsedMs,
+        };
+      },
     })) as ParityResultPayload;
 
     if (reqSeq !== parityReqSeq) return;
@@ -3031,6 +3093,10 @@ async function runProjectionParity(overrideScope?: "plant" | "full"): Promise<vo
       parityError.value = err instanceof Error ? err.message : String(err);
     }
   } finally {
+    if (parityElapsedTimer) {
+      clearInterval(parityElapsedTimer);
+      parityElapsedTimer = null;
+    }
     if (reqSeq === parityReqSeq) {
       parityRunning.value = false;
     }
@@ -3855,7 +3921,12 @@ async function downloadTrainedPolicyOnnx(): Promise<void> {
       <div
         ref="sandboxCardRef"
         class="sandbox-card"
-        :class="{ 'is-dragging': isDragActive, 'sandbox-card--hero': props.hero, 'is-expanded': props.embedded && isExpanded }"
+        :class="{
+          'is-dragging': isDragActive,
+          'sandbox-card--hero': props.hero,
+          'is-expanded': props.embedded && isExpanded,
+          'has-parity-open': parityPanelOpen,
+        }"
         @dragenter.prevent="onCardDragEnter"
         @dragover.prevent
         @dragleave.prevent="onCardDragLeave"
@@ -4252,7 +4323,10 @@ async function downloadTrainedPolicyOnnx(): Promise<void> {
               title="Project to OpenIPSL 3.1.0, simulate both engines in WASM, and compare trajectories"
               @click="parityResult && !isGeneratedMoTabActive && parityPanelOpen ? (parityPanelOpen = false) : runProjectionParity()"
             >
-              <span v-if="parityRunning">Cross-Verifying…</span>
+              <span v-if="parityRunning" class="sb-parity-trigger-live">
+                <span class="sb-parity-btn-spinner" aria-hidden="true" />
+                Verifying {{ Math.round(parityProgress.percent) }}%
+              </span>
               <span v-else>{{ crossVerifyLabel }}</span>
               <span v-if="parityResult && !parityRunning" class="sb-parity-badge">
                 {{ parityResult.passed ? "PASS" : "DIFF" }}
@@ -5361,11 +5435,20 @@ async function downloadTrainedPolicyOnnx(): Promise<void> {
                 Dual-Engine Parity · {{ parityResult?.targetName || activeProjectionTarget || "OpenIPSL 3.1.0" }}
               </span>
               <span
-                v-if="parityResult"
+                v-if="parityResult && !parityRunning"
                 class="sb-parity-status"
                 :class="parityResult.passed ? 'is-pass' : 'is-fail'"
               >
-                {{ parityResult.passed ? "PASS" : "DIVERGENCE" }} · RMSE {{ parityResult.summary.overallRmse.toExponential(2) }}
+                {{ parityResult.passed ? "PASS" : "DIVERGENCE" }} ·
+                {{
+                  parityResult.summary.maxNrmse !== undefined
+                    ? `Max NRMSE ${(parityResult.summary.maxNrmse * 100).toFixed(1)}%`
+                    : `RMSE ${parityResult.summary.overallRmse.toExponential(2)}`
+                }}
+              </span>
+              <span v-else-if="parityRunning" class="sb-parity-status is-running">
+                STEP {{ parityProgress.stageIndex }}/{{ parityProgress.totalStages }} ·
+                {{ (parityElapsedTickMs / 1000).toFixed(1) }}s
               </span>
               <span v-if="parityResult" class="sb-parity-timing">
                 Native {{ parityResult.summary.nativeMs }}ms · OpenIPSL {{ parityResult.summary.projectedMs }}ms
@@ -5413,8 +5496,46 @@ async function downloadTrainedPolicyOnnx(): Promise<void> {
             </div>
           </div>
 
-          <div v-if="parityRunning" class="sb-parity-loading">
-            Projecting to OpenIPSL 3.1.0, mounting Modelica libraries, and running dual-engine DAE comparison…
+          <div v-if="parityRunning" class="sb-parity-progress-card" role="status" aria-live="polite">
+            <div class="sb-parity-prog-top">
+              <div class="sb-parity-prog-title-row">
+                <span class="sb-parity-pulse-dot" aria-hidden="true" />
+                <span class="sb-parity-prog-label">{{ parityProgress.label }}</span>
+                <span v-if="parityProgress.detail" class="sb-parity-prog-detail">{{ parityProgress.detail }}</span>
+              </div>
+              <div class="sb-parity-prog-meta">
+                <span class="sb-parity-prog-pct">{{ Math.round(parityProgress.percent) }}%</span>
+                <span class="sb-parity-prog-time">{{ (parityElapsedTickMs / 1000).toFixed(1) }}s</span>
+              </div>
+            </div>
+
+            <div class="sb-parity-track" aria-hidden="true">
+              <div class="sb-parity-fill" :style="{ width: `${Math.max(4, Math.min(100, parityProgress.percent))}%` }" />
+            </div>
+
+            <ol class="sb-parity-stepper">
+              <li
+                v-for="step in [
+                  { idx: 2, label: 'Project & Seed' },
+                  { idx: 3, label: 'PSS/E-compat Sim' },
+                  { idx: 4, label: 'Load MSL + OpenIPSL' },
+                  { idx: 5, label: 'Flatten DAE' },
+                  { idx: 6, label: 'Simulate & Compare' },
+                ]"
+                :key="step.idx"
+                class="sb-parity-step"
+                :class="{
+                  'is-done': parityProgress.stageIndex > step.idx,
+                  'is-active': parityProgress.stageIndex === step.idx || (step.idx === 6 && parityProgress.stageIndex >= 6),
+                }"
+              >
+                <span class="sb-parity-step-icon">
+                  <template v-if="parityProgress.stageIndex > step.idx">✓</template>
+                  <template v-else>{{ step.idx - 1 }}</template>
+                </span>
+                <span class="sb-parity-step-name">{{ step.label }}</span>
+              </li>
+            </ol>
           </div>
           <div v-else-if="parityError" class="sb-parity-error">
             {{ parityError }}
@@ -5886,6 +6007,9 @@ async function downloadTrainedPolicyOnnx(): Promise<void> {
   height: auto;
   flex: 1 1 auto;
   min-height: 0;
+}
+.sandbox-card.has-parity-open:not(.is-expanded) .sb-body {
+  --sb-stage-height: 440px;
 }
 .sb-expand-btn {
   display: inline-flex;
@@ -8116,6 +8240,174 @@ html.dark .sandbox-section .sandbox-card--hero {
 .sb-parity-status.is-fail {
   background: rgba(245, 158, 11, 0.15);
   color: #f59e0b;
+}
+.sb-parity-status.is-running {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  font-family: var(--vp-font-family-mono);
+}
+.sb-parity-trigger-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sb-parity-btn-spinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  animation: sb-parity-spin 0.75s linear infinite;
+}
+@keyframes sb-parity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sb-parity-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(56, 189, 248, 0);
+  }
+}
+@keyframes sb-parity-shimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+.sb-parity-progress-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--vp-c-bg);
+  border: 1px solid color-mix(in srgb, #38bdf8 32%, var(--vp-c-divider));
+  margin-bottom: 8px;
+}
+.sb-parity-prog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sb-parity-prog-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.sb-parity-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #38bdf8;
+  flex-shrink: 0;
+  animation: sb-parity-pulse 1.5s ease-in-out infinite;
+}
+.sb-parity-prog-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+.sb-parity-prog-detail {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  color: var(--vp-c-text-3);
+}
+.sb-parity-prog-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11.5px;
+}
+.sb-parity-prog-pct {
+  font-weight: 700;
+  color: #38bdf8;
+}
+.sb-parity-prog-time {
+  color: var(--vp-c-text-3);
+}
+.sb-parity-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vp-c-divider) 65%, transparent);
+  overflow: hidden;
+}
+.sb-parity-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9, #6366f1, #10b981, #0ea5e9);
+  background-size: 200% 100%;
+  animation: sb-parity-shimmer 2.2s linear infinite;
+  transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sb-parity-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (max-width: 720px) {
+  .sb-parity-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.sb-parity-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vp-c-bg-soft) 75%, transparent);
+  border: 1px solid var(--vp-c-divider);
+  font-size: 11px;
+  color: var(--vp-c-text-3);
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease,
+    background 0.2s ease;
+}
+.sb-parity-step.is-active {
+  border-color: color-mix(in srgb, #38bdf8 55%, var(--vp-c-divider));
+  background: rgba(56, 189, 248, 0.08);
+  color: var(--vp-c-text-1);
+  font-weight: 600;
+}
+.sb-parity-step.is-done {
+  border-color: color-mix(in srgb, #10b981 45%, var(--vp-c-divider));
+  background: rgba(16, 185, 129, 0.08);
+  color: #10b981;
+}
+.sb-parity-step-icon {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--vp-font-family-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  flex-shrink: 0;
+}
+.sb-parity-step-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sb-parity-timing {
   font-size: 11px;

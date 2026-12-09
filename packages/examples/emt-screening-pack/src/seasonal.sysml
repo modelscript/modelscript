@@ -15,6 +15,7 @@ package EmtSeasonalPowerFlowComparison {
       attribute season = "SummerPeak";
       attribute rawFile = "data/poi_case.raw";
       attribute dyrFile = "data/poi_case.dyr";
+      attribute pscxFile = "data/poi_case_summer.pscx";
       attribute loadScale = 1.15;
       attribute ambientTempC = 40;
       attribute windSpeedMs = 0.61;
@@ -24,6 +25,7 @@ package EmtSeasonalPowerFlowComparison {
       attribute season = "WinterPeak";
       attribute rawFile = "data/poi_case.raw";
       attribute dyrFile = "data/poi_case.dyr";
+      attribute pscxFile = "data/poi_case_winter.pscx";
       attribute loadScale = 0.85;
       attribute ambientTempC = 0;
       attribute windSpeedMs = 1.8;

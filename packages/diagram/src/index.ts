@@ -139,6 +139,14 @@ export * from "./plcopen-diagram-builder.js";
 export * from "./polyglot-diagram-builder.js";
 export * from "./port-ilp-solver.js";
 export * from "./port-router.js";
+export * as powerSymbols from "./power-symbols.js";
+export type {
+  PowerSymbolOptions,
+  PowerSymbolPalette,
+  SymbolStandard,
+  SyncMachineVariant,
+  TransformerGlyphOptions,
+} from "./power-symbols.js";
 export * from "./properties/index.js";
 export * from "./property-evaluator.js";
 export * from "./property-validator.js";

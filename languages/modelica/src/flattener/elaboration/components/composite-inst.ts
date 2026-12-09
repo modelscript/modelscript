@@ -69,6 +69,7 @@ import {
 } from "./cst-helpers.js";
 import { collectExtendsMods, collectProtectedNames } from "./modifications.js";
 import { resolveRedeclarationType, tryLowerForeignComponent } from "./redeclare-and-alias.js";
+import { resolveDaeNameChainToSiblingText, resolveSiblingRecordFieldText } from "./sibling-lookup.js";
 import {
   asExtDae,
   getCstNode,
@@ -153,70 +154,6 @@ function resolveDerivedRecordSym(
     candidates[0] ??
     null
   );
-}
-
-function resolveSiblingRecordFieldText(
-  flattener: ComponentFlattener,
-  scopeId: SymbolId | null | undefined,
-  dottedPath: string,
-  depth = 0,
-): string | null {
-  if (!scopeId || depth > 8 || !dottedPath.includes(".")) return null;
-  const parts = dottedPath.split(".");
-  let curClassId: SymbolId | null | undefined = scopeId;
-  let activeArgs: ModArgData[] = [];
-  for (let i = 0; i < parts.length; i++) {
-    if (!curClassId) return null;
-    const seg = parts[i]!;
-    const matchingArg = activeArgs
-      .slice()
-      .reverse()
-      .find((a) => !a.isBreak && a.name === seg);
-    const elems: SymbolId[] = flattener.db.query<SymbolId[]>("instantiate", curClassId) ?? [];
-    const compSymId = elems.find((eid: SymbolId) => flattener.db.symbol(eid)?.name === seg);
-    const compSym: SymbolEntry | undefined =
-      compSymId !== undefined
-        ? flattener.db.symbol(compSymId)
-        : flattener.db.childrenOf(curClassId).find((c) => c.kind === "Component" && c.name === seg);
-    const compInst: ComponentInstanceInfo | null | undefined = compSym
-      ? flattener.db.query<ComponentInstanceInfo>("componentInstance", compSym.id)
-      : null;
-    const rawVal = matchingArg?.value?.text ?? compInst?.modification?.bindingExpression?.text ?? "";
-    const cleanVal = rawVal ? stripLeadingEquals(rawVal).trim() : "";
-    if (i === parts.length - 1) {
-      if (cleanVal && cleanVal.includes(".") && isDottedIdentifierChain(cleanVal)) {
-        const chained = resolveSiblingRecordFieldText(flattener, scopeId, cleanVal, depth + 1);
-        if (chained !== null) return chained;
-      }
-      return cleanVal || null;
-    }
-    if (cleanVal && isDottedIdentifierChain(cleanVal)) {
-      const targetPath = `${cleanVal}.${parts.slice(i + 1).join(".")}`;
-      const chained = resolveSiblingRecordFieldText(flattener, scopeId, targetPath, depth + 1);
-      if (chained !== null) return chained;
-    }
-    const nextClassId: SymbolId | null = compSym
-      ? (flattener.db.query<SymbolId | null>("classInstance", compSym.id) ??
-        (compInst?.typeSpecifier
-          ? ((compInst.typeSpecifier.includes(".")
-              ? flattener.db.query<ResolveNameFn | undefined>("resolveName", curClassId)?.(compInst.typeSpecifier)
-              : flattener.db.query<ResolveSimpleNameFn | undefined>(
-                  "resolveSimpleName",
-                  curClassId,
-                )?.(compInst.typeSpecifier)
-            )?.id ?? null)
-          : null))
-      : null;
-    if (!nextClassId) return null;
-    const extMods = collectExtendsMods(flattener, nextClassId);
-    activeArgs = [
-      ...extMods,
-      ...(compInst?.modification?.args ?? []),
-      ...(matchingArg?.nestedArgs ?? matchingArg?.args ?? []),
-    ];
-    curClassId = nextClassId;
-  }
-  return null;
 }
 
 export function elaborateCompositeClass(
@@ -1851,27 +1788,27 @@ export function elaborateCompositeClass(
             if (varIdx < 0) varIdx = dae.getVarIdxByName(dimName);
             let evalVal: unknown = null;
             if (varIdx >= 0) {
-              const exprId = dae.getVarExpression(varIdx);
-              if (exprId !== undefined) {
-                if (exprId >= 0 && dae.getExprKind(exprId) === ExprKind.Name) {
-                  const refName = dae.interner.resolve(dae.getExprData1(exprId));
-                  if (refName && refName.includes(".") && dae.lookupVariable(refName) < 0) {
-                    const sibText = resolveSiblingRecordFieldText(
-                      flattener,
-                      flattener.currentRootClassId ?? flattener.currentClassId,
-                      refName,
-                    );
-                    if (sibText !== null) {
-                      const sibNum = Number(sibText);
-                      if (!isNaN(sibNum) && sibNum >= 0) {
-                        evalVal = sibNum;
-                      }
-                    }
+              const { sibText, terminalExprId } = resolveDaeNameChainToSiblingText(flattener, dae, varIdx);
+              if (sibText !== null) {
+                const sibNum = Number(sibText);
+                if (!isNaN(sibNum) && sibNum >= 0) {
+                  evalVal = sibNum;
+                } else {
+                  const evalSib = evaluateCSTNumber(
+                    sibText,
+                    undefined,
+                    flattener.currentRootClassId ?? flattener.currentClassId,
+                    flattener.db,
+                    dae,
+                    "",
+                  );
+                  if (typeof evalSib === "number" && evalSib >= 0) {
+                    evalVal = evalSib;
                   }
                 }
-                if (typeof evalVal !== "number" || evalVal < 0) {
-                  evalVal = evalDaeExpr(exprId, dae);
-                }
+              }
+              if ((typeof evalVal !== "number" || evalVal < 0) && terminalExprId !== undefined) {
+                evalVal = evalDaeExpr(terminalExprId, dae);
               }
             }
             if (typeof evalVal !== "number" || evalVal < 0) {
@@ -2517,6 +2454,29 @@ export function elaborateCompositeClass(
                     cstBytes: undefined,
                   },
                 };
+              }
+            } else if (argText && !arg.each && !arg.isEach && argText.startsWith("fill") && argText.endsWith(")")) {
+              const fillCall = parseNamedCallArgsFromText(argText);
+              if (fillCall && fillCall.callee === "fill") {
+                const fillArgs = splitTopLevelArgs(fillCall.argsText);
+                const fillDimCount = fillArgs.length - 1;
+                if (fillDimCount >= arrayDims.length && fillDimCount >= 1) {
+                  const valText = fillArgs[0]!.trim();
+                  const itemText =
+                    fillDimCount === arrayDims.length
+                      ? valText
+                      : `fill(${valText}, ${fillArgs.slice(1 + arrayDims.length).join(", ")})`;
+                  return {
+                    ...arg,
+                    value: {
+                      ...arg.value,
+                      text: itemText,
+                      kind: isSignedAsciiIntText(itemText) ? "literal" : "expression",
+                      value: isSignedAsciiIntText(itemText) ? Number(itemText) : arg.value?.value,
+                      cstBytes: undefined,
+                    },
+                  };
+                }
               }
             }
             return arg;

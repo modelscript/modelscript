@@ -57,6 +57,10 @@
       "types": "./dist/port-router.d.ts",
       "default": "./dist/port-router.js"
     },
+    "./power-symbols": {
+      "types": "./dist/power-symbols.d.ts",
+      "default": "./dist/power-symbols.js"
+    },
     "./glyphs": {
       "types": "./dist/glyphs.d.ts",
       "default": "./dist/glyphs.js"

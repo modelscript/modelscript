@@ -508,7 +508,8 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
           },
           cells: graph.cells,
         } as DiagramData;
-      } catch {
+      } catch (err) {
+        console.warn("[psse-diagram-backend] getData failed:", err);
         return null;
       }
     },
@@ -976,7 +977,8 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
         }
 
         return null;
-      } catch {
+      } catch (err) {
+        console.warn("[psse-diagram-backend] getData failed:", err);
         return null;
       }
     },

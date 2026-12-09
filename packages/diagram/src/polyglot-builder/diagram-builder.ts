@@ -11,7 +11,7 @@ import {
   synthesizePseudoStateNodes,
 } from "./edge-builder.js";
 import { buildPolyglotNodes } from "./node-builder.js";
-import { attachChildSymbolPorts, inheritPartUsagePorts } from "./port-meta.js";
+import { alignUndirectedTargetPorts, attachChildSymbolPorts, inheritPartUsagePorts } from "./port-meta.js";
 import {
   collectFilteredSymbols,
   DEFAULT_DEFINITION_KINDS,
@@ -175,6 +175,7 @@ export function buildPolyglotDiagram(
 
   // Second pass: create edges
   buildConfiguredEdges(allSymbols, index, symbolIdToNodeId, actualNodeIds, gfxConfig, edges, resolver);
+  alignUndirectedTargetPorts(nodes, edges);
   buildCompositionAndAssociationEdges(allSymbols, index, symbolIdToNodeId, STRUCTURAL_KINDS, edges, nodes);
   buildTypingAndSpecializationEdges(
     allSymbols,

@@ -1,0 +1,529 @@
+{
+  "packageName": "EmtSeasonalPowerFlowComparison",
+  "overallPassed": true,
+  "totalVariants": 2,
+  "passedVariants": 2,
+  "variants": [
+    {
+      "name": "SummerPeak",
+      "attributes": {
+        "season": "SummerPeak",
+        "rawFile": "data/poi_case.raw",
+        "dyrFile": "data/poi_case.dyr",
+        "pscxFile": "data/poi_case_summer.pscx",
+        "loadScale": 1.15,
+        "ambientTempC": 40,
+        "windSpeedMs": 0.61
+      },
+      "powerFlowComparison": {
+        "baselineSolver": "psse",
+        "solversCompared": ["psse", "pscad:poi_case_summer.pscx"],
+        "overallStatus": "PASS",
+        "maxDeltaVmPu": 0.00146873246222734,
+        "maxDeltaVaDeg": 0.20594308519535787,
+        "maxDeltaPMw": 1.7218448906996286,
+        "pairs": [
+          {
+            "baselineSolver": "psse",
+            "comparatorSolver": "pscad:poi_case_summer.pscx",
+            "status": "PASS",
+            "matchedBuses": 3,
+            "matchedBranches": 1,
+            "maxDeltaVmPu": 0.00146873246222734,
+            "rmseDeltaVmPu": 0.0010937309519736206,
+            "maxDeltaVaDeg": 0.20594308519535787,
+            "maxDeltaPMw": 1.7218448906996286,
+            "maxDeltaQMvar": 0.971020657010115,
+            "busDeltas": [
+              {
+                "busId": "100",
+                "comparatorBusId": "100",
+                "baseKv": 230,
+                "baselineVmPu": 1.02,
+                "comparatorVmPu": 1.0200671352296653,
+                "deltaVmPu": 0.00006713522966528274,
+                "baselineVaDeg": 0,
+                "comparatorVaDeg": 0.005342944675366306,
+                "deltaVaDeg": 0.005342944675366306,
+                "withinTolerance": true
+              },
+              {
+                "busId": "200",
+                "comparatorBusId": "200",
+                "baseKv": 230,
+                "baselineVmPu": 0.9890357393834289,
+                "comparatorVmPu": 0.98784114321683,
+                "deltaVmPu": 0.0011945961665988936,
+                "baselineVaDeg": -7.750004129772992,
+                "comparatorVaDeg": -7.544061044577634,
+                "deltaVaDeg": 0.20594308519535787,
+                "withinTolerance": true
+              },
+              {
+                "busId": "300",
+                "comparatorBusId": "300",
+                "baseKv": 138,
+                "baselineVmPu": 1,
+                "comparatorVmPu": 0.9985312675377727,
+                "deltaVmPu": 0.00146873246222734,
+                "baselineVaDeg": -4.1758354370287725,
+                "comparatorVaDeg": -4.028633791925479,
+                "deltaVaDeg": 0.14720164510329337,
+                "withinTolerance": true
+              }
+            ],
+            "branchDeltas": [
+              {
+                "id": "100-200-1",
+                "fromBus": "100",
+                "toBus": "200",
+                "baselinePMw": 65.42606303057846,
+                "comparatorPMw": 63.70421813987883,
+                "deltaPMw": 1.7218448906996286,
+                "baselineQMvar": 16.415087429598607,
+                "comparatorQMvar": 17.386108086608722,
+                "deltaQMvar": 0.971020657010115,
+                "withinTolerance": true
+              }
+            ]
+          }
+        ],
+        "snapshots": [
+          {
+            "solver": "psse",
+            "label": "SummerPeak",
+            "converged": true,
+            "frequencyHz": 60,
+            "sbaseMva": 100,
+            "buses": [
+              {
+                "busId": "100",
+                "name": "GRID_INF",
+                "baseKv": 230,
+                "vmPu": 1.02,
+                "vaDeg": 0,
+                "pGenMw": 65.42606303057846,
+                "qGenMvar": 16.415087429598607,
+                "pLoadMw": 0,
+                "qLoadMvar": 0
+              },
+              {
+                "busId": "200",
+                "name": "SUB_230",
+                "baseKv": 230,
+                "vmPu": 0.9890357393834289,
+                "vaDeg": -7.750004129772992,
+                "pGenMw": 0,
+                "qGenMvar": 0,
+                "pLoadMw": 92,
+                "qLoadMvar": 11.5
+              },
+              {
+                "busId": "300",
+                "name": "POI_138",
+                "baseKv": 138,
+                "vmPu": 1,
+                "vaDeg": -4.1758354370287725,
+                "pGenMw": 50,
+                "qGenMvar": 6.129564726986412,
+                "pLoadMw": 23,
+                "qLoadMvar": 2.3
+              }
+            ],
+            "branches": [
+              {
+                "id": "100-200-1",
+                "fromBus": "100",
+                "toBus": "200",
+                "ckt": "1",
+                "pFlowMw": 65.42606303057846,
+                "qFlowMvar": 16.415087429598607,
+                "loadingPct": 16.863467946649113
+              },
+              {
+                "id": "200-300-1",
+                "fromBus": "200",
+                "toBus": "300",
+                "ckt": "1",
+                "pFlowMw": -26.92513778497665,
+                "qFlowMvar": -3.294651356628986,
+                "loadingPct": 7.750274635300928
+              }
+            ]
+          },
+          {
+            "solver": "pscad:poi_case_summer.pscx",
+            "converged": true,
+            "frequencyHz": 60,
+            "sbaseMva": 100,
+            "buses": [
+              {
+                "busId": "100",
+                "name": "GRID_INF",
+                "baseKv": 230,
+                "vmPu": 1.0200671352296653,
+                "vaDeg": 0.005342944675366306
+              },
+              {
+                "busId": "200",
+                "name": "SUB_230",
+                "baseKv": 230,
+                "vmPu": 0.98784114321683,
+                "vaDeg": -7.544061044577634
+              },
+              {
+                "busId": "300",
+                "name": "POI_138",
+                "baseKv": 138,
+                "vmPu": 0.9985312675377727,
+                "vaDeg": -4.028633791925479
+              }
+            ],
+            "branches": [
+              {
+                "id": "TL_1",
+                "fromBus": "100",
+                "toBus": "200",
+                "ckt": "1",
+                "pFlowMw": 63.70421813987883,
+                "qFlowMvar": 17.386108086608722
+              }
+            ],
+            "executionTimeMs": 19.777070999999978
+          }
+        ],
+        "summaryText": "psse vs pscad:poi_case_summer.pscx: PASS (3 buses, max ΔV=0.0015 pu, max Δθ=0.21°)"
+      },
+      "verification": {
+        "allSatisfied": true,
+        "satisfiedCount": 2,
+        "violatedCount": 0,
+        "undecidedCount": 0,
+        "minMargin": 0.08903573938342879,
+        "results": [
+          {
+            "name": "SummerThermalAndVoltageEnvelope",
+            "satisfied": true,
+            "verdict": "satisfied",
+            "vacuous": false,
+            "margin": 0.08903573938342879,
+            "violatedAtoms": [],
+            "expression": "minVmPu >= 0.90 and convergedPowerFlow == true and dlrRatingFactor >= 0.70",
+            "bindings": {
+              "minVmPu": {
+                "kind": "rational",
+                "value": {
+                  "num": 9890357393834288,
+                  "den": 10000000000000000
+                }
+              },
+              "convergedPowerFlow": {
+                "kind": "boolean",
+                "value": true
+              },
+              "dlrRatingFactor": {
+                "kind": "rational",
+                "value": {
+                  "num": 2091650066335189,
+                  "den": 2500000000000000
+                }
+              }
+            }
+          },
+          {
+            "name": "WinterThermalAndVoltageEnvelope",
+            "satisfied": true,
+            "verdict": "satisfied",
+            "vacuous": true,
+            "margin": 1,
+            "violatedAtoms": [],
+            "expression": "minVmPu >= 0.95 and convergedPowerFlow == true and dlrRatingFactor >= 1.15"
+          }
+        ],
+        "violatedRequirements": [],
+        "undecidedRequirements": []
+      },
+      "metrics": {
+        "season": "SummerPeak",
+        "rawFile": "data/poi_case.raw",
+        "dyrFile": "data/poi_case.dyr",
+        "pscxFile": "data/poi_case_summer.pscx",
+        "loadScale": 1.15,
+        "ambientTempC": 40,
+        "windSpeedMs": 0.61,
+        "variantName": "SummerPeak",
+        "maxDeltaVmPu": 0.00146873246222734,
+        "maxDeltaVaDeg": 0.20594308519535787,
+        "maxDeltaPMw": 1.7218448906996286,
+        "powerFlowParityPass": true,
+        "powerFlowStatus": "PASS",
+        "minVmPu": 0.9890357393834289,
+        "maxVmPu": 1.02,
+        "convergedPowerFlow": true,
+        "dlrRatingFactor": 0.8366600265340756
+      },
+      "allSatisfied": true
+    },
+    {
+      "name": "WinterPeak",
+      "attributes": {
+        "season": "WinterPeak",
+        "rawFile": "data/poi_case.raw",
+        "dyrFile": "data/poi_case.dyr",
+        "pscxFile": "data/poi_case_winter.pscx",
+        "loadScale": 0.85,
+        "ambientTempC": 0,
+        "windSpeedMs": 1.8
+      },
+      "powerFlowComparison": {
+        "baselineSolver": "psse",
+        "solversCompared": ["psse", "pscad:poi_case_winter.pscx"],
+        "overallStatus": "PASS",
+        "maxDeltaVmPu": 0.002299766019791538,
+        "maxDeltaVaDeg": 0.06668805836511105,
+        "maxDeltaPMw": 0.5472707537561661,
+        "pairs": [
+          {
+            "baselineSolver": "psse",
+            "comparatorSolver": "pscad:poi_case_winter.pscx",
+            "status": "PASS",
+            "matchedBuses": 3,
+            "matchedBranches": 1,
+            "maxDeltaVmPu": 0.002299766019791538,
+            "rmseDeltaVmPu": 0.001818344109476553,
+            "maxDeltaVaDeg": 0.06668805836511105,
+            "maxDeltaPMw": 0.5472707537561661,
+            "maxDeltaQMvar": 1.5444161093460185,
+            "busDeltas": [
+              {
+                "busId": "100",
+                "comparatorBusId": "100",
+                "baseKv": 230,
+                "baselineVmPu": 1.02,
+                "comparatorVmPu": 1.0199949132219857,
+                "deltaVmPu": 0.000005086778014362636,
+                "baselineVaDeg": 0,
+                "comparatorVaDeg": 0.005910230068015943,
+                "deltaVaDeg": 0.005910230068015943,
+                "withinTolerance": true
+              },
+              {
+                "busId": "200",
+                "comparatorBusId": "200",
+                "baseKv": 230,
+                "baselineVmPu": 0.9964963972736655,
+                "comparatorVmPu": 0.9943446128327175,
+                "deltaVmPu": 0.0021517844409479903,
+                "baselineVaDeg": -4.120779617813315,
+                "comparatorVaDeg": -4.054091559448204,
+                "deltaVaDeg": 0.06668805836511105,
+                "withinTolerance": true
+              },
+              {
+                "busId": "300",
+                "comparatorBusId": "300",
+                "baseKv": 138,
+                "baselineVmPu": 1,
+                "comparatorVmPu": 0.9977002339802085,
+                "deltaVmPu": 0.002299766019791538,
+                "baselineVaDeg": 0.23957078627107464,
+                "comparatorVaDeg": 0.29762695407620354,
+                "deltaVaDeg": 0.0580561678051289,
+                "withinTolerance": true
+              }
+            ],
+            "branchDeltas": [
+              {
+                "id": "100-200-1",
+                "fromBus": "100",
+                "toBus": "200",
+                "baselinePMw": 35.21220858447672,
+                "comparatorPMw": 34.664937830720554,
+                "deltaPMw": 0.5472707537561661,
+                "baselineQMvar": 10.805693562639895,
+                "comparatorQMvar": 12.350109671985914,
+                "deltaQMvar": 1.5444161093460185,
+                "withinTolerance": true
+              }
+            ]
+          }
+        ],
+        "snapshots": [
+          {
+            "solver": "psse",
+            "label": "WinterPeak",
+            "converged": true,
+            "frequencyHz": 60,
+            "sbaseMva": 100,
+            "buses": [
+              {
+                "busId": "100",
+                "name": "GRID_INF",
+                "baseKv": 230,
+                "vmPu": 1.02,
+                "vaDeg": 0,
+                "pGenMw": 35.21220858447672,
+                "qGenMvar": 10.805693562639895,
+                "pLoadMw": 0,
+                "qLoadMvar": 0
+              },
+              {
+                "busId": "200",
+                "name": "SUB_230",
+                "baseKv": 230,
+                "vmPu": 0.9964963972736655,
+                "vaDeg": -4.120779617813315,
+                "pGenMw": 0,
+                "qGenMvar": 0,
+                "pLoadMw": 68,
+                "qLoadMvar": 8.5
+              },
+              {
+                "busId": "300",
+                "name": "POI_138",
+                "baseKv": 138,
+                "vmPu": 1,
+                "vaDeg": 0.23957078627107464,
+                "pGenMw": 50,
+                "qGenMvar": 2.4426050517588047,
+                "pLoadMw": 17,
+                "qLoadMvar": 1.7000000000000002
+              }
+            ],
+            "branches": [
+              {
+                "id": "100-200-1",
+                "fromBus": "100",
+                "toBus": "200",
+                "ckt": "1",
+                "pFlowMw": 35.21220858447672,
+                "qFlowMvar": 10.805693562639895,
+                "loadingPct": 9.208225422028846
+              },
+              {
+                "id": "200-300-1",
+                "fromBus": "200",
+                "toBus": "300",
+                "ckt": "1",
+                "pFlowMw": -32.8895887298771,
+                "qFlowMvar": 0.5702344737902543,
+                "loadingPct": 9.398437621680369
+              }
+            ]
+          },
+          {
+            "solver": "pscad:poi_case_winter.pscx",
+            "converged": true,
+            "frequencyHz": 60,
+            "sbaseMva": 100,
+            "buses": [
+              {
+                "busId": "100",
+                "name": "GRID_INF",
+                "baseKv": 230,
+                "vmPu": 1.0199949132219857,
+                "vaDeg": 0.005910230068015943
+              },
+              {
+                "busId": "200",
+                "name": "SUB_230",
+                "baseKv": 230,
+                "vmPu": 0.9943446128327175,
+                "vaDeg": -4.054091559448204
+              },
+              {
+                "busId": "300",
+                "name": "POI_138",
+                "baseKv": 138,
+                "vmPu": 0.9977002339802085,
+                "vaDeg": 0.29762695407620354
+              }
+            ],
+            "branches": [
+              {
+                "id": "TL_1",
+                "fromBus": "100",
+                "toBus": "200",
+                "ckt": "1",
+                "pFlowMw": 34.664937830720554,
+                "qFlowMvar": 12.350109671985914
+              }
+            ],
+            "executionTimeMs": 5.237266000000091
+          }
+        ],
+        "summaryText": "psse vs pscad:poi_case_winter.pscx: PASS (3 buses, max ΔV=0.0023 pu, max Δθ=0.07°)"
+      },
+      "verification": {
+        "allSatisfied": true,
+        "satisfiedCount": 2,
+        "violatedCount": 0,
+        "undecidedCount": 0,
+        "minMargin": 0.0464963972736655,
+        "results": [
+          {
+            "name": "SummerThermalAndVoltageEnvelope",
+            "satisfied": true,
+            "verdict": "satisfied",
+            "vacuous": true,
+            "margin": 1,
+            "violatedAtoms": [],
+            "expression": "minVmPu >= 0.90 and convergedPowerFlow == true and dlrRatingFactor >= 0.70"
+          },
+          {
+            "name": "WinterThermalAndVoltageEnvelope",
+            "satisfied": true,
+            "verdict": "satisfied",
+            "vacuous": false,
+            "margin": 0.0464963972736655,
+            "violatedAtoms": [],
+            "expression": "minVmPu >= 0.95 and convergedPowerFlow == true and dlrRatingFactor >= 1.15",
+            "bindings": {
+              "minVmPu": {
+                "kind": "rational",
+                "value": {
+                  "num": 1992992794547331,
+                  "den": 2000000000000000
+                }
+              },
+              "convergedPowerFlow": {
+                "kind": "boolean",
+                "value": true
+              },
+              "dlrRatingFactor": {
+                "kind": "rational",
+                "value": {
+                  "num": 8026039659153833,
+                  "den": 5000000000000000
+                }
+              }
+            }
+          }
+        ],
+        "violatedRequirements": [],
+        "undecidedRequirements": []
+      },
+      "metrics": {
+        "season": "WinterPeak",
+        "rawFile": "data/poi_case.raw",
+        "dyrFile": "data/poi_case.dyr",
+        "pscxFile": "data/poi_case_winter.pscx",
+        "loadScale": 0.85,
+        "ambientTempC": 0,
+        "windSpeedMs": 1.8,
+        "variantName": "WinterPeak",
+        "maxDeltaVmPu": 0.002299766019791538,
+        "maxDeltaVaDeg": 0.06668805836511105,
+        "maxDeltaPMw": 0.5472707537561661,
+        "powerFlowParityPass": true,
+        "powerFlowStatus": "PASS",
+        "minVmPu": 0.9964963972736655,
+        "maxVmPu": 1.02,
+        "convergedPowerFlow": true,
+        "dlrRatingFactor": 1.6052079318307666
+      },
+      "allSatisfied": true
+    }
+  ],
+  "summaryText": "SummerPeak: PASS (psse vs pscad:poi_case_summer.pscx: PASS (3 buses, max ΔV=0.0015 pu, max Δθ=0.21°)) | WinterPeak: PASS (psse vs pscad:poi_case_winter.pscx: PASS (3 buses, max ΔV=0.0023 pu, max Δθ=0.07°))"
+}

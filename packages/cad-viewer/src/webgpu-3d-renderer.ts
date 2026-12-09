@@ -27,6 +27,7 @@ export interface ProgressiveCadRendererOptions {
   alpha?: boolean | undefined;
   preserveDrawingBuffer?: boolean | undefined;
   powerPreference?: WebGLPowerPreference | undefined;
+  toneMapping?: THREE.ToneMapping | undefined;
   toneMappingExposure?: number | undefined;
   shadows?: boolean | undefined;
   loadWebGpuModule?:
@@ -56,10 +57,11 @@ export function is3dWebGpuSupported(): boolean {
 
 function configureCadRenderer(
   renderer: THREE.WebGLRenderer | ProgressiveRendererLike,
+  toneMapping: THREE.ToneMapping,
   toneMappingExposure: number,
   shadows: boolean,
 ): void {
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = toneMapping;
   renderer.toneMappingExposure = toneMappingExposure;
   renderer.shadowMap.enabled = shadows;
 }
@@ -77,6 +79,7 @@ export async function createProgressiveCadRenderer(
   const alpha = options?.alpha ?? false;
   const preserveDrawingBuffer = options?.preserveDrawingBuffer ?? false;
   const powerPreference = options?.powerPreference ?? "high-performance";
+  const toneMapping = options?.toneMapping ?? THREE.ACESFilmicToneMapping;
   const toneMappingExposure = options?.toneMappingExposure ?? 1.05;
   const shadows = options?.shadows ?? true;
 
@@ -94,7 +97,7 @@ export async function createProgressiveCadRenderer(
             alpha,
           });
       await renderer.init();
-      configureCadRenderer(renderer, toneMappingExposure, shadows);
+      configureCadRenderer(renderer, toneMapping, toneMappingExposure, shadows);
       return { renderer, backend: "webgpu" };
     } catch {
       // Fall back to WebGL2 below when WebGPU adapter/module initialization fails.
@@ -108,7 +111,7 @@ export async function createProgressiveCadRenderer(
     preserveDrawingBuffer,
     powerPreference,
   });
-  configureCadRenderer(renderer, toneMappingExposure, shadows);
+  configureCadRenderer(renderer, toneMapping, toneMappingExposure, shadows);
   return { renderer, backend: "webgl" };
 }
 

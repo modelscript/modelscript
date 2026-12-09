@@ -18,8 +18,8 @@ export const AUTHORS: Record<string, BlogAuthor> = {
     name: "Mohamad Omar Nachawati",
     role: "Founder, ModelScript",
     avatar: "/blog/authors/omar.jpg",
-    twitter: "https://x.com/modelscript",
-    linkedin: "https://www.linkedin.com/company/modelscript",
+    twitter: "https://x.com/realNachawati",
+    linkedin: "https://www.linkedin.com/in/nachawati",
   },
   modelscript: {
     id: "modelscript",
@@ -27,8 +27,8 @@ export const AUTHORS: Record<string, BlogAuthor> = {
     role: "Engineering",
     handle: "@modelscript",
     msnet: "https://modelscript.net/@modelscript",
-    twitter: "https://x.com/modelscript",
-    linkedin: "https://www.linkedin.com/company/modelscript",
+    twitter: "https://x.com/realNachawati",
+    linkedin: "https://www.linkedin.com/in/nachawati",
   },
 };
 

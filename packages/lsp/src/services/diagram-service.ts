@@ -753,8 +753,9 @@ export class DiagramService {
             // ignore parse errors
           }
         }
+        const isPsseUri = /\.(raw|dyr|sld|drw)($|\?|#)/i.test(params.uri);
         await this.parserService?.ensureLanguageParserLoaded?.(params.uri);
-        if (this.validationService && params.documentText !== undefined) {
+        if (!isPsseUri && this.validationService && params.documentText !== undefined) {
           const lastIndexed = this.validationService.lastIndexedText?.get(params.uri);
           if (lastIndexed === undefined || params.documentText !== lastIndexed) {
             if (typeof this.validationService.syncDocumentForDiagram === "function") {
@@ -764,7 +765,15 @@ export class DiagramService {
             }
           }
         }
-        const result = (await this.getDiagramDispatch().getData(params)) as DiagramDataLike | null;
+        let result: DiagramDataLike | null = null;
+        try {
+          result = (await this.getDiagramDispatch().getData(params)) as DiagramDataLike | null;
+        } catch (err) {
+          this.connection?.console?.warn?.(
+            `[diagram] Failed to build diagram for ${params.uri}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return null;
+        }
         if (effectiveText && result && !result.isLoading) {
           this.setDiagramCacheEntry(cacheKey, { version, data: result });
         }

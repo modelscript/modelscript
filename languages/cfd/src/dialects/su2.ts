@@ -24,8 +24,13 @@ export class Su2Dialect implements CfdDialect {
    * Parses an SU2 `.cfg` deck into structured directives, flow conditions, and boundary markers.
    */
   public parse(cfgText: string): CfdModelData {
-    const tree = getCfdWasmParser().parse(cfgText);
-    const syntaxErrors = collectWasmSyntaxErrors(tree?.rootNode);
+    let syntaxErrors: ReturnType<typeof collectWasmSyntaxErrors> = [];
+    try {
+      const tree = getCfdWasmParser().parse(cfgText);
+      syntaxErrors = collectWasmSyntaxErrors(tree?.rootNode);
+    } catch {
+      syntaxErrors = [];
+    }
     const lines = cfgText.split(/\r?\n/);
 
     const rawDirectives = new Map<string, string>();

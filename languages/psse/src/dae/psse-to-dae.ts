@@ -64,6 +64,12 @@ export interface PsseDaeOptions {
    * Optional diagnostic array populated with errors/warnings encountered during lowering.
    */
   diagnostics?: PsseDiagnostic[] | undefined;
+  /**
+   * Optional time-switched 3-phase inductive bus fault (`t in [startSec, clearSec]`,
+   * inductive susceptance `susceptancePu > 0`, e.g. `4.0` for `X_f = 0.25 pu`).
+   * Preserves pre-fault steady-state initialization (`Vref`, `Pmech0`, `Efd0`).
+   */
+  fault?: { busNumber: number; startSec: number; clearSec: number; susceptancePu: number } | undefined;
 }
 
 function findUnitDyrRecord(
@@ -618,6 +624,14 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
     }
   }
 
+  // When a time-switched bus fault is attached in transient mode, solve ALL buses via exact Kirchhoff
+  // nodal current balance (converting static loads to constant-Z shunts, matching OpenIPSL / ANDES).
+  if (options?.fault && options?.mode !== "powerflow" && dynamicBuses.size > 0) {
+    for (const busNum of psseCase.buses.keys()) {
+      dynamicBuses.add(busNum);
+    }
+  }
+
   // 4. Emit Nodal AC Kirchhoff Balance for every bus (4 equations per bus)
   for (let i = 0; i < netlist.nBuses; i++) {
     const busNum = netlist.busNumbers[i]!;
@@ -698,6 +712,17 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
             ),
           );
         }
+      }
+
+      const faultOpt = options?.fault;
+      if (faultOpt && busNum === faultOpt.busNumber && faultOpt.susceptancePu > 0) {
+        const timeExpr = dae.addNameExpr("time");
+        const geStart = dae.addBinaryExpr(BinOp.Gte, timeExpr, addReal(dae, faultOpt.startSec));
+        const ltClear = dae.addBinaryExpr(BinOp.Lt, timeExpr, addReal(dae, faultOpt.clearSec));
+        const inFault = dae.addBinaryExpr(BinOp.And, geStart, ltClear);
+        const bFault = dae.addIfElseExpr(inFault, addReal(dae, faultOpt.susceptancePu), addReal(dae, 0.0));
+        // Inductive fault shunt Y_f = -j*B_f draws I_draw = B_f*vi - j*B_f*vr -> I_inj = -B_f*vi + j*B_f*vr
+        pushBusCurrent(busNum, mul(dae, addReal(dae, -1.0), mul(dae, bFault, viExpr)), mul(dae, bFault, vrExpr));
       }
 
       const eqIrTerms = busDynamicIrTerms.get(busNum) ?? [];

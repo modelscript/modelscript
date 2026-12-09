@@ -1837,8 +1837,8 @@ function parseDeclarationStatement(
     let d = rawDecl.trim();
     if (!d) continue;
 
-    // Strip conditional component suffix `if <expr>` at depth 0
-    const ifIdx = findTopLevelKeyword(d, "if");
+    // Strip conditional component suffix `if <expr>` at depth 0 (without truncating `if ... then ... else` bindings)
+    const ifIdx = findConditionalComponentIf(d);
     if (ifIdx > 0) {
       d = d.slice(0, ifIdx).trim();
     }
@@ -1897,7 +1897,7 @@ function parseDeclarationStatement(
       const prevSameBase = declarations.find((prev) => prev.name === baseName || prev.name.startsWith(`${baseName}[`));
       if (prevSameBase) {
         if (prevSameBase.name === baseName && prevSameBase.arrayDims.length > 0) {
-          const prevSub = prevSameBase.arrayDims.map((dim) => `[${dim}]`).join("");
+          const prevSub = `[${prevSameBase.arrayDims.join(",")}]`;
           const prevEq = equations.find((eq) => eq.lhs === baseName && eq.line === prevSameBase.line);
           prevSameBase.name = `${baseName}${prevSub}`;
           prevSameBase.arrayDims = [];
@@ -2052,13 +2052,13 @@ function findMatchingCloseParen(text: string, openPos: number): number {
   return -1;
 }
 
-function findTopLevelKeyword(text: string, keyword: string): number {
+function findTopLevelKeyword(text: string, keyword: string, startPos = 0): number {
   let depth = 0;
-  for (let i = 0; i < text.length; i++) {
+  for (let i = startPos; i < text.length; i++) {
     const ch = text.charCodeAt(i);
-    if (ch === 39) {
+    if (ch === 34 || ch === 39) {
       i++;
-      while (i < text.length && text.charCodeAt(i) !== 39) {
+      while (i < text.length && text.charCodeAt(i) !== ch) {
         if (text.charCodeAt(i) === 92) i++;
         i++;
       }
@@ -2076,13 +2076,32 @@ function findTopLevelKeyword(text: string, keyword: string): number {
   return -1;
 }
 
+function findConditionalComponentIf(text: string): number {
+  let pos = 0;
+  while (pos < text.length) {
+    const idx = findTopLevelKeyword(text, "if", pos);
+    if (idx < 0) return -1;
+    // Conditional component suffix `if <cond>` has no matching `then`; an `if ... then ... else` expression does.
+    if (idx > 0 && findTopLevelKeyword(text, "then", idx + 2) === -1) {
+      return idx;
+    }
+    pos = idx + 2;
+  }
+  return -1;
+}
+
 function extractNumericDimensions(bracketStr: string): number[] {
   const dims: number[] = [];
-  const re = /\[\s*(\d+)\s*\]/g;
+  const re = /\[([^\]]+)\]/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(bracketStr)) !== null) {
-    const v = parseInt(m[1]!, 10);
-    if (v > 0) dims.push(v);
+    for (const rawPart of m[1]!.split(",")) {
+      const part = rawPart.trim();
+      if (/^\d+$/.test(part)) {
+        const v = parseInt(part, 10);
+        if (v > 0) dims.push(v);
+      }
+    }
   }
   return dims;
 }

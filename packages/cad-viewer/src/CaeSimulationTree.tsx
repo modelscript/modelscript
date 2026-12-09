@@ -281,7 +281,7 @@ export function buildCaeSimulationModel(code: string, externalGeometries?: CaeGe
       geometry: geometries.some((g) => g.watertight === false) ? "warning" : "ok",
       contacts: contacts.length > 0 ? "ok" : "missing",
       model: "ok",
-      materials: materials.length > 0 ? "ok" : "warning",
+      materials: materials.length > 0 || dialect === "cfd" ? "ok" : "warning",
       initialConditions: initialConditions.length > 0 ? "ok" : "missing",
       boundaryConditions: boundaryConditions.length > 0 ? "ok" : "warning",
       numerics: numerics.length > 0 ? "ok" : "missing",
@@ -338,8 +338,8 @@ export function evaluateCaeReadiness(model: CaeSimulationModel): CaeReadinessRep
     checks.push({
       id: "materials",
       label: "Fluid Properties",
-      status: model.materials.length > 0 ? "pass" : "warning",
-      detail: model.materials.length > 0 ? "Fluid model configured" : "Using default air (Ideal Gas)",
+      status: "pass",
+      detail: model.materials.length > 0 ? "Fluid model configured" : "Default air (Ideal Gas, γ=1.4)",
     });
   }
 
@@ -437,6 +437,8 @@ export interface CaeSimulationTreeProps {
   onGenerateMesh?: ((fineness: "coarse" | "moderate" | "fine") => void) | undefined;
   /** Render flush inside a docked sidebar without outer floating card chrome */
   docked?: boolean | undefined;
+  /** Stretch floating translucent cards to fill a uniform-width left rail */
+  fullWidth?: boolean | undefined;
 }
 
 function StatusDot({ status }: { status: CaeNodeStatus }) {
@@ -508,6 +510,7 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
   pickedTargetSet,
   onGenerateMesh,
   docked = false,
+  fullWidth = false,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
     geometries: false,
@@ -647,11 +650,13 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
         display: "flex",
         flexDirection: "column",
         gap: 8,
-        width: docked ? "100%" : 264,
-        maxHeight: docked ? "100%" : "calc(100% - 28px)",
+        width: docked || fullWidth ? "100%" : 264,
+        flex: fullWidth ? "1 1 auto" : undefined,
+        minHeight: fullWidth ? 0 : undefined,
+        maxHeight: docked ? undefined : fullWidth ? "100%" : "calc(100% - 28px)",
         fontFamily: "var(--ms-font-sans, system-ui, sans-serif)",
         color: textPrimary,
-        pointerEvents: "auto",
+        pointerEvents: fullWidth ? "none" : "auto",
       }}
     >
       <div
@@ -663,7 +668,12 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
           border: docked ? "none" : `1px solid ${border}`,
           boxShadow: docked ? "none" : "var(--ms-shadow-card, 0 8px 24px rgba(15, 23, 42, 0.14))",
           padding: docked ? "4px 2px" : "8px",
-          overflowY: "auto",
+          flex: fullWidth ? "1 1 auto" : undefined,
+          minHeight: fullWidth ? 0 : undefined,
+          overflowY: docked ? "visible" : "auto",
+          width: fullWidth ? "100%" : undefined,
+          boxSizing: "border-box",
+          pointerEvents: "auto",
           display: "flex",
           flexDirection: "column",
           gap: 2,
@@ -885,6 +895,8 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
               {onTriggerRun && (
                 <button
                   type="button"
+                  data-testid="cae-tree-run-btn"
+                  aria-label="Run Local Simulation"
                   style={plusBtnStyle}
                   title="Run Local Simulation (Browser)"
                   onClick={(e) => {
@@ -1002,6 +1014,10 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
             flexDirection: "column",
             gap: 6,
             fontSize: 11,
+            width: fullWidth ? "100%" : undefined,
+            boxSizing: "border-box",
+            flexShrink: 0,
+            pointerEvents: "auto",
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 700 }}>
@@ -1222,6 +1238,8 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
               : readiness.warningCount > 0
                 ? "var(--ms-status-warn-bg)"
                 : "var(--ms-status-pass-bg)",
+          backdropFilter: "blur(14px)",
+          WebkitBackdropFilter: "blur(14px)",
           border: `1px solid ${
             readiness.errorCount > 0
               ? "var(--ms-status-fail-border)"
@@ -1229,12 +1247,16 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                 ? "var(--ms-status-warn-border)"
                 : "var(--ms-status-pass-border)"
           }`,
-          borderRadius: "var(--ms-radius-sm, 6px)",
-          padding: "6px 8px",
+          borderRadius: "var(--ms-radius-md, 10px)",
+          padding: "6px 10px",
           fontSize: "var(--text-2xs, 11px)",
           display: "flex",
           flexDirection: "column",
           gap: 4,
+          width: fullWidth ? "100%" : undefined,
+          boxSizing: "border-box",
+          flexShrink: 0,
+          pointerEvents: "auto",
         }}
       >
         <div
@@ -1288,11 +1310,11 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
       <div
         style={{
           background: bg,
-          backdropFilter: "blur(12px)",
-          WebkitBackdropFilter: "blur(12px)",
-          borderRadius: 10,
+          backdropFilter: "blur(14px)",
+          WebkitBackdropFilter: "blur(14px)",
+          borderRadius: "var(--ms-radius-md, 10px)",
           border: `1px solid ${border}`,
-          boxShadow: "0 6px 20px rgba(0, 0, 0, 0.2)",
+          boxShadow: "var(--ms-shadow-card, 0 8px 24px rgba(15, 23, 42, 0.14))",
           padding: "7px 10px",
           display: "flex",
           flexDirection: "column",
@@ -1300,6 +1322,10 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
           fontSize: 10,
           fontWeight: 700,
           letterSpacing: 0.4,
+          width: fullWidth ? "100%" : undefined,
+          boxSizing: "border-box",
+          flexShrink: 0,
+          pointerEvents: "auto",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>

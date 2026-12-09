@@ -450,24 +450,26 @@ export async function simulate(uri: string, params: SimulateParams = {}): Promis
         clearTimeout(retryTimer);
         retryTimer = null;
       }
-      stopLsp();
-      if (!getCustomLspTransport() && typeof Worker !== "undefined") {
-        void startLsp(opened?.languageId ?? preferredInitialLanguageId)
-          .then((newConn) => {
-            for (const [docUri, entry] of openedDocuments.entries()) {
-              newConn.sendNotification("textDocument/didOpen", {
-                textDocument: {
-                  uri: docUri,
-                  languageId: entry.languageId,
-                  version: nextVersion(docUri),
-                  text: entry.text,
-                },
-              });
-            }
-          })
-          .catch(() => {
-            // Ignore background restart errors; subsequent requests will retry startLsp
-          });
+      if (inFlightProjectionParityCount === 0) {
+        stopLsp();
+        if (!getCustomLspTransport() && typeof Worker !== "undefined") {
+          void startLsp(opened?.languageId ?? preferredInitialLanguageId)
+            .then((newConn) => {
+              for (const [docUri, entry] of openedDocuments.entries()) {
+                newConn.sendNotification("textDocument/didOpen", {
+                  textDocument: {
+                    uri: docUri,
+                    languageId: entry.languageId,
+                    version: nextVersion(docUri),
+                    text: entry.text,
+                  },
+                });
+              }
+            })
+            .catch(() => {
+              // Ignore background restart errors; subsequent requests will retry startLsp
+            });
+        }
       }
       reject(new Error(`Simulation timed out after ${effectiveTimeoutMs}ms`));
     }, effectiveTimeoutMs);
@@ -939,6 +941,7 @@ export interface EditorProjectionParityResponse {
   scope: "full" | "plant";
   summary: {
     overallRmse: number;
+    maxNrmse?: number | undefined;
     maxAbsError: number;
     nativeMs: number;
     projectedMs: number;
@@ -962,6 +965,18 @@ export interface EditorProjectionParityResponse {
   nativeError?: string | undefined;
 }
 
+export interface EditorProjectionParityProgress {
+  stage: string;
+  stageIndex: number;
+  totalStages: number;
+  label: string;
+  detail?: string | undefined;
+  percent: number;
+  elapsedMs: number;
+}
+
+let inFlightProjectionParityCount = 0;
+
 export async function verifyProjectionParityInLsp<T = EditorProjectionParityResponse>(params: {
   uri: string;
   targetName?: string | undefined;
@@ -980,8 +995,30 @@ export async function verifyProjectionParityInLsp<T = EditorProjectionParityResp
         faultSusceptancePu?: number | undefined;
       }
     | undefined;
+  onProgress?: ((progress: EditorProjectionParityProgress) => void) | undefined;
 }): Promise<T> {
-  return (await lsp()).sendRequest("modelscript/verifyProjectionParity", params);
+  const { onProgress, ...rpcParams } = params;
+  const conn = await lsp();
+  let sub: { dispose(): void } | (() => void) | null = null;
+  if (onProgress && conn.onNotification) {
+    sub = conn.onNotification("modelscript/projectionParityProgress", (rawEv: unknown) => {
+      const ev = rawEv as Partial<EditorProjectionParityProgress> | null | undefined;
+      if (ev && typeof ev.percent === "number") {
+        onProgress(ev as EditorProjectionParityProgress);
+      }
+    });
+  }
+  inFlightProjectionParityCount += 1;
+  try {
+    return await conn.sendRequest("modelscript/verifyProjectionParity", rpcParams);
+  } finally {
+    inFlightProjectionParityCount = Math.max(0, inFlightProjectionParityCount - 1);
+    if (typeof sub === "function") {
+      sub();
+    } else {
+      sub?.dispose();
+    }
+  }
 }
 
 export interface EditorB2BVerificationResponse {

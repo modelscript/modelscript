@@ -129,17 +129,20 @@ body {
   z-index: -1;
 }
 
-/* Subtle ambient glow + full-width CAD blueprint grid on documentation pages */
-.VPDoc {
+/* Subtle ambient glow + full-width CAD blueprint grid on documentation and standalone pages (e.g. /blog/) */
+.VPDoc,
+.VPPage {
   position: relative;
 }
 
-.VPDoc > .container {
+.VPDoc > .container,
+.VPPage > * {
   position: relative;
   z-index: 1;
 }
 
-.VPDoc::before {
+.VPDoc::before,
+.VPPage::before {
   content: "";
   position: fixed;
   inset: 0;

@@ -436,7 +436,35 @@ export function psseModelEvalDerivatives(
 @inline
 function clampModelState(archetypeId: i32, slotPtr: usize, conCount: i32, idx: i32, val: f64): f64 {
   const conPtr = slotPtr + OFF_CON;
-  if (archetypeId >= 10 && archetypeId <= 16 && (idx == 2 || idx == 3)) {
+  if (archetypeId == 15) {
+    const vr0Init = getState(slotPtr, 26);
+    const vm0Init = getState(slotPtr, 27);
+    if (idx == 1) {
+      const kpr = Math.max(0.0, getCon(conPtr, conCount, 1, 10.0));
+      const vrMax = Math.max(vr0Init, getCon(conPtr, conCount, 3, 4.5));
+      const vrMin = Math.min(vr0Init, getCon(conPtr, conCount, 4, -3.5));
+      return clamp(val, kpr > 1e-6 ? vrMin / kpr : vrMin, kpr > 1e-6 ? vrMax / kpr : vrMax);
+    }
+    if (idx == 2) {
+      const vrMax = Math.max(vr0Init, getCon(conPtr, conCount, 3, 4.5));
+      const vrMin = Math.min(vr0Init, getCon(conPtr, conCount, 4, -3.5));
+      return clamp(val, vrMin, vrMax);
+    }
+    if (idx == 3) {
+      const kpm = Math.max(0.0, getCon(conPtr, conCount, 6, 1.0));
+      const vmMax = Math.max(vm0Init, getCon(conPtr, conCount, 8, 4.5));
+      const vmMin = Math.min(vm0Init, getCon(conPtr, conCount, 9, -3.5));
+      return clamp(val, kpm > 1e-6 ? vmMin / kpm : vmMin, kpm > 1e-6 ? vmMax / kpm : vmMax);
+    }
+    return val;
+  }
+  if (archetypeId == 16 && (idx == 2 || idx == 5)) {
+    const efd0 = getState(slotPtr, 25);
+    const vrMax = Math.max(efd0 + 0.5, getCon(conPtr, conCount, 5, 6.0));
+    const vrMin = Math.min(efd0 - 0.5, getCon(conPtr, conCount, 6, -5.0));
+    return clamp(val, vrMin, vrMax);
+  }
+  if (archetypeId >= 10 && archetypeId <= 14 && (idx == 2 || idx == 3)) {
     const efd0 = getState(slotPtr, 25);
     const vrMax = Math.max(efd0 + 0.5, getCon(conPtr, conCount, archetypeId == 14 ? 7 : 5, 5.0));
     const vrMin = Math.min(efd0 - 0.5, getCon(conPtr, conCount, archetypeId == 14 ? 8 : 6, -4.0));

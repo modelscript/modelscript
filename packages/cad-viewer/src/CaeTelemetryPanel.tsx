@@ -39,6 +39,10 @@ export interface CaeTelemetryPanelProps {
   dark?: boolean | undefined;
   /** Render as a docked bottom console strip instead of a floating corner card */
   docked?: boolean | undefined;
+  /** Optional horizontal/bottom offsets (px) to keep the docked strip clear of floating sidebars and footer bars */
+  leftOffset?: number | undefined;
+  rightOffset?: number | undefined;
+  bottomOffset?: number | undefined;
 }
 
 const SERIES_PALETTE = [
@@ -80,6 +84,9 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
   aerodynamicMonitor,
   isRunning = true,
   docked = false,
+  leftOffset,
+  rightOffset,
+  bottomOffset,
 }) => {
   const [autoScrollLogs, setAutoScrollLogs] = useState(true);
   const logContainerRef = useRef<HTMLDivElement | null>(null);
@@ -213,29 +220,46 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
 
   const converged = targetResidual !== undefined && latest?.residual !== undefined && latest.residual <= targetResidual;
 
+  const hasFloatingInsets =
+    (typeof leftOffset === "number" && leftOffset > 0) ||
+    (typeof rightOffset === "number" && rightOffset > 0) ||
+    (typeof bottomOffset === "number" && bottomOffset > 0);
+
   const containerStyle: React.CSSProperties = docked
     ? {
         position: "absolute",
-        left: 0,
-        right: 0,
-        bottom: 0,
+        left: leftOffset ?? 0,
+        right: rightOffset ?? 0,
+        bottom: bottomOffset ?? 0,
         background: "var(--ms-surface-glass, var(--ms-bg))",
         backdropFilter: "blur(16px)",
         WebkitBackdropFilter: "blur(16px)",
-        borderTop: "1px solid var(--ms-border, var(--color-border-default))",
+        border: hasFloatingInsets ? "1px solid var(--ms-border, var(--color-border-default))" : undefined,
+        borderTop: hasFloatingInsets ? undefined : "1px solid var(--ms-border, var(--color-border-default))",
+        borderRadius: hasFloatingInsets ? "var(--ms-radius-lg, 12px)" : undefined,
         padding: "10px 16px 12px",
         color: "var(--ms-text-1, var(--color-fg-default))",
         fontFamily: "var(--ms-font-sans, system-ui, sans-serif)",
-        boxShadow: "0 -8px 28px rgba(15, 23, 42, 0.14)",
+        boxShadow: hasFloatingInsets
+          ? "var(--ms-shadow-pop, 0 12px 32px rgba(15, 23, 42, 0.18))"
+          : "0 -8px 28px rgba(15, 23, 42, 0.14)",
         fontSize: "var(--text-xs, 12px)",
         zIndex: 45,
         pointerEvents: "auto",
+        boxSizing: "border-box",
+        overflow: "hidden",
+        maxHeight: "260px",
+        display: "flex",
+        flexDirection: "column",
       }
     : {
         position: "absolute",
         bottom: "16px",
         right: "16px",
         width: "372px",
+        maxWidth: "calc(100% - 32px)",
+        boxSizing: "border-box",
+        overflow: "hidden",
         background: "var(--ms-surface-glass, var(--ms-bg))",
         backdropFilter: "blur(16px)",
         WebkitBackdropFilter: "blur(16px)",
@@ -255,6 +279,9 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
     border: "1px solid var(--ms-divider, var(--color-border-muted))",
     borderRadius: "var(--ms-radius-sm, 6px)",
     padding: "8px 10px",
+    minWidth: 0,
+    overflow: "hidden",
+    boxSizing: "border-box",
   };
 
   return (
@@ -265,11 +292,13 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          gap: "12px",
+          flexWrap: "wrap",
+          gap: "6px 10px",
           marginBottom: "8px",
+          flexShrink: 0,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flex: "1 1 140px" }}>
           {converged ? (
             <span style={{ color: "var(--ms-status-pass-fg, var(--ms-success))", display: "inline-flex" }}>
               <CheckCircleFillIcon size={14} />
@@ -284,7 +313,18 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
               <PulseIcon size={14} />
             </span>
           )}
-          <span style={{ fontWeight: 600, fontSize: "13px", color: "var(--ms-text-1)" }}>{solverName}</span>
+          <span
+            style={{
+              fontWeight: 600,
+              fontSize: "13px",
+              color: "var(--ms-text-1)",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {solverName}
+          </span>
           <span
             style={{
               fontSize: "var(--text-2xs, 11px)",
@@ -313,7 +353,16 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            flexShrink: 0,
+            minWidth: 0,
+            flexWrap: "wrap",
+          }}
+        >
           <span
             style={{
               fontFamily: "var(--ms-font-mono, monospace)",
@@ -392,13 +441,16 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
         </div>
       </div>
 
-      {/* Main Content: 2- or 3-column strip when docked, stacked when floating */}
+      {/* Main Content: responsive grid when docked, stacked when floating */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: docked ? (aeroMonitor ? "1.15fr 0.85fr 1.25fr" : "1fr 1.3fr") : "1fr",
+          gridTemplateColumns: docked ? "repeat(auto-fit, minmax(175px, 1fr))" : "1fr",
           gap: "10px",
           alignItems: "stretch",
+          minHeight: 0,
+          overflowY: docked ? "auto" : undefined,
+          overflowX: "hidden",
         }}
       >
         {/* SVG log10 Convergence Chart */}
@@ -408,6 +460,8 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
+              gap: "6px",
+              flexWrap: "wrap",
               fontSize: "var(--text-2xs, 11px)",
               color: "var(--ms-text-2)",
               marginBottom: "4px",
@@ -430,7 +484,7 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
             height={chartData.height}
             viewBox={`0 0 ${chartData.width} ${chartData.height}`}
             preserveAspectRatio="none"
-            style={{ overflow: "visible", display: "block" }}
+            style={{ overflow: "hidden", display: "block" }}
           >
             {[0.2, 0.5, 0.8].map((frac) => (
               <line
@@ -515,7 +569,7 @@ export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
             >
               Force &amp; Drag Monitor
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "6px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(64px, 1fr))", gap: "6px" }}>
               {aeroMonitor.cd !== undefined && (
                 <div
                   style={{

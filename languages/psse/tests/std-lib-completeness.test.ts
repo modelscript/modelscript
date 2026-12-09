@@ -61,14 +61,71 @@ describe("@modelscript/psse-std-lib — 100% Completeness, Robustness & Batched 
         `Missing SVG on ${d.namePath}`,
       );
       assert.ok(d.ports.length >= 2, `Expected >= 2 ports on ${d.namePath}`);
-      // Verify no two ports on the same side overlap at the same (dx, dy)
+      // Verify no two ports on the same side overlap at the same (dx, dy) and all sit within card bounds
       const coords = new Set<string>();
       for (const p of d.ports) {
+        assert.ok(
+          Number.isFinite(p.dx) &&
+            Number.isFinite(p.dy) &&
+            Math.abs(p.dx) <= d.width / 2 &&
+            Math.abs(p.dy) <= d.height / 2,
+          `Out-of-bounds port ${p.name} on ${d.namePath}: (${p.dx}, ${p.dy}) for ${d.width}x${d.height}`,
+        );
         const key = `${p.side}:${p.dx}:${p.dy}`;
         assert.ok(!coords.has(key), `Overlapping port ${p.name} on ${d.namePath} at ${key}`);
         coords.add(key);
       }
     }
+
+    // Extract normalized inner glyph geometry (without card border, model badge, outer translate/scale, or hex colors)
+    const extractInnerGlyph = (svg: string): string => {
+      let s = svg
+        .replace(/^<svg[^>]*>/, "")
+        .replace(/<\/svg>$/, "")
+        .replace(/^<rect x="1\.5"[^>]*\/>/, "")
+        .replace(
+          /<text x="[\d.]+" y="[\d.]+" text-anchor="middle" font-family="ui-monospace,monospace" font-size="7\.5" font-weight="600" fill="currentColor">[^<]*<\/text>$/,
+          "",
+        );
+      s = s.replace(/^<g transform="[^"]*">(.*)<\/g>$/, "$1");
+      return s.replace(/#[0-9a-fA-F]{6}/g, "#HEX");
+    };
+
+    const glyphByModel = new Map<string, string>();
+    const distinctGlyphs = new Set<string>();
+    for (const d of diagrams) {
+      const inner = extractInnerGlyph(d.svg!);
+      glyphByModel.set(d.namePath, inner);
+      distinctGlyphs.add(inner);
+    }
+    assert.equal(distinctGlyphs.size, 52, `Expected 52 distinct archetype glyphs, got ${distinctGlyphs.size}`);
+
+    // Regression checks against previously shared glyphs
+    const statcomGlyph = glyphByModel.get("psse:STATCOM1");
+    const cdc4tGlyph = glyphByModel.get("psse:CDC4T");
+    const vscDcGlyph = glyphByModel.get("psse:VSC_DC");
+    assert.ok(statcomGlyph && cdc4tGlyph && vscDcGlyph);
+    assert.notEqual(statcomGlyph, cdc4tGlyph, "STATCOM1 must not share glyph with CDC4T");
+    assert.notEqual(statcomGlyph, vscDcGlyph, "STATCOM1 must not share glyph with VSC_DC");
+    assert.notEqual(cdc4tGlyph, vscDcGlyph, "CDC4T must not share glyph with VSC_DC");
+
+    const dc1cGlyph = glyphByModel.get("psse:DC1C");
+    const ac1cGlyph = glyphByModel.get("psse:AC1C");
+    assert.ok(dc1cGlyph && ac1cGlyph);
+    assert.notEqual(dc1cGlyph, ac1cGlyph, "DC1C must not share glyph with AC1C");
+
+    const oel1Glyph = glyphByModel.get("psse:OEL1");
+    const uel1Glyph = glyphByModel.get("psse:UEL1");
+    const vhzl1Glyph = glyphByModel.get("psse:VHZL1");
+    assert.ok(oel1Glyph && uel1Glyph && vhzl1Glyph);
+    assert.notEqual(oel1Glyph, uel1Glyph, "OEL1 must not share glyph with UEL1");
+    assert.notEqual(oel1Glyph, vhzl1Glyph, "OEL1 must not share glyph with VHZL1");
+    assert.notEqual(uel1Glyph, vhzl1Glyph, "UEL1 must not share glyph with VHZL1");
+
+    const svsmo1Glyph = glyphByModel.get("psse:SVSMO1");
+    const tcsc1Glyph = glyphByModel.get("psse:TCSC1");
+    assert.ok(svsmo1Glyph && tcsc1Glyph);
+    assert.notEqual(svsmo1Glyph, tcsc1Glyph, "SVSMO1 (SVC) must not share glyph with TCSC1 (TCSC)");
 
     // Verify multi-port models expose all expected pins
     const genrou = diagrams.find((d) => d.namePath === "psse:GENROU");

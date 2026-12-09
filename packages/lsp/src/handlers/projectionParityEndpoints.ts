@@ -15,7 +15,7 @@ import {
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { getArenaOutputStringIds } from "../utils/arena-utils.js";
 import { mountedLibraryMetadata } from "../utils/hierarchy-utils.js";
-import { ensureLibraryVersionMounted } from "../vfs/library-loader.js";
+import { ensureLibraryVersionMounted, loadMSL, loadOpenIPSL } from "../vfs/library-loader.js";
 import { executeSimulateRequest } from "./simulation/arena-sim-runner.js";
 import { flattenTargetClass } from "./simulation/target-resolution.js";
 
@@ -62,9 +62,13 @@ export interface VerifyProjectionParityResponse {
   scope: ProjectionScope;
   summary: {
     overallRmse: number;
+    maxNrmse?: number | undefined;
     maxAbsError: number;
     nativeMs: number;
     projectedMs: number;
+    projectedFlattenMs?: number | undefined;
+    projectedPrepareMs?: number | undefined;
+    projectedSimulateMs?: number | undefined;
     matchedSignals: number;
     tolerance: number;
   };
@@ -185,6 +189,17 @@ async function ensureRequiredLibrariesLoaded(context: LspContext, libs: string[]
     if (!distBase && !loaderCtx.registryUrl && !meta) continue;
 
     await ensureLibraryVersionMounted({ name: lib, version }, loaderCtx, distBase, true);
+
+    // Guard against registry/cache partial mounts missing key Modelica/OpenIPSL symbols
+    const byName = context.workspaceManager?.unifiedWorkspace?.getIndex?.()?.byName;
+    if (byName && distBase) {
+      if (lib === "Modelica" && !byName.has("LimIntegrator") && !byName.has("Modelica")) {
+        await loadMSL(distBase, loaderCtx, version, { skipRegistryRetry: true });
+      } else if (lib === "OpenIPSL" && !byName.has("OpenIPSL")) {
+        await loadOpenIPSL(distBase, loaderCtx, version);
+      }
+    }
+
     context.validationService?.markDependencyLoaded?.(lib, version);
     anyChanged = true;
   }
@@ -203,6 +218,29 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
   context.connection.onRequest(
     "modelscript/verifyProjectionParity",
     async (params: VerifyProjectionParityParams): Promise<VerifyProjectionParityResponse> => {
+      const reqStartMs = Date.now();
+      const emitProgress = (
+        stage: string,
+        stageIndex: number,
+        label: string,
+        percent: number,
+        detail?: string,
+      ): void => {
+        try {
+          context.connection?.sendNotification?.("modelscript/projectionParityProgress", {
+            stage,
+            stageIndex,
+            totalStages: 7,
+            label,
+            ...(detail ? { detail } : {}),
+            percent,
+            elapsedMs: Date.now() - reqStartMs,
+          });
+        } catch {
+          // Notification channel optional
+        }
+      };
+
       const doc = context.documents.get(params.uri);
       const activeText = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
       const languageId = inferLanguageIdFromUri(params.uri, doc);
@@ -215,6 +253,8 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
       if (!provider) {
         throw new Error(`No Modelica projection provider registered for language '${languageId || params.uri}'.`);
       }
+
+      emitProgress("wasm", 1, "Initializing WebAssembly solver kernel", 10);
 
       const workspaceFiles = collectWorkspaceFiles(context, params.uri, activeText);
       const projCtx = {
@@ -254,12 +294,22 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
       };
       await ensureRuntimeWasmReady();
 
+      emitProgress(
+        "project",
+        2,
+        `Projecting to ${provider.targetName}`,
+        22,
+        scope === "plant"
+          ? "Reducing Plant SMIB equivalent & seeding AC equilibrium"
+          : "Solving AC power flow & wiring OpenIPSL network",
+      );
       const projected = await provider.project(projCtx);
       const effectiveSource = params.customModelicaSource ?? projected.source;
       const effectiveModelName = params.customModelName ?? projected.modelName;
       const virtualUri = `file:///sandbox/__generated__/${projected.filename}`;
 
       // 1. Run native simulation
+      emitProgress("native-sim", 3, "Running clean-room PSS/E-compatible solver", 35, projected.filename);
       let nativeSim: NativeSimulationSample;
       if (provider.runNativeSimulation) {
         nativeSim = await provider.runNativeSimulation(projCtx, projected);
@@ -286,17 +336,43 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
       let projStates: string[] = [];
       let projY: number[][] = [];
       let projectedMs = 0;
+      let projectedFlattenMs = 0;
+      let projectedPrepareMs = 0;
+      let projectedSimulateMs = 0;
 
       try {
+        emitProgress(
+          "mount-libs",
+          4,
+          "Mounting Modelica 4.1.0 & OpenIPSL 3.1.0 libraries",
+          50,
+          projected.requiredLibraries.join(" + "),
+        );
         await ensureRuntimeWasmReady();
         await ensureRequiredLibrariesLoaded(context, projected.requiredLibraries);
 
+        const byName = context.workspaceManager?.unifiedWorkspace?.getIndex?.()?.byName;
+        const hasMsl = mountedLibraryMetadata.has("Modelica") || Boolean(byName?.has("Modelica"));
+        const hasOpenIpsl =
+          mountedLibraryMetadata.has("OpenIPSL") || Boolean(byName?.has("GENROU") && byName?.has("OpenIPSL"));
+        if (projected.requiredLibraries.includes("Modelica") && !hasMsl) {
+          throw new Error(
+            "Modelica Standard Library (4.1.0) failed to mount in the worker; cannot simulate OpenIPSL blocks.",
+          );
+        }
+        if (projected.requiredLibraries.includes("OpenIPSL") && !hasOpenIpsl) {
+          throw new Error("OpenIPSL (3.1.0) library failed to mount in the worker.");
+        }
+
+        emitProgress("flatten", 5, "Indexing & flattening OpenIPSL Modelica DAE", 68, effectiveModelName);
         const virtualDoc = TextDocument.create(virtualUri, "modelica", virtualDocRev++, effectiveSource);
         if (context.validationService?.validateTextDocument) {
           await context.validationService.validateTextDocument(virtualDoc);
         }
 
+        const flatT0 = performance.now();
         const flat = flattenTargetClass(context, virtualUri, effectiveModelName);
+        projectedFlattenMs = Math.round((performance.now() - flatT0) * 10) / 10;
         if ("error" in flat) {
           projectedError = flat.error;
         } else {
@@ -310,26 +386,41 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
             }
           }
 
-          const simT0 = Date.now();
+          emitProgress(
+            "openipsl-sim",
+            6,
+            "Integrating OpenIPSL 3.1.0 sparse DAE",
+            82,
+            `${arena.getVarCount()} vars · ${arena.getEqCount()} eqs`,
+          );
+          const simT0 = performance.now();
           const { simulateArenaAsync } = await import("@modelscript/simulate");
           const simRes = await simulateArenaAsync(arena, {
             startTime: 0,
             stopTime,
             step: interval,
-            solver: "dopri5",
-            rtol: 1e-5,
+            solver: "radau5",
+            rtol: 1e-6,
             atol: 1e-6,
             maxWallMs: 30000,
             outputStringIds: Array.from(outputIds),
           });
-          projectedMs = Date.now() - simT0;
+          projectedMs = Math.round((performance.now() - simT0) * 10) / 10;
+          projectedPrepareMs = Math.round((simRes.timings?.prepareMs ?? 0) * 10) / 10;
+          projectedSimulateMs = Math.round((simRes.timings?.simulateMs ?? projectedMs) * 10) / 10;
           projT = simRes.t;
           projStates = simRes.states;
           projY = simRes.y;
+          const lastProjT = projT.length > 0 ? projT[projT.length - 1]! : 0;
+          if (projT.length < 2 || lastProjT < stopTime * 0.9) {
+            projectedError = `OpenIPSL integration ended early at t=${lastProjT.toFixed(3)}s (expected ${stopTime.toFixed(2)}s).`;
+          }
         }
       } catch (err: unknown) {
         projectedError = err instanceof Error ? err.message : String(err);
       }
+
+      emitProgress("compare", 7, "Comparing trajectories & computing parity metrics", 96);
 
       // 3. Align & compare matched signals
       const tGrid = nativeSim.t.length > 0 ? nativeSim.t : projT;
@@ -432,12 +523,16 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
       }
 
       const overallRmse = countTotal > 0 ? Math.sqrt(sumSqTotal / countTotal) : Number.NaN;
+      const finiteNrmses = perSignalMetrics.map((m) => m.nrmse).filter((v) => Number.isFinite(v));
+      const maxNrmse = finiteNrmses.length > 0 ? Math.max(...finiteNrmses) : Number.NaN;
       const passed =
         !projectedError &&
         !nativeSim.error &&
         perSignalMetrics.length > 0 &&
         perSignalMetrics.some((m) => Number.isFinite(m.rmse)) &&
         perSignalMetrics.every((m) => m.passed);
+
+      emitProgress("done", 7, passed ? "Cross-verification passed" : "Cross-verification complete", 100);
 
       return {
         passed,
@@ -446,9 +541,13 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
         scope,
         summary: {
           overallRmse: Number.isFinite(overallRmse) ? overallRmse : 0,
+          maxNrmse: Number.isFinite(maxNrmse) ? maxNrmse : undefined,
           maxAbsError: maxAbsOverall,
           nativeMs: nativeSim.executionTimeMs,
           projectedMs,
+          projectedFlattenMs,
+          projectedPrepareMs,
+          projectedSimulateMs,
           matchedSignals: perSignalMetrics.filter((m) => Number.isFinite(m.rmse)).length,
           tolerance,
         },

@@ -18,8 +18,9 @@ import {
 import { Context as ModelicaContext } from "@modelscript/modelica";
 import type { PsseCase, PsseDyrCase, PsseSeqCase } from "@modelscript/psse";
 import {
-  UnifiedWorkspace,
+  getDefaultWasmExports,
   initBltWasm,
+  UnifiedWorkspace,
   type DAEBuilder,
   type SymbolEntry,
   type SymbolIndex,
@@ -708,7 +709,7 @@ export async function runHybridPssePscadModelicaCosim(options: {
       "runHybridPssePscadModelicaCosim requires non-empty PSCAD (.pscx) source text; dummy branch fallbacks are disabled.",
     );
   }
-  if (options.modelicaDae) {
+  if (options.modelicaDae && !getDefaultWasmExports()) {
     await initBltWasm();
   }
   const t0 = Date.now();

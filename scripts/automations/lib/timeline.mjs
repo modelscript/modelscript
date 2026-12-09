@@ -403,6 +403,7 @@ function buildFallbackEvents(storyboard, rawDurationMs) {
  *   eventsPath?: string,
  *   fps?: number,
  *   noTts?: boolean,
+ *   theme?: "light" | "dark",
  * }} options
  */
 export async function assembleProject(options) {
@@ -542,7 +543,15 @@ export async function assembleProject(options) {
     storyboard.outro && typeof storyboard.outro === "object"
       ? /** @type {Record<string, unknown>} */ (storyboard.outro)
       : {};
-  const cardTheme = storyboard.theme === "light" ? "light" : "dark";
+  const resolvedTheme =
+    options.theme === "light" || options.theme === "dark"
+      ? options.theme
+      : storyboard.theme === "light" || storyboard.theme === "dark"
+        ? storyboard.theme
+        : scenario.defaultTheme === "light"
+          ? "light"
+          : "dark";
+  const cardTheme = resolvedTheme;
 
   /**
    * Parsed fast-cut B-roll beats for Act 1 (`HookSequence`).
@@ -557,6 +566,7 @@ export async function assembleProject(options) {
           : {};
       return {
         id: typeof item.id === "string" ? item.id : `hook-cut-${idx + 1}`,
+        src: typeof item.src === "string" ? item.src : "",
         pixabayId:
           typeof item.pixabayId === "number" || typeof item.pixabayId === "string" ? String(item.pixabayId) : "",
         startSec: typeof item.startSec === "number" ? item.startSec : 0,
@@ -565,16 +575,18 @@ export async function assembleProject(options) {
         headline: typeof item.headline === "string" ? item.headline : "",
         subheadline: typeof item.subheadline === "string" ? item.subheadline : "",
         narration: typeof item.narration === "string" ? item.narration : "",
+        caption: typeof item.caption === "string" ? item.caption : "",
         basmalaArabic: typeof item.basmalaArabic === "string" ? item.basmalaArabic : undefined,
         basmalaEnglish: typeof item.basmalaEnglish === "string" ? item.basmalaEnglish : undefined,
         showLogo: item.showLogo === true,
+        glassPanel: item.glassPanel === true,
         kenBurns: {
-          fromScale: typeof kb.fromScale === "number" ? kb.fromScale : idx % 2 === 0 ? 1.0 : 1.075,
-          toScale: typeof kb.toScale === "number" ? kb.toScale : idx % 2 === 0 ? 1.08 : 1.01,
+          fromScale: typeof kb.fromScale === "number" ? kb.fromScale : 1.0,
+          toScale: typeof kb.toScale === "number" ? kb.toScale : 1.0,
           fromX: typeof kb.fromX === "number" ? kb.fromX : 0,
-          toX: typeof kb.toX === "number" ? kb.toX : idx % 2 === 0 ? -14 : 14,
+          toX: typeof kb.toX === "number" ? kb.toX : 0,
           fromY: typeof kb.fromY === "number" ? kb.fromY : 0,
-          toY: typeof kb.toY === "number" ? kb.toY : -6,
+          toY: typeof kb.toY === "number" ? kb.toY : 0,
         },
       };
     });
@@ -610,6 +622,20 @@ export async function assembleProject(options) {
   const bgVideoById = new Map();
 
   for (const cut of parsedHookCuts) {
+    if (cut.src) {
+      const candidateAbs = path.isAbsolute(cut.src)
+        ? cut.src
+        : path.resolve(scenario.projectDir ?? path.dirname(scenario.sourcePath ?? process.cwd()), cut.src);
+      if (fs.existsSync(candidateAbs)) {
+        const ext = path.extname(candidateAbs) || ".png";
+        const rel = `media/broll/${cut.id}${ext}`;
+        const destAbs = path.join(projectOutDir, rel);
+        fs.mkdirSync(path.dirname(destAbs), { recursive: true });
+        fs.copyFileSync(candidateAbs, destAbs);
+        brollSrcById.set(cut.id, rel);
+        continue;
+      }
+    }
     if (!cut.pixabayId) continue;
     const rel = `media/broll/${cut.id}.mp4`;
     const abs = path.join(projectOutDir, rel);
@@ -892,6 +918,7 @@ export async function assembleProject(options) {
         basmalaArabic: cut.basmalaArabic,
         basmalaEnglish: cut.basmalaEnglish,
         showLogo: cut.showLogo || undefined,
+        glassPanel: cut.glassPanel || undefined,
         kenBurns: cut.kenBurns,
       });
 
@@ -902,10 +929,19 @@ export async function assembleProject(options) {
         tMs: framesToMs(cutStart),
       });
 
+      const cutSub = cut.caption || cut.narration;
       if (cutVo) {
-        recordVoOnTimeline(`vo-${cut.id}`, cutVo, cutStart + leadFrames, cut.narration);
-      } else if (cut.narration.trim()) {
-        srtCues.push({ startFrame: cutStart, endFrame: cutEnd, text: cut.narration.trim() });
+        recordVoOnTimeline(`vo-${cut.id}`, cutVo, cutStart + leadFrames, cutSub);
+      } else if (cutSub.trim()) {
+        srtCues.push({ startFrame: cutStart, endFrame: cutEnd, text: cutSub.trim() });
+      }
+      if (burnInCaptions && cut.caption.trim()) {
+        v3Clips.push({
+          id: `caption-${cut.id}`,
+          startFrame: cutStart,
+          endFrame: Math.max(cutStart + 1, cutEnd - 4),
+          text: cut.caption.trim(),
+        });
       }
 
       tlCursor = cutEnd;
@@ -1532,6 +1568,7 @@ export async function assembleProject(options) {
 
   const timeline = {
     version: 2,
+    theme: cardTheme,
     meta: {
       id: scenario.id,
       name: typeof storyboard.title === "string" ? storyboard.title : (scenario.name ?? scenario.id),

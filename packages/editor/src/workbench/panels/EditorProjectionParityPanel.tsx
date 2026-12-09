@@ -18,6 +18,7 @@ import {
   verifyProjectionParityInLsp,
   type EditorB2BVerificationResponse,
   type EditorParityOverlaySeries,
+  type EditorProjectionParityProgress,
   type EditorProjectionParityResponse,
   type EditorSignalParityMetric,
 } from "../util/lsp-bridge";
@@ -83,6 +84,16 @@ export const EditorProjectionParityPanel: React.FC<EditorProjectionParityPanelPr
   // Projection Parity state
   const [scope, setScope] = useState<"plant" | "full">("plant");
   const [parityRunning, setParityRunning] = useState(false);
+  const [parityProgress, setParityProgress] = useState<EditorProjectionParityProgress>({
+    stage: "sync",
+    stageIndex: 1,
+    totalStages: 7,
+    label: "Initializing WebAssembly & worker pipeline",
+    detail: "",
+    percent: 6,
+    elapsedMs: 0,
+  });
+  const [parityElapsedMs, setParityElapsedMs] = useState(0);
   const [parityError, setParityError] = useState<string | null>(null);
   const [parityResult, setParityResult] = useState<EditorProjectionParityResponse | null>(null);
   const [selectedSignalIdx, setSelectedSignalIdx] = useState(0);
@@ -164,6 +175,20 @@ export const EditorProjectionParityPanel: React.FC<EditorProjectionParityPanelPr
       setParityRunning(true);
       setParityError(null);
       setHighlightedLines(null);
+      const tStart = performance.now();
+      setParityElapsedMs(0);
+      setParityProgress({
+        stage: "sync",
+        stageIndex: 1,
+        totalStages: 7,
+        label: "Initializing WebAssembly & worker pipeline",
+        detail: activeFileName ?? "",
+        percent: 6,
+        elapsedMs: 0,
+      });
+      const timer = window.setInterval(() => {
+        setParityElapsedMs(Math.round(performance.now() - tStart));
+      }, 100);
 
       try {
         const { targetUri } = await syncProjectToLsp();
@@ -173,16 +198,20 @@ export const EditorProjectionParityPanel: React.FC<EditorProjectionParityPanelPr
           stopTime: 2.0,
           interval: 0.02,
           tolerance: 0.15,
+          onProgress: (ev) => {
+            setParityProgress(ev);
+          },
         });
         setParityResult(res);
         setSelectedSignalIdx(0);
       } catch (err: unknown) {
         setParityError(err instanceof Error ? err.message : String(err));
       } finally {
+        window.clearInterval(timer);
         setParityRunning(false);
       }
     },
-    [scope, syncProjectToLsp],
+    [activeFileName, scope, syncProjectToLsp],
   );
 
   const handleInspectGeneratedMo = useCallback(() => {
@@ -426,7 +455,7 @@ export const EditorProjectionParityPanel: React.FC<EditorProjectionParityPanelPr
                 }}
               >
                 <PlayIcon size={12} />
-                {parityRunning ? "Verifying…" : "Cross-Verify"}
+                {parityRunning ? `Verifying ${Math.round(parityProgress.percent)}%` : "Cross-Verify"}
               </button>
 
               {parityResult?.generatedModel?.source && (
@@ -476,6 +505,54 @@ export const EditorProjectionParityPanel: React.FC<EditorProjectionParityPanelPr
             </div>
           </div>
 
+          {parityRunning && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                background: isDark ? "rgba(15, 23, 42, 0.72)" : "#ffffff",
+                border: `1px solid ${isDark ? "rgba(56, 189, 248, 0.35)" : "rgba(2, 132, 199, 0.28)"}`,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "7px", minWidth: 0 }}>
+                  <span style={{ fontWeight: 600, color: headingText }}>{parityProgress.label}</span>
+                  {parityProgress.detail && (
+                    <span style={{ fontSize: "10.5px", fontFamily: "monospace", color: mutedText }}>
+                      {parityProgress.detail}
+                    </span>
+                  )}
+                </div>
+                <span style={{ fontSize: "11px", fontFamily: "monospace", color: "#38bdf8", fontWeight: 700 }}>
+                  {Math.round(parityProgress.percent)}% · {(parityElapsedMs / 1000).toFixed(1)}s
+                </span>
+              </div>
+              <div
+                style={{
+                  height: "5px",
+                  borderRadius: "999px",
+                  background: isDark ? "rgba(148, 163, 184, 0.18)" : "rgba(15, 23, 42, 0.1)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    height: "100%",
+                    width: `${Math.max(4, Math.min(100, parityProgress.percent))}%`,
+                    borderRadius: "999px",
+                    background: "linear-gradient(90deg, #0ea5e9, #6366f1, #10b981)",
+                    transition: "width 0.25s ease-out",
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {!parityResult && !parityError && !parityRunning && (
             <div style={{ color: mutedText, lineHeight: 1.45 }}>
               Runs native domain transient dynamics side-by-side against the auto-projected{" "}
@@ -524,9 +601,13 @@ export const EditorProjectionParityPanel: React.FC<EditorProjectionParityPanelPr
               {/* Metrics Summary Strip */}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
                 <div style={{ padding: "6px 8px", borderRadius: "6px", border: `1px solid ${borderCol}` }}>
-                  <div style={{ fontSize: "10px", textTransform: "uppercase", color: mutedText }}>Overall RMSE</div>
+                  <div style={{ fontSize: "10px", textTransform: "uppercase", color: mutedText }}>
+                    {parityResult.summary.maxNrmse !== undefined ? "Max NRMSE" : "Overall RMSE"}
+                  </div>
                   <div style={{ fontWeight: 700, fontFamily: "monospace" }}>
-                    {formatSci(parityResult.summary.overallRmse)}
+                    {parityResult.summary.maxNrmse !== undefined
+                      ? `${(parityResult.summary.maxNrmse * 100).toFixed(2)}%`
+                      : formatSci(parityResult.summary.overallRmse)}
                   </div>
                 </div>
                 <div style={{ padding: "6px 8px", borderRadius: "6px", border: `1px solid ${borderCol}` }}>

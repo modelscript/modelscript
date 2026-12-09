@@ -201,12 +201,16 @@ export interface TransformerRecord {
   rata2?: number | undefined;
   ratb2?: number | undefined;
   ratc2?: number | undefined;
+  cod2?: number | undefined;
+  tab2?: number | undefined;
   windv3?: number | undefined;
   nomv3?: number | undefined;
   ang3?: number | undefined;
   rata3?: number | undefined;
   ratb3?: number | undefined;
   ratc3?: number | undefined;
+  cod3?: number | undefined;
+  tab3?: number | undefined;
   span?: SourceSpan | undefined;
 }
 
@@ -534,6 +538,36 @@ export interface SystemSwitchingDeviceRecord {
 }
 
 /**
+ * Transformer Impedance Correction Table point `(T, F)` or complex `(T, Re(F), Im(F))`.
+ */
+export interface ImpedanceCorrectionPoint {
+  t: number;
+  f: number;
+  fImag?: number | undefined;
+}
+
+/**
+ * Transformer Impedance Correction Table Data Record (PSS/E Section 9).
+ */
+export interface ImpedanceCorrectionRecord {
+  i: number;
+  points: ImpedanceCorrectionPoint[];
+  span?: SourceSpan | undefined;
+}
+
+/**
+ * Multi-Section Line Grouping Data Record (PSS/E Section 11).
+ */
+export interface MultiSectionLineRecord {
+  i: number;
+  j: number;
+  id: string;
+  met: number;
+  dummies: number[];
+  span?: SourceSpan | undefined;
+}
+
+/**
  * Parsed PSS/E Base Case Document.
  */
 export interface PsseCase {
@@ -550,6 +584,8 @@ export interface PsseCase {
   twoTerminalDc: TwoTerminalDcRecord[];
   vscDc: VscDcRecord[];
   switchedShunts: SwitchedShuntRecord[];
+  impedanceCorrections?: ImpedanceCorrectionRecord[] | undefined;
+  multiSectionLines?: MultiSectionLineRecord[] | undefined;
   substations?: SubstationRecord[] | undefined;
   systemSwitchingDevices?: SystemSwitchingDeviceRecord[] | undefined;
   /** Unmodeled PSS/E `.raw` sections preserved verbatim by canonical section key. */

@@ -25,12 +25,12 @@ import {
   coerceSysmlValue,
   evaluateSysmlAssumptions,
   evaluateSysmlDefinition,
-  extractSysML2SeasonalSpec,
-  parseBusIdMapAttribute,
+  extractSysML2VariationSpec,
   parseSysmlDefinitions,
   resolveDefinitionInputs,
+  resolvePowerFlowComparisonOptions,
   resolveSysmlExecutionOrder,
-  runSysML2SeasonalVerificationSweep,
+  runSysML2VariationSweep,
   type SysmlDefinitionBlock,
 } from "@modelscript/sysml2";
 import { createHash, sign as cryptoSign } from "node:crypto";
@@ -46,6 +46,7 @@ export interface SysmlRunArgs {
   json?: boolean;
   timeout?: number;
   param?: string[];
+  variations?: boolean;
   seasonal?: boolean;
   variant?: string;
   bundle?: string;
@@ -352,14 +353,15 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
         array: true,
         describe: "Override SysML attribute inputs (e.g. --param GridStrengthGate.ibrRatedMw=350)",
       })
-      .option("seasonal", {
+      .option("variations", {
         type: "boolean",
         default: false,
-        describe: "Execute SysML v2 seasonal variation / multi-tool powerflow verification sweep",
+        alias: ["seasonal"],
+        describe: "Execute SysML v2 variation / multi-tool verification sweep",
       })
       .option("variant", {
         type: "string",
-        describe: "Filter seasonal sweep to a specific SysML v2 variant name (e.g. SummerPeak)",
+        describe: "Filter variation sweep to a specific SysML v2 variant name (e.g. SummerPeak)",
       })
       .option("bundle", {
         type: "string",
@@ -375,28 +377,65 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
     const pkg = parseSysmlDefinitions(sysmlSource);
     const rootDir = findPackageRoot(absFile);
     const defs = selectDefinitionsForExecution(pkg.definitions, argv.def);
-    const seasonalSpec = extractSysML2SeasonalSpec(sysmlSource);
+    const variationSpec = extractSysML2VariationSpec(sysmlSource);
 
     const hasExecutableDefs = defs.some((d) => d.kind !== "requirement def");
-    if (argv.seasonal || argv.variant || (!argv.def && !hasExecutableDefs && seasonalSpec.variants.length > 0)) {
-      const matrix = await runSysML2SeasonalVerificationSweep(sysmlSource, async (variant) => {
+    if (
+      argv.variations ||
+      argv.seasonal ||
+      argv.variant ||
+      (!argv.def && !hasExecutableDefs && variationSpec.variants.length > 0)
+    ) {
+      const paramOverrides = parseParamOverrides(argv.param);
+      const matrix = await runSysML2VariationSweep(sysmlSource, async (variant, spec) => {
         if (argv.variant && variant.name.toLowerCase() !== argv.variant.toLowerCase()) {
           return { metrics: { skippedVariant: true } };
         }
-        const rawRel = typeof variant.attributes["rawFile"] === "string" ? variant.attributes["rawFile"] : undefined;
-        const dyrRel = typeof variant.attributes["dyrFile"] === "string" ? variant.attributes["dyrFile"] : undefined;
-        const pscxRel = typeof variant.attributes["pscxFile"] === "string" ? variant.attributes["pscxFile"] : undefined;
-        const dssRel = typeof variant.attributes["dssFile"] === "string" ? variant.attributes["dssFile"] : undefined;
+        const effectiveAttrs: Record<string, string | number | boolean> = { ...variant.attributes };
+        for (const [k, rawVal] of Object.entries(paramOverrides)) {
+          const dotIdx = k.indexOf(".");
+          if (dotIdx > 0) {
+            const targetVariant = k.slice(0, dotIdx);
+            const attrKey = k.slice(dotIdx + 1);
+            if (targetVariant.toLowerCase() === variant.name.toLowerCase() && attrKey) {
+              effectiveAttrs[attrKey] = rawVal;
+            }
+          } else {
+            effectiveAttrs[k] = rawVal;
+          }
+        }
+
+        const rawRel = typeof effectiveAttrs["rawFile"] === "string" ? effectiveAttrs["rawFile"] : undefined;
+        const dyrRel = typeof effectiveAttrs["dyrFile"] === "string" ? effectiveAttrs["dyrFile"] : undefined;
+        const pscxRel = typeof effectiveAttrs["pscxFile"] === "string" ? effectiveAttrs["pscxFile"] : undefined;
+        const dssRel = typeof effectiveAttrs["dssFile"] === "string" ? effectiveAttrs["dssFile"] : undefined;
 
         let baseline: PowerFlowSnapshot | undefined;
         const comparators: PowerFlowSnapshot[] = [];
-        const metrics: Record<string, number | boolean | string> = {};
+        const metrics: Record<string, number | boolean | string> = { ...effectiveAttrs };
 
-        const busIdMap = parseBusIdMapAttribute(variant.attributes["busIdMap"]);
         const loadScale =
-          typeof variant.attributes["loadScale"] === "number" && variant.attributes["loadScale"] > 0
-            ? variant.attributes["loadScale"]
+          typeof effectiveAttrs["loadScale"] === "number" && effectiveAttrs["loadScale"] > 0
+            ? effectiveAttrs["loadScale"]
             : 1.0;
+        const attrFreqHz =
+          typeof effectiveAttrs["nominalFrequencyHz"] === "number" && effectiveAttrs["nominalFrequencyHz"] > 0
+            ? effectiveAttrs["nominalFrequencyHz"]
+            : typeof effectiveAttrs["frequencyHz"] === "number" && effectiveAttrs["frequencyHz"] > 0
+              ? effectiveAttrs["frequencyHz"]
+              : undefined;
+        const attrSbaseMva =
+          typeof effectiveAttrs["sbaseMva"] === "number" && effectiveAttrs["sbaseMva"] > 0
+            ? effectiveAttrs["sbaseMva"]
+            : undefined;
+        const attrTimeStepSec =
+          typeof effectiveAttrs["timeStepSec"] === "number" && effectiveAttrs["timeStepSec"] > 0
+            ? effectiveAttrs["timeStepSec"]
+            : undefined;
+        const attrDefaultBaseKv =
+          typeof effectiveAttrs["defaultBaseKv"] === "number" && effectiveAttrs["defaultBaseKv"] > 0
+            ? effectiveAttrs["defaultBaseKv"]
+            : undefined;
 
         if (rawRel) {
           const rawAbs = resolveConfinedPath(rootDir, rawRel);
@@ -425,14 +464,18 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
             comparators.push(
               extractPscadSteadyStateSnapshot(emt, {
                 solver: `pscad:${path.basename(pscxRel)}`,
-                nominalFrequencyHz: baseline.frequencyHz,
+                nominalFrequencyHz: attrFreqHz ?? baseline.frequencyHz,
+                ...(attrTimeStepSec !== undefined ? { timeStepSec: attrTimeStepSec } : {}),
+                ...(attrDefaultBaseKv !== undefined ? { defaultBaseKv: attrDefaultBaseKv } : {}),
               }),
             );
           } else {
             comparators.push(
               extractPscadSteadyStateSnapshot(psseToEmtNetlist(psseCase, { dyrCase: psseCase.dyr, powerFlow: pf }), {
                 solver: "pscad (projected)",
-                nominalFrequencyHz: baseline.frequencyHz,
+                nominalFrequencyHz: attrFreqHz ?? baseline.frequencyHz,
+                ...(attrTimeStepSec !== undefined ? { timeStepSec: attrTimeStepSec } : {}),
+                ...(attrDefaultBaseKv !== undefined ? { defaultBaseKv: attrDefaultBaseKv } : {}),
               }),
             );
           }
@@ -445,8 +488,8 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
           comparators.push({
             solver: `opendss:${path.basename(dssRel)}`,
             converged: dssSol.converged,
-            frequencyHz: baseline?.frequencyHz ?? 60,
-            sbaseMva: baseline?.sbaseMva ?? 100,
+            frequencyHz: attrFreqHz ?? baseline?.frequencyHz ?? 60,
+            sbaseMva: attrSbaseMva ?? baseline?.sbaseMva ?? 100,
             buses: Array.from(dssSol.buses.entries()).map(([busId, b]) => ({
               busId,
               vmPu: b.vMagPu,
@@ -456,10 +499,12 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
           });
         }
 
+        const comparisonOptions = resolvePowerFlowComparisonOptions(effectiveAttrs, spec.subjectDefaults);
+
         return {
           baseline,
           comparators,
-          comparisonOptions: { vmTolerancePu: 0.01, vaToleranceDeg: 3.0, ...(busIdMap ? { busIdMap } : {}) },
+          comparisonOptions,
           metrics,
         };
       });
@@ -478,12 +523,12 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
       const jsonReplacer = (_key: string, value: unknown) => (typeof value === "bigint" ? Number(value) : value);
 
       if (argv.bundle) {
-        const seasonalReportRel = "reports/seasonal-matrix.json";
-        const seasonalReportAbs = resolveConfinedPath(rootDir, seasonalReportRel);
-        fs.mkdirSync(path.dirname(seasonalReportAbs), { recursive: true });
-        const seasonalJson = JSON.stringify(outMatrix, jsonReplacer, 2);
-        fs.writeFileSync(seasonalReportAbs, seasonalJson, "utf8");
-        const seasonalResults: ExecutedDefinitionRecord[] = outMatrix.variants.map((v) => ({
+        const variationReportRel = "reports/variation-matrix.json";
+        const variationReportAbs = resolveConfinedPath(rootDir, variationReportRel);
+        fs.mkdirSync(path.dirname(variationReportAbs), { recursive: true });
+        const variationJson = JSON.stringify(outMatrix, jsonReplacer, 2);
+        fs.writeFileSync(variationReportAbs, variationJson, "utf8");
+        const variationResults: ExecutedDefinitionRecord[] = outMatrix.variants.map((v) => ({
           definition: v.name,
           skipped: false,
           result: {
@@ -503,11 +548,15 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
           rootDir,
           referencedRelPaths: new Set<string>(),
           recordedArtifacts: [
-            { relPath: seasonalReportRel, absPath: seasonalReportAbs, sizeBytes: Buffer.byteLength(seasonalJson) },
+            {
+              relPath: variationReportRel,
+              absPath: variationReportAbs,
+              sizeBytes: Buffer.byteLength(variationJson),
+            },
           ],
           allOk: outMatrix.overallPassed,
-          paramOverrides: parseParamOverrides(argv.param),
-          results: seasonalResults,
+          paramOverrides,
+          results: variationResults,
         });
       }
 
@@ -527,11 +576,11 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
           const tag = v.allSatisfied ? "PASS" : "FAIL";
           const pfInfo = v.powerFlowComparison ? ` | ${v.powerFlowComparison.summaryText}` : "";
           console.log(
-            `[${tag}] ${outMatrix.packageName ?? "Seasonal"}.${v.name} (${v.verification.results.filter((r) => r.satisfied).length}/${v.verification.results.length} reqs)${pfInfo}`,
+            `[${tag}] ${outMatrix.packageName ?? "Variation"}.${v.name} (${v.verification.results.filter((r) => r.satisfied).length}/${v.verification.results.length} reqs)${pfInfo}`,
           );
         }
         if (argv.bundle) {
-          console.log(`[DDP] Wrote seasonal provenance bundle: ${path.resolve(argv.bundle)}`);
+          console.log(`[DDP] Wrote variation provenance bundle: ${path.resolve(argv.bundle)}`);
         }
       }
       if (!outMatrix.overallPassed) process.exitCode = 1;

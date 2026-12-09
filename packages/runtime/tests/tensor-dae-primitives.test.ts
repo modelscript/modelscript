@@ -130,4 +130,37 @@ assert.ok(sliceDeps.has(uIdx), "Deps must contain variable U");
 
 console.log("  ✔ BLT dependency tracking correctly resolved tensor operands");
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Test 7: Suppressing duplicate binding in printArenaDAE when emitted as equation
+// ─────────────────────────────────────────────────────────────────────────────
+console.log("\nTest 7: Suppressing declaration binding when emittedBindingEqVars contains variable...");
+const dupArena = new DAEBuilder("DupBindingTest");
+const pIdx = dupArena.addVariable("H", VarType.Real, Variability.Parameter, 0, 0.35);
+dupArena.setVarExpression(pIdx, dupArena.addRealLiteral(0.35));
+const lIdx = dupArena.addVariable("shape.length", VarType.Real, Variability.Continuous, 0);
+dupArena.setVarExpression(lIdx, dupArena.addNameExpr("H"));
+dupArena.addEquation(EqKind.Simple, dupArena.addNameExpr("shape.length"), dupArena.addRealLiteral(0.35));
+const cmdIdx = dupArena.addVariable("cmd.y", VarType.Real, Variability.Continuous, 0);
+const cmdExpr = dupArena.addBinaryExpr(2, dupArena.addNameExpr("H"), dupArena.addRealLiteral(1.0));
+dupArena.setVarExpression(cmdIdx, cmdExpr);
+dupArena.addEquation(EqKind.Simple, dupArena.addNameExpr("cmd.y"), cmdExpr);
+dupArena.extensionMetadata = { emittedBindingEqVars: new Set<number>([lIdx, cmdIdx]) };
+
+const printedDup = printArenaDAE(dupArena);
+assert.ok(
+  printedDup.includes("  Real shape.length;\n"),
+  `Expected declaration without duplicate binding expression or synthetic start, got:\n${printedDup}`,
+);
+assert.ok(
+  !printedDup.includes("Real shape.length = H;"),
+  `Unexpected duplicate binding on declaration:\n${printedDup}`,
+);
+assert.ok(printedDup.includes("  shape.length = 0.35;\n"), `Expected explicit equation in output:\n${printedDup}`);
+assert.ok(
+  printedDup.includes("  Real cmd.y;\n"),
+  `Expected cmd.y declaration without duplicate binding or synthetic start, got:\n${printedDup}`,
+);
+assert.ok(printedDup.includes("  cmd.y = H * 1.0;\n"), `Expected cmd.y equation in output:\n${printedDup}`);
+console.log("  ✔ Suppressed duplicate declaration binding in printArenaDAE");
+
 console.log("\n=== All Symbolic Tensor Primitives Tests Passed Cleanly ===");

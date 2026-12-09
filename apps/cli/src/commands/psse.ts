@@ -27,10 +27,12 @@ import {
   formatN1StudyReport,
   formatPowerFlowStudyReport,
   formatShortCircuitStudyReport,
+  isRawxJson,
   lintPsse,
   lowerPsseToDae,
   parseDyr,
   parseRaw,
+  parseRawx,
   parseSubFile,
   psseToModelica,
   searchCriticalClearingTime,
@@ -51,6 +53,10 @@ import {
   resolveCliInputFiles,
   writeOrPreviewTextOutput,
 } from "../util/language-command-helpers.js";
+
+function parsePsseBaseCaseText(text: string) {
+  return isRawxJson(text) ? parseRawx(text) : parseRaw(text);
+}
 
 export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "psse <action> [files...]",
@@ -245,14 +251,17 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const {
         calculateSotaDiscrepancy,
         ensureBuiltInPsseLibraryRegistered,
+        isRawxJson: isRawxInput,
         parseDyr,
         parsePsseOut,
         parseRaw,
+        parseRawx: parseRawxInput,
         simulatePsseTransient,
       } = await import("@modelscript/psse");
       await ensureBuiltInPsseLibraryRegistered();
 
-      const psseCase = parseRaw(fs.readFileSync(rawPath, "utf-8"));
+      const rawTextInput = fs.readFileSync(rawPath, "utf-8");
+      const psseCase = isRawxInput(rawTextInput) ? parseRawxInput(rawTextInput) : parseRaw(rawTextInput);
       if (dyrPath && fs.existsSync(dyrPath)) {
         psseCase.dyr = parseDyr(fs.readFileSync(dyrPath, "utf-8"));
       }
@@ -288,7 +297,6 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
     if (action === "calibrate" || action === "pmu-calibrate") {
       console.log(`[psse] Running NERC MOD-026/027 PMU SMIB parameter calibration...`);
       const {
-        parseRaw,
         parseDyr,
         calibrateDyrParameters,
         applyCalibrationToDyrCase,
@@ -314,7 +322,7 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const dyrText = fs.readFileSync(path.resolve(process.cwd(), dyrFile), "utf-8");
       const pmuText = fs.readFileSync(path.resolve(process.cwd(), pmuFile), "utf-8");
 
-      const rawCase = parseRaw(rawText);
+      const rawCase = parsePsseBaseCaseText(rawText);
       const dyrCase = parseDyr(dyrText);
 
       // Parse PMU telemetry CSV: time,vt,freq,p,q
@@ -409,7 +417,14 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
 
     if (action === "benchmark-ibr") {
       console.log(`[psse] Running FERC 901 / IEEE 2800 RMS-to-EMT cross-benchmarking...`);
-      const { parseRaw, parseDyr, simulatePsseTransient, benchmarkIbrModels } = await import("@modelscript/psse");
+      const {
+        isRawxJson: isRawxInput,
+        parseRaw,
+        parseRawx: parseRawxInput,
+        parseDyr,
+        simulatePsseTransient,
+        benchmarkIbrModels,
+      } = await import("@modelscript/psse");
       const rawFile = files[0];
       if (!rawFile) {
         throw new CliError("[psse] 'benchmark-ibr' requires an input PSS/E .raw base case file.", {
@@ -424,9 +439,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
           code: "FILE_NOT_FOUND",
         });
       }
-      const parsed = parseRaw(fs.readFileSync(rawAbsPath, "utf-8"));
+      const rawInputText = fs.readFileSync(rawAbsPath, "utf-8");
+      const parsed = isRawxInput(rawInputText) ? parseRawxInput(rawInputText) : parseRaw(rawInputText);
       const dyrArg = (argv["dyr"] as string | undefined) ?? files.find((f) => f.toLowerCase().endsWith(".dyr"));
-      const siblingDyr = rawAbsPath.replace(/\.raw$/i, ".dyr");
+      const siblingDyr = rawAbsPath.replace(/\.(rawx|raw)$/i, ".dyr");
       const dyrPath = dyrArg ? path.resolve(process.cwd(), dyrArg) : fs.existsSync(siblingDyr) ? siblingDyr : undefined;
       const dyr = dyrPath && fs.existsSync(dyrPath) ? parseDyr(fs.readFileSync(dyrPath, "utf-8")) : undefined;
 
@@ -529,7 +545,7 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
 
     if (action === "audit-protection") {
       console.log(`[psse] Running NERC PRC-019-2 / PRC-024-3 / PRC-026-1 protection audit...`);
-      const { parseRaw, parseDyr, auditProtectionCoordination } = await import("@modelscript/psse");
+      const { parseDyr, auditProtectionCoordination } = await import("@modelscript/psse");
       type RelaySettingArg = Parameters<typeof auditProtectionCoordination>[1][number];
       const rawFile = files[0];
       if (!rawFile) {
@@ -540,7 +556,7 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       }
       const rawAbsPath = path.resolve(process.cwd(), rawFile);
       const rawText = fs.readFileSync(rawAbsPath, "utf-8");
-      const rawCase = parseRaw(rawText);
+      const rawCase = parsePsseBaseCaseText(rawText);
 
       const relaysOpt = argv["relays"] as string | undefined;
       const relays: RelaySettingArg[] = [];
@@ -797,7 +813,9 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
 
     for (const { rawFile: file, absPath, content: text } of inputs) {
       const parsed =
-        action === "sld" || action === "idv" ? (null as unknown as ReturnType<typeof parseRaw>) : parseRaw(text);
+        action === "sld" || action === "idv"
+          ? (null as unknown as ReturnType<typeof parseRaw>)
+          : parsePsseBaseCaseText(text);
 
       switch (action) {
         case "lint": {
@@ -1135,7 +1153,7 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
           if (rawOpt) {
             const rawAbs = path.resolve(process.cwd(), rawOpt);
             if (fs.existsSync(rawAbs)) {
-              rawCase = parseRaw(fs.readFileSync(rawAbs, "utf-8"));
+              rawCase = parsePsseBaseCaseText(fs.readFileSync(rawAbs, "utf-8"));
               console.log(`  Linked to RAW base case: ${path.basename(rawOpt)}`);
             }
           }
@@ -1155,7 +1173,7 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
           if (rawOpt) {
             const rawAbs = path.resolve(process.cwd(), rawOpt);
             if (fs.existsSync(rawAbs)) {
-              initialCase = parseRaw(fs.readFileSync(rawAbs, "utf-8"));
+              initialCase = parsePsseBaseCaseText(fs.readFileSync(rawAbs, "utf-8"));
             }
           }
 

@@ -272,10 +272,19 @@ export function hasOperatorRecords(
     }
   }
   const dbCached = ctx.db as QueryDBWithCaches;
-  if (dbCached._globalHasOperatorRecords === undefined) {
-    dbCached._globalHasOperatorRecords = (dbCached.allEntries?.() ?? []).some(
-      (s) => s.kind === "Class" && isOperatorRecordSym(ctx.db, s),
-    );
+  if (dbCached._globalHasOperatorRecords === undefined || !dbCached._globalHasOperatorRecords) {
+    const entries = dbCached.allEntries?.() ?? [];
+    if (
+      dbCached._globalHasOperatorRecords === undefined ||
+      entries.length !== dbCached._globalHasOperatorRecordsCount
+    ) {
+      const wasFalse = dbCached._globalHasOperatorRecords === false;
+      dbCached._globalHasOperatorRecords = entries.some((s) => s.kind === "Class" && isOperatorRecordSym(ctx.db, s));
+      dbCached._globalHasOperatorRecordsCount = entries.length;
+      if (wasFalse && dbCached._globalHasOperatorRecords) {
+        cache.clear();
+      }
+    }
   }
   const hasGlobal = Boolean(dbCached._globalHasOperatorRecords);
   cache.set(rootClassId, hasGlobal);

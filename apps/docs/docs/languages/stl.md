@@ -1,15 +1,15 @@
 ---
-title: "3D Systems STL (.stl)"
-description: "ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer"
+title: "STL-Compatible 3D Meshes (.stl)"
+description: "ASCII/Binary STL-compatible meshes, mass/inertia, manifold lints & 3D shaded viewer"
 ---
 
-# 3D Systems STL (`.stl`)
+# STL-Compatible 3D Meshes (`.stl`)
 
 **Package:** `@modelscript/stl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.stl`
 
 **Maturity:** Pre-Alpha · **Extensions:** `.stl` · **Docs:** [modelscript.org/languages/stl](https://modelscript.org/languages/stl)
 
-Native **3D Systems STL (Stereolithography ASCII & Binary Mesh Format, 1987)** compiler, manifold analyzer, mass-property solver, CAD/DAE lowering engine, polyglot projector, and interactive 3D orthographic/isometric SVG mesh viewer for ModelScript.
+Native **STL-compatible (Stereolithography ASCII & Binary Mesh Format, 1987)** compiler, manifold analyzer, mass-property solver, CAD/DAE lowering engine, polyglot projector, and interactive 3D orthographic/isometric SVG mesh viewer for ModelScript.
 
 ---
 

@@ -38,6 +38,7 @@ import { Canvas } from "@react-three/fiber";
 import { XR } from "@react-three/xr";
 import type React from "react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as THREE from "three";
 import {
   AdjointSensitivityPanel,
@@ -259,6 +260,8 @@ export interface CadViewerProps {
   sourceCode?: string | undefined;
   /** Optional CAE deck / CFD config source for SimScale-style simulation tree */
   caeSourceCode?: string | undefined;
+  /** Optional DOM element in host sidebar to dock CaeSimulationTree instead of rendering it inside the 3D drawer */
+  caeTreePortalTarget?: HTMLElement | null | undefined;
   /** Reveal a line in the code editor when a CAE tree item or CAD source link is clicked */
   onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
   /** Insert a CAE keyword snippet into the live code editor */
@@ -428,6 +431,7 @@ export default function CadViewer({
   fitInsets,
   sourceCode,
   caeSourceCode,
+  caeTreePortalTarget,
   onRevealLine,
   onInsertCaeSnippet,
   onOpenVrRotunda,
@@ -554,7 +558,9 @@ export default function CadViewer({
     createDefaultAssemblyVisibility(),
   );
   const [localCaeSourceCode, setLocalCaeSourceCode] = useState<string | null>(null);
-  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(Boolean(caeSourceCode || vtkBuffer));
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(
+    Boolean((caeSourceCode || vtkBuffer) && !caeTreePortalTarget),
+  );
   const [drawerTab, setDrawerTab] = useState<CadDrawerTab>(() => (caeSourceCode || vtkBuffer ? "cae" : "parts"));
   const [cameraResetTick, setCameraResetTick] = useState<number>(0);
   const safeAreaRef = useRef<HTMLDivElement>(null);
@@ -574,13 +580,7 @@ export default function CadViewer({
   const [selectedTreeId, setSelectedTreeId] = useState<string | null>(null);
   const [caePostView, setCaePostView] = useState<{ mode: "convergence" | "log"; runId: string } | null>(null);
   const [activeCaeField, setActiveCaeField] = useState<string | undefined>(undefined);
-  const [caeRuns, setCaeRuns] = useState<CaeSimulationRunEntry[]>([
-    {
-      id: "run-1",
-      name: "Run 1",
-      status: "finished",
-    },
-  ]);
+  const [caeRuns, setCaeRuns] = useState<CaeSimulationRunEntry[]>([]);
   const [liveVtkBuffer, setLiveVtkBuffer] = useState<Uint8Array | null>(null);
   const [caeJobStatus, setCaeJobStatus] = useState<{
     state: "idle" | "meshing" | "solving" | "finished" | "error";
@@ -670,8 +670,42 @@ export default function CadViewer({
   const [isExportingPod, setIsExportingPod] = useState<boolean>(false);
 
   const effectiveCaeSourceCode = caeSourceCode ?? localCaeSourceCode ?? undefined;
-  const effectiveVtkBuffer = vtkBuffer ?? liveVtkBuffer;
+  const activeFrameVtk = caeTimestepFrames.length > 0 ? (caeTimestepFrames[activeVtkFrame] ?? null) : null;
+  const effectiveVtkBuffer = activeFrameVtk ?? liveVtkBuffer ?? vtkBuffer;
   const hasCaeContext = Boolean(effectiveCaeSourceCode || effectiveVtkBuffer);
+
+  const prevCaeFileRef = useRef<string | undefined>(activeFileName);
+  useEffect(() => {
+    if (prevCaeFileRef.current === activeFileName) return;
+    prevCaeFileRef.current = activeFileName;
+    caeAbortControllerRef.current?.abort();
+    caeAbortControllerRef.current = null;
+    setIsCaeSolving(false);
+    setLiveVtkBuffer(null);
+    setCaeTimestepFrames([]);
+    setActiveVtkFrame(0);
+    setIsPlayingTimesteps(false);
+    setGeneratedFeaMesh(null);
+    setCaePostView(null);
+    setActiveCaeField(undefined);
+    setCaeJobStatus({ state: "idle", label: "Ready" });
+    setCaeRuns([]);
+    setTelemetryHistory([]);
+    setTelemetryLogs([]);
+    setAeroMonitor(undefined);
+    setPhysicsDialectOverride(null);
+    setLocalCaeSourceCode(null);
+    setIsTelemetryOpen(false);
+    if (caeTreePortalTarget) {
+      setIsDrawerOpen(false);
+    }
+  }, [activeFileName, caeTreePortalTarget]);
+
+  useEffect(() => {
+    if (caeTreePortalTarget && isDrawerOpen && drawerTab === "cae" && components.length === 0) {
+      setIsDrawerOpen(false);
+    }
+  }, [caeTreePortalTarget, isDrawerOpen, drawerTab, components.length]);
   const effectiveSurrogateData = liveSurrogateData ?? surrogateData;
   const cutLineSamples = useMemo(
     () => (caePostView ? sampleVtkCutLine(effectiveVtkBuffer, activeCaeField) : []),
@@ -776,8 +810,12 @@ export default function CadViewer({
   }, [animationController, components]);
 
   const effectiveComponents = useMemo(() => {
-    const visibleComponents = components.filter((c) => partOverrides[c.name]?.visible !== false);
     const shouldGhostUnderlay = Boolean(ghostCadUnderlay && effectiveVtkBuffer);
+    const baseComponents =
+      effectiveVtkBuffer && !shouldGhostUnderlay
+        ? components.filter((c) => !c.cad?.uri?.startsWith("cae-preview://"))
+        : components;
+    const visibleComponents = baseComponents.filter((c) => partOverrides[c.name]?.visible !== false);
 
     const applyAppearance = (c: CadComponent): CadComponent => {
       const ov = partOverrides[c.name];
@@ -1423,6 +1461,403 @@ export default function CadViewer({
     [onInsertCaeSnippet],
   );
 
+  const caeQuickActionBarElement =
+    hasCaeContext && caeModel ? (
+      <CaeQuickActionBar
+        fullWidth={Boolean(caeTreePortalTarget)}
+        dark={dark}
+        hasPrimarySurfaceMesh={Boolean(primaryCadSurfaceMesh)}
+        hasComponentsAndVtk={components.length > 0 && Boolean(effectiveVtkBuffer)}
+        enableExperimentalCaePanels={enableExperimentalCaePanels}
+        isPickBoundaryMode={isPickBoundaryMode}
+        isTelemetryOpen={isTelemetryOpen}
+        isCaeSolving={isCaeSolving}
+        isoSurfaceEnabled={isoSurfaceEnabled}
+        isoThreshold={isoThreshold}
+        slicePlane={slicePlane}
+        isFeaWarpContext={isFeaWarpContext}
+        isCfdFlowContext={isCfdFlowContext}
+        animateDeformation={animateDeformation}
+        deformationScale={deformationScale}
+        animateFlow={animateFlow}
+        showCaeStreamlines={showCaeStreamlines}
+        showCaeVectors={showCaeVectors}
+        ghostCadUnderlay={ghostCadUnderlay}
+        timestepFrameCount={caeTimestepFrames.length}
+        activeVtkFrame={activeVtkFrame}
+        isPlayingTimesteps={isPlayingTimesteps}
+        onOpenStudyWizard={() => setIsStudyWizardOpen(true)}
+        onOpenSweepDrawer={() => setIsSweepDrawerOpen(true)}
+        onTogglePickBoundaryMode={() => setIsPickBoundaryMode((v) => !v)}
+        onOpenSurrogateTrain={() => setIsSurrogateTrainOpen(true)}
+        onToggleTelemetry={() => setIsTelemetryOpen((v) => !v)}
+        onToggleIsoSurface={() => setIsoSurfaceEnabled((v) => !v)}
+        onChangeIsoThreshold={setIsoThreshold}
+        onCycleSlicePlane={() =>
+          setSlicePlane((prev) =>
+            !prev
+              ? { axis: "z", position: 0.5 }
+              : prev.axis === "z"
+                ? { axis: "x", position: 0.5 }
+                : prev.axis === "x"
+                  ? { axis: "y", position: 0.5 }
+                  : null,
+          )
+        }
+        onChangeSlicePosition={(pos) => setSlicePlane((prev) => (prev ? { ...prev, position: pos } : null))}
+        onToggleAnimateDeformation={() => setAnimateDeformation((v) => !v)}
+        onChangeDeformationScale={setDeformationScale}
+        onToggleAnimateFlow={() => setAnimateFlow((v) => !v)}
+        onToggleCaeStreamlines={() => setShowCaeStreamlines((v) => !v)}
+        onToggleCaeVectors={() => setShowCaeVectors((v) => !v)}
+        onToggleGhostCadUnderlay={() => setGhostCadUnderlay((v) => !v)}
+        onTogglePlayTimesteps={() => setIsPlayingTimesteps((v) => !v)}
+        onChangeActiveVtkFrame={setActiveVtkFrame}
+        onTriggerHpcRun={onTriggerHpcRun}
+      />
+    ) : null;
+
+  const caeTreeElement =
+    hasCaeContext && caeModel ? (
+      <CaeSimulationTree
+        fullWidth={Boolean(caeTreePortalTarget)}
+        model={caeModel}
+        runs={caeRuns}
+        dark={dark}
+        selectedItemId={selectedTreeId}
+        activeField={activeCaeField}
+        jobStatus={caeJobStatus}
+        pickedTargetSet={pickedFaceSet ?? selectedName ?? undefined}
+        onTriggerHpcRun={onTriggerHpcRun}
+        onGenerateMesh={(fineness) => {
+          const span = Math.max(0.5, sceneBounds.radius);
+          const firstSurf = effectiveComponents.find(
+            (c) => c.proceduralMesh && c.proceduralMesh.vertices.length >= 12,
+          )?.proceduralMesh;
+          const surfaceMesh = firstSurf
+            ? {
+                vertices: Array.isArray(firstSurf.vertices) ? firstSurf.vertices : Array.from(firstSurf.vertices),
+                indices: Array.isArray(firstSurf.indices) ? firstSurf.indices : Array.from(firstSurf.indices),
+              }
+            : undefined;
+          setCaeJobStatus({
+            state: "meshing",
+            label: caeModel.dialect === "cfd" ? "Meshing fluid enclosure..." : "Generating Tet4 mesh...",
+            progress: 0.35,
+          });
+          void generateLocalTetMeshAsync(
+            fineness,
+            [span, span * 0.6, span * 0.6],
+            surfaceMesh,
+            caeModel.dialect === "cfd" ? 1.5 : undefined,
+          ).then((meshRes) => {
+            setGeneratedFeaMesh({
+              nodeCoords: meshRes.nodeCoords,
+              elements: meshRes.elements,
+              numNodes: meshRes.nodeCount,
+              numElements: meshRes.elementCount,
+            });
+            setLiveVtkBuffer(meshRes.vtkBuffer);
+            setCaeFieldBounds({ min: 0, max: meshRes.maxAspectRatio });
+            setActiveCaeField("Element Quality");
+            setCaeJobStatus({
+              state: "finished",
+              label: `Meshed (${meshRes.elementCount} tets)`,
+              progress: 1,
+            });
+          });
+        }}
+        onSelectItem={(item) => {
+          setSelectedTreeId(item.id);
+          if (item.line) onRevealLine?.(item.line, item.targetSet);
+        }}
+        onInsertSnippet={onInsertCaeSnippet ? (_section, snippet) => onInsertCaeSnippet(snippet) : undefined}
+        onTriggerRun={() => {
+          caeAbortControllerRef.current?.abort();
+          const abortController = new AbortController();
+          caeAbortControllerRef.current = abortController;
+          const nextNum = caeRuns.length + 1;
+          const runId = `run-${nextNum}`;
+          const runName = `Run ${nextNum}`;
+          setTelemetryHistory([]);
+          setTelemetryLogs([]);
+          setAeroMonitor(undefined);
+          setIsCaeSolving(true);
+          setIsTelemetryOpen(true);
+
+          const handleProgress = (ev: {
+            state: "meshing" | "solving" | "finished" | "error";
+            label: string;
+            progress: number;
+            iteration?: number | undefined;
+            residual?: number | undefined;
+            logLine?: string | undefined;
+            dragForceN?: [number, number, number] | undefined;
+          }) => {
+            setCaeJobStatus(ev);
+            if (ev.logLine) {
+              setTelemetryLogs((prev) => [...prev.slice(-199), ev.logLine!]);
+            }
+            if (ev.dragForceN) {
+              setAeroMonitor({
+                fx: ev.dragForceN[0],
+                fy: ev.dragForceN[1],
+                fz: ev.dragForceN[2],
+              });
+            }
+            if (ev.iteration !== undefined || ev.residual !== undefined || ev.logLine) {
+              setTelemetryHistory((prev) => [
+                ...prev,
+                {
+                  iteration: ev.iteration ?? prev.length + 1,
+                  residual: ev.residual,
+                  forces: ev.dragForceN
+                    ? { fx: ev.dragForceN[0], fy: ev.dragForceN[1], fz: ev.dragForceN[2] }
+                    : undefined,
+                  rawLog: ev.logLine,
+                },
+              ]);
+            }
+          };
+
+          void (async () => {
+            try {
+              if (caeModel.dialect === "cfd") {
+                const res = await runLocalCfdStudyAsync(
+                  effectiveCaeSourceCode ?? "",
+                  runId,
+                  runName,
+                  handleProgress,
+                  {
+                    ...mapPhysicsToCfdOptions(physicsConfig),
+                    obstacleMesh: primaryCadSurfaceMesh
+                      ? {
+                          vertices: primaryCadSurfaceMesh.positions,
+                          indices: primaryCadSurfaceMesh.indices,
+                        }
+                      : undefined,
+                  },
+                  abortController.signal,
+                );
+                setLiveVtkBuffer(res.vtkBuffer);
+                setCaeTimestepFrames((prev) => {
+                  const next = [...prev, res.vtkBuffer];
+                  setActiveVtkFrame(next.length - 1);
+                  return next;
+                });
+                setCaeFieldBounds({ min: res.minVelocity, max: res.maxVelocity });
+                setActiveCaeField("Velocity Magnitude");
+                setCaeRuns((prev) => [...prev, res.runEntry]);
+              } else {
+                const res = await runLocalFeaStudyAsync(
+                  effectiveCaeSourceCode ?? "",
+                  runId,
+                  runName,
+                  handleProgress,
+                  {
+                    ...mapPhysicsToFeaOptions(physicsConfig),
+                    generatedMesh: generatedFeaMesh ?? undefined,
+                  },
+                  abortController.signal,
+                );
+                setLiveVtkBuffer(res.vtkBuffer);
+                setCaeTimestepFrames((prev) => {
+                  const next = [...prev, res.vtkBuffer];
+                  setActiveVtkFrame(next.length - 1);
+                  return next;
+                });
+                setCaeFieldBounds({ min: res.minStressMpa, max: res.maxStressMpa });
+                setActiveCaeField("Von Mises Stress");
+                setCaeRuns((prev) => [...prev, res.runEntry]);
+              }
+            } catch (err) {
+              if (err instanceof DOMException && err.name === "AbortError") {
+                setCaeJobStatus({ state: "idle", label: "Cancelled" });
+                return;
+              }
+              const msg = err instanceof Error ? err.message : String(err);
+              setCaeJobStatus({ state: "error", label: "Error" });
+              setCaeRuns((prev) => [
+                ...prev,
+                { id: runId, name: runName, status: "failed", logLines: [`[error] ${msg}`] },
+              ]);
+              setCaePostView({ mode: "log", runId });
+            } finally {
+              if (caeAbortControllerRef.current === abortController) {
+                caeAbortControllerRef.current = null;
+              }
+              setIsCaeSolving(false);
+            }
+          })();
+        }}
+        onSelectField={(field) => setActiveCaeField(field)}
+        onOpenPostView={(view, runId) => {
+          if (view === "fields") {
+            setActiveCaeField(caeModel.dialect === "cfd" ? "Velocity Magnitude" : "Von Mises Stress");
+          } else {
+            setCaePostView((prev) =>
+              prev && prev.mode === view && prev.runId === runId ? null : { mode: view, runId },
+            );
+          }
+        }}
+      />
+    ) : null;
+
+  const nonPreviewComponents = components.filter((c) => !c.cad?.uri?.startsWith("cae-preview://"));
+  const railTabs: Array<{ id: CadDrawerTab; label: string }> =
+    hasCaeContext && caeModel
+      ? [
+          ...(nonPreviewComponents.length > 0
+            ? [{ id: "parts" as const, label: `Parts (${nonPreviewComponents.length})` }]
+            : []),
+          { id: "cae" as const, label: "CAE Tree" },
+          { id: "physics" as const, label: "Physics" },
+          ...(enableExperimentalCaePanels ? [{ id: "advanced" as const, label: "Adjoint & V&V" }] : []),
+        ]
+      : [];
+  const effectiveRailTab: CadDrawerTab = railTabs.some((t) => t.id === drawerTab) ? drawerTab : "cae";
+
+  const caeRailElement =
+    caeTreePortalTarget && hasCaeContext && caeModel ? (
+      <div
+        data-testid="cae-floating-rail"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          width: "100%",
+          height: "100%",
+          minHeight: 0,
+          pointerEvents: "none",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 4,
+            width: "100%",
+            boxSizing: "border-box",
+            padding: "4px 6px",
+            borderRadius: "var(--ms-radius-md, 10px)",
+            background: "var(--ms-surface-glass, var(--ms-bg))",
+            backdropFilter: "blur(14px)",
+            WebkitBackdropFilter: "blur(14px)",
+            border: "1px solid var(--ms-border, var(--color-border-default))",
+            boxShadow: "var(--ms-shadow-card, 0 8px 24px rgba(15, 23, 42, 0.14))",
+            pointerEvents: "auto",
+            flexShrink: 0,
+          }}
+        >
+          {railTabs.map((t) => {
+            const sel = t.id === effectiveRailTab;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setDrawerTab(t.id)}
+                style={{
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 6,
+                  border: "none",
+                  background: sel ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.12))" : "transparent",
+                  color: sel ? "var(--ms-brand, #0e7490)" : "var(--ms-text-2, var(--color-fg-muted))",
+                  fontSize: 11,
+                  fontWeight: sel ? 700 : 500,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+        {effectiveRailTab === "cae" && (
+          <>
+            {caeQuickActionBarElement}
+            {caeTreeElement}
+          </>
+        )}
+        {effectiveRailTab === "physics" && (
+          <CaePhysicsInspector
+            fullWidth
+            dialect={effectivePhysicsDialect}
+            pickedFaceSet={pickedFaceSet ?? selectedName ?? undefined}
+            config={physicsConfig}
+            onConfigChange={setPhysicsConfig}
+            onDialectChange={setPhysicsDialectOverride}
+            onInsertSnippet={onInsertCaeSnippet ? (_section, snippet) => onInsertCaeSnippet(snippet) : undefined}
+            dark={dark}
+          />
+        )}
+        {effectiveRailTab === "parts" && components.length > 0 && (
+          <div
+            style={{
+              width: "100%",
+              flex: "1 1 auto",
+              minHeight: 0,
+              overflowY: "auto",
+              boxSizing: "border-box",
+              padding: "8px 10px",
+              borderRadius: "var(--ms-radius-md, 10px)",
+              background: "var(--ms-surface-glass, var(--ms-bg))",
+              backdropFilter: "blur(14px)",
+              WebkitBackdropFilter: "blur(14px)",
+              border: "1px solid var(--ms-border, var(--color-border-default))",
+              boxShadow: "var(--ms-shadow-card, 0 8px 24px rgba(15, 23, 42, 0.14))",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              pointerEvents: "auto",
+            }}
+          >
+            {components.map((comp, idx) => {
+              const ov = partOverrides[comp.name] ?? {};
+              const isHidden = ov.visible === false;
+              const isSel = selectedName === comp.name;
+              return (
+                <button
+                  key={`${comp.name}::${idx}`}
+                  type="button"
+                  onClick={() => onSelect?.(comp.name)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    width: "100%",
+                    padding: "6px 8px",
+                    borderRadius: 8,
+                    border: `1px solid ${isSel ? "rgba(8, 145, 178, 0.45)" : "transparent"}`,
+                    background: isSel
+                      ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.14))"
+                      : dark
+                        ? "rgba(255, 255, 255, 0.04)"
+                        : "rgba(15, 23, 42, 0.03)",
+                    color: "var(--ms-text-1, var(--color-fg-default))",
+                    fontSize: 12,
+                    textAlign: "left",
+                    cursor: "pointer",
+                    opacity: isHidden ? 0.5 : 1,
+                  }}
+                >
+                  {renderPartIcon?.(comp, { selected: isSel, dark })}
+                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {comp.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    ) : null;
+
+  const dockedCaeTreePortal =
+    caeTreePortalTarget && caeRailElement ? createPortal(caeRailElement, caeTreePortalTarget) : null;
+
   if (error) {
     return (
       <div
@@ -1448,9 +1883,10 @@ export default function CadViewer({
     );
   }
 
-  if (components.length === 0 && !vtkBuffer) {
+  if (components.length === 0 && !effectiveVtkBuffer) {
     return (
       <div style={{ height: "100%", position: "relative", background: dark ? "#121214" : "#f8fafc" }}>
+        {dockedCaeTreePortal}
         {onOpenVrRotunda && (
           <div
             style={{
@@ -1978,7 +2414,7 @@ export default function CadViewer({
         frameloop={isDemandFrameloop ? "demand" : "always"}
         dpr={[1, 1.5]}
         camera={{ position: [3, 2.5, 3], fov: 50 }}
-        gl={{ antialias: true, stencil: true, toneMapping: THREE.ACESFilmicToneMapping, localClippingEnabled: true }}
+        gl={{ antialias: true, stencil: true, toneMapping: THREE.AgXToneMapping, localClippingEnabled: true }}
         onPointerMissed={(e) => {
           if (e.type === "click") {
             handleSceneSelect(null);
@@ -2182,8 +2618,9 @@ export default function CadViewer({
           }}
         >
           {/* Top-Left Slot: Unified Tabbed Parts / Subsystems / CAE / Physics 2030 / Adjoint & V&V Drawer */}
-          <div style={{ minWidth: 0, maxHeight: "100%", display: "flex", flexDirection: "column" }}>
+          <div style={{ minWidth: 0, maxHeight: "100%", display: "flex", alignItems: "flex-start", gap: 10 }}>
             {isDrawerOpen &&
+              !(caeTreePortalTarget && hasCaeContext) &&
               (components.length > 0 || hasCaeContext || (scadParams.length > 0 && Boolean(onScadParamChange))) && (
                 <CadInspectorDrawer
                   dark={dark}
@@ -2205,6 +2642,7 @@ export default function CadViewer({
                   assemblyVisibility={assemblyVisibility}
                   onChangeAssemblyVisibility={handleChangeAssemblyVisibility}
                   hasCaeContext={hasCaeContext}
+                  caeTabLabel={caeTreePortalTarget ? "CAE Controls" : "CAE Tree"}
                   onLaunchStudyWizard={() => setIsStudyWizardOpen(true)}
                   parametricSlot={
                     scadParams.length > 0 && onScadParamChange ? (
@@ -2220,264 +2658,9 @@ export default function CadViewer({
                   }
                   caeTreeSlot={
                     hasCaeContext && caeModel ? (
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minHeight: 0 }}>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 0 }}>
-                          {/* Compact CAE 2030 Quick-Action Bar */}
-                          <CaeQuickActionBar
-                            dark={dark}
-                            hasPrimarySurfaceMesh={Boolean(primaryCadSurfaceMesh)}
-                            hasComponentsAndVtk={components.length > 0 && Boolean(effectiveVtkBuffer)}
-                            enableExperimentalCaePanels={enableExperimentalCaePanels}
-                            isPickBoundaryMode={isPickBoundaryMode}
-                            isTelemetryOpen={isTelemetryOpen}
-                            isCaeSolving={isCaeSolving}
-                            isoSurfaceEnabled={isoSurfaceEnabled}
-                            isoThreshold={isoThreshold}
-                            slicePlane={slicePlane}
-                            isFeaWarpContext={isFeaWarpContext}
-                            isCfdFlowContext={isCfdFlowContext}
-                            animateDeformation={animateDeformation}
-                            deformationScale={deformationScale}
-                            animateFlow={animateFlow}
-                            showCaeStreamlines={showCaeStreamlines}
-                            showCaeVectors={showCaeVectors}
-                            ghostCadUnderlay={ghostCadUnderlay}
-                            timestepFrameCount={caeTimestepFrames.length}
-                            activeVtkFrame={activeVtkFrame}
-                            isPlayingTimesteps={isPlayingTimesteps}
-                            onOpenStudyWizard={() => setIsStudyWizardOpen(true)}
-                            onOpenSweepDrawer={() => setIsSweepDrawerOpen(true)}
-                            onTogglePickBoundaryMode={() => setIsPickBoundaryMode((v) => !v)}
-                            onOpenSurrogateTrain={() => setIsSurrogateTrainOpen(true)}
-                            onToggleTelemetry={() => setIsTelemetryOpen((v) => !v)}
-                            onToggleIsoSurface={() => setIsoSurfaceEnabled((v) => !v)}
-                            onChangeIsoThreshold={setIsoThreshold}
-                            onCycleSlicePlane={() =>
-                              setSlicePlane((prev) =>
-                                !prev
-                                  ? { axis: "z", position: 0.5 }
-                                  : prev.axis === "z"
-                                    ? { axis: "x", position: 0.5 }
-                                    : prev.axis === "x"
-                                      ? { axis: "y", position: 0.5 }
-                                      : null,
-                              )
-                            }
-                            onChangeSlicePosition={(pos) =>
-                              setSlicePlane((prev) => (prev ? { ...prev, position: pos } : null))
-                            }
-                            onToggleAnimateDeformation={() => setAnimateDeformation((v) => !v)}
-                            onChangeDeformationScale={setDeformationScale}
-                            onToggleAnimateFlow={() => setAnimateFlow((v) => !v)}
-                            onToggleCaeStreamlines={() => setShowCaeStreamlines((v) => !v)}
-                            onToggleCaeVectors={() => setShowCaeVectors((v) => !v)}
-                            onToggleGhostCadUnderlay={() => setGhostCadUnderlay((v) => !v)}
-                            onTogglePlayTimesteps={() => setIsPlayingTimesteps((v) => !v)}
-                            onChangeActiveVtkFrame={setActiveVtkFrame}
-                            onTriggerHpcRun={onTriggerHpcRun}
-                          />
-                          <CaeSimulationTree
-                            model={caeModel}
-                            runs={caeRuns}
-                            dark={dark}
-                            selectedItemId={selectedTreeId}
-                            activeField={activeCaeField}
-                            jobStatus={caeJobStatus}
-                            pickedTargetSet={pickedFaceSet ?? selectedName ?? undefined}
-                            onTriggerHpcRun={onTriggerHpcRun}
-                            onGenerateMesh={(fineness) => {
-                              const span = Math.max(0.5, sceneBounds.radius);
-                              const firstSurf = effectiveComponents.find(
-                                (c) => c.proceduralMesh && c.proceduralMesh.vertices.length >= 12,
-                              )?.proceduralMesh;
-                              const surfaceMesh = firstSurf
-                                ? {
-                                    vertices: Array.isArray(firstSurf.vertices)
-                                      ? firstSurf.vertices
-                                      : Array.from(firstSurf.vertices),
-                                    indices: Array.isArray(firstSurf.indices)
-                                      ? firstSurf.indices
-                                      : Array.from(firstSurf.indices),
-                                  }
-                                : undefined;
-                              setCaeJobStatus({
-                                state: "meshing",
-                                label:
-                                  caeModel.dialect === "cfd" ? "Meshing fluid enclosure..." : "Generating Tet4 mesh...",
-                                progress: 0.35,
-                              });
-                              void generateLocalTetMeshAsync(
-                                fineness,
-                                [span, span * 0.6, span * 0.6],
-                                surfaceMesh,
-                                caeModel.dialect === "cfd" ? 1.5 : undefined,
-                              ).then((meshRes) => {
-                                setGeneratedFeaMesh({
-                                  nodeCoords: meshRes.nodeCoords,
-                                  elements: meshRes.elements,
-                                  numNodes: meshRes.nodeCount,
-                                  numElements: meshRes.elementCount,
-                                });
-                                setLiveVtkBuffer(meshRes.vtkBuffer);
-                                setCaeFieldBounds({ min: 0, max: meshRes.maxAspectRatio });
-                                setActiveCaeField("Element Quality");
-                                setCaeJobStatus({
-                                  state: "finished",
-                                  label: `Meshed (${meshRes.elementCount} tets)`,
-                                  progress: 1,
-                                });
-                              });
-                            }}
-                            onSelectItem={(item) => {
-                              setSelectedTreeId(item.id);
-                              if (item.line) onRevealLine?.(item.line, item.targetSet);
-                            }}
-                            onInsertSnippet={
-                              onInsertCaeSnippet ? (_section, snippet) => onInsertCaeSnippet(snippet) : undefined
-                            }
-                            onTriggerRun={() => {
-                              caeAbortControllerRef.current?.abort();
-                              const abortController = new AbortController();
-                              caeAbortControllerRef.current = abortController;
-                              const nextNum = caeRuns.length + 1;
-                              const runId = `run-${nextNum}`;
-                              const runName = `Run ${nextNum}`;
-                              setTelemetryHistory([]);
-                              setTelemetryLogs([]);
-                              setAeroMonitor(undefined);
-                              setIsCaeSolving(true);
-                              setIsTelemetryOpen(true);
-
-                              const handleProgress = (ev: {
-                                state: "meshing" | "solving" | "finished" | "error";
-                                label: string;
-                                progress: number;
-                                iteration?: number | undefined;
-                                residual?: number | undefined;
-                                logLine?: string | undefined;
-                                dragForceN?: [number, number, number] | undefined;
-                              }) => {
-                                setCaeJobStatus(ev);
-                                if (ev.logLine) {
-                                  setTelemetryLogs((prev) => [...prev.slice(-199), ev.logLine!]);
-                                }
-                                if (ev.dragForceN) {
-                                  setAeroMonitor({
-                                    fx: ev.dragForceN[0],
-                                    fy: ev.dragForceN[1],
-                                    fz: ev.dragForceN[2],
-                                  });
-                                }
-                                if (ev.iteration !== undefined || ev.residual !== undefined || ev.logLine) {
-                                  setTelemetryHistory((prev) => [
-                                    ...prev,
-                                    {
-                                      iteration: ev.iteration ?? prev.length + 1,
-                                      residual: ev.residual,
-                                      forces: ev.dragForceN
-                                        ? { fx: ev.dragForceN[0], fy: ev.dragForceN[1], fz: ev.dragForceN[2] }
-                                        : undefined,
-                                      rawLog: ev.logLine,
-                                    },
-                                  ]);
-                                }
-                              };
-
-                              void (async () => {
-                                try {
-                                  if (caeModel.dialect === "cfd") {
-                                    const res = await runLocalCfdStudyAsync(
-                                      effectiveCaeSourceCode ?? "",
-                                      runId,
-                                      runName,
-                                      handleProgress,
-                                      {
-                                        ...mapPhysicsToCfdOptions(physicsConfig),
-                                        obstacleMesh: primaryCadSurfaceMesh
-                                          ? {
-                                              vertices: primaryCadSurfaceMesh.positions,
-                                              indices: primaryCadSurfaceMesh.indices,
-                                            }
-                                          : undefined,
-                                      },
-                                      abortController.signal,
-                                    );
-                                    setLiveVtkBuffer(res.vtkBuffer);
-                                    setCaeTimestepFrames((prev) => {
-                                      const next = [...prev, res.vtkBuffer];
-                                      setActiveVtkFrame(next.length - 1);
-                                      return next;
-                                    });
-                                    setCaeFieldBounds({ min: res.minVelocity, max: res.maxVelocity });
-                                    setActiveCaeField("Velocity Magnitude");
-                                    setCaeRuns((prev) => [...prev, res.runEntry]);
-                                  } else {
-                                    const res = await runLocalFeaStudyAsync(
-                                      effectiveCaeSourceCode ?? "",
-                                      runId,
-                                      runName,
-                                      handleProgress,
-                                      {
-                                        ...mapPhysicsToFeaOptions(physicsConfig),
-                                        generatedMesh: generatedFeaMesh ?? undefined,
-                                      },
-                                      abortController.signal,
-                                    );
-                                    setLiveVtkBuffer(res.vtkBuffer);
-                                    setCaeTimestepFrames((prev) => {
-                                      const next = [...prev, res.vtkBuffer];
-                                      setActiveVtkFrame(next.length - 1);
-                                      return next;
-                                    });
-                                    setCaeFieldBounds({ min: res.minStressMpa, max: res.maxStressMpa });
-                                    setActiveCaeField("Von Mises Stress");
-                                    setCaeRuns((prev) => [...prev, res.runEntry]);
-                                  }
-                                  setCaePostView({ mode: "convergence", runId });
-                                } catch (err) {
-                                  if (err instanceof DOMException && err.name === "AbortError") {
-                                    setCaeJobStatus({ state: "idle", label: "Cancelled" });
-                                    return;
-                                  }
-                                  const msg = err instanceof Error ? err.message : String(err);
-                                  setCaeJobStatus({ state: "error", label: "Error" });
-                                  setCaeRuns((prev) => [
-                                    ...prev,
-                                    { id: runId, name: runName, status: "failed", logLines: [`[error] ${msg}`] },
-                                  ]);
-                                  setCaePostView({ mode: "log", runId });
-                                } finally {
-                                  if (caeAbortControllerRef.current === abortController) {
-                                    caeAbortControllerRef.current = null;
-                                  }
-                                  setIsCaeSolving(false);
-                                }
-                              })();
-                            }}
-                            onSelectField={(field) => setActiveCaeField(field)}
-                            onOpenPostView={(view, runId) => {
-                              if (view === "fields") {
-                                setActiveCaeField(
-                                  caeModel.dialect === "cfd" ? "Velocity Magnitude" : "Von Mises Stress",
-                                );
-                              } else {
-                                setCaePostView((prev) =>
-                                  prev && prev.mode === view && prev.runId === runId ? null : { mode: view, runId },
-                                );
-                              }
-                            }}
-                          />
-                        </div>
-                        {caePostView && (
-                          <CaePostProcessDrawer
-                            mode={caePostView.mode}
-                            run={caeRuns.find((r) => r.id === caePostView.runId) ?? caeRuns[0]!}
-                            allRuns={caeRuns}
-                            cutLineSamples={cutLineSamples}
-                            dark={dark}
-                            onClose={() => setCaePostView(null)}
-                          />
-                        )}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 0 }}>
+                        {caeQuickActionBarElement}
+                        {!caeTreePortalTarget && caeTreeElement}
                       </div>
                     ) : null
                   }
@@ -2552,6 +2735,21 @@ export default function CadViewer({
                   }
                 />
               )}
+            {(() => {
+              if (!caePostView) return null;
+              const postRun = caeRuns.find((r) => r.id === caePostView.runId) ?? caeRuns[0];
+              if (!postRun) return null;
+              return (
+                <CaePostProcessDrawer
+                  mode={caePostView.mode}
+                  run={postRun}
+                  allRuns={caeRuns}
+                  cutLineSamples={cutLineSamples}
+                  dark={dark}
+                  onClose={() => setCaePostView(null)}
+                />
+              );
+            })()}
           </div>
 
           {/* Top-Right Slot: Transient Workflow Popovers & CAE Legend */}
@@ -2584,7 +2782,7 @@ export default function CadViewer({
             />
 
             {/* CAE Scalar Field Legend */}
-            {hasCaeContext && activeCaeField && (
+            {hasCaeContext && activeCaeField && !(caePostView && safeAreaWidth < 540) && (
               <div style={{ pointerEvents: "auto" }}>
                 <ScalarColorbarLegend
                   title={activeCaeField}
@@ -3033,6 +3231,9 @@ export default function CadViewer({
           isRunning={isCaeSolving}
           dark={dark}
           docked
+          leftOffset={fitInsets ? Math.max(12, fitInsets.left - 8) : 0}
+          rightOffset={fitInsets ? Math.max(12, fitInsets.right) : 0}
+          bottomOffset={fitInsets ? Math.max(12, fitInsets.bottom - 8) : 0}
         />
       )}
 
@@ -3284,6 +3485,7 @@ export default function CadViewer({
         onUpdateParameter={(name, val) => onUpdateParameter?.(name, val)}
         onClose={() => setIsParametersDrawerOpen(false)}
       />
+      {dockedCaeTreePortal}
     </div>
   );
 }

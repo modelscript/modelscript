@@ -3,6 +3,7 @@
 import { getDefaultWasmExports } from "@modelscript/runtime";
 import type { EmtNetlist } from "../types.js";
 import type { CsmfControlEvaluator } from "./csmf-evaluator.js";
+import { computeLineHistoryCurrents } from "./emt-line-history.js";
 import type {
   BergeronLineState,
   BusInfo,
@@ -61,6 +62,30 @@ export interface EmtWasmKernelContext {
   readonly vcStep: Float64Array;
 }
 
+/** Binary search for the first step index `k` with `time[k] >= targetSec` (returns `time.length` if none). */
+function lowerBoundStep(time: Float64Array, targetSec: number): number {
+  let lo = 0;
+  let hi = time.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (time[mid]! < targetSec) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Binary search for the first step index `k >= startK` with `time[k] > targetSec` (returns `time.length` if none). */
+function upperBoundStep(time: Float64Array, targetSec: number, startK: number): number {
+  let lo = startK;
+  let hi = time.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (time[mid]! <= targetSec) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /**
  * Delegates simulation to the native WebAssembly EMT companion solver kernel in linear memory
  * when the circuit only uses features supported by the WASM fast-path.
@@ -81,20 +106,52 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
     return null;
   }
 
-  // Fall back to TS if features requiring coupled TS physics are active
-  // Note: `br.shuntG > 0` stays gated because `emt_add_branch` in `wasm_emt.ts` lacks a shunt conductance parameter.
+  const dt = ctx.timeStepSec;
+  const simEndTime = ctx.nSteps > 0 ? (ctx.time[ctx.nSteps - 1] ?? (ctx.nSteps - 1) * dt) : 0;
+  const enableCda = ctx.options.enableCda ?? true;
+  const enableInterp = ctx.options.enableSwitchingInterpolation ?? true;
+  const hasReactive =
+    ctx.companionBranches.some((br) => br.lHenry > 0 || br.cFarad > 0) || ctx.bergeronLines.length > 0;
+  const hasFaults = (ctx.netlist.faults?.length ?? 0) > 0;
+
+  // Fall back to TS if features requiring coupled TS physics or unsupported WASM semantics are active:
+  // - `br.shuntG > 0`, `windingConnection`, `tapRatio !== 1`: not modeled by `emt_add_branch`
+  // - `gMut !== 0` without `r0Ohm`/`l0Henry` or missing `emt_add_zero_seq_branch`
+  // - `bergeronLines` with `hasModal` or `isFdpm` (WASM FD-line uses a different rational Yc+H formulation than TS)
+  // - `surgeArresters`: WASM MOV power-law lacks `rClampOhm` clamping branch & multi-port Thevenin NR parity
+  // - `switchStates`: keep gated for diodes, waitForCurrentZero, per-pole times, reactive switching with CDA/interp,
+  //   or rollback interpolation (`!enableCda && enableInterp`) where WASM post-solve logic differs from TS.
+  // - `busSources` with `lSrc > 0`: WASM `emt_add_source` does not maintain inductive source history currents.
+  // - `nBuses > 256` when `useWasm !== true`: TS sparse CCS LU is orders of magnitude faster than WASM dense LU.
+  const canZeroSeq = typeof wasm.emt_add_zero_seq_branch === "function";
   if (
     ctx.companionBranches.some(
       (br) =>
-        br.isSeriesRlc ||
-        (br.cFarad > 0 && (br.lHenry > 0 || br.rOhm > 0)) ||
-        Math.abs(br.gMut) > 1e-12 ||
+        (Math.abs(br.gMut) > 1e-12 && (!canZeroSeq || br.r0Ohm === undefined || br.l0Henry === undefined)) ||
         br.windingConnection !== undefined ||
         (br.tapRatio !== undefined && Math.abs(br.tapRatio - 1.0) > 1e-9) ||
         br.shuntG > 0,
     ) ||
-    ctx.switchStates.some((s) => Boolean(s.sw.diode) || Boolean(s.sw.waitForCurrentZero)) ||
-    (ctx.netlist.currentSources?.length ?? 0) > 0 ||
+    ctx.switchStates.some((s) => {
+      if (
+        Boolean(s.sw.diode) ||
+        Boolean(s.sw.waitForCurrentZero) ||
+        s.sw.poleActionTimesSec !== undefined ||
+        (s.sw as { poleCloseTimesSec?: unknown }).poleCloseTimesSec !== undefined
+      ) {
+        return true;
+      }
+      const togglesDuringSim = s.sw.actionTimeSec <= simEndTime;
+      if (!togglesDuringSim) return false;
+      if (hasFaults) return true;
+      if (!enableCda && enableInterp) return true;
+      if (hasReactive && (Boolean(s.sw.initialClosed) || enableCda || enableInterp)) return true;
+      return false;
+    }) ||
+    (ctx.netlist.branches?.some(
+      (b) => b.kind === "switch" && (b.poleCloseTimesSec !== undefined || b.poleOpenTimesSec !== undefined),
+    ) ??
+      false) ||
     (ctx.netlist.voltageDependentLoads?.length ?? 0) > 0 ||
     (ctx.netlist.protectionRelays && ctx.netlist.protectionRelays.length > 0) ||
     (ctx.netlist.converterBridges && ctx.netlist.converterBridges.length > 0) ||
@@ -109,39 +166,41 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
     ctx.nUlmLines.length > 0 ||
     ctx.oltcStates.length > 0 ||
     ctx.bridgeRuntimeStates.length > 0 ||
-    ctx.bergeronLines.some((b) => b.hasModal) ||
-    (ctx.options.useWasm !== true &&
-      (ctx.bergeronLines.length > 0 || (ctx.netlist.faults?.length ?? 0) > 0 || ctx.nBuses > 256)) ||
+    ctx.bergeronLines.some((b) => b.hasModal || b.isFdpm) ||
+    ctx.bergeronLines.length * 3 > 64 ||
+    ctx.switchStates.length * 3 > 64 ||
+    (ctx.options.useWasm !== true && ctx.nBuses > 256) ||
     ctx.fmuStates.length > 0 ||
     Boolean(ctx.options?.boundaryFeeds?.length) ||
     Boolean(ctx.options?.initializeFromLoadFlow) ||
     Boolean(ctx.options?.initialSnapshot) ||
     ctx.snapshotApplied ||
-    ctx.switchStates.some(
-      (swState) =>
-        swState.sw.poleActionTimesSec !== undefined ||
-        (swState.sw as { poleCloseTimesSec?: unknown }).poleCloseTimesSec !== undefined,
-    ) ||
-    (ctx.netlist.branches?.some(
-      (b) => b.kind === "switch" && (b.poleCloseTimesSec !== undefined || b.poleOpenTimesSec !== undefined),
-    ) ??
-      false) ||
-    Array.from(ctx.busSources.values()).some((srcs) => srcs.some((s) => Boolean(s.isDc) || (s.lSrc ?? 0) > 0)) ||
-    (ctx.netlist.sources?.some((s) => Boolean(s.dc) || s.frequencyHz === 0) ?? false) ||
-    (ctx.options.useWasm !== true && ctx.switchStates.length > 0)
+    Array.from(ctx.busSources.values()).some((srcs) => srcs.some((s) => (s.lSrc ?? 0) > 0))
   ) {
     return null;
+  }
+
+  for (const b of ctx.busList) {
+    if (!ctx.busPhaseVoltages.has(b.id)) return null;
   }
 
   let solverPtr = 0;
   try {
     const nNodes = ctx.nBuses * 3;
-    const maxBranches = Math.max(32, (ctx.companionBranches.length + ctx.switchStates.length + 5) * 3);
-    const maxSources = Math.max(16, (ctx.busSources.size + 5) * 3);
-    const dt = ctx.timeStepSec;
+    const maxBranches = Math.max(32, (ctx.companionBranches.length + 5) * 3);
+    let totalBusSources = 0;
+    for (const srcList of ctx.busSources.values()) totalBusSources += srcList.length;
+    const totalCurrentSources = ctx.netlist.currentSources?.length ?? 0;
+    const maxSources = Math.max(16, (totalBusSources + totalCurrentSources + 5) * 3);
 
     solverPtr = wasm.emt_create(nNodes, maxBranches, maxSources, dt);
     if (!solverPtr) return null;
+
+    if (typeof wasm.emt_set_solver_options === "function") {
+      // Faults do not trigger CDA in TS; disable WASM CDA when faults are active so fault clearance matches TS.
+      const wasmEnableCda = hasFaults ? false : enableCda;
+      wasm.emt_set_solver_options(solverPtr, wasmEnableCda, false);
+    }
 
     const branchIndices: { id: string; idxA: number; idxB: number; idxC: number }[] = [];
     for (const br of ctx.companionBranches) {
@@ -153,75 +212,122 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
       const toB = br.toIdx >= 0 ? br.toIdx * 3 + 1 : -1;
       const toC = br.toIdx >= 0 ? br.toIdx * 3 + 2 : -1;
 
-      const idxA = wasm.emt_add_branch(solverPtr, fromA, toA, br.rOhm, br.lHenry, br.cFarad);
-      const idxB = wasm.emt_add_branch(solverPtr, fromB, toB, br.rOhm, br.lHenry, br.cFarad);
-      const idxC = wasm.emt_add_branch(solverPtr, fromC, toC, br.rOhm, br.lHenry, br.cFarad);
-      branchIndices.push({ id: br.id, idxA, idxB, idxC });
+      if (Math.abs(br.gMut) > 1e-12 && typeof wasm.emt_add_zero_seq_branch === "function") {
+        const baseIdx = wasm.emt_add_zero_seq_branch(
+          solverPtr,
+          fromA,
+          toA,
+          fromB,
+          toB,
+          fromC,
+          toC,
+          br.rOhm,
+          br.lHenry,
+          br.cFarad,
+          br.r0Ohm!,
+          br.l0Henry!,
+          br.c0Farad ?? br.cFarad,
+        );
+        if (baseIdx < 0) return null;
+        branchIndices.push({ id: br.id, idxA: baseIdx + 0, idxB: baseIdx + 1, idxC: baseIdx + 2 });
+      } else {
+        const idxA = wasm.emt_add_branch(solverPtr, fromA, toA, br.rOhm, br.lHenry, br.cFarad);
+        const idxB = wasm.emt_add_branch(solverPtr, fromB, toB, br.rOhm, br.lHenry, br.cFarad);
+        const idxC = wasm.emt_add_branch(solverPtr, fromC, toC, br.rOhm, br.lHenry, br.cFarad);
+        if (idxA < 0 || idxB < 0 || idxC < 0) return null;
+        branchIndices.push({ id: br.id, idxA, idxB, idxC });
+      }
     }
 
     if (ctx.bergeronLines.length > 0) {
+      if (typeof wasm.emt_add_bergeron_line !== "function") return null;
       for (const bl of ctx.bergeronLines) {
         const tauSec = (bl.delaySteps + bl.fracDelay) * dt;
-        if (
-          bl.isFdpm &&
-          typeof wasm.emt_add_fd_line === "function" &&
-          typeof wasm.emt_add_fd_line_y_pole === "function" &&
-          typeof wasm.emt_add_fd_line_h_pole === "function"
-        ) {
-          const nY = bl.yPoles.length;
-          const nH = bl.hPoles.length;
-          for (let p = 0; p < 3; p++) {
-            const fromNode = bl.fromIdx >= 0 ? bl.fromIdx * 3 + p : -1;
-            const toNode = bl.toIdx >= 0 ? bl.toIdx * 3 + p : -1;
-            const fdIdx = wasm.emt_add_fd_line(
-              solverPtr,
-              fromNode,
-              toNode,
-              bl.gInf,
-              tauSec,
-              Math.max(4, nY),
-              Math.max(4, nH),
-            );
-            if (fdIdx < 0) return null;
-            for (let m = 0; m < nY; m++) {
-              wasm.emt_add_fd_line_y_pole(solverPtr, fdIdx, bl.yPoles[m]!, bl.yResidues[m]!);
-            }
-            for (let m = 0; m < nH; m++) {
-              wasm.emt_add_fd_line_h_pole(solverPtr, fdIdx, bl.hPoles[m]!, bl.hResidues[m]!);
-            }
-          }
-        } else {
-          if (typeof wasm.emt_add_bergeron_line !== "function") return null;
-          const rQuarter = Math.max(0, 1.0 / bl.gBerg - bl.zChar);
-          const rTotal = 4.0 * rQuarter;
-          for (let p = 0; p < 3; p++) {
-            const fromNode = bl.fromIdx >= 0 ? bl.fromIdx * 3 + p : -1;
-            const toNode = bl.toIdx >= 0 ? bl.toIdx * 3 + p : -1;
-            wasm.emt_add_bergeron_line(solverPtr, fromNode, toNode, bl.zChar, tauSec, rTotal);
-          }
+        const rQuarter = Math.max(0, 1.0 / bl.gBerg - bl.zChar);
+        const rTotal = 4.0 * rQuarter;
+        for (let p = 0; p < 3; p++) {
+          const fromNode = bl.fromIdx >= 0 ? bl.fromIdx * 3 + p : -1;
+          const toNode = bl.toIdx >= 0 ? bl.toIdx * 3 + p : -1;
+          const lineIdx = wasm.emt_add_bergeron_line(solverPtr, fromNode, toNode, bl.zChar, tauSec, rTotal);
+          if (lineIdx < 0) return null;
         }
       }
     }
 
+    const breakerIndices: {
+      swState: SwitchState;
+      idxA: number;
+      idxB: number;
+      idxC: number;
+      initClosed: boolean;
+      kAction: number;
+      gClosed: number;
+      gOpen: number;
+    }[] = [];
     if (ctx.switchStates.length > 0) {
       if (typeof wasm.emt_add_breaker !== "function") return null;
       for (const swState of ctx.switchStates) {
         const gClosed = 1.0 / Math.max(swState.sw.rClosedOhm || 1e-3, 1e-4);
         const gOpen = 1.0 / Math.max(swState.sw.rOpenOhm || 1e6, 1e3);
-        const initClosed = Boolean(swState.sw.initialClosed);
-        const openTime = initClosed ? swState.sw.actionTimeSec : 1e9;
-        const closeTime = !initClosed ? swState.sw.actionTimeSec : 1e9;
+        let initClosed = Boolean(swState.sw.initialClosed);
+        let openTime = 1e9;
+        let closeTime = 1e9;
+        const kAction = lowerBoundStep(ctx.time, swState.sw.actionTimeSec);
+        if (kAction < ctx.nSteps) {
+          if (initClosed) {
+            if (kAction === 0) {
+              initClosed = false;
+            } else {
+              // WASM evaluates breaker opening post-solve; schedule 1 step earlier so step kAction solves open.
+              openTime = (kAction - 1.5) * dt;
+            }
+          } else {
+            closeTime = kAction === 0 ? -0.5 * dt : (kAction - 0.5) * dt;
+          }
+        }
+        const chopAmp = swState.sw.waitForCurrentZero ? 0.0 : 1e30;
+        const poleIdxs: [number, number, number] = [-1, -1, -1];
         for (let p = 0; p < 3; p++) {
           const fromNode = swState.fromIdx >= 0 ? swState.fromIdx * 3 + p : -1;
           const toNode = swState.toIdx >= 0 ? swState.toIdx * 3 + p : -1;
-          wasm.emt_add_breaker(solverPtr, fromNode, toNode, gClosed, gOpen, initClosed, openTime, closeTime, 0.0);
+          const bIdx = wasm.emt_add_breaker(
+            solverPtr,
+            fromNode,
+            toNode,
+            gClosed,
+            gOpen,
+            initClosed,
+            openTime,
+            closeTime,
+            chopAmp,
+          );
+          if (bIdx < 0) return null;
+          if (swState.sw.diode && typeof wasm.emt_set_breaker_diode === "function") {
+            wasm.emt_set_breaker_diode(solverPtr, bIdx, true);
+          }
+          poleIdxs[p] = bIdx;
         }
+        breakerIndices.push({
+          swState,
+          idxA: poleIdxs[0],
+          idxB: poleIdxs[1],
+          idxC: poleIdxs[2],
+          initClosed: Boolean(swState.sw.initialClosed),
+          kAction,
+          gClosed,
+          gOpen,
+        });
       }
     }
 
     if (ctx.netlist.faults && ctx.netlist.faults.length > 0) {
       if (typeof wasm.emt_add_fault !== "function") return null;
       for (const flt of ctx.netlist.faults) {
+        const kStart = lowerBoundStep(ctx.time, flt.startSec);
+        const kEnd = upperBoundStep(ctx.time, flt.endSec, kStart);
+        if (kStart >= ctx.nSteps || kEnd <= kStart) continue;
+        const wStart = kStart === 0 ? -0.5 * dt : (kStart - 0.5) * dt;
+        const wEnd = kEnd >= ctx.nSteps ? 1e9 : (kEnd - 0.5) * dt;
         const bIdx = ctx.busIdxMap.get(flt.bus) ?? 0;
         const rFlt = flt.rFaultOhm !== undefined && flt.rFaultOhm > 0 ? flt.rFaultOhm : 0.5;
         const gFlt = 1.0 / rFlt;
@@ -229,17 +335,25 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
         const pB = 3 * bIdx + 1;
         const pC = 3 * bIdx + 2;
         if (flt.faultType === "3PH") {
-          wasm.emt_add_fault(solverPtr, pA, -1, flt.startSec, flt.endSec, gFlt);
-          wasm.emt_add_fault(solverPtr, pB, -1, flt.startSec, flt.endSec, gFlt);
-          wasm.emt_add_fault(solverPtr, pC, -1, flt.startSec, flt.endSec, gFlt);
+          if (
+            wasm.emt_add_fault(solverPtr, pA, -1, wStart, wEnd, gFlt) < 0 ||
+            wasm.emt_add_fault(solverPtr, pB, -1, wStart, wEnd, gFlt) < 0 ||
+            wasm.emt_add_fault(solverPtr, pC, -1, wStart, wEnd, gFlt) < 0
+          ) {
+            return null;
+          }
         } else if (flt.faultType === "SLG") {
-          wasm.emt_add_fault(solverPtr, pA, -1, flt.startSec, flt.endSec, gFlt);
+          if (wasm.emt_add_fault(solverPtr, pA, -1, wStart, wEnd, gFlt) < 0) return null;
         } else if (flt.faultType === "DLG") {
-          wasm.emt_add_fault(solverPtr, pB, -1, flt.startSec, flt.endSec, gFlt);
-          wasm.emt_add_fault(solverPtr, pC, -1, flt.startSec, flt.endSec, gFlt);
-          wasm.emt_add_fault(solverPtr, pB, pC, flt.startSec, flt.endSec, 0.5 * gFlt);
+          if (
+            wasm.emt_add_fault(solverPtr, pB, -1, wStart, wEnd, gFlt) < 0 ||
+            wasm.emt_add_fault(solverPtr, pC, -1, wStart, wEnd, gFlt) < 0 ||
+            wasm.emt_add_fault(solverPtr, pB, pC, wStart, wEnd, 0.5 * gFlt) < 0
+          ) {
+            return null;
+          }
         } else {
-          wasm.emt_add_fault(solverPtr, pB, pC, flt.startSec, flt.endSec, gFlt);
+          if (wasm.emt_add_fault(solverPtr, pB, pC, wStart, wEnd, gFlt) < 0) return null;
         }
       }
     }
@@ -247,11 +361,41 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
     for (const [bIdx, srcList] of ctx.busSources) {
       for (const src of srcList) {
         const vPeakKv = src.vPeak / 1e3;
-        const freqHz = src.freqRad / (2 * Math.PI);
-        const phase = src.phaseRad;
-        wasm.emt_add_source(solverPtr, bIdx * 3 + 0, vPeakKv, freqHz, phase, src.gSrc, 1);
-        wasm.emt_add_source(solverPtr, bIdx * 3 + 1, vPeakKv, freqHz, phase - (2 * Math.PI) / 3, src.gSrc, 1);
-        wasm.emt_add_source(solverPtr, bIdx * 3 + 2, vPeakKv, freqHz, phase + (2 * Math.PI) / 3, src.gSrc, 1);
+        if (src.isDc) {
+          // Match TS evalBusSourceEmf DC convention: [+vPeak, -vPeak, 0.0] with EMT_SOURCE_TYPE_DC_VOLTAGE (2)
+          if (
+            wasm.emt_add_source(solverPtr, bIdx * 3 + 0, vPeakKv, 0, 0, src.gSrc, 2) < 0 ||
+            wasm.emt_add_source(solverPtr, bIdx * 3 + 1, -vPeakKv, 0, 0, src.gSrc, 2) < 0 ||
+            wasm.emt_add_source(solverPtr, bIdx * 3 + 2, 0, 0, 0, src.gSrc, 2) < 0
+          ) {
+            return null;
+          }
+        } else {
+          const freqHz = src.freqRad / (2 * Math.PI);
+          const phase = src.phaseRad;
+          if (
+            wasm.emt_add_source(solverPtr, bIdx * 3 + 0, vPeakKv, freqHz, phase, src.gSrc, 1) < 0 ||
+            wasm.emt_add_source(solverPtr, bIdx * 3 + 1, vPeakKv, freqHz, phase - (2 * Math.PI) / 3, src.gSrc, 1) < 0 ||
+            wasm.emt_add_source(solverPtr, bIdx * 3 + 2, vPeakKv, freqHz, phase + (2 * Math.PI) / 3, src.gSrc, 1) < 0
+          ) {
+            return null;
+          }
+        }
+      }
+    }
+
+    for (const cs of ctx.netlist.currentSources ?? []) {
+      const bIdx = ctx.busIdxMap.get(cs.bus);
+      if (bIdx === undefined) continue;
+      const freqHz = cs.frequencyHz || 60.0;
+      const ph = cs.phaseRad || 0;
+      // EMT_SOURCE_TYPE_AC_CURRENT (3) interprets magnitude directly in Amperes
+      if (
+        wasm.emt_add_source(solverPtr, bIdx * 3 + 0, cs.iPeakA, freqHz, ph, 0.0, 3) < 0 ||
+        wasm.emt_add_source(solverPtr, bIdx * 3 + 1, cs.iPeakA, freqHz, ph - (2 * Math.PI) / 3, 0.0, 3) < 0 ||
+        wasm.emt_add_source(solverPtr, bIdx * 3 + 2, cs.iPeakA, freqHz, ph + (2 * Math.PI) / 3, 0.0, 3) < 0
+      ) {
+        return null;
       }
     }
 
@@ -305,6 +449,7 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
         }
       }
     } else {
+      const hasGetBreakerCurrent = typeof wasm.emt_get_breaker_current === "function";
       for (let k = 0; k < ctx.nSteps; k++) {
         wasm.emt_step(solverPtr);
         if (vView.buffer !== wasm.memory.buffer) {
@@ -323,6 +468,60 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
           br.pb.a[k] = wasm.emt_get_branch_current(solverPtr, br.idxA);
           br.pb.b[k] = wasm.emt_get_branch_current(solverPtr, br.idxB);
           br.pb.c[k] = wasm.emt_get_branch_current(solverPtr, br.idxC);
+        }
+
+        for (let i = 0; i < breakerIndices.length; i++) {
+          const brk = breakerIndices[i]!;
+          const { swState, initClosed, kAction, gClosed, gOpen } = brk;
+          if ((swState.sw.diode || swState.sw.waitForCurrentZero) && hasGetBreakerCurrent) {
+            swState.ia[k] = wasm.emt_get_breaker_current!(solverPtr, brk.idxA);
+            swState.ib[k] = wasm.emt_get_breaker_current!(solverPtr, brk.idxB);
+            swState.ic[k] = wasm.emt_get_breaker_current!(solverPtr, brk.idxC);
+          } else {
+            const isClosed = k < kAction ? initClosed : !initClosed;
+            const gSw = isClosed ? gClosed : gOpen;
+            const vFrom = swState.fromIdx >= 0 ? busPvs[swState.fromIdx]! : null;
+            const vTo = swState.toIdx >= 0 ? busPvs[swState.toIdx]! : null;
+            swState.ia[k] = gSw * ((vFrom ? vFrom.a[k]! : 0) - (vTo ? vTo.a[k]! : 0));
+            swState.ib[k] = gSw * ((vFrom ? vFrom.b[k]! : 0) - (vTo ? vTo.b[k]! : 0));
+            swState.ic[k] = gSw * ((vFrom ? vFrom.c[k]! : 0) - (vTo ? vTo.c[k]! : 0));
+          }
+        }
+
+        for (let i = 0; i < ctx.bergeronLines.length; i++) {
+          const bl = ctx.bergeronLines[i]!;
+          const { ptr, bufLen, gBerg } = bl;
+          const { iHistKmA, iHistKmB, iHistKmC, iHistMkA, iHistMkB, iHistMkC } = computeLineHistoryCurrents(bl, true);
+          const vkPv = bl.fromIdx >= 0 ? busPvs[bl.fromIdx]! : null;
+          const vmPv = bl.toIdx >= 0 ? busPvs[bl.toIdx]! : null;
+          const vkA = vkPv ? vkPv.a[k]! : 0.0;
+          const vkB = vkPv ? vkPv.b[k]! : 0.0;
+          const vkC = vkPv ? vkPv.c[k]! : 0.0;
+          const vmA = vmPv ? vmPv.a[k]! : 0.0;
+          const vmB = vmPv ? vmPv.b[k]! : 0.0;
+          const vmC = vmPv ? vmPv.c[k]! : 0.0;
+          const ikmA = gBerg * vkA + iHistKmA;
+          const ikmB = gBerg * vkB + iHistKmB;
+          const ikmC = gBerg * vkC + iHistKmC;
+          const imkA = gBerg * vmA + iHistMkA;
+          const imkB = gBerg * vmB + iHistMkB;
+          const imkC = gBerg * vmC + iHistMkC;
+          bl.vkBufA[ptr] = vkA;
+          bl.vkBufB[ptr] = vkB;
+          bl.vkBufC[ptr] = vkC;
+          bl.vmBufA[ptr] = vmA;
+          bl.vmBufB[ptr] = vmB;
+          bl.vmBufC[ptr] = vmC;
+          bl.ikmBufA[ptr] = ikmA;
+          bl.ikmBufB[ptr] = ikmB;
+          bl.ikmBufC[ptr] = ikmC;
+          bl.imkBufA[ptr] = imkA;
+          bl.imkBufB[ptr] = imkB;
+          bl.imkBufC[ptr] = imkC;
+          bl.ia[k] = ikmA;
+          bl.ib[k] = ikmB;
+          bl.ic[k] = ikmC;
+          bl.ptr = (ptr + 1) % bufLen;
         }
 
         if (ctx.options.onStep) {

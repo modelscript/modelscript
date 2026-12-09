@@ -46,25 +46,31 @@ export class PscadWorkspaceRegistry {
   private readonly fortranSources = new Map<string, string>();
   private compiledFortranUnits: Map<string, CompiledWorkspaceFortranUnit> | undefined;
 
+  private static normalizeUri(uri: string): string {
+    return uri.startsWith("file://") ? uri.slice(7) : uri;
+  }
+
   registerSource(uri: string, text: string): void {
-    if (this.sources.get(uri) === text) return;
-    this.sources.set(uri, text);
-    this.uriRevision.set(uri, this.nextRev++);
+    const key = PscadWorkspaceRegistry.normalizeUri(uri);
+    if (this.sources.get(key) === text) return;
+    this.sources.set(key, text);
+    this.uriRevision.set(key, this.nextRev++);
     const fastName = extractPscadProjectNameFast(text);
     if (fastName !== undefined) {
-      this.nameByUri.set(uri, fastName);
+      this.nameByUri.set(key, fastName);
     } else {
-      this.nameByUri.delete(uri);
+      this.nameByUri.delete(key);
     }
-    this.modelCache.delete(uri);
+    this.modelCache.delete(key);
     this.byName = undefined;
   }
 
   unregisterSource(uri: string): void {
-    const deleted = this.sources.delete(uri);
-    this.nameByUri.delete(uri);
-    this.uriRevision.delete(uri);
-    this.modelCache.delete(uri);
+    const key = PscadWorkspaceRegistry.normalizeUri(uri);
+    const deleted = this.sources.delete(key);
+    this.nameByUri.delete(key);
+    this.uriRevision.delete(key);
+    this.modelCache.delete(key);
     if (deleted) this.byName = undefined;
   }
 

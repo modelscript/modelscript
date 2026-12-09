@@ -1,13 +1,13 @@
 ---
-title: "Cadence LEF / DEF (.lef)"
-description: "IC physical design library exchange & routed netlist layout"
+title: "LEF / DEF-Compatible Physical IC Layout (.lef)"
+description: "LEF / DEF-compatible IC physical design library exchange & routed netlist layout"
 ---
 
-# Cadence LEF / DEF (`.lef`)
+# LEF / DEF-Compatible (`.lef`)
 
 **Package:** `@modelscript/lef-def` · **Maturity:** `Pre-Alpha` · **Extensions:** `.lef`
 
-IC physical design library exchange & routed netlist layout.
+**LEF / DEF-compatible** IC physical design library exchange & routed netlist layout.
 
 ---
 

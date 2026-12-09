@@ -154,21 +154,72 @@ export function prepareDiagramRenderModel(
         : node.markup;
     const portsObj =
       isDark && normalizedPorts && typeof normalizedPorts === "object"
-        ? (normalizedPorts as { items?: unknown[] })
+        ? (normalizedPorts as { groups?: Record<string, unknown>; items?: unknown[] })
         : undefined;
+    const isDarkPortLabelColor = (c: unknown): boolean =>
+      typeof c === "string" &&
+      ["#334155", "#0f172a", "#1e293b", "#475569", "#555", "#555555", "#333", "#333333", "#000", "#000000"].includes(
+        c.trim().toLowerCase(),
+      );
+    const adaptPortTextAttrs = (attrsObj: unknown): unknown => {
+      if (!attrsObj || typeof attrsObj !== "object") return attrsObj;
+      const attrsRec = attrsObj as Record<string, unknown>;
+      const textAttr = attrsRec["text"];
+      if (!textAttr || typeof textAttr !== "object") return attrsObj;
+      const textRec = textAttr as Record<string, unknown>;
+      if (!isDarkPortLabelColor(textRec["fill"])) return attrsObj;
+      return { ...attrsRec, text: { ...textRec, fill: "#cbd5e1" } };
+    };
     const effectivePorts =
-      portsObj && Array.isArray(portsObj.items)
+      portsObj && (Array.isArray(portsObj.items) || (portsObj.groups && typeof portsObj.groups === "object"))
         ? {
             ...portsObj,
-            items: portsObj.items.map((item) => {
-              if (!item || typeof item !== "object") return item;
-              const portItem = item as Record<string, unknown>;
-              if (!portItem["markup"]) return item;
-              return {
-                ...portItem,
-                markup: adaptX6Markup(portItem["markup"], { isDark, targetBg: "#121212" }),
-              };
-            }),
+            ...(portsObj.groups && typeof portsObj.groups === "object"
+              ? {
+                  groups: Object.fromEntries(
+                    Object.entries(portsObj.groups).map(([gk, gv]) => {
+                      if (!gv || typeof gv !== "object") return [gk, gv];
+                      const gRec = gv as Record<string, unknown>;
+                      const adaptedAttrs = adaptPortTextAttrs(gRec["attrs"]);
+                      return [gk, adaptedAttrs !== gRec["attrs"] ? { ...gRec, attrs: adaptedAttrs } : gv];
+                    }),
+                  ),
+                }
+              : {}),
+            ...(Array.isArray(portsObj.items)
+              ? {
+                  items: portsObj.items.map((item) => {
+                    if (!item || typeof item !== "object") return item;
+                    const portItem = item as Record<string, unknown>;
+                    const nextAttrs = adaptPortTextAttrs(portItem["attrs"]);
+                    const rawLabel = portItem["label"];
+                    const nextLabel =
+                      rawLabel && typeof rawLabel === "object"
+                        ? (() => {
+                            const lRec = rawLabel as Record<string, unknown>;
+                            const nextLabelAttrs = adaptPortTextAttrs(lRec["attrs"]);
+                            return nextLabelAttrs !== lRec["attrs"] ? { ...lRec, attrs: nextLabelAttrs } : rawLabel;
+                          })()
+                        : rawLabel;
+                    const nextMarkup = portItem["markup"]
+                      ? adaptX6Markup(portItem["markup"], { isDark, targetBg: "#121212" })
+                      : portItem["markup"];
+                    if (
+                      nextAttrs === portItem["attrs"] &&
+                      nextLabel === portItem["label"] &&
+                      nextMarkup === portItem["markup"]
+                    ) {
+                      return item;
+                    }
+                    return {
+                      ...portItem,
+                      ...(nextAttrs !== portItem["attrs"] ? { attrs: nextAttrs } : {}),
+                      ...(nextLabel !== portItem["label"] ? { label: nextLabel } : {}),
+                      ...(nextMarkup !== portItem["markup"] ? { markup: nextMarkup } : {}),
+                    };
+                  }),
+                }
+              : {}),
           }
         : normalizedPorts;
 
@@ -496,6 +547,34 @@ export function prepareDiagramRenderModel(
               },
             },
           };
+        } else if (
+          isDark &&
+          typeof rectFill === "string" &&
+          (rectFill === "#ffffff" ||
+            rectFill === "#f8fafc" ||
+            rectFill === "#f1f5f9" ||
+            rectFill === "#fffde7" ||
+            rectFill === "#f5f5f5")
+        ) {
+          return {
+            ...lbl,
+            attrs: {
+              ...lbl.attrs,
+              text: {
+                ...(textAttr || {}),
+                fill: "#cbd5e1",
+                fontFamily: (textAttr?.["fontFamily"] as string | undefined) ?? "Inter, system-ui, sans-serif",
+              },
+              rect: {
+                ...(rectAttr || {}),
+                fill: "#0f172a",
+                stroke: "#334155",
+                strokeWidth: 1,
+                rx: 4,
+                ry: 4,
+              },
+            },
+          };
         }
         return lbl;
       });
@@ -749,10 +828,31 @@ export function prepareDiagramRenderModel(
       }
     }
 
+    const nodeById = new Map<string, RenderNodeData>(nodes.map((n) => [n.id, n]));
+    const depthCache = new Map<string, number>();
+    const getNestingDepth = (nodeId: string): number => {
+      const cached = depthCache.get(nodeId);
+      if (cached !== undefined) return cached;
+      let depth = 0;
+      let cur = nodeById.get(nodeId);
+      const seen = new Set<string>([nodeId]);
+      while (cur?.parent && !seen.has(cur.parent)) {
+        seen.add(cur.parent);
+        depth += 1;
+        cur = nodeById.get(cur.parent);
+      }
+      depthCache.set(nodeId, depth);
+      return depth;
+    };
+
     const childRelativePositions = new Map<string, { dx: number; dy: number }>();
 
-    for (const [parentId, childNodes] of parentChildMap) {
-      const parentNode = nodes.find((n) => n.id === parentId);
+    const containersBottomUp = Array.from(parentChildMap.entries()).sort(
+      (a, b) => getNestingDepth(b[0]) - getNestingDepth(a[0]),
+    );
+
+    for (const [parentId, childNodes] of containersBottomUp) {
+      const parentNode = nodeById.get(parentId);
       if (!parentNode) continue;
 
       const autoChildren = childNodes.filter((c) => c.data?.["hasExplicitPosition"] !== true);
@@ -764,29 +864,46 @@ export function prepareDiagramRenderModel(
       const parentSections = parentNode.data?.["sections"];
       const hasParentCompartments = Array.isArray(parentSections) && parentSections.length > 0;
       const topPad = hasParentCompartments ? Math.max(48, (parentNode.height || 48) + 16) : 48;
-      const PAD = { top: topPad, left: 24, right: 24, bottom: 24 };
       const childIds = new Set(autoChildren.map((c) => c.id));
+
+      const rawSubEdges = edges.filter((e) => {
+        const s = typeof e.source === "string" ? e.source : e.source.cell;
+        const t = typeof e.target === "string" ? e.target : e.target.cell;
+        return childIds.has(s) && childIds.has(t);
+      });
+      const subEdges = rawSubEdges.map((e) => ({
+        source: typeof e.source === "string" ? e.source : e.source.cell,
+        target: typeof e.target === "string" ? e.target : e.target.cell,
+      }));
+      const hasLabeledSubEdges = rawSubEdges.some(
+        (e) =>
+          Array.isArray(e.labels) &&
+          e.labels.some((lbl) => {
+            const textObj = lbl?.attrs?.text as { text?: unknown } | undefined;
+            return typeof textObj?.text === "string" && textObj.text.trim().length > 0;
+          }),
+      );
+
+      const hasHorizontalPortFlow =
+        subEdges.length > 0 &&
+        autoChildren.some((c) => {
+          const items = (c.ports as { items?: unknown[] } | undefined)?.items;
+          return Array.isArray(items) && items.length > 0;
+        });
+
+      const PAD = hasHorizontalPortFlow
+        ? { top: topPad, left: 32, right: 32, bottom: 28 }
+        : { top: topPad, left: 24, right: 24, bottom: 24 };
 
       const subDagre = new DagreLayout({
         type: "dagre",
-        rankdir: "TB",
+        rankdir: hasHorizontalPortFlow ? "LR" : "TB",
         align: "UL",
-        ranksep: 40,
-        nodesep: 40,
+        ranksep: hasHorizontalPortFlow ? (hasLabeledSubEdges ? 112 : 72) : 40,
+        nodesep: hasHorizontalPortFlow ? 44 : 40,
         begin: [0, 0],
         controlPoints: true,
       });
-
-      const subEdges = edges
-        .filter((e) => {
-          const s = typeof e.source === "string" ? e.source : e.source.cell;
-          const t = typeof e.target === "string" ? e.target : e.target.cell;
-          return childIds.has(s) && childIds.has(t);
-        })
-        .map((e) => ({
-          source: typeof e.source === "string" ? e.source : e.source.cell,
-          target: typeof e.target === "string" ? e.target : e.target.cell,
-        }));
 
       // Inject fake edges to wrap isolated nodes into 2 rows for a compact layout
       const connectedSub = new Set<string>();
@@ -957,9 +1074,12 @@ export function prepareDiagramRenderModel(
       });
     }
 
-    // ── Phase 3: Reposition children relative to final parent positions ──
-    for (const [parentId, childNodes] of parentChildMap) {
-      const parentNode = nodes.find((n) => n.id === parentId);
+    // ── Phase 3: Reposition children relative to final parent positions (top-down for nested containers) ──
+    const containersTopDown = Array.from(parentChildMap.entries()).sort(
+      (a, b) => getNestingDepth(a[0]) - getNestingDepth(b[0]),
+    );
+    for (const [parentId, childNodes] of containersTopDown) {
+      const parentNode = nodeById.get(parentId);
       if (!parentNode) continue;
 
       for (const child of childNodes) {

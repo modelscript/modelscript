@@ -8,7 +8,10 @@ import type {
   CaseIdentification,
   FixedShuntRecord,
   GeneratorRecord,
+  ImpedanceCorrectionPoint,
+  ImpedanceCorrectionRecord,
   LoadRecord,
+  MultiSectionLineRecord,
   PsseCase,
   SourceSpan,
   SubstationRecord,
@@ -202,11 +205,16 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
   const twoTerminalDc: TwoTerminalDcRecord[] = [];
   const vscDc: VscDcRecord[] = [];
   const switchedShunts: SwitchedShuntRecord[] = [];
+  const impedanceCorrections: ImpedanceCorrectionRecord[] = [];
+  const impedanceCorrectionById = new Map<number, ImpedanceCorrectionRecord>();
+  const multiSectionLines: MultiSectionLineRecord[] = [];
   const substations: SubstationRecord[] = [];
   const systemSwitchingDevices: SystemSwitchingDeviceRecord[] = [];
   const rawSections = new Map<string, string[]>();
   let currentSub: SubstationRecord | null = null;
   let subStage: "header" | "nodes" | "switches" | "terminals" = "header";
+  let currentImpTable: ImpedanceCorrectionRecord | null = null;
+  let currentImpIsComplex = false;
 
   const flushCurrentSub = (): void => {
     if (currentSub) {
@@ -339,6 +347,8 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
     const term = isPsseSectionTerminator(cstFields);
     if (term === "end_file") {
       flushCurrentSub();
+      currentImpTable = null;
+      currentImpIsComplex = false;
       openSection = undefined;
       break;
     }
@@ -346,6 +356,8 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
       openSection = undefined;
       currentSectionCols.clear();
       xfmrL3Cols.clear();
+      currentImpTable = null;
+      currentImpIsComplex = false;
       const commentUpper = (info.commentText || info.line).toUpperCase().trim();
       const isEndOfSubstationSection =
         commentUpper.includes("END OF SUBSTATION DATA") || /END OF SUBSTATION\s*$/.test(commentUpper);
@@ -698,12 +710,28 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
             rata2: toks4[3] !== undefined ? parseNum(toks4[3], 0.0) : undefined,
             ratb2: toks4[4] !== undefined ? parseNum(toks4[4], 0.0) : undefined,
             ratc2: toks4[5] !== undefined ? parseNum(toks4[5], 0.0) : undefined,
+            cod2:
+              kBus !== 0 && toks4.length > 6 + (header.rev >= 35 && toks4.length >= 23 ? 9 : 0)
+                ? parseNum(toks4[6 + (header.rev >= 35 && toks4.length >= 23 ? 9 : 0)], 0)
+                : undefined,
+            tab2:
+              kBus !== 0 && toks4.length > 13 + (header.rev >= 35 && toks4.length >= 23 ? 9 : 0)
+                ? parseNum(toks4[13 + (header.rev >= 35 && toks4.length >= 23 ? 9 : 0)], 0)
+                : undefined,
             windv3: kBus !== 0 ? parseNum(toks5[0], 1.0) : undefined,
             nomv3: kBus !== 0 ? parseNum(toks5[1], 0.0) : undefined,
             ang3: kBus !== 0 ? parseNum(toks5[2], 0.0) : undefined,
             rata3: kBus !== 0 ? parseNum(toks5[3], 0.0) : undefined,
             ratb3: kBus !== 0 ? parseNum(toks5[4], 0.0) : undefined,
             ratc3: kBus !== 0 ? parseNum(toks5[5], 0.0) : undefined,
+            cod3:
+              kBus !== 0 && toks5.length > 6 + (header.rev >= 35 && toks5.length >= 23 ? 9 : 0)
+                ? parseNum(toks5[6 + (header.rev >= 35 && toks5.length >= 23 ? 9 : 0)], 0)
+                : undefined,
+            tab3:
+              kBus !== 0 && toks5.length > 13 + (header.rev >= 35 && toks5.length >= 23 ? 9 : 0)
+                ? parseNum(toks5[13 + (header.rev >= 35 && toks5.length >= 23 ? 9 : 0)], 0)
+                : undefined,
             span: xfmrSpan,
           });
         }
@@ -922,6 +950,99 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
           const bucket = rawSections.get(secKey) ?? [];
           bucket.push(info.line);
           rawSections.set(secKey, bucket);
+        }
+
+        if (section === 9) {
+          const hasComplexCols = Array.from(currentSectionCols.keys()).some(
+            (k) => k.includes("IM(") || k.includes("IMAG") || /^F\d+I$/.test(k) || /^F\d+_IM/.test(k),
+          );
+          const hasExplicitRealCols = currentSectionCols.size > 0 && !hasComplexCols;
+          const trimTrailingZeroPoints = (pts: ImpedanceCorrectionPoint[]): void => {
+            while (
+              pts.length > 1 &&
+              pts[pts.length - 1]!.t === 0 &&
+              pts[pts.length - 1]!.f === 0 &&
+              (pts[pts.length - 1]!.fImag ?? 0) === 0
+            ) {
+              pts.pop();
+            }
+          };
+
+          const isContinuation =
+            currentImpTable !== null &&
+            (currentImpIsComplex
+              ? toks.length >= 3 && toks.length % 3 === 0
+              : toks.length >= 2 && toks.length % 2 === 0);
+
+          if (isContinuation && currentImpTable) {
+            const stride = currentImpIsComplex ? 3 : 2;
+            for (let idx = 0; idx + stride - 1 < toks.length; idx += stride) {
+              const t = parseNum(toks[idx], 0);
+              const f = parseNum(toks[idx + 1], 1);
+              const fImag = currentImpIsComplex ? parseNum(toks[idx + 2], 0) : undefined;
+              currentImpTable.points.push(fImag !== undefined ? { t, f, fImag } : { t, f });
+            }
+            trimTrailingZeroPoints(currentImpTable.points);
+            if (currentImpTable.span) {
+              currentImpTable.span = { ...currentImpTable.span, endOffset: info.endOffset };
+            }
+          } else {
+            const tableId = Math.trunc(parseNum(toks[0], 0));
+            if (tableId > 0) {
+              const isComplex =
+                hasComplexCols ||
+                (!hasExplicitRealCols && header.rev >= 35 && toks.length >= 4 && (toks.length - 1) % 3 === 0);
+              const stride = isComplex ? 3 : 2;
+              const pts: ImpedanceCorrectionPoint[] = [];
+              for (let idx = 1; idx + stride - 1 < toks.length; idx += stride) {
+                const t = parseNum(toks[idx], 0);
+                const f = parseNum(toks[idx + 1], 1);
+                const fImag = isComplex ? parseNum(toks[idx + 2], 0) : undefined;
+                pts.push(fImag !== undefined ? { t, f, fImag } : { t, f });
+              }
+              trimTrailingZeroPoints(pts);
+              if (pts.length > 0) {
+                const existing = impedanceCorrectionById.get(tableId);
+                if (existing) {
+                  existing.points.push(...pts);
+                  trimTrailingZeroPoints(existing.points);
+                  if (existing.span) {
+                    existing.span = { ...existing.span, endOffset: info.endOffset };
+                  }
+                  currentImpTable = existing;
+                  currentImpIsComplex = isComplex;
+                } else {
+                  const rec: ImpedanceCorrectionRecord = { i: tableId, points: pts, span };
+                  impedanceCorrections.push(rec);
+                  impedanceCorrectionById.set(tableId, rec);
+                  currentImpTable = rec;
+                  currentImpIsComplex = isComplex;
+                }
+              }
+            }
+          }
+        } else if (section === 11) {
+          const iBus = Math.trunc(parseNum(toks[col("I", 0)], 0));
+          const jBus = Math.trunc(parseNum(toks[col("J", 1)], 0));
+          if (iBus > 0 && jBus > 0) {
+            const hasMetCol = currentSectionCols.has("MET") || header.rev >= 31;
+            const idCol = col("ID", 2);
+            const metCol = col("MET", 3);
+            const dumStart = hasMetCol ? col("DUM1", 4) : col("DUM1", 3);
+            const dummies: number[] = [];
+            for (let dIdx = dumStart; dIdx < toks.length; dIdx++) {
+              const dum = Math.trunc(parseNum(toks[dIdx], 0));
+              if (dum > 0) dummies.push(dum);
+            }
+            multiSectionLines.push({
+              i: iBus,
+              j: jBus,
+              id: parseStr(toks[idCol], "&1"),
+              met: hasMetCol ? Math.trunc(parseNum(toks[metCol], 1)) : 1,
+              dummies,
+              span,
+            });
+          }
         }
         break;
       }
@@ -1148,6 +1269,8 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
     twoTerminalDc,
     vscDc,
     switchedShunts,
+    ...(impedanceCorrections.length > 0 ? { impedanceCorrections } : {}),
+    ...(multiSectionLines.length > 0 ? { multiSectionLines } : {}),
     ...(substations.length > 0 ? { substations } : {}),
     ...(systemSwitchingDevices.length > 0 ? { systemSwitchingDevices } : {}),
     ...(rawSections.size > 0 ? { rawSections } : {}),
@@ -1315,11 +1438,17 @@ export function writeRaw(c: PsseCase, opts?: WriteRawOptions): string {
       `${t.windv1.toFixed(4)}, ${t.nomv1.toFixed(2)}, ${t.ang1.toFixed(2)}, ${t.rata1.toFixed(2)}, ${t.ratb1.toFixed(2)}, ${t.ratc1.toFixed(2)}${v35ExtraRates}, ${t.cod1}, ${t.cont1}, ${t.rma1.toFixed(4)}, ${t.rmi1.toFixed(4)}, ${t.vma1.toFixed(4)}, ${t.vmi1.toFixed(4)}, ${t.ntp1}, ${t.tab1}, ${t.cr1.toFixed(5)}, ${t.cx1.toFixed(5)}, ${t.cnxa1.toFixed(2)}`,
     );
     if (t.k !== 0) {
+      const hasTab2 = (t.tab2 ?? 0) > 0 || (t.cod2 ?? 0) !== 0;
+      const hasTab3 = (t.tab3 ?? 0) > 0 || (t.cod3 ?? 0) !== 0;
       lines.push(
-        `${t.windv2.toFixed(4)}, ${t.nomv2.toFixed(2)}, ${(t.ang2 ?? 0).toFixed(2)}, ${(t.rata2 ?? 0).toFixed(2)}, ${(t.ratb2 ?? 0).toFixed(2)}, ${(t.ratc2 ?? 0).toFixed(2)}`,
+        hasTab2
+          ? `${t.windv2.toFixed(4)}, ${t.nomv2.toFixed(2)}, ${(t.ang2 ?? 0).toFixed(2)}, ${(t.rata2 ?? 0).toFixed(2)}, ${(t.ratb2 ?? 0).toFixed(2)}, ${(t.ratc2 ?? 0).toFixed(2)}${v35ExtraRates}, ${t.cod2 ?? 0}, 0, 1.1000, 0.9000, 1.1000, 0.9000, 33, ${t.tab2 ?? 0}, 0.00000, 0.00000, 0.00`
+          : `${t.windv2.toFixed(4)}, ${t.nomv2.toFixed(2)}, ${(t.ang2 ?? 0).toFixed(2)}, ${(t.rata2 ?? 0).toFixed(2)}, ${(t.ratb2 ?? 0).toFixed(2)}, ${(t.ratc2 ?? 0).toFixed(2)}`,
       );
       lines.push(
-        `${(t.windv3 ?? 1).toFixed(4)}, ${(t.nomv3 ?? 0).toFixed(2)}, ${(t.ang3 ?? 0).toFixed(2)}, ${(t.rata3 ?? 0).toFixed(2)}, ${(t.ratb3 ?? 0).toFixed(2)}, ${(t.ratc3 ?? 0).toFixed(2)}`,
+        hasTab3
+          ? `${(t.windv3 ?? 1).toFixed(4)}, ${(t.nomv3 ?? 0).toFixed(2)}, ${(t.ang3 ?? 0).toFixed(2)}, ${(t.rata3 ?? 0).toFixed(2)}, ${(t.ratb3 ?? 0).toFixed(2)}, ${(t.ratc3 ?? 0).toFixed(2)}${v35ExtraRates}, ${t.cod3 ?? 0}, 0, 1.1000, 0.9000, 1.1000, 0.9000, 33, ${t.tab3 ?? 0}, 0.00000, 0.00000, 0.00`
+          : `${(t.windv3 ?? 1).toFixed(4)}, ${(t.nomv3 ?? 0).toFixed(2)}, ${(t.ang3 ?? 0).toFixed(2)}, ${(t.rata3 ?? 0).toFixed(2)}, ${(t.ratb3 ?? 0).toFixed(2)}, ${(t.ratc3 ?? 0).toFixed(2)}`,
       );
     } else {
       lines.push(`${t.windv2.toFixed(4)}, ${t.nomv2.toFixed(2)}`);
@@ -1364,10 +1493,54 @@ export function writeRaw(c: PsseCase, opts?: WriteRawOptions): string {
     ["owner", "OWNER"],
     ["facts", "FACTS"],
   ];
-  const hasMidRawSections = midRawSections.some(([k]) => (c.rawSections?.get(k)?.length ?? 0) > 0);
+  const hasImpCorr = (c.impedanceCorrections?.length ?? 0) > 0;
+  const hasMultiSec = (c.multiSectionLines?.length ?? 0) > 0;
+  const hasMidRawSections = midRawSections.some(
+    ([k]) =>
+      (c.rawSections?.get(k)?.length ?? 0) > 0 ||
+      (k === "impedanceCorrection" && hasImpCorr) ||
+      (k === "multiSectionLine" && hasMultiSec),
+  );
   if (hasMidRawSections) {
     lines.push("0 / END OF VSC DC DATA");
     for (const [key, label] of midRawSections) {
+      if (key === "impedanceCorrection" && hasImpCorr) {
+        lines.push(`0 / BEGIN ${label} DATA`);
+        const recs = c.impedanceCorrections!;
+        const hasComplex = rev >= 35 || recs.some((r) => r.points.some((p) => p.fImag !== undefined));
+        if (emitMeta || (hasComplex && rev < 35)) {
+          lines.push(hasComplex ? "@!   I, T1, Re(F1), Im(F1)" : "@!   I, T1, F1");
+        }
+        const chunkLen = hasComplex ? 4 : 6;
+        for (const rec of recs) {
+          if (rec.points.length === 0) continue;
+          for (let offset = 0; offset < rec.points.length; offset += chunkLen) {
+            const slice = rec.points.slice(offset, offset + chunkLen);
+            const fmtPts = slice.map((p) =>
+              hasComplex
+                ? `${p.t.toFixed(4)}, ${p.f.toFixed(5)}, ${(p.fImag ?? 0).toFixed(5)}`
+                : `${p.t.toFixed(4)}, ${p.f.toFixed(5)}`,
+            );
+            lines.push(offset === 0 ? `${rec.i}, ${fmtPts.join(", ")}` : fmtPts.join(", "));
+          }
+        }
+        lines.push(`0 / END OF ${label} DATA`);
+        continue;
+      }
+      if (key === "multiSectionLine" && hasMultiSec) {
+        lines.push(`0 / BEGIN ${label} DATA`);
+        if (emitMeta) {
+          lines.push("@!   I, J, 'ID', MET, DUM1");
+        }
+        for (const ms of c.multiSectionLines!) {
+          const dumStr = ms.dummies.length > 0 ? `, ${ms.dummies.join(", ")}` : "";
+          lines.push(
+            rev <= 30 ? `${ms.i}, ${ms.j}, '${ms.id}'${dumStr}` : `${ms.i}, ${ms.j}, '${ms.id}', ${ms.met}${dumStr}`,
+          );
+        }
+        lines.push(`0 / END OF ${label} DATA`);
+        continue;
+      }
       const secLines = c.rawSections?.get(key);
       if (secLines && secLines.length > 0) {
         lines.push(`0 / BEGIN ${label} DATA`);

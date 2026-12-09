@@ -52,6 +52,7 @@ describe("Cleanroom PSCAD Master Library — 100% Parity & Verification Suite", 
     assert.equal(symbolsRaw.includes("<Gfx "), false, "symbols.json must not contain vendor <Gfx> XML");
     assert.equal(diagramsRaw.includes("<Gfx "), false, "diagrams.json must not contain vendor <Gfx> XML");
     assert.equal(symbolsRaw.includes("<FlyBy>"), false, "symbols.json must not contain vendor <FlyBy> tags");
+    assert.equal(diagramsRaw.includes("<FlyBy>"), false, "diagrams.json must not contain vendor <FlyBy> tags");
   });
 
   it("Workstream 2: provides cleanroom IEEE 315 / IEC 60617 SVG icons for all 392+ definitions and renders them in buildPscadDiagram", () => {
@@ -105,6 +106,65 @@ describe("Cleanroom PSCAD Master Library — 100% Parity & Verification Suite", 
     for (const cell of nodeCells) {
       assert.ok(Array.isArray(cell.markup) && cell.markup.length > 0, `Cell '${cell.id}' missing SVG markup`);
     }
+  });
+
+  it("Workstream 2b: 100% explicit PSCAD_ICON_MANIFEST coverage, zero clipped ports, and semantic icon regressions", async () => {
+    const primitivesUrl = new URL("../assets/pscad-master-lib/src/icons/primitives.js", import.meta.url).href;
+    const { PSCAD_ICON_MANIFEST } = (await import(primitivesUrl)) as {
+      PSCAD_ICON_MANIFEST: Record<string, unknown>;
+    };
+    const missingFromManifest: string[] = [];
+    for (const sym of PSCAD_MASTER_LIB_SYMBOLS) {
+      if (!PSCAD_ICON_MANIFEST[sym.name.toLowerCase()]) {
+        missingFromManifest.push(sym.name);
+      }
+    }
+    assert.deepEqual(
+      missingFromManifest,
+      [],
+      `Symbols falling back without explicit PSCAD_ICON_MANIFEST entry: ${missingFromManifest.join(", ")}`,
+    );
+
+    const clippedPorts: string[] = [];
+    const byShort = new Map<string, string>();
+    for (const diag of PSCAD_MASTER_LIB_DIAGRAMS) {
+      const svg = diag.svg ?? "";
+      const match = /viewBox="([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)"/.exec(svg);
+      assert.ok(match, `Missing viewBox in cleanroom SVG for '${diag.namePath}'`);
+      const minX = Number(match[1]);
+      const minY = Number(match[2]);
+      const vbW = Number(match[3]);
+      const vbH = Number(match[4]);
+      for (const port of diag.ports) {
+        if (port.dx < minX || port.dx > minX + vbW || port.dy < minY || port.dy > minY + vbH) {
+          clippedPorts.push(
+            `${diag.namePath}:${port.name}(${port.dx},${port.dy}) outside [${minX}..${minX + vbW}, ${minY}..${minY + vbH}]`,
+          );
+        }
+      }
+      const short = (diag.namePath.includes(":") ? diag.namePath.split(":").pop()! : diag.namePath).toLowerCase();
+      byShort.set(short, svg);
+    }
+    assert.deepEqual(clippedPorts, [], `Found clipped ports: ${clippedPorts.slice(0, 10).join("; ")}`);
+
+    // Semantic regression checks for previously misclassified components
+    assert.ok(byShort.get("diffpole")?.includes("sT") && byShort.get("diffpole")?.includes("1+sT"));
+    assert.ok(
+      byShort.get("fft")?.includes("FFT") &&
+        byShort.get("fft")?.includes("HARM") &&
+        !byShort.get("fft")?.includes(">S<"),
+    );
+    assert.ok(byShort.get("buffer")?.includes("BUF") && !byShort.get("buffer")?.includes(">S<"));
+    assert.ok(byShort.get("seq_filter")?.includes("<circle") && byShort.get("seq_filter")?.includes('y2="-10"'));
+    assert.ok(byShort.get("ct_single")?.includes(">CT<") && !byShort.get("ct_single")?.includes("50/51"));
+    assert.ok(byShort.get("photovoltaic_source")?.includes('<polygon points="-5,-5 5,1 -5,7"'));
+    assert.ok(byShort.get("dc_mac_2w")?.includes(">DC<"));
+    assert.ok(byShort.get("datalabel")?.includes(">DATA<") && byShort.get("datalabel")?.includes("<polygon"));
+    assert.ok(byShort.get("bus")?.includes(">BUS<"));
+    assert.ok(byShort.get("harmdiffmag")?.includes(">HARM<") && !byShort.get("harmdiffmag")?.includes("Q -4 -8"));
+    assert.ok(
+      byShort.get("inv")?.includes('<polygon points="-13,-11 10,0 -13,11"') && !byShort.get("inv")?.includes("1/u"),
+    );
   });
 
   it("Workstream 3: exports all 521 external subroutines & functions in dist/runtime.wasm and executes physics accurately", () => {

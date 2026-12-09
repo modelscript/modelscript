@@ -48,7 +48,7 @@ describe("Universal Language Registry & Resolver", () => {
   it("should resolve built-in languages by file extension", async () => {
     const moLang = await LanguageResolver.resolve("pump.mo");
     assert.strictEqual(moLang.manifest.id, "modelica");
-    assert.strictEqual(moLang.manifest.name, "Modelica");
+    assert.strictEqual(moLang.manifest.name, "Modelica-compat");
 
     const sysmlLang = await LanguageResolver.resolve("architecture.sysml");
     assert.strictEqual(sysmlLang.manifest.id, "sysml2");

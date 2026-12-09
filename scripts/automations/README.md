@@ -28,7 +28,7 @@ scripts/automations/
 │   ├── ProductVideo.tsx           # Multi-track React renderer (intro/outro, zoom camera, callouts, captions, audio)
 │   └── types.ts                   # TypeScript schema for timeline.json
 └── videos/
-    └── launch-video/
+    └── <video-id>/
         ├── scenario.mjs           # Playwright choreography with scene() & waitSpan() cues
         ├── storyboard.json        # Intro/outro cards, narration, callouts, captions, zoom targets, audio config
         └── assets/                # Optional per-video music.*, vo-<scene-id>.wav, sfx-click.wav
@@ -55,22 +55,22 @@ reports/automations/<video-id>/
 pnpm run automate -- --list
 
 # Full 3-stage run: capture -> assemble -> render
-pnpm run automate -- launch-video
+pnpm run automate -- my-demo
 
 # Scaffold a new per-video project folder
-pnpm run automate -- --new=my-feature-demo
+pnpm run automate -- --new=my-demo
 
 # Fast iteration: re-assemble Kdenlive + timeline from an existing raw MP4 without re-recording
-pnpm run automate -- launch-video --stage=assemble --input-video=reports/automations/launch-video/media/raw/capture.mp4
+pnpm run automate -- my-demo --stage=assemble --input-video=reports/automations/my-demo/media/raw/capture.mp4
 
 # Open the assembled project in Kdenlive for manual polish
-kdenlive reports/automations/launch-video/project.kdenlive
+kdenlive reports/automations/my-demo/project.kdenlive
 
 # Render final MP4 from an assembled timeline via Remotion
-pnpm run automate -- launch-video --stage=render
+pnpm run automate -- my-demo --stage=render
 
 # Preview / scrub interactively in Remotion Studio
-pnpm run automate -- launch-video --studio
+pnpm run automate -- my-demo --studio
 ```
 
 ### CLI Options

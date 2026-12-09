@@ -5,17 +5,17 @@ import DefaultTheme from "vitepress/theme";
 import { computed, defineAsyncComponent, nextTick, onMounted, watch } from "vue";
 import DocBreadcrumbs from "./components/DocBreadcrumbs.vue";
 import LanguageHeader from "./components/LanguageHeader.vue";
+import PostFooter from "./components/PostFooter.vue";
+import PostHeader from "./components/PostHeader.vue";
 import SiteFooter from "./components/SiteFooter.vue";
 import { isModelScriptPlatformUrl, useNetworkOrigin, useWorkbenchUrls, withThemeParam } from "./util/network";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
 const LanguageExample = defineAsyncComponent(() => import("./components/LanguageExample.vue"));
-const PostHeader = defineAsyncComponent(() => import("./components/PostHeader.vue"));
-const PostFooter = defineAsyncComponent(() => import("./components/PostFooter.vue"));
 
 const { Layout } = DefaultTheme;
 const route = useRoute();
-const { frontmatter, isDark } = useData();
+const { frontmatter, isDark, page } = useData();
 const { networkOrigin } = useNetworkOrigin();
 const { editorUrl, studioUrl } = useWorkbenchUrls();
 let lastTrackedPath = "";
@@ -61,9 +61,10 @@ function recordDocsPageView(rawPath: string): void {
 const isLanguageDetailPage = computed(
   () => route.path.startsWith("/languages/") && !route.path.startsWith("/languages/overview"),
 );
-const isBlogPost = computed(
-  () => route.path.startsWith("/blog/") && typeof frontmatter.value.slug === "string" && frontmatter.value.slug.length > 0,
-);
+const isBlogPost = computed(() => {
+  const inBlog = route.path.startsWith("/blog/") || (page.value.relativePath ?? "").startsWith("blog/");
+  return inBlog && typeof frontmatter.value.slug === "string" && frontmatter.value.slug.trim().length > 0;
+});
 
 function syncLocalOriginLinks(): void {
   if (!inBrowser) return;

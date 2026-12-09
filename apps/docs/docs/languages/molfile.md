@@ -1,13 +1,13 @@
 ---
-title: "MDL Molfile / SDF (.mol)"
-description: "V2000/V3000/SDF molecular graphs, SSSR rings & UFF energy"
+title: "Molfile / SDF-Compatible Molecular Structures (.mol)"
+description: "V2000/V3000/SDF-compatible molecular graphs, SSSR rings & UFF energy"
 ---
 
-# MDL Molfile / SDF (`.mol`)
+# Molfile / SDF-Compatible (`.mol`)
 
 **Package:** `@modelscript/molfile` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mol`
 
-MDL Molfile (V2000 / V3000) & Structure-Data File (SDF) Chemical Structure Format (1979–1980s) for ModelScript.
+**Molfile-compatible** (V2000 / V3000) & Structure-Data File (SDF) Chemical Structure Format (1979–1980s) for ModelScript.
 
 ## Features
 

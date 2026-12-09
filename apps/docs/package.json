@@ -71,6 +71,8 @@
         "cache": true,
         "inputs": [
           "{projectRoot}/scripts/gen-og.ts",
+          "{projectRoot}/scripts/og-template.ts",
+          "{projectRoot}/scripts/og-motifs.ts",
           "{projectRoot}/docs/.vitepress/theme/data/**"
         ],
         "outputs": [
@@ -81,6 +83,8 @@
         "cache": true,
         "inputs": [
           "{projectRoot}/scripts/gen-blog-og.ts",
+          "{projectRoot}/scripts/og-template.ts",
+          "{projectRoot}/scripts/og-motifs.ts",
           "{projectRoot}/docs/blog/**"
         ],
         "outputs": [
@@ -110,7 +114,10 @@
         ],
         "inputs": [
           "production",
-          "^production"
+          "^production",
+          {
+            "env": "INCLUDE_DRAFTS"
+          }
         ]
       }
     },

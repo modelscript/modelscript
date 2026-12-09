@@ -531,9 +531,9 @@ export function inheritPartUsagePorts(
           } else if (causalityStr === "out" || causalityStr === "output") {
             group = isConjugated ? "in" : "out";
           } else if (/(?:^|[a-z0-9_])(?:in|input)$/i.test(portName) || /^in(?:[A-Z0-9_]|$)/.test(portName)) {
-            group = isConjugated ? "out" : "in";
+            group = "in";
           } else if (/(?:^|[a-z0-9_])(?:out|output)$/i.test(portName) || /^out(?:[A-Z0-9_]|$)/.test(portName)) {
-            group = isConjugated ? "in" : "out";
+            group = "out";
           } else {
             group = isConjugated ? "in" : "out";
           }
@@ -606,6 +606,49 @@ export function inheritPartUsagePorts(
           }
         }
       }
+    }
+  }
+}
+
+const EXPLICIT_PORT_DIR_NAME_RE = /(?:^|[a-z0-9_])(?:in|input|out|output)$/i;
+const EXPLICIT_PORT_DIR_PREFIX_RE = /^(?:in|out)(?:[A-Z0-9_]|$)/;
+
+/**
+ * Places undirected, non-conjugated ports without explicit `in`/`out` names on the
+ * `"in"` (left) side when they are targeted by an `"out"` port on another node.
+ */
+export function alignUndirectedTargetPorts(
+  nodes: PolyglotDiagramNode[],
+  edges: {
+    id: string;
+    source: string | { cell: string; port?: string | undefined };
+    target: string | { cell: string; port?: string | undefined };
+  }[],
+): void {
+  const nodeMap = new Map<string, PolyglotDiagramNode>(nodes.map((n) => [n.id, n]));
+
+  for (const edge of edges) {
+    if (!edge.id.startsWith("ConnectionUsage_")) continue;
+    const src = typeof edge.source === "object" ? edge.source : null;
+    const tgt = typeof edge.target === "object" ? edge.target : null;
+    if (!src?.cell || !src.port || !tgt?.cell || !tgt.port || src.cell === tgt.cell) continue;
+
+    const srcNode = nodeMap.get(src.cell);
+    const tgtNode = nodeMap.get(tgt.cell);
+    if (!srcNode || !tgtNode) continue;
+
+    const srcPort = srcNode.ports?.items?.find((p) => p.id === src.port);
+    const tgtPort = tgtNode.ports?.items?.find((p) => p.id === tgt.port);
+    if (!srcPort || !tgtPort) continue;
+    if (srcPort.group !== "out" || tgtPort.group !== "out") continue;
+    if (tgtPort["direction"] || tgtPort["isConjugated"]) continue;
+
+    const portId = tgtPort.id ?? "";
+    if (EXPLICIT_PORT_DIR_NAME_RE.test(portId) || EXPLICIT_PORT_DIR_PREFIX_RE.test(portId)) continue;
+
+    tgtPort.group = "in";
+    if (tgtPort.label?.position) {
+      tgtPort.label.position.name = "left";
     }
   }
 }

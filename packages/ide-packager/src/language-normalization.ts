@@ -5,6 +5,88 @@ import type * as FsTypes from "node:fs";
 import type * as PathTypes from "node:path";
 import type * as UrlTypes from "node:url";
 
+/** Language IDs whose user-facing display names carry a `-compat` suffix for trademark nominative fair use. */
+export const TRADEMARKED_COMPAT_LANGUAGE_IDS: ReadonlySet<string> = new Set([
+  "adams",
+  "ampl",
+  "apdl",
+  "aspen",
+  "automationml",
+  "autosar",
+  "can-dbc",
+  "cfd",
+  "chemkin",
+  "cplex-lp",
+  "cyme",
+  "dxf",
+  "easy5",
+  "eclipse",
+  "fea",
+  "gams",
+  "gaussian",
+  "gensys",
+  "gproms",
+  "gtsuite",
+  "ihex",
+  "lef-def",
+  "lps",
+  "lsdyna",
+  "magicdraw",
+  "matlab",
+  "mlxtran",
+  "modelica",
+  "molfile",
+  "mps",
+  "nmtran",
+  "obj",
+  "olga",
+  "oneliner",
+  "optical",
+  "plcopen",
+  "plscadd",
+  "powerfactory",
+  "powerworld",
+  "pscad",
+  "pslf",
+  "psse",
+  "ran",
+  "relap5",
+  "rtds",
+  "sap",
+  "sel",
+  "sima",
+  "simpack",
+  "simscript",
+  "simulink",
+  "sinda",
+  "slam",
+  "srec",
+  "stl",
+  "sysml2",
+  "trnsys",
+  "twentysim",
+  "usd",
+  "verilog",
+  "verilog-a",
+  "zemax",
+]);
+
+function formatCompatDisplayName(id: string, displayName: string): string {
+  if (!TRADEMARKED_COMPAT_LANGUAGE_IDS.has(id)) {
+    return displayName;
+  }
+  const stripped = displayName
+    .replace(
+      /^(?:DIgSILENT|Siemens|GE Vernova|GE|MSC|ASPEN|Accellera|Cadence|Vector|IBM|Intel|Motorola|Wavefront|3D Systems|MATLAB(?=\s+Simulink))\s+/,
+      "",
+    )
+    .trim();
+  if (/(?:-compat|compatible)$/i.test(stripped)) {
+    return stripped;
+  }
+  return `${stripped}-compat`;
+}
+
 /** Language ID aliases that inherit maturity from their canonical workspace language package. */
 const LANGUAGE_MATURITY_ALIASES: Record<string, string> = {
   sysml: "sysml2",
@@ -316,7 +398,8 @@ export function normalizeLanguages(languages: LanguageInputLike[]): NormalizedLa
   return languages.map((lang) => {
     const rawName = lang.name || "dsl";
     const id = rawName.toLowerCase().replace(/[^a-z0-9_-]/g, "");
-    const displayName = lang.displayName || rawName.charAt(0).toUpperCase() + rawName.slice(1);
+    const rawDisplayName = lang.displayName || rawName.charAt(0).toUpperCase() + rawName.slice(1);
+    const displayName = formatCompatDisplayName(id, rawDisplayName);
     const maturity: LanguageMaturity = lang.maturity || DEFAULT_LANGUAGE_MATURITY[id] || "experimental";
 
     // Extract file extensions

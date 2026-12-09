@@ -7,6 +7,8 @@
  * component definitions (.psmx), and extracted electrical netlists.
  */
 
+import type { PscxCableDefn, PscxTLineDefn } from "./parser/tline-cable-parser.js";
+
 export interface Point2D {
   x: number;
   y: number;
@@ -33,6 +35,7 @@ export interface PscxComponent {
   rotation?: number | undefined; // 0, 90, 180, 270
   mirror?: boolean | undefined;
   disabled?: boolean | undefined;
+  layer?: string | undefined;
   z?: number | undefined;
   parameters: Record<string, string | number>;
   paramLocations?: Record<string, { line: number; column: number }> | undefined;
@@ -173,6 +176,12 @@ export interface PscxProject {
   subModules: Map<string, PscxModule>;
   linkedLibraries: string[];
   definitions?: Map<string, PscxDefinitionGraphic> | undefined;
+  /** Parsed overhead transmission line geometry definitions (`<Definition classid="TLineDefn">`). */
+  tlineDefinitions?: Map<string, PscxTLineDefn> | undefined;
+  /** Parsed underground cable geometry definitions (`<Definition classid="CableDefn">`). */
+  cableDefinitions?: Map<string, PscxCableDefn> | undefined;
+  /** Active global substitutions (`<GlobalSubstitutions>`) mapping symbol name -> expression/value. */
+  globalSubstitutions?: Record<string, string> | undefined;
   /** Unmodeled raw XML blocks directly under `<project>` (e.g. hierarchy, paramlist, layers). */
   rawProjectXml?: string[] | undefined;
   /** Unmodeled raw XML blocks under `<definitions>` (e.g. StationDefn, TLineDefn, CableDefn, DS). */
@@ -564,7 +573,14 @@ export interface EmtControlBlock {
     | "ieee_exciter"
     | "ieee_governor"
     | "ieee_pss"
-    | "wecc_ibr";
+    | "wecc_ibr"
+    | "sign"
+    | "deadband"
+    | "diffpole"
+    | "exp"
+    | "monostable"
+    | "edge"
+    | "rms_inst";
   inputs: string[];
   params: Record<string, number>;
   /** Bus id (`sensor_v`) or branch id (`sensor_i`) measured by a sensor block. */

@@ -245,6 +245,7 @@ export {
   buildCleanCreaseEdgeGeometry,
   createCurvatureInspectionMaterial,
   createZebraInspectionMaterial,
+  synthesizeStudioSoftboxHdrTexture,
   type CadInspectionShaderMode,
 } from "./HeroCadMaterials";
 export * from "./hypergraph-types";
@@ -363,9 +364,16 @@ export {
 export { computeCadSafeInsets, type CadSafeInsets, type ComputeCadSafeInsetsInput } from "./viewport-safe-area";
 export {
   VtkRenderer,
+  computeStreamlineArrowCount,
+  createMetallicCaeMaterial,
+  getColormapLutTexture,
+  samplePolylinePose,
   sampleVtkCutLine,
+  type MetallicCaeMaterialOptions,
+  type MetallicCaeUniforms,
   type VtkProbePoint,
   type VtkRendererProps,
+  type VtkShadingMode,
   type VtkSlicePlane,
 } from "./VtkRenderer";
 export {

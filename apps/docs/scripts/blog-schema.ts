@@ -56,6 +56,7 @@ export interface BlogPostRecord {
   ogAlt?: string;
   draft: boolean;
   featured: boolean;
+  aiDisclosure?: string[];
   readingTimeMinutes: number;
   wordCount: number;
   social: BlogSocialMeta;
@@ -100,6 +101,29 @@ function normalizeDateString(val: unknown): string {
 function normalizeStringArray(val: unknown): string[] {
   if (!Array.isArray(val)) return [];
   return val.map((item) => String(item).trim()).filter(Boolean);
+}
+
+function normalizeAiDisclosure(val: unknown): string[] | undefined {
+  if (!val) return undefined;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    return trimmed ? [trimmed] : undefined;
+  }
+  if (Array.isArray(val)) {
+    const models = val.map((item) => String(item).trim()).filter(Boolean);
+    return models.length > 0 ? models : undefined;
+  }
+  if (typeof val === "object") {
+    const obj = val as { models?: unknown; model?: unknown };
+    if (Array.isArray(obj.models)) {
+      const models = obj.models.map((item) => String(item).trim()).filter(Boolean);
+      return models.length > 0 ? models : undefined;
+    }
+    if (typeof obj.model === "string" && obj.model.trim()) {
+      return [obj.model.trim()];
+    }
+  }
+  return undefined;
 }
 
 export function discoverPosts(options: { includeDrafts?: boolean } = {}): {
@@ -153,6 +177,7 @@ export function discoverPosts(options: { includeDrafts?: boolean } = {}): {
     const tags = normalizeStringArray(data.tags);
     const draft = data.draft === true;
     const featured = data.featured === true;
+    const aiDisclosure = normalizeAiDisclosure(data.aiDisclosure);
 
     const rawSocial =
       data.social && typeof data.social === "object" && !Array.isArray(data.social)
@@ -202,6 +227,7 @@ export function discoverPosts(options: { includeDrafts?: boolean } = {}): {
       ...(ogAlt ? { ogAlt } : {}),
       draft,
       featured,
+      ...(aiDisclosure ? { aiDisclosure } : {}),
       readingTimeMinutes,
       wordCount,
       social: {

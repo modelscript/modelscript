@@ -9,10 +9,12 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   computeSteadyStateInit,
+  createWasmDyrBatchSession,
   ensureBuiltInPsseLibraryRegistered,
   lowerPsseToDae,
   parseDyr,
   parseRaw,
+  PssePhasorParticipant,
   simulatePsseTransient,
 } from "../src/index.js";
 
@@ -197,5 +199,109 @@ describe("PSS/E Full Multi-State DAE Lowering, Steady-State Equilibrium & Fault 
         assert.ok(maxDrift < 1e-7, `Expected IEEE 9-bus 10s flat-start drift < 1e-7, got ${maxDrift}`);
       }
     }
+  });
+
+  it("executes full 6th/5th-order subtransient models across simulatePsseTransient, WASM stdlib, and PssePhasorParticipant", async () => {
+    await ensureBuiltInPsseLibraryRegistered();
+
+    const roundModels = [
+      "1 'GENTPJ' '1' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 0.05 /",
+      "1 'GENROE' '1' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 /",
+      "1 'GENDCO' '1' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 0.22 /",
+      "1 'GENCC'  '1' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 /",
+      "1 'SYNCON' '1' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 /",
+      "1 'GENTB1' '1' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 0.002 /",
+      "1 'GENSAL' '1' 5.5 0.040 0.06 3.8 1.0 1.2 0.8 0.30 0.22 0.14 0.08 0.32 /",
+      "1 'GENSAE' '1' 5.5 0.040 0.06 3.8 1.0 1.2 0.8 0.30 0.22 0.14 0.08 0.32 /",
+      "1 'GENSDO' '1' 5.5 0.040 0.06 3.8 1.0 1.2 0.8 0.30 0.22 0.14 0.08 0.32 0.24 /",
+    ];
+
+    for (const genCard of roundModels) {
+      const c = parseRaw(THREE_BUS_TEST_RAW);
+      c.dyr = parseDyr(
+        `${genCard}\n1 'ESST4B' '1' 0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /`,
+      );
+
+      const flatRun = simulatePsseTransient(c, {
+        stopTime: 0.5,
+        timeStep: 0.01,
+        faultStartSec: 10.0,
+        faultClearSec: 10.1,
+        useWasmStdLib: true,
+      });
+      assert.equal(flatRun.summary.convergedPowerFlow, true);
+      assert.ok(
+        flatRun.summary.maxFreqDeviationHz < 1e-4,
+        `Expected subtransient flat-start for ${genCard.slice(0, 12)}, got ${flatRun.summary.maxFreqDeviationHz} Hz`,
+      );
+
+      const faultRun = simulatePsseTransient(c, {
+        stopTime: 1.0,
+        timeStep: 0.01,
+        faultBus: 3,
+        faultStartSec: 0.2,
+        faultClearSec: 0.3,
+        faultSusceptancePu: 5.0,
+        useWasmStdLib: true,
+      });
+      assert.equal(faultRun.summary.stable, true, `Expected stable recovery for ${genCard.slice(0, 12)}`);
+      assert.ok(faultRun.summary.minBusVoltagePu < 0.92, `Expected fault voltage dip for ${genCard.slice(0, 12)}`);
+    }
+
+    // Direct WASM batched subtransient equilibrium + dynamic step check for GENROU, GENSAL, GENTPJ
+    const cWasm = parseRaw(THREE_BUS_TEST_RAW);
+    cWasm.dyr = parseDyr(
+      [
+        "1 'GENROU' '1' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 /",
+        "1 'GENSAL' '2' 5.5 0.040 0.06 3.8 1.0 1.2 0.8 0.30 0.22 0.14 0.08 0.32 /",
+        "1 'GENTPJ' '3' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 0.08 /",
+      ].join("\n"),
+    );
+    const batch = createWasmDyrBatchSession(cWasm);
+    assert.ok(batch && batch.count === 3);
+    for (let i = 0; i < batch.count; i++) {
+      batch.writeSlotIo(i, { eterm: 1.03, speedDev: 0.0, efd: 1.5, pmech: 0.75, vr: 1.03, vi: 0.0 });
+    }
+    batch.initAll();
+    for (let i = 0; i < batch.count; i++) {
+      const res = batch.checkFlatStart(i);
+      assert.ok(res < 1e-10, `Expected WASM flat-start residual < 1e-10 on slot ${i}, got ${res}`);
+    }
+    for (let step = 0; step < 10; step++) {
+      for (let i = 0; i < batch.count; i++) {
+        batch.writeSlotIo(i, { eterm: 0.65, speedDev: 0.002, efd: 1.5, pmech: 0.75, vr: 0.64, vi: -0.1 });
+      }
+      batch.stepAll(step * 0.01, 0.01);
+    }
+    for (let i = 0; i < batch.count; i++) {
+      const out = batch.readSlotOutput(i);
+      assert.ok(Number.isFinite(out.pe) && Number.isFinite(out.ifd) && out.ifd !== 0);
+    }
+
+    // PssePhasorParticipant 6th/5th-order flat-start, fault step, and getState/setState snapshot roundtrip
+    const cPhasor = parseRaw(THREE_BUS_TEST_RAW);
+    cPhasor.dyr = parseDyr(
+      "1 'GENROU' '1' 6.5 0.035 1.0 0.05 4.5 1.0 1.8 1.7 0.30 0.55 0.20 0.14 0.09 0.35 /\n" +
+        "1 'ESST4B' '1' 0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /",
+    );
+    const participant = new PssePhasorParticipant(cPhasor, { dyrCase: cPhasor.dyr });
+    participant.initialize({
+      durationSec: 0.2,
+      dtMacroSec: 0.005,
+      boundaryBusIds: ["3"],
+      fault: { busId: "3", startSec: 0.05, clearSec: 0.15, susceptancePu: -10.0, faultType: "3ph" },
+    });
+    for (let s = 0; s < 10; s++) {
+      participant.stepMacro(s * 0.005, 0.005, []);
+    }
+    const snap = participant.getState();
+    assert.ok(snap.genPsikds && snap.genPsikqs && snap.genEdPrimes);
+    const stepAfterSnap = participant.stepMacro(0.05, 0.005, []);
+    assert.ok(stepAfterSnap.boundaryVoltages.get("3")!.vmPu < 0.85);
+    participant.setState(snap);
+    const stepReplay = participant.stepMacro(0.05, 0.005, []);
+    assert.ok(
+      Math.abs(stepReplay.boundaryVoltages.get("3")!.vmPu - stepAfterSnap.boundaryVoltages.get("3")!.vmPu) < 1e-12,
+    );
   });
 });

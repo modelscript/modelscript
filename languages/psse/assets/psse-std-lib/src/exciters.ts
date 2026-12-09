@@ -127,15 +127,63 @@ export function initExciterOrLimiter(archetypeId: i32, slotPtr: usize, conCount:
     ta = Math.max(0.01, getCon(conPtr, conCount, 6, 0.04));
     vr0 = efd0;
     ve0 = efd0;
+  } else if (archetypeId == 15) {
+    // IEEE ST4B two-loop PI + potential source bridge V_B(V_T, I_T, XADIFD)
+    const kpPot = Math.max(0.1, getCon(conPtr, conCount, 11, 5.0));
+    const kiPot = getCon(conPtr, conCount, 12, 0.0);
+    const vbMax = Math.max(1.0, getCon(conPtr, conCount, 13, 8.0));
+    const kc = Math.max(0.0, getCon(conPtr, conCount, 14, 0.1));
+    const xl = getCon(conPtr, conCount, 15, 0.0);
+    const thetaP = getCon(conPtr, conCount, 16, 0.0);
+    const kg = Math.max(0.0, getCon(conPtr, conCount, 10, 0.0));
+    ta = Math.max(0.005, getCon(conPtr, conCount, 5, 0.02));
+    const vr = getIo(slotPtr, 4);
+    const vi = getIo(slotPtr, 5);
+    const ir = getIo(slotPtr, 9);
+    const ii = getIo(slotPtr, 10);
+    const cosT = Math.cos(thetaP);
+    const sinT = Math.sin(thetaP);
+    const kpR = kpPot * cosT;
+    const kpI = kpPot * sinT;
+    const vtr = vr == 0.0 && vi == 0.0 ? eterm : vr;
+    const vti = vr == 0.0 && vi == 0.0 ? 0.0 : vi;
+    // j * (K_I + K_P_comp * X_L) * (ir + j*ii)
+    const zR = kiPot + kpR * xl;
+    const zI = kpI * xl;
+    const term1R = kpR * vtr - kpI * vti;
+    const term1I = kpR * vti + kpI * vtr;
+    const zIR = zR * ir - zI * ii;
+    const zII = zR * ii + zI * ir;
+    const veMag = Math.max(1e-4, Math.hypot(term1R - zII, term1I + zIR));
+    const ifd0 = Math.max(0.0, getIo(slotPtr, 8) > 0.0 ? getIo(slotPtr, 8) : efd0);
+    const vb0 = Math.max(1e-3, Math.min(vbMax, veMag * evalFex((kc * ifd0) / veMag)));
+    const va0 = efd0 / vb0;
+    vr0 = efd0 * kg;
+
+    setState(slotPtr, 0, eterm); // vtF
+    setState(slotPtr, 1, vr0);   // vrInt
+    setState(slotPtr, 2, vr0);   // va
+    setState(slotPtr, 3, va0);   // vmInt
+    setState(slotPtr, 4, 0.0);
+    setState(slotPtr, 5, 0.0);
+    setState(slotPtr, 24, eterm);
+    setState(slotPtr, 25, efd0);
+    setState(slotPtr, 26, vr0);
+    setState(slotPtr, 27, va0);
+
+    const tMin = tr > 1e-4 && tr < ta ? tr : ta;
+    setSlotMeta(slotPtr, 4, tMin);
+    setIo(slotPtr, 2, efd0);
+    return 4;
   } else {
-    // ST4B PI (15) or PID (16)
+    // Archetype 16: PID / PI exciter (AC10C etc.)
     ka = Math.max(1.0, getCon(conPtr, conCount, 3, 100.0));
     ta = Math.max(0.01, getCon(conPtr, conCount, 4, 0.05));
     vr0 = efd0;
     ve0 = efd0;
   }
 
-  const vref0 = archetypeId == 15 || archetypeId == 16 ? eterm : eterm + vr0 / ka;
+  const vref0 = archetypeId == 16 ? eterm : eterm + vr0 / ka;
   const kf = archetypeId == 12 || archetypeId == 13 ? getCon(conPtr, conCount, 9, 0.03) : 0.0;
 
   setState(slotPtr, 0, eterm);
@@ -341,17 +389,84 @@ export function evalExciterOrLimiterDerivs(archetypeId: i32, slotPtr: usize, con
     return;
   }
 
-  // Archetypes 15 (ST4B PI) & 16 (PID)
-  const kp = Math.max(0.5, getCon(conPtr, conCount, 3, 10.0));
-  const ki = Math.max(0.1, getCon(conPtr, conCount, 4, 5.0));
-  const vrMax = Math.max(efd0 + 0.5, getCon(conPtr, conCount, 5, 5.0));
-  const vrMin = Math.min(efd0 - 0.5, getCon(conPtr, conCount, 6, -4.0));
+  // Archetype 15 (ST4B PI) — OpenIPSL 3.1.0 ESST4B equations
+  if (archetypeId == 15) {
+    const kpr = Math.max(0.0, getCon(conPtr, conCount, 1, 10.0));
+    const kir = Math.max(0.0, getCon(conPtr, conCount, 2, 10.0));
+    const vr0Init = getState(slotPtr, 26);
+    const vm0Init = getState(slotPtr, 27);
+    const vrMax = Math.max(vr0Init, getCon(conPtr, conCount, 3, 4.5));
+    const vrMin = Math.min(vr0Init, getCon(conPtr, conCount, 4, -3.5));
+    const ta = Math.max(0.005, getCon(conPtr, conCount, 5, 0.02));
+    const kpm = Math.max(0.0, getCon(conPtr, conCount, 6, 1.0));
+    const kim = Math.max(0.0, getCon(conPtr, conCount, 7, 0.0));
+    const vmMax = Math.max(vm0Init, getCon(conPtr, conCount, 8, 4.5));
+    const vmMin = Math.min(vm0Init, getCon(conPtr, conCount, 9, -3.5));
+    const kg = Math.max(0.0, getCon(conPtr, conCount, 10, 0.0));
+    const kpPot = Math.max(0.1, getCon(conPtr, conCount, 11, 5.0));
+    const kiPot = getCon(conPtr, conCount, 12, 0.0);
+    const vbMax = Math.max(1.0, getCon(conPtr, conCount, 13, 8.0));
+    const kc = Math.max(0.0, getCon(conPtr, conCount, 14, 0.1));
+    const xl = getCon(conPtr, conCount, 15, 0.0);
+    const thetaP = getCon(conPtr, conCount, 16, 0.0);
+
+    const vrInt = getState(slotPtr, 1);
+    const va = getState(slotPtr, 2);
+    const vmInt = getState(slotPtr, 3);
+
+    const vErr = vref0 - vtSense + vsPss;
+    const vrIntMax = kpr > 1e-6 ? vrMax / kpr : vrMax;
+    const vrIntMin = kpr > 1e-6 ? vrMin / kpr : vrMin;
+    setDState(slotPtr, 1, nonWindupIntDeriv(vrInt, kir * vErr, 1.0, vrIntMin, vrIntMax));
+    const vrLim = clamp(kpr * vErr + vrInt, vrMin, vrMax);
+    setDState(slotPtr, 2, firstOrderLagDeriv(va, vrLim, 1.0, ta));
+
+    const vrNet = getIo(slotPtr, 4);
+    const viNet = getIo(slotPtr, 5);
+    const ir = getIo(slotPtr, 9);
+    const ii = getIo(slotPtr, 10);
+    const cosT = Math.cos(thetaP);
+    const sinT = Math.sin(thetaP);
+    const kpR = kpPot * cosT;
+    const kpI = kpPot * sinT;
+    const vtr = vrNet == 0.0 && viNet == 0.0 ? eterm : vrNet;
+    const vti = vrNet == 0.0 && viNet == 0.0 ? 0.0 : viNet;
+    const zR = kiPot + kpR * xl;
+    const zI = kpI * xl;
+    const term1R = kpR * vtr - kpI * vti;
+    const term1I = kpR * vti + kpI * vtr;
+    const zIR = zR * ir - zI * ii;
+    const zII = zR * ii + zI * ir;
+    const veMag = Math.max(1e-4, Math.hypot(term1R - zII, term1I + zIR));
+    const inVal = (kc * Math.max(0.0, ifdIn)) / veMag;
+    const vb = Math.max(1e-3, Math.min(vbMax, veMag * evalFex(inVal)));
+
+    // Inner loop algebraic resolution for EFD = VM * VB with feedback gain K_G
+    const baseVm = kpm * va + vmInt;
+    const denom = 1.0 + kpm * kg * vb;
+    const efdUnsat = denom > 1e-6 ? (baseVm * vb) / denom : baseVm * vb;
+    const vmSat = clamp(baseVm - kpm * kg * efdUnsat, vmMin, vmMax);
+    const efdOut = vmSat * vb;
+    const vmErr = va - kg * efdOut;
+    const vmIntMax = kpm > 1e-6 ? vmMax / kpm : vmMax;
+    const vmIntMin = kpm > 1e-6 ? vmMin / kpm : vmMin;
+    setDState(slotPtr, 3, nonWindupIntDeriv(vmInt, kim * vmErr, 1.0, vmIntMin, vmIntMax));
+    setIo(slotPtr, 2, efdOut);
+    return;
+  }
+
+  // Archetype 16 (PID / PI exciter e.g. AC10C)
+  const kpr = Math.max(0.1, getCon(conPtr, conCount, 3, 100.0));
+  const kir = Math.max(0.0, getCon(conPtr, conCount, 4, 0.0));
+  const vrMax = Math.max(efd0 + 0.5, getCon(conPtr, conCount, 5, 6.0));
+  const vrMin = Math.min(efd0 - 0.5, getCon(conPtr, conCount, 6, -5.0));
+  const ta = Math.max(0.01, getCon(conPtr, conCount, 2, 0.04));
   const vErr = vref0 - vtSense + vsPss;
+  const target = clamp(kpr * vErr + xPi, vrMin, vrMax);
   setDState(slotPtr, 1, 0.0);
-  setDState(slotPtr, 5, nonWindupIntDeriv(xPi, ki * vErr, 1.0, vrMin, vrMax));
-  const target = clamp(kp * vErr + xPi, vrMin, vrMax);
-  setDState(slotPtr, 2, nonWindupLagDeriv(vrReg, target, 1.0, 0.02, vrMin, vrMax));
+  setDState(slotPtr, 2, nonWindupLagDeriv(vrReg, target, 1.0, ta, vrMin, vrMax));
   setDState(slotPtr, 3, 0.0);
   setDState(slotPtr, 4, 0.0);
+  setDState(slotPtr, 5, kir > 1e-6 ? nonWindupIntDeriv(xPi, vErr * kir, 1.0, vrMin, vrMax) : 0.0);
   setIo(slotPtr, 2, clamp(vrReg, vrMin, vrMax));
 }

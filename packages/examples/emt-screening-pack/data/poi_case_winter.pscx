@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<project name="POI_Case_WinterPeak" version="5.0" type="case">
+  <paramlist name="Settings">
+    <param name="time_step" value="50" />
+    <param name="time_duration" value="0.1" />
+    <param name="StartType" value="0" />
+    <param name="Frequency" value="60" />
+  </paramlist>
+  <definitions>
+  <Definition classid="Station" name="Main" id="Main">
+    <schematic classid="UserCanvas">
+      <Bus id="100" name="GRID_INF" x="180" y="180" phases="3" vbase="230" />
+      <Bus id="200" name="SUB_230" x="540" y="180" phases="3" vbase="230" />
+      <Bus id="300" name="POI_138" x="900" y="180" phases="3" vbase="138" />
+
+      <User classid="UserCmp" id="SRC_100" defn="master:source_3" x="72" y="180" name="Generator 100 [1]" w="54" h="54">
+        <paramlist>
+          <param name="V" value="235.0457" />
+          <param name="f" value="60" />
+          <param name="Ph" value="0.0090" />
+          <param name="R" value="2.645" />
+          <param name="L" value="0.002806" />
+          <param name="MVA" value="1000" />
+        </paramlist>
+      </User>
+
+      <User classid="UserCmp" id="TL_1" defn="master:rlc" x="360" y="180" name="BR_100_200_1" w="72" h="36">
+        <paramlist>
+          <param name="R" value="4.232" />
+          <param name="L" value="0.29467538" />
+          <param name="C" value="0" />
+        </paramlist>
+      </User>
+
+      <User classid="UserCmp" id="LOAD_200" defn="master:fixed_load" x="540" y="252" name="LOAD_200_1" w="54" h="54">
+        <paramlist>
+          <param name="PO" value="68.00" />
+          <param name="QO" value="8.50" />
+          <param name="VBO" value="230" />
+          <param name="FR" value="60" />
+        </paramlist>
+      </User>
+
+      <User classid="UserCmp" id="XFMR_2" defn="master:xfmr-3p2w" x="720" y="180" name="BR_200_300_1" w="90" h="54">
+        <paramlist>
+          <param name="Tmva" value="100" />
+          <param name="f" value="60" />
+          <param name="V1" value="230" />
+          <param name="V2" value="138" />
+          <param name="Xl" value="0.23" />
+          <param name="Connection" value="Yg-Yg" />
+        </paramlist>
+      </User>
+
+      <User classid="UserCmp" id="LOAD_300" defn="master:fixed_load" x="900" y="252" name="LOAD_300_1" w="54" h="54">
+        <paramlist>
+          <param name="PO" value="17.00" />
+          <param name="QO" value="1.70" />
+          <param name="VBO" value="138" />
+          <param name="FR" value="60" />
+        </paramlist>
+      </User>
+
+      <User classid="UserCmp" id="SRC_300" defn="master:source_3" x="792" y="252" name="Generator 300 [1]" w="54" h="54">
+        <paramlist>
+          <param name="V" value="147.1951" />
+          <param name="f" value="60" />
+          <param name="Ph" value="13.7273" />
+          <param name="R" value="9.522" />
+          <param name="L" value="0.252579" />
+          <param name="MVA" value="100" />
+        </paramlist>
+      </User>
+
+      <Wire classid="WireOrthogonal" id="W_1" x="0" y="0"><vertex x="108" y="180" /><vertex x="180" y="180" /></Wire>
+      <Wire classid="WireOrthogonal" id="W_2" x="0" y="0"><vertex x="180" y="180" /><vertex x="324" y="180" /></Wire>
+      <Wire classid="WireOrthogonal" id="W_3" x="0" y="0"><vertex x="396" y="180" /><vertex x="540" y="180" /></Wire>
+      <Wire classid="WireOrthogonal" id="W_4" x="0" y="0"><vertex x="540" y="180" /><vertex x="540" y="234" /></Wire>
+      <Wire classid="WireOrthogonal" id="W_5" x="0" y="0"><vertex x="540" y="180" /><vertex x="666" y="180" /></Wire>
+      <Wire classid="WireOrthogonal" id="W_6" x="0" y="0"><vertex x="756" y="180" /><vertex x="900" y="180" /></Wire>
+      <Wire classid="WireOrthogonal" id="W_7" x="0" y="0"><vertex x="900" y="180" /><vertex x="900" y="234" /></Wire>
+      <Wire classid="WireOrthogonal" id="W_8" x="0" y="0"><vertex x="828" y="252" /><vertex x="900" y="252" /><vertex x="900" y="180" /></Wire>
+    </schematic>
+  </Definition>
+  </definitions>
+</project>

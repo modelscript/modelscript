@@ -1,13 +1,13 @@
 ---
-title: "SIMSCRIPT II.5 (.sim)"
-description: "RAND process/entity/resource discrete-event simulation"
+title: "SIMSCRIPT II.5-Compatible Discrete-Event Simulation (.sim)"
+description: "SIMSCRIPT II.5-compatible process/entity/resource discrete-event simulation"
 ---
 
-# SIMSCRIPT II.5 (`.sim`)
+# SIMSCRIPT II.5-Compatible (`.sim`)
 
 **Package:** `@modelscript/simscript` · **Maturity:** `Pre-Alpha` · **Extensions:** `.sim`
 
-ModelScript Pre-Alpha language package for **SIMSCRIPT II.5** (RAND Discrete-Event Simulation Language, 1962–1968).
+ModelScript Pre-Alpha language package for **SIMSCRIPT II.5-compatible** discrete-event simulation models.
 
 ## Features
 

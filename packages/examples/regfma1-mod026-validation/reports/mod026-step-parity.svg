@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 582" width="900" height="582" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace">
+  <rect x="0" y="0" width="900" height="582" fill="#ffffff" rx="8"/>
+  <rect x="0.5" y="0.5" width="899" height="581" fill="none" stroke="#d0d7de" rx="8"/>
+
+  <!-- Title & subtitle -->
+  <text x="70" y="26" font-size="14" font-weight="700" fill="#1f2328">NERC MOD-026 Step-Response Validation — REGFMA1Light (Modelica) vs Field COMTRADE</text>
+  <text x="70" y="44" font-size="10.5" fill="#57606a">12 COMTRADE points (mod026_field_step.cff) | V_RMSE = 0.00025 pu (max |ΔV| = 0.00039 pu) | Q_RMSE = 0.00210 pu — PASS</text>
+
+  <!-- Legend -->
+  <g font-size="11" fill="#1f2328">
+    <line x1="70" y1="66" x2="92" y2="66" stroke="#1f2328" stroke-width="2.2"/>
+    <circle cx="81" cy="66" r="3.2" fill="#1f2328"/>
+    <text x="98" y="70">Field COMTRADE Recording</text>
+    <line x1="300" y1="66" x2="322" y2="66" stroke="#0969da" stroke-width="2.2" stroke-dasharray="6,3"/>
+    <text x="328" y="70">ModelScript Modelica (REGFMA1Light.mo)</text>
+    <rect x="615" y="60" width="14" height="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="0.8"/>
+    <text x="635" y="70">±0.01 pu MOD-026 Band</text>
+  </g>
+
+  <!-- Top-left: Terminal Voltage Vt -->
+  <text x="70" y="86" font-size="11" font-weight="600" fill="#1f2328">Terminal Voltage V_t (pu)</text>
+  <rect x="70" y="96" width="374" height="210" fill="#f6f8fa" stroke="#d0d7de"/>
+  <line x1="70" y1="279.7" x2="444" y2="279.7" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="63" y="283.2" font-size="9.5" text-anchor="end" fill="#57606a">1.00</text>
+  <line x1="70" y1="227.2" x2="444" y2="227.2" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="63" y="230.7" font-size="9.5" text-anchor="end" fill="#57606a">1.01</text>
+  <line x1="70" y1="174.7" x2="444" y2="174.7" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="63" y="178.2" font-size="9.5" text-anchor="end" fill="#57606a">1.02</text>
+  <line x1="70" y1="122.2" x2="444" y2="122.2" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="63" y="125.7" font-size="9.5" text-anchor="end" fill="#57606a">1.03</text>
+  <line x1="70.0" y1="96" x2="70.0" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="70.0" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">0.0s</text>
+  <line x1="144.8" y1="96" x2="144.8" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="144.8" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">0.4s</text>
+  <line x1="219.6" y1="96" x2="219.6" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="219.6" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">0.8s</text>
+  <line x1="294.4" y1="96" x2="294.4" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="294.4" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">1.2s</text>
+  <line x1="369.2" y1="96" x2="369.2" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="369.2" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">1.6s</text>
+  <line x1="444.0" y1="96" x2="444.0" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="444.0" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">2.0s</text>
+  <polyline fill="none" stroke="#1f2328" stroke-width="2.2" points="70.0,279.7 88.7,278.7 107.4,280.3 126.1,207.3 144.8,166.3 163.5,145.9 182.2,136.4 219.6,129.1 257.0,127.5 294.4,127.0 350.5,127.0 444.0,126.4"/>
+  <circle cx="70.0" cy="279.7" r="3" fill="#1f2328"/>
+  <circle cx="88.7" cy="278.7" r="3" fill="#1f2328"/>
+  <circle cx="107.4" cy="280.3" r="3" fill="#1f2328"/>
+  <circle cx="126.1" cy="207.3" r="3" fill="#1f2328"/>
+  <circle cx="144.8" cy="166.3" r="3" fill="#1f2328"/>
+  <circle cx="163.5" cy="145.9" r="3" fill="#1f2328"/>
+  <circle cx="182.2" cy="136.4" r="3" fill="#1f2328"/>
+  <circle cx="219.6" cy="129.1" r="3" fill="#1f2328"/>
+  <circle cx="257.0" cy="127.5" r="3" fill="#1f2328"/>
+  <circle cx="294.4" cy="127.0" r="3" fill="#1f2328"/>
+  <circle cx="350.5" cy="127.0" r="3" fill="#1f2328"/>
+  <circle cx="444.0" cy="126.4" r="3" fill="#1f2328"/>
+  <polyline fill="none" stroke="#0969da" stroke-width="2.2" stroke-dasharray="6,3" points="70.0,279.7 88.7,279.7 107.4,279.7 126.1,209.3 144.8,168.3 163.5,147.9 182.2,137.8 219.6,130.3 257.0,128.4 294.4,128.0 350.5,127.9 444.0,127.8"/>
+
+  <!-- Top-right: Reactive Power Q -->
+  <text x="500" y="86" font-size="11" font-weight="600" fill="#1f2328">Reactive Power Output Q (pu)</text>
+  <rect x="500" y="96" width="374" height="210" fill="#f6f8fa" stroke="#d0d7de"/>
+  <line x1="500" y1="286.9" x2="874" y2="286.9" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="493" y="290.4" font-size="9.5" text-anchor="end" fill="#57606a">0.0</text>
+  <line x1="500" y1="248.7" x2="874" y2="248.7" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="493" y="252.2" font-size="9.5" text-anchor="end" fill="#57606a">0.1</text>
+  <line x1="500" y1="210.5" x2="874" y2="210.5" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="493" y="214.0" font-size="9.5" text-anchor="end" fill="#57606a">0.2</text>
+  <line x1="500" y1="172.4" x2="874" y2="172.4" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="493" y="175.9" font-size="9.5" text-anchor="end" fill="#57606a">0.3</text>
+  <line x1="500" y1="134.2" x2="874" y2="134.2" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="493" y="137.7" font-size="9.5" text-anchor="end" fill="#57606a">0.4</text>
+  <line x1="500" y1="96.0" x2="874" y2="96.0" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="493" y="99.5" font-size="9.5" text-anchor="end" fill="#57606a">0.5</text>
+  <line x1="500.0" y1="96" x2="500.0" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="500.0" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">0.0s</text>
+  <line x1="574.8" y1="96" x2="574.8" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="574.8" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">0.4s</text>
+  <line x1="649.6" y1="96" x2="649.6" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="649.6" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">0.8s</text>
+  <line x1="724.4" y1="96" x2="724.4" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="724.4" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">1.2s</text>
+  <line x1="799.2" y1="96" x2="799.2" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="799.2" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">1.6s</text>
+  <line x1="874.0" y1="96" x2="874.0" y2="306" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="874.0" y="321" font-size="9.5" text-anchor="middle" fill="#57606a">2.0s</text>
+  <polyline fill="none" stroke="#1f2328" stroke-width="2.2" points="500.0,286.9 518.7,286.8 537.4,287.0 556.1,213.1 574.8,169.1 593.5,147.2 612.2,136.0 649.6,127.8 687.0,126.0 724.4,125.6 780.5,125.4 874.0,125.3"/>
+  <circle cx="500.0" cy="286.9" r="3" fill="#1f2328"/>
+  <circle cx="518.7" cy="286.8" r="3" fill="#1f2328"/>
+  <circle cx="537.4" cy="287.0" r="3" fill="#1f2328"/>
+  <circle cx="556.1" cy="213.1" r="3" fill="#1f2328"/>
+  <circle cx="574.8" cy="169.1" r="3" fill="#1f2328"/>
+  <circle cx="593.5" cy="147.2" r="3" fill="#1f2328"/>
+  <circle cx="612.2" cy="136.0" r="3" fill="#1f2328"/>
+  <circle cx="649.6" cy="127.8" r="3" fill="#1f2328"/>
+  <circle cx="687.0" cy="126.0" r="3" fill="#1f2328"/>
+  <circle cx="724.4" cy="125.6" r="3" fill="#1f2328"/>
+  <circle cx="780.5" cy="125.4" r="3" fill="#1f2328"/>
+  <circle cx="874.0" cy="125.3" r="3" fill="#1f2328"/>
+  <polyline fill="none" stroke="#0969da" stroke-width="2.2" stroke-dasharray="6,3" points="500.0,286.9 518.7,286.9 537.4,286.9 556.1,214.2 574.8,170.4 593.5,148.2 612.2,137.0 649.6,128.7 687.0,126.7 724.4,126.2 780.5,126.1 874.0,126.1"/>
+
+  <!-- Bottom panel: Residuals -->
+  <text x="70" y="364" font-size="11" font-weight="600" fill="#1f2328">Simulation − Field Residuals (pu) vs ±0.01 pu MOD-026 Tolerance Envelope</text>
+  <g font-size="10" fill="#1f2328">
+    <line x1="690" y1="360" x2="710" y2="360" stroke="#0969da" stroke-width="2.2"/>
+    <text x="715" y="364">ΔV_t (pu)</text>
+    <line x1="785" y1="360" x2="805" y2="360" stroke="#8250df" stroke-width="2.2"/>
+    <text x="810" y="364">ΔQ (pu)</text>
+  </g>
+  <rect x="70" y="374" width="804" height="148" fill="#f6f8fa" stroke="#d0d7de"/>
+  <!-- Shaded ±0.01 pu MOD-026 tolerance band -->
+  <rect x="70" y="386.3" width="804" height="123.3" fill="#dafbe1" opacity="0.55"/>
+  <line x1="70" y1="509.7" x2="874" y2="509.7" stroke="#1a7f37" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="62" y="513.2" font-size="9.5" text-anchor="end" fill="#57606a">-0.010</text>
+  <line x1="70" y1="478.8" x2="874" y2="478.8" stroke="#e5e7eb" stroke-width="1" />
+  <text x="62" y="482.3" font-size="9.5" text-anchor="end" fill="#57606a">-0.005</text>
+  <line x1="70" y1="448.0" x2="874" y2="448.0" stroke="#8c959f" stroke-width="1" />
+  <text x="62" y="451.5" font-size="9.5" text-anchor="end" fill="#57606a">+0.000</text>
+  <line x1="70" y1="417.2" x2="874" y2="417.2" stroke="#e5e7eb" stroke-width="1" />
+  <text x="62" y="420.7" font-size="9.5" text-anchor="end" fill="#57606a">+0.005</text>
+  <line x1="70" y1="386.3" x2="874" y2="386.3" stroke="#1a7f37" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="62" y="389.8" font-size="9.5" text-anchor="end" fill="#57606a">+0.010</text>
+  <line x1="70.0" y1="374" x2="70.0" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="70.0" y="538" font-size="10" text-anchor="middle" fill="#57606a">0.0s</text>
+  <line x1="150.4" y1="374" x2="150.4" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="150.4" y="538" font-size="10" text-anchor="middle" fill="#57606a">0.2s</text>
+  <line x1="230.8" y1="374" x2="230.8" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="230.8" y="538" font-size="10" text-anchor="middle" fill="#57606a">0.4s</text>
+  <line x1="311.2" y1="374" x2="311.2" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="311.2" y="538" font-size="10" text-anchor="middle" fill="#57606a">0.6s</text>
+  <line x1="391.6" y1="374" x2="391.6" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="391.6" y="538" font-size="10" text-anchor="middle" fill="#57606a">0.8s</text>
+  <line x1="472.0" y1="374" x2="472.0" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="472.0" y="538" font-size="10" text-anchor="middle" fill="#57606a">1.0s</text>
+  <line x1="552.4" y1="374" x2="552.4" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="552.4" y="538" font-size="10" text-anchor="middle" fill="#57606a">1.2s</text>
+  <line x1="632.8" y1="374" x2="632.8" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="632.8" y="538" font-size="10" text-anchor="middle" fill="#57606a">1.4s</text>
+  <line x1="713.2" y1="374" x2="713.2" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="713.2" y="538" font-size="10" text-anchor="middle" fill="#57606a">1.6s</text>
+  <line x1="793.6" y1="374" x2="793.6" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="793.6" y="538" font-size="10" text-anchor="middle" fill="#57606a">1.8s</text>
+  <line x1="874.0" y1="374" x2="874.0" y2="522" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="874.0" y="538" font-size="10" text-anchor="middle" fill="#57606a">2.0s</text>
+
+  <polyline fill="none" stroke="#8250df" stroke-width="2.1" points="70.0,448.0 110.2,450.5 150.4,446.1 190.6,465.1 230.8,468.6 271.0,464.2 311.2,464.4 391.6,463.8 472.0,460.0 552.4,458.2 673.0,459.0 874.0,459.9"/>
+  <circle cx="70.0" cy="448.0" r="2.8" fill="#8250df"/>
+  <circle cx="110.2" cy="450.5" r="2.8" fill="#8250df"/>
+  <circle cx="150.4" cy="446.1" r="2.8" fill="#8250df"/>
+  <circle cx="190.6" cy="465.1" r="2.8" fill="#8250df"/>
+  <circle cx="230.8" cy="468.6" r="2.8" fill="#8250df"/>
+  <circle cx="271.0" cy="464.2" r="2.8" fill="#8250df"/>
+  <circle cx="311.2" cy="464.4" r="2.8" fill="#8250df"/>
+  <circle cx="391.6" cy="463.8" r="2.8" fill="#8250df"/>
+  <circle cx="472.0" cy="460.0" r="2.8" fill="#8250df"/>
+  <circle cx="552.4" cy="458.2" r="2.8" fill="#8250df"/>
+  <circle cx="673.0" cy="459.0" r="2.8" fill="#8250df"/>
+  <circle cx="874.0" cy="459.9" r="2.8" fill="#8250df"/>
+  <polyline fill="none" stroke="#0969da" stroke-width="2.1" points="70.0,448.0 110.2,449.2 150.4,447.4 190.6,450.4 230.8,450.3 271.0,450.4 311.2,449.6 391.6,449.4 472.0,449.1 552.4,449.2 673.0,449.0 874.0,449.6"/>
+  <circle cx="70.0" cy="448.0" r="2.8" fill="#0969da"/>
+  <circle cx="110.2" cy="449.2" r="2.8" fill="#0969da"/>
+  <circle cx="150.4" cy="447.4" r="2.8" fill="#0969da"/>
+  <circle cx="190.6" cy="450.4" r="2.8" fill="#0969da"/>
+  <circle cx="230.8" cy="450.3" r="2.8" fill="#0969da"/>
+  <circle cx="271.0" cy="450.4" r="2.8" fill="#0969da"/>
+  <circle cx="311.2" cy="449.6" r="2.8" fill="#0969da"/>
+  <circle cx="391.6" cy="449.4" r="2.8" fill="#0969da"/>
+  <circle cx="472.0" cy="449.1" r="2.8" fill="#0969da"/>
+  <circle cx="552.4" cy="449.2" r="2.8" fill="#0969da"/>
+  <circle cx="673.0" cy="449.0" r="2.8" fill="#0969da"/>
+  <circle cx="874.0" cy="449.6" r="2.8" fill="#0969da"/>
+
+  <text x="18" y="448" font-size="11" fill="#1f2328" text-anchor="middle" transform="rotate(-90 18 448)">Residual (pu)</text>
+  <text x="472" y="570" font-size="11" fill="#1f2328" text-anchor="middle">Time (s)</text>
+</svg>

@@ -23,6 +23,7 @@ import { psseOutStreamCodecDef, psseSavSoaCodecDef, readPsseOutWindow } from "./
 import { parseDyr } from "./parser/dyr-parser.js";
 import { executeIdv } from "./parser/idv-interpreter.js";
 import { parseRaw } from "./parser/raw-parser.js";
+import { isRawxJson, parseRawx } from "./parser/rawx-parser.js";
 import { parsePsseOut, serializePsseSav } from "./parser/sav-parser.js";
 import { psseToModelica } from "./projections/psse-to-modelica.js";
 import { psseToEmtNetlist } from "./projections/psse-to-pscad.js";
@@ -37,6 +38,10 @@ import {
 import { calculateGic } from "./solver/gic-solver.js";
 import { pssePolyglotConfig } from "./tgg.js";
 
+function parsePsseInput(text: string) {
+  return isRawxJson(text) ? parseRawx(text) : parseRaw(text);
+}
+
 /**
  * ModelScript PSS/E RAW (`.raw`), DYR (`.dyr`), SEQ (`.seq`), CON/MON/SUB, IDV & SAV/OUT Language Definition.
  *
@@ -46,14 +51,14 @@ import { pssePolyglotConfig } from "./tgg.js";
  */
 export const psseLanguage = language({
   name: "psse",
-  fileExtensions: [".raw", ".dyr", ".seq", ".con", ".mon", ".sub", ".idv", ".sav", ".out"],
+  fileExtensions: [".raw", ".rawx", ".dyr", ".seq", ".con", ".mon", ".sub", ".idv", ".sav", ".out"],
   formats: {
     raw: {
       kind: "text",
-      fileExtensions: [".raw"],
+      fileExtensions: [".raw", ".rawx"],
       startRule: "RawFile",
       versions: [26, 29, 30, 31, 32, 33, 34, 35, 36],
-      description: "PSS/E ASCII Power Flow Raw Data File (v26–v36).",
+      description: "PSS/E ASCII Power Flow Raw Data File (v26–v36) and JSON (.rawx, v35+).",
     },
     dyr: {
       kind: "text",
@@ -102,7 +107,7 @@ export const psseLanguage = language({
     indexFile: indexPsseDocument,
   },
   lsp: {
-    fileExtensions: [".raw", ".dyr", ".seq", ".con", ".mon", ".sub", ".idv", ".sav", ".out"],
+    fileExtensions: [".raw", ".rawx", ".dyr", ".seq", ".con", ".mon", ".sub", ".idv", ".sav", ".out"],
     folding: [
       "DyrRecord",
       { rule: "BangComment", kind: "comment", defaultCollapsed: true },
@@ -121,7 +126,7 @@ export const psseLanguage = language({
         viewType: "modelscript.rawEditor",
         title: "PSS/E Grid & Single-Line Diagram (SLD) Editor",
         shortTitle: "Grid & SLD",
-        selector: ["*.raw"],
+        selector: ["*.raw", "*.rawx"],
         priority: "option",
         targets: ["vscode", "editor", "artifact"],
         entry: "./src/ui/PssePanel.tsx",
@@ -251,10 +256,10 @@ export const psseLanguage = language({
       ) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         let dyrText = params?.dyrText;
         if (!dyrText && ctx?.projectFiles) {
-          const targetStem = ctx.uri ? ctx.uri.replace(/\.raw$/i, ".dyr") : undefined;
+          const targetStem = ctx.uri ? ctx.uri.replace(/\.(rawx|raw)$/i, ".dyr") : undefined;
           const entries = Object.entries(ctx.projectFiles);
           const matching =
             (targetStem ? entries.find(([u]) => u.toLowerCase() === targetStem.toLowerCase()) : undefined) ??
@@ -263,9 +268,12 @@ export const psseLanguage = language({
             dyrText = matching[1];
           }
         }
-        if (!dyrText && ctx?.uri && /\.raw$/i.test(ctx.uri)) {
+        if (!dyrText && ctx?.uri && /\.(rawx|raw)$/i.test(ctx.uri)) {
           try {
-            const p = (ctx.uri.startsWith("file://") ? fileURLToPath(ctx.uri) : ctx.uri).replace(/\.raw$/i, ".dyr");
+            const p = (ctx.uri.startsWith("file://") ? fileURLToPath(ctx.uri) : ctx.uri).replace(
+              /\.(rawx|raw)$/i,
+              ".dyr",
+            );
             if (existsSync(p)) dyrText = readFileSync(p, "utf8");
           } catch {
             // Ignore unreadable companion paths (e.g., virtual URIs)
@@ -299,7 +307,7 @@ export const psseLanguage = language({
       execute: async (ctx, params: { documentText?: string | undefined }) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         const sol = solvePowerFlow(parsed);
         const caseTitle = parsed.title1 || `PSS/E Grid (Rev ${parsed.header.rev})`;
         return {
@@ -328,7 +336,7 @@ export const psseLanguage = language({
       execute: async (ctx, params: { documentText?: string | undefined }) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         return analyzeN1Contingencies(parsed);
       },
     },
@@ -352,7 +360,7 @@ export const psseLanguage = language({
       execute: async (ctx, params: { documentText?: string | undefined }) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         return calculateShortCircuit(parsed);
       },
     },
@@ -375,7 +383,7 @@ export const psseLanguage = language({
       execute: async (ctx, params: { documentText?: string | undefined }) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         const netlist = extractPowerFlowNetlist(parsed);
         const caseTitle = parsed.title1 || `PSS/E Grid (Rev ${parsed.header.rev})`;
         return serializePowerFlowNetlist(netlist, caseTitle);
@@ -403,7 +411,7 @@ export const psseLanguage = language({
       execute: async (ctx, params: { documentText?: string | undefined }) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return [];
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         return lintPsse(parsed);
       },
     },
@@ -415,7 +423,7 @@ export const psseLanguage = language({
       execute: async (ctx, params: { documentText?: string | undefined }) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return "";
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         return psseToModelica(parsed);
       },
     },
@@ -427,7 +435,7 @@ export const psseLanguage = language({
       execute: async (ctx, params: { documentText?: string | undefined }) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         return psseToEmtNetlist(parsed);
       },
     },
@@ -462,7 +470,7 @@ export const psseLanguage = language({
       execute: async (ctx, params: { documentText?: string | undefined }) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         return serializePsseSav(parsed);
       },
     },
@@ -510,7 +518,7 @@ export const psseLanguage = language({
       ) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         return calculateGic(parsed, {
           eEastVPerKm: params?.eEastVPerKm ?? 1.0,
           eNorthVPerKm: params?.eNorthVPerKm ?? 0.0,
@@ -529,7 +537,7 @@ export const psseLanguage = language({
         const script = params?.script ?? params?.documentText ?? ctx?.documentText ?? "";
         let initialCase = undefined;
         if (params?.rawCase) {
-          initialCase = parseRaw(params.rawCase);
+          initialCase = parsePsseInput(params.rawCase);
         }
         return executeIdv(script, undefined, { initialCase });
       },
@@ -546,7 +554,7 @@ export const psseLanguage = language({
       ) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
-        const parsed = parseRaw(text);
+        const parsed = parsePsseInput(text);
         return auditNercCompliance(parsed, {
           includeContingencies: params?.includeContingencies ?? true,
         });
@@ -599,7 +607,7 @@ export const psseLanguage = language({
               }
             ).cstText?.(self.startOffset, self.endOffset, self);
             if (!text) return null;
-            const parsed = parseRaw(text);
+            const parsed = parsePsseInput(text);
             const diags = lintPsse(parsed, { tier: "fast" });
             if (diags.length === 0) return null;
             return diags.map((d) => ({

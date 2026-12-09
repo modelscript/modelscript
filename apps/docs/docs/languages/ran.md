@@ -11,12 +11,12 @@ description: "@modelscript/ran (languages/ran) provides NSMA WG16 antenna patter
 
 ## Supported Standards & Formats
 
-| Format / Standard       | File Extensions | Description                                                                                              |
-| :---------------------- | :-------------- | :------------------------------------------------------------------------------------------------------- |
-| **NSMA WG16.99.050**    | `.adf`, `.nsma` | National Spectrum Management Association standardized antenna radiation patterns (azimuth and elevation) |
-| **Planet / TIA-329**    | `.pat`, `.msi`  | Industry-standard Planet and TIA-329 antenna pattern decks                                               |
-| **ITU-R P.530-18**      | Specification   | International Telecommunication Union rain fade attenuation and availability prediction                  |
-| **ITU-R P.838 / P.837** | Specification   | Specific rain attenuation coefficients ($\gamma = k R^\alpha$) and digital rain maps                     |
+| Format / Standard               | File Extensions | Description                                                                                              |
+| :------------------------------ | :-------------- | :------------------------------------------------------------------------------------------------------- |
+| **NSMA WG16.99.050**            | `.adf`, `.nsma` | National Spectrum Management Association standardized antenna radiation patterns (azimuth and elevation) |
+| **TIA-329 / Planet-Compatible** | `.pat`, `.msi`  | TIA-329 and Planet-compatible antenna pattern decks                                                      |
+| **ITU-R P.530-18**              | Specification   | International Telecommunication Union rain fade attenuation and availability prediction                  |
+| **ITU-R P.838 / P.837**         | Specification   | Specific rain attenuation coefficients ($\gamma = k R^\alpha$) and digital rain maps                     |
 
 ---
 

@@ -244,12 +244,12 @@ export function verifyControlHc4SaturationReachable(blocks: readonly EmtControlB
     if (k === "pi" || k === "integrator" || k === "integral" || k === "fp_int") {
       const hi = readFiniteLimitParam(
         b.params,
-        ["hi", "UL", "max", "Max", "ULim", "upperLimit", "YHI", "Ymax", "ymax"],
+        ["hi", "UL", "max", "Max", "ULim", "upperLimit", "YHI", "YHi", "Ymax", "ymax"],
         Infinity,
       );
       const lo = readFiniteLimitParam(
         b.params,
-        ["lo", "LL", "min", "Min", "LLim", "lowerLimit", "YLO", "Ymin", "ymin"],
+        ["lo", "LL", "min", "Min", "LLim", "lowerLimit", "YLO", "YLo", "Ymin", "ymin"],
         -Infinity,
       );
       if (!Number.isFinite(hi) || !Number.isFinite(lo)) {
@@ -258,7 +258,7 @@ export function verifyControlHc4SaturationReachable(blocks: readonly EmtControlB
           rule: "control-hc4-saturation-reachable",
           severity: "warning",
           message: `Unbounded integrator/PI block '${b.id}' lacks finite anti-windup limits [lo, hi]; HC4 backward contraction certifies unbounded windup is reachable.`,
-          componentId: b.id,
+          componentId: b.componentId ?? b.id,
           rigor: "float-sound",
         });
       }

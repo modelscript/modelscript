@@ -86,6 +86,14 @@ export default {
       defineAsyncComponent(() => import("./components/BlogSyriaGridParity.vue")),
     );
     app.component(
+      "BlogSyriaOmcParity",
+      defineAsyncComponent(() => import("./components/BlogSyriaOmcParity.vue")),
+    );
+    app.component(
+      "MsArchDiagram",
+      defineAsyncComponent(() => import("./components/MsArchDiagram.vue")),
+    );
+    app.component(
       "BlogScalabilityChart",
       defineAsyncComponent(() => import("./components/BlogScalabilityChart.vue")),
     );

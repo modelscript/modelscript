@@ -1,11 +1,11 @@
 ---
-title: Modelica 3.x (.mo) Physical Modeling
-description: Native WebAssembly GLR parser, Salsa query engine, hybrid WASM/TS ModelicaFlattener, 300+ OpenModelica-compatible diagnostic rules, and MSL 4.0.0 support.
+title: Modelica-Compatible 3.x (.mo) Physical Modeling
+description: Native WebAssembly GLR parser, Salsa query engine, hybrid WASM/TS ModelicaFlattener, 300+ OpenModelica-compatible diagnostic rules, and MSL 4.0.0 compatibility.
 ---
 
-# Modelica 3.x (`.mo`)
+# Modelica-Compatible 3.x (`.mo`)
 
-`@modelscript/modelica` (`languages/modelica`) is the flagship physical modeling language of ModelScript. It provides a complete Modelica 3.x compiler pipeline—from a native WebAssembly GLR parser and Salsa query engine to an AssemblyScript/TypeScript arena flattener (`ModelicaFlattener`) and the full Modelica Standard Library (MSL 4.0.0).
+`@modelscript/modelica` (`languages/modelica`) is the flagship **Modelica-compatible** physical modeling toolchain of ModelScript. It provides a complete Modelica 3.x-compatible compiler pipeline—from a native WebAssembly GLR parser and Salsa query engine to an AssemblyScript/TypeScript arena flattener (`ModelicaFlattener`) and clean-room Modelica Standard Library (MSL 4.0.0) compatibility.
 
 ---
 

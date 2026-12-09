@@ -8,10 +8,16 @@ import { type PointLike, type PortNormal, type RectLike, type RouterNodeLike, si
  */
 export function isContainerDiagramNode(node: unknown): boolean {
   if (!node || typeof node !== "object") return false;
-  const accessor = node as { getData?: () => { isContainer?: boolean; compartmentId?: unknown } | undefined };
-  if (typeof accessor.getData !== "function") return false;
-  const data = accessor.getData();
-  return Boolean(data?.isContainer || data?.compartmentId !== undefined);
+  const accessor = node as {
+    getData?: () => { isContainer?: boolean; compartmentId?: unknown } | undefined;
+    data?: { isContainer?: boolean; compartmentId?: unknown } | undefined;
+    getChildren?: () => unknown[] | undefined;
+    children?: unknown[] | undefined;
+  };
+  const data = typeof accessor.getData === "function" ? accessor.getData() : accessor.data;
+  if (data?.isContainer || data?.compartmentId !== undefined) return true;
+  const kids = typeof accessor.getChildren === "function" ? accessor.getChildren() : accessor.children;
+  return Array.isArray(kids) && kids.length > 0;
 }
 
 /**

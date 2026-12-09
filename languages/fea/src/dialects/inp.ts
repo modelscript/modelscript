@@ -25,8 +25,13 @@ export class InpDialect implements FeaDialect {
    * material constitutive properties, fixed boundary conditions, and nodal loads.
    */
   public parse(deckText: string): FeaModelData {
-    const tree = getFeaWasmParser().parse(deckText);
-    const syntaxErrors = collectWasmSyntaxErrors(tree?.rootNode);
+    let syntaxErrors: ReturnType<typeof collectWasmSyntaxErrors> = [];
+    try {
+      const tree = getFeaWasmParser().parse(deckText);
+      syntaxErrors = collectWasmSyntaxErrors(tree?.rootNode);
+    } catch {
+      syntaxErrors = [];
+    }
     const lines = deckText.split(/\r?\n/);
 
     const data: FeaModelData = {

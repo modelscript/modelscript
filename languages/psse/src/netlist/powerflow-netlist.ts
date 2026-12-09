@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { PsseSoaTables } from "../parser/raw-soa.js";
-import type { PsseCase } from "../types.js";
+import type { ImpedanceCorrectionRecord, PsseCase, TransformerRecord } from "../types.js";
 import { reduceNodeBreakerToBuses } from "./node-breaker.js";
 
 /**
@@ -78,6 +78,164 @@ export function normalizeXfmrMag(
     return [gPu, mag2 === 0 ? 0.0 : -bMag];
   }
   return [mag1, mag2];
+}
+
+/**
+ * Evaluates piecewise-linear interpolation (with endpoint clamping) on a PSS/E Section 9
+ * `ImpedanceCorrectionRecord` at tap ratio or phase-shift angle `tVal`.
+ */
+export function interpolateImpedanceCorrection(
+  table: ImpedanceCorrectionRecord | undefined,
+  tVal: number,
+): { re: number; im: number } {
+  if (!table || table.points.length === 0 || !Number.isFinite(tVal)) {
+    return { re: 1.0, im: 0.0 };
+  }
+  const pts = table.points.length <= 1 ? table.points : [...table.points].sort((a, b) => a.t - b.t);
+  if (pts.length === 1) {
+    return { re: pts[0]!.f, im: pts[0]!.fImag ?? 0.0 };
+  }
+  if (tVal <= pts[0]!.t) {
+    return { re: pts[0]!.f, im: pts[0]!.fImag ?? 0.0 };
+  }
+  const last = pts[pts.length - 1]!;
+  if (tVal >= last.t) {
+    return { re: last.f, im: last.fImag ?? 0.0 };
+  }
+  for (let k = 0; k < pts.length - 1; k++) {
+    const p0 = pts[k]!;
+    const p1 = pts[k + 1]!;
+    if (tVal >= p0.t && tVal <= p1.t) {
+      const dt = p1.t - p0.t;
+      if (Math.abs(dt) <= 1e-15) {
+        return { re: p0.f, im: p0.fImag ?? 0.0 };
+      }
+      const alpha = (tVal - p0.t) / dt;
+      return {
+        re: p0.f + alpha * (p1.f - p0.f),
+        im: (p0.fImag ?? 0.0) + alpha * ((p1.fImag ?? 0.0) - (p0.fImag ?? 0.0)),
+      };
+    }
+  }
+  return { re: 1.0, im: 0.0 };
+}
+
+/**
+ * Scales winding impedance `(r, x)` by complex impedance correction factor `(re + j*im)`.
+ */
+export function applyImpedanceCorrectionFactor(
+  r: number,
+  x: number,
+  factor: { re: number; im: number },
+): [number, number] {
+  return [factor.re * r - factor.im * x, factor.re * x + factor.im * r];
+}
+
+function buildImpedanceCorrectionMap(c: PsseCase): Map<number, ImpedanceCorrectionRecord> {
+  const map = new Map<number, ImpedanceCorrectionRecord>();
+  if (c.impedanceCorrections) {
+    for (const rec of c.impedanceCorrections) {
+      map.set(rec.i, rec);
+    }
+  }
+  return map;
+}
+
+function selectImpedanceCorrectionArg(
+  table: ImpedanceCorrectionRecord | undefined,
+  cod: number,
+  tapRatio: number,
+  angDeg: number,
+): number {
+  if (Math.abs(cod) === 3) {
+    return angDeg;
+  }
+  if (table && table.points.length > 0 && Math.abs(angDeg) > 1e-9) {
+    let minT = Infinity;
+    let maxT = -Infinity;
+    for (const p of table.points) {
+      if (p.t < minT) minT = p.t;
+      if (p.t > maxT) maxT = p.t;
+    }
+    if (minT < 0 || maxT > 2.5) {
+      return angDeg;
+    }
+  }
+  return tapRatio;
+}
+
+function resolveCorrected2WImpedance(
+  t: TransformerRecord,
+  t1: number,
+  t2: number,
+  sbaseMva: number,
+  sbase12: number,
+  impTables: Map<number, ImpedanceCorrectionRecord>,
+): [number, number] {
+  let [r12, x12] = normalizeXfmrImpedance(t.r12, t.x12, t.cz, sbaseMva, sbase12);
+  if (t.tab1 > 0) {
+    const table1 = impTables.get(t.tab1);
+    if (table1) {
+      const arg = selectImpedanceCorrectionArg(table1, t.cod1, t1 / t2, t.ang1 - (t.ang2 ?? 0.0));
+      const factor = interpolateImpedanceCorrection(table1, arg);
+      [r12, x12] = applyImpedanceCorrectionFactor(r12, x12, factor);
+    }
+  }
+  return [r12, x12];
+}
+
+function resolveCorrected3WStarImpedances(
+  t: TransformerRecord,
+  t1: number,
+  t2: number,
+  t3: number,
+  sbaseMva: number,
+  sbase12: number,
+  impTables: Map<number, ImpedanceCorrectionRecord>,
+): { r1: number; x1: number; r2: number; x2: number; r3: number; x3: number } {
+  const sbase23 = (t.sbase23 ?? 0) > 0 ? t.sbase23! : sbase12;
+  const sbase31 = (t.sbase31 ?? 0) > 0 ? t.sbase31! : sbase12;
+
+  const [r12, x12] = normalizeXfmrImpedance(t.r12, t.x12, t.cz, sbaseMva, sbase12);
+  const [r23, x23] = normalizeXfmrImpedance(t.r23 ?? 0.0, t.x23 ?? t.x12, t.cz, sbaseMva, sbase23);
+  const [r31, x31] = normalizeXfmrImpedance(t.r31 ?? 0.0, t.x31 ?? t.x12, t.cz, sbaseMva, sbase31);
+
+  let r1 = 0.5 * (r12 + r31 - r23);
+  let x1 = 0.5 * (x12 + x31 - x23);
+  let r2 = 0.5 * (r12 + r23 - r31);
+  let x2 = 0.5 * (x12 + x23 - x31);
+  let r3 = 0.5 * (r23 + r31 - r12);
+  let x3 = 0.5 * (x23 + x31 - x12);
+
+  if (t.tab1 > 0) {
+    const table1 = impTables.get(t.tab1);
+    if (table1) {
+      const f1 = interpolateImpedanceCorrection(table1, selectImpedanceCorrectionArg(table1, t.cod1, t1, t.ang1));
+      [r1, x1] = applyImpedanceCorrectionFactor(r1, x1, f1);
+    }
+  }
+  if ((t.tab2 ?? 0) > 0) {
+    const table2 = impTables.get(t.tab2!);
+    if (table2) {
+      const f2 = interpolateImpedanceCorrection(
+        table2,
+        selectImpedanceCorrectionArg(table2, t.cod2 ?? 0, t2, t.ang2 ?? 0.0),
+      );
+      [r2, x2] = applyImpedanceCorrectionFactor(r2, x2, f2);
+    }
+  }
+  if ((t.tab3 ?? 0) > 0) {
+    const table3 = impTables.get(t.tab3!);
+    if (table3) {
+      const f3 = interpolateImpedanceCorrection(
+        table3,
+        selectImpedanceCorrectionArg(table3, t.cod3 ?? 0, t3, t.ang3 ?? 0.0),
+      );
+      [r3, x3] = applyImpedanceCorrectionFactor(r3, x3, f3);
+    }
+  }
+
+  return { r1, x1, r2, x2, r3, x3 };
 }
 
 /**
@@ -291,6 +449,8 @@ export function extractPowerFlowNetlist(c: PsseCase, options: ExtractNetlistOpti
     addY(to, to, gSeries / t2Sq, bSeries / t2Sq);
   }
 
+  const impTables = buildImpedanceCorrectionMap(c);
+
   for (const t of c.transformers) {
     if (t.stat === 0) continue;
     const iIdx = busIndices.get(t.i);
@@ -306,19 +466,19 @@ export function extractPowerFlowNetlist(c: PsseCase, options: ExtractNetlistOpti
       const kIdx = busIndices.get(t.k);
       if (kIdx !== undefined) {
         const busK = c.buses.get(t.k);
-        const sbase23 = (t.sbase23 ?? 0) > 0 ? t.sbase23! : sbase12;
-        const sbase31 = (t.sbase31 ?? 0) > 0 ? t.sbase31! : sbase12;
+        const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0, t.nomv1);
+        const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0, t.nomv2);
+        const t3 = normalizeXfmrTap(t.windv3 ?? 1.0, t.cw, busK?.baseKv ?? 0, t.nomv3);
 
-        const [r12, x12] = normalizeXfmrImpedance(t.r12, t.x12, t.cz, sbaseMva, sbase12);
-        const [r23, x23] = normalizeXfmrImpedance(t.r23 ?? 0.0, t.x23 ?? t.x12, t.cz, sbaseMva, sbase23);
-        const [r31, x31] = normalizeXfmrImpedance(t.r31 ?? 0.0, t.x31 ?? t.x12, t.cz, sbaseMva, sbase31);
-
-        const r1 = 0.5 * (r12 + r31 - r23);
-        const x1 = 0.5 * (x12 + x31 - x23);
-        const r2 = 0.5 * (r12 + r23 - r31);
-        const x2 = 0.5 * (x12 + x23 - x31);
-        const r3 = 0.5 * (r23 + r31 - r12);
-        const x3 = 0.5 * (x23 + x31 - x12);
+        const { r1, x1, r2, x2, r3, x3 } = resolveCorrected3WStarImpedances(
+          t,
+          t1,
+          t2,
+          t3,
+          sbaseMva,
+          sbase12,
+          impTables,
+        );
 
         const invZ = (r: number, x: number): Complex => {
           const d = r * r + x * x;
@@ -340,10 +500,6 @@ export function extractPowerFlowNetlist(c: PsseCase, options: ExtractNetlistOpti
           im: y1.im + y2.im + y3.im + yMag.im,
         };
         if (ySum.re * ySum.re + ySum.im * ySum.im <= 1e-18) continue;
-
-        const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0, t.nomv1);
-        const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0, t.nomv2);
-        const t3 = normalizeXfmrTap(t.windv3 ?? 1.0, t.cw, busK?.baseKv ?? 0, t.nomv3);
 
         const phi1 = (t.ang1 * Math.PI) / 180.0;
         const phi2 = ((t.ang2 ?? 0.0) * Math.PI) / 180.0;
@@ -396,9 +552,9 @@ export function extractPowerFlowNetlist(c: PsseCase, options: ExtractNetlistOpti
       }
     }
 
-    const [r12, x12] = normalizeXfmrImpedance(t.r12, t.x12, t.cz, sbaseMva, sbase12);
     const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0, t.nomv1);
     const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0, t.nomv2);
+    const [r12, x12] = resolveCorrected2WImpedance(t, t1, t2, sbaseMva, sbase12, impTables);
     stampTwoWindingAdmittance(iIdx, jIdx, r12, x12, t1, t2, t.ang1, t.ang2 ?? 0.0, gMag, bMag);
   }
 
@@ -464,6 +620,8 @@ export function extractPowerFlowNetlistFromSoa(soa: PsseSoaTables): PowerFlowNet
 
   const pNetMw = new Float64Array(n);
   const qNetMvar = new Float64Array(n);
+  const ipNetMw = new Float64Array(n);
+  const iqNetMvar = new Float64Array(n);
   const vNominalKv = new Float64Array(n);
   const vMagPu = new Float64Array(n);
   const vAngRad = new Float64Array(n);
@@ -486,12 +644,21 @@ export function extractPowerFlowNetlistFromSoa(soa: PsseSoaTables): PowerFlowNet
     if (soa.loadStatus[idxL] !== 1) continue;
     const bIdx = busIndices.get(soa.loadBus[idxL]!);
     if (bIdx !== undefined) {
+      const v0 = vMagPu[bIdx] ?? 1.0;
       const pl = soa.loadPl[idxL]!;
       const ql = soa.loadQl[idxL]!;
-      pNetMw[bIdx] = (pNetMw[bIdx] ?? 0) - pl;
-      qNetMvar[bIdx] = (qNetMvar[bIdx] ?? 0) - ql;
-      totalLoadMw += pl;
-      totalLoadMvar += ql;
+      const ip = soa.loadIp[idxL] ?? 0;
+      const iq = soa.loadIq[idxL] ?? 0;
+      const yp = soa.loadYp[idxL] ?? 0;
+      const yq = soa.loadYq[idxL] ?? 0;
+      const pConstAndCurr = pl + ip * v0;
+      const qConstAndCurr = ql + iq * v0;
+      pNetMw[bIdx] = (pNetMw[bIdx] ?? 0) - pConstAndCurr;
+      qNetMvar[bIdx] = (qNetMvar[bIdx] ?? 0) - qConstAndCurr;
+      ipNetMw[bIdx] = (ipNetMw[bIdx] ?? 0) + ip;
+      iqNetMvar[bIdx] = (iqNetMvar[bIdx] ?? 0) + iq;
+      totalLoadMw += pConstAndCurr + yp * v0 * v0;
+      totalLoadMvar += qConstAndCurr - yq * v0 * v0;
     }
   }
 
@@ -570,6 +737,8 @@ export function extractPowerFlowNetlistFromSoa(soa: PsseSoaTables): PowerFlowNet
     busNumbers,
     pNetMw,
     qNetMvar,
+    ipNetMw,
+    iqNetMvar,
     vNominalKv,
     vMagPu,
     vAngRad,
@@ -629,6 +798,8 @@ export function computeTransformerBranchFlows(
     };
   };
 
+  const impTables = buildImpedanceCorrectionMap(psseCase);
+
   for (const xf of psseCase.transformers) {
     if (xf.stat === 0) continue;
     const fIdx = busIndices.get(xf.i);
@@ -645,11 +816,10 @@ export function computeTransformerBranchFlows(
       const kIdx = busIndices.get(xf.k);
       if (kIdx !== undefined) {
         const busK = psseCase.buses.get(xf.k);
-        const sbase23 = (xf.sbase23 ?? 0) > 0 ? xf.sbase23! : sbase12;
-        const sbase31 = (xf.sbase31 ?? 0) > 0 ? xf.sbase31! : sbase12;
-        const [r12, x12] = normalizeXfmrImpedance(xf.r12, xf.x12, xf.cz, sbase, sbase12);
-        const [r23, x23] = normalizeXfmrImpedance(xf.r23 ?? 0.0, xf.x23 ?? xf.x12, xf.cz, sbase, sbase23);
-        const [r31, x31] = normalizeXfmrImpedance(xf.r31 ?? 0.0, xf.x31 ?? xf.x12, xf.cz, sbase, sbase31);
+        const t1 = normalizeXfmrTap(xf.windv1, xf.cw, busI?.baseKv ?? 0, xf.nomv1);
+        const t2 = normalizeXfmrTap(xf.windv2, xf.cw, busJ?.baseKv ?? 0, xf.nomv2);
+        const t3 = normalizeXfmrTap(xf.windv3 ?? 1.0, xf.cw, busK?.baseKv ?? 0, xf.nomv3);
+        const { r1, x1, r2, x2, r3, x3 } = resolveCorrected3WStarImpedances(xf, t1, t2, t3, sbase, sbase12, impTables);
 
         const invZ = (r: number, x: number): Complex => {
           const d = r * r + x * x;
@@ -657,19 +827,15 @@ export function computeTransformerBranchFlows(
           return { re: r / d, im: -x / d };
         };
 
-        const y1 = xf.stat === 4 ? { re: 0.0, im: 0.0 } : invZ(0.5 * (r12 + r31 - r23), 0.5 * (x12 + x31 - x23));
-        const y2 = xf.stat === 2 ? { re: 0.0, im: 0.0 } : invZ(0.5 * (r12 + r23 - r31), 0.5 * (x12 + x23 - x31));
-        const y3 = xf.stat === 3 ? { re: 0.0, im: 0.0 } : invZ(0.5 * (r23 + r31 - r12), 0.5 * (x23 + x31 - x12));
+        const y1 = xf.stat === 4 ? { re: 0.0, im: 0.0 } : invZ(r1, x1);
+        const y2 = xf.stat === 2 ? { re: 0.0, im: 0.0 } : invZ(r2, x2);
+        const y3 = xf.stat === 3 ? { re: 0.0, im: 0.0 } : invZ(r3, x3);
         const yMag: Complex = { re: gMag, im: bMag };
         const ySum: Complex = {
           re: y1.re + y2.re + y3.re + yMag.re,
           im: y1.im + y2.im + y3.im + yMag.im,
         };
         if (ySum.re * ySum.re + ySum.im * ySum.im <= 1e-18) continue;
-
-        const t1 = normalizeXfmrTap(xf.windv1, xf.cw, busI?.baseKv ?? 0, xf.nomv1);
-        const t2 = normalizeXfmrTap(xf.windv2, xf.cw, busJ?.baseKv ?? 0, xf.nomv2);
-        const t3 = normalizeXfmrTap(xf.windv3 ?? 1.0, xf.cw, busK?.baseKv ?? 0, xf.nomv3);
 
         const phi1 = (xf.ang1 * Math.PI) / 180.0;
         const phi2 = ((xf.ang2 ?? 0.0) * Math.PI) / 180.0;
@@ -743,15 +909,14 @@ export function computeTransformerBranchFlows(
     const thetaI = Va[fIdx]!;
     const thetaJ = Va[tIdx]!;
 
-    const [rNorm, xNorm] = normalizeXfmrImpedance(xf.r12, xf.x12, xf.cz, sbase, sbase12);
+    const t1 = normalizeXfmrTap(xf.windv1, xf.cw, busI?.baseKv ?? 0, xf.nomv1);
+    const t2 = normalizeXfmrTap(xf.windv2, xf.cw, busJ?.baseKv ?? 0, xf.nomv2);
+    const [rNorm, xNorm] = resolveCorrected2WImpedance(xf, t1, t2, sbase, sbase12, impTables);
     const r = rNorm;
-    const x = xNorm !== 0 ? xNorm : 1e-5;
+    const x = xNorm === 0 && rNorm === 0 ? 1e-5 : xNorm;
     const zMagSq = r * r + x * x;
     const g = r / zMagSq;
     const b = -x / zMagSq;
-
-    const t1 = normalizeXfmrTap(xf.windv1, xf.cw, busI?.baseKv ?? 0, xf.nomv1);
-    const t2 = normalizeXfmrTap(xf.windv2, xf.cw, busJ?.baseKv ?? 0, xf.nomv2);
     const alpha = (((xf.ang1 || 0) - (xf.ang2 ?? 0)) * Math.PI) / 180.0;
     const delta = thetaI - thetaJ - alpha;
 

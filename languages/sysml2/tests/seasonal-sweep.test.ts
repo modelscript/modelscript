@@ -4,7 +4,11 @@ import { extractPscadSteadyStateSnapshot } from "@modelscript/pscad";
 import { parseRaw, pssePowerFlowToSnapshot, psseToEmtNetlist, solvePowerFlowAsync } from "@modelscript/psse";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractSysML2SeasonalSpec, runSysML2SeasonalVerificationSweep } from "../src/seasonal-sweep.js";
+import {
+  extractSysML2VariationSpec,
+  resolvePowerFlowComparisonOptions,
+  runSysML2VariationSweep,
+} from "../src/variation-sweep.js";
 
 const THREE_BUS_SUMMER_RAW = `0, 100.00, 33, 0, 1, 60.00
 THREE BUS SUMMER PEAK
@@ -63,8 +67,8 @@ package SeasonalPowerFlowStudy {
 }
 `;
 
-test("extractSysML2SeasonalSpec and runSysML2SeasonalVerificationSweep evaluate PSS/E + PSCAD across seasons", async () => {
-  const spec = extractSysML2SeasonalSpec(SYSML_SEASONAL_MODEL);
+test("extractSysML2VariationSpec and runSysML2VariationSweep evaluate PSS/E + PSCAD across operating variants", async () => {
+  const spec = extractSysML2VariationSpec(SYSML_SEASONAL_MODEL);
   assert.equal(spec.packageName, "SeasonalPowerFlowStudy");
   assert.equal(spec.variants.length, 2);
   assert.equal(spec.variants[0]!.name, "SummerPeak");
@@ -76,7 +80,7 @@ test("extractSysML2SeasonalSpec and runSysML2SeasonalVerificationSweep evaluate 
     winter: THREE_BUS_WINTER_RAW,
   };
 
-  const matrix = await runSysML2SeasonalVerificationSweep(SYSML_SEASONAL_MODEL, async (variant) => {
+  const matrix = await runSysML2VariationSweep(SYSML_SEASONAL_MODEL, async (variant) => {
     const rawKey = String(variant.attributes["rawKey"] ?? "summer");
     const psseCase = parseRaw(rawCases[rawKey]!);
     const pf = await solvePowerFlowAsync(psseCase);
@@ -106,4 +110,46 @@ test("extractSysML2SeasonalSpec and runSysML2SeasonalVerificationSweep evaluate 
   assert.equal(matrix.overallPassed, true);
   assert.ok(matrix.variants[0]!.powerFlowComparison);
   assert.equal(matrix.variants[0]!.powerFlowComparison!.pairs[0]!.matchedBuses, 3);
+});
+
+test("resolvePowerFlowComparisonOptions reads tolerances and busIdMap from SysML variant attributes", () => {
+  const opts = resolvePowerFlowComparisonOptions(
+    { vmTolerancePu: 0.002, vaToleranceDeg: 0.25, pToleranceMw: 1.5, busIdMap: "B1:1,B2:2" },
+    { qToleranceMvar: 3.5 },
+  );
+  assert.equal(opts.vmTolerancePu, 0.002);
+  assert.equal(opts.vaToleranceDeg, 0.25);
+  assert.equal(opts.pToleranceMw, 1.5);
+  assert.equal(opts.qToleranceMvar, 3.5);
+  assert.deepEqual(opts.busIdMap, { B1: "1", B2: "2" });
+
+  // Explicit caller options take precedence over variant attributes
+  const overridden = resolvePowerFlowComparisonOptions({ vmTolerancePu: 0.002 }, undefined, { vmTolerancePu: 0.02 });
+  assert.equal(overridden.vmTolerancePu, 0.02);
+});
+
+test("runSysML2VariationSweep evaluates non-seasonal domain variations without injecting season", async () => {
+  const model = `
+  package FlightEnvelopeStudy {
+    variation part def OperatingRegimes {
+      variant part Cruise {
+        attribute mach = 0.82;
+        attribute altitudeFt = 35000;
+      }
+      variant part Approach {
+        attribute mach = 0.25;
+        attribute altitudeFt = 3000;
+      }
+    }
+
+    requirement def SubsonicLimit {
+      require constraint { mach < 0.90 }
+    }
+  }
+  `;
+  const matrix = await runSysML2VariationSweep(model, () => ({}));
+  assert.equal(matrix.overallPassed, true);
+  assert.equal(matrix.totalVariants, 2);
+  assert.equal(matrix.variants[0]!.metrics["variantName"], "Cruise");
+  assert.equal(matrix.variants[0]!.metrics["season"], undefined);
 });

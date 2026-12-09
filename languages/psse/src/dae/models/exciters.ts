@@ -62,8 +62,9 @@ export function lowerExciterUnitToDae(
     }
   }
 
-  // 2. Voltage sensing transducer TR
-  const trNum = Math.max(0.0, np["TR"] ?? 0.02);
+  // 2. Voltage sensing transducer TR (SEXS/SCRX have no transducer block in PSS/E -> TR = 0)
+  const defaultTr = archetype === "exc_sexs" || archetype === "exc_scrx" ? 0.0 : 0.02;
+  const trNum = Math.max(0.0, np["TR"] ?? defaultTr);
   const vtFiltExpr = emitFirstOrderLag(
     ctx,
     `Vt_f_${gId}`,
@@ -184,8 +185,18 @@ export function lowerExciterUnitToDae(
     const vr0 = (ke + satVal0) * efd0;
     const vref0 = genInit.vt + vr0 / ka;
 
-    // Rate feedback washout: s*KF / (1 + s*TF) on Efd
-    const vfExpr = emitWashout(ctx, `Vf_exc_${gId}`, efdOutExpr, addReal(dae, kf), addReal(dae, tf), tf, efd0, kf);
+    // Rate feedback washout: s*KF / (1 + s*TF) = (KF/TF) * (s*TF / (1 + s*TF)) on Efd
+    const kfGain = kf / tf;
+    const vfExpr = emitWashout(
+      ctx,
+      `Vf_exc_${gId}`,
+      efdOutExpr,
+      addReal(dae, kfGain),
+      addReal(dae, tf),
+      tf,
+      efd0,
+      kfGain,
+    );
     const vSum = add(
       dae,
       sub(dae, add(dae, sub(dae, addReal(dae, vref0), vtFiltExpr), vsPssExpr), vfExpr),
@@ -251,15 +262,16 @@ export function lowerExciterUnitToDae(
     const veExpr = dae.addNameExpr(`Ve_exc_${gId}`);
 
     const uVf0 = ke * ve0 + kd * efd0;
+    const kfGain = kf / tf;
     const vfExpr = emitWashout(
       ctx,
       `Vf_exc_${gId}`,
       add(dae, mul(dae, addReal(dae, ke), veExpr), mul(dae, addReal(dae, kd), ifdExpr)),
-      addReal(dae, kf),
+      addReal(dae, kfGain),
       addReal(dae, tf),
       tf,
       uVf0,
-      kf,
+      kfGain,
     );
     const vSum = add(
       dae,
@@ -405,7 +417,17 @@ export function lowerExciterUnitToDae(
   const tf = Math.max(0.02, np["TF"] ?? 1.0);
 
   const vref0 = genInit.vt + efd0 / ka;
-  const vfExpr = emitWashout(ctx, `Vf_exc_${gId}`, efdOutExpr, addReal(dae, kf), addReal(dae, tf), tf, efd0, kf);
+  const kfGain = kf / tf;
+  const vfExpr = emitWashout(
+    ctx,
+    `Vf_exc_${gId}`,
+    efdOutExpr,
+    addReal(dae, kfGain),
+    addReal(dae, tf),
+    tf,
+    efd0,
+    kfGain,
+  );
 
   let vSum = add(dae, sub(dae, add(dae, sub(dae, addReal(dae, vref0), vtFiltExpr), vsPssExpr), vfExpr), limSummingAdd);
   if (uelHvGateExpr !== null) vSum = emitMax(ctx, vSum, uelHvGateExpr);

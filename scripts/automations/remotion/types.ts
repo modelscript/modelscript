@@ -49,6 +49,7 @@ export interface HookCutSpec {
   basmalaArabic?: string | undefined;
   basmalaEnglish?: string | undefined;
   showLogo?: boolean | undefined;
+  glassPanel?: boolean | undefined;
   kenBurns: KenBurnsSpec;
 }
 
@@ -177,6 +178,7 @@ export interface TimelineMarker {
 
 export interface TimelineProject {
   version: number;
+  theme?: "dark" | "light" | undefined;
   meta: TimelineMeta;
   media: TimelineMedia;
   hook?: HookSectionSpec | undefined;

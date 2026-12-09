@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { parseCsvMeasurements as ParseCsvMeasurementsFn } from "@modelscript/csv/csv-parser";
-import { CandidateFilter } from "@modelscript/formal";
+import type { CandidateFilter as CandidateFilterType } from "@modelscript/formal";
 import {
   checkStructuralDaeSingularity,
   extractModelicaCosimGraph,
@@ -1599,13 +1599,14 @@ export function registerAnalysisEndpoints(context: LspContext) {
         // 5. Query active trade study Pareto fronts if requested
         if (options.tradeStudy || options.pareto) {
           const wmCand: typeof context.workspaceManager & {
-            getCandidates?: (uri: string) => Parameters<typeof CandidateFilter.extractParetoFronts>[0];
+            getCandidates?: (uri: string) => Parameters<typeof CandidateFilterType.extractParetoFronts>[0];
           } = context.workspaceManager;
           const paramsCand: typeof params & {
-            candidates?: Parameters<typeof CandidateFilter.extractParetoFronts>[0];
+            candidates?: Parameters<typeof CandidateFilterType.extractParetoFronts>[0];
           } = params;
           const rawCandidates = wmCand.getCandidates?.(params.uri) || paramsCand.candidates || [];
           if (rawCandidates.length > 0) {
+            const { CandidateFilter } = await import("@modelscript/formal");
             const paretoFronts = CandidateFilter.extractParetoFronts(rawCandidates);
             report.tradeStudy = {
               candidatesCount: rawCandidates.length,

@@ -82,7 +82,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "modelica",
-    name: "Modelica 3.x",
+    name: "Modelica-compat 3.x",
     badge: "MO",
     ext: ".mo",
     group: "core",
@@ -90,13 +90,13 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     tier: "alpha",
     role: "Acausal Multi-Physics DAE Modeling",
     summary:
-      "Continuous-time differential-algebraic equation (DAE) modeling with full Modelica Standard Library schematic diagrams and CVODE/IDA solvers.",
+      "Modelica-compatible continuous-time differential-algebraic equation (DAE) modeling with full Modelica Standard Library schematic diagrams and CVODE/IDA solvers.",
     docsUrl: "https://modelscript.org/languages/modelica",
     defaultTemplateId: "bouncing-ball",
   },
   {
     id: "sysml2",
-    name: "SysML v2 & KerML",
+    name: "SysML v2-compat & KerML",
     badge: "SYS",
     ext: ".sysml",
     group: "core",
@@ -104,7 +104,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     tier: "alpha",
     role: "Systems Architecture & Requirements",
     summary:
-      "OMG SysML v2 textual architecture definitions, ports, connections, state machines, and formal requirement satisfaction.",
+      "SysML v2-compatible textual architecture definitions, ports, connections, state machines, and formal requirement satisfaction.",
     docsUrl: "https://modelscript.org/languages/sysml2",
     defaultTemplateId: "sysml2",
   },
@@ -180,7 +180,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "automationml",
-    name: "IEC 62714 AutomationML",
+    name: "IEC 62714 AutomationML-compat",
     badge: "AML",
     ext: ".aml",
     group: "robotics",
@@ -348,20 +348,21 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "easy5",
-    name: "MSC Easy5",
+    name: "EASY5-compat",
     badge: "EZ5",
     ext: ".ez5",
     group: "aerospace",
     tone: "indigo",
     tier: "pre-alpha",
     role: "Aerospace Flight Controls & Hydraulics",
-    summary: "Multi-rate aerospace flight control, thermal management, and environmental control block diagrams.",
+    summary:
+      "EASY5-compatible multi-rate aerospace flight control, thermal management, and environmental control block diagrams.",
     docsUrl: "https://modelscript.org/languages/easy5",
     defaultTemplateId: "easy5-flight-control",
   },
   {
     id: "autosar",
-    name: "AUTOSAR Classic & Adaptive",
+    name: "AUTOSAR-compat Classic & Adaptive",
     badge: "ASR",
     ext: ".arxml",
     group: "automotive",
@@ -369,13 +370,13 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     tier: "pre-alpha",
     role: "Automotive E/E Software Architecture",
     summary:
-      "AUTOSAR ARXML software components (SWCs), sender-receiver/client-server ports, periodic timing events, and runnable schedules.",
+      "AUTOSAR-compatible ARXML software components (SWCs), sender-receiver/client-server ports, periodic timing events, and runnable schedules.",
     docsUrl: "https://modelscript.org/languages/autosar",
     defaultTemplateId: "autosar-powertrain",
   },
   {
     id: "simulink",
-    name: "Simulink & Stateflow",
+    name: "Simulink-compat & Stateflow",
     badge: "SLX",
     ext: ".mdl",
     group: "automotive",
@@ -383,13 +384,13 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     tier: "pre-alpha",
     role: "Causal Control Block Diagrams",
     summary:
-      "Hierarchical causal signal-flow block diagrams and state machines with algebraic-loop detection and Modelica block projection.",
+      "Simulink-compatible hierarchical causal signal-flow block diagrams and state machines with algebraic-loop detection and Modelica-compatible block projection.",
     docsUrl: "https://modelscript.org/languages/simulink",
     defaultTemplateId: "simulink-cruise",
   },
   {
     id: "gtsuite",
-    name: "GT-SUITE",
+    name: "GT-SUITE-compat",
     badge: "GTS",
     ext: ".gtm",
     group: "automotive",
@@ -431,7 +432,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "gensys",
-    name: "GENSYS Railway Dynamics",
+    name: "GENSYS-compat Railway Dynamics",
     badge: "GEN",
     ext: ".calc",
     group: "rail",
@@ -445,7 +446,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "simpack",
-    name: "SIMPACK Multibody",
+    name: "SIMPACK-compat Multibody",
     badge: "SPK",
     ext: ".spck",
     group: "rail",
@@ -459,7 +460,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "pscad",
-    name: "PSCAD EMT Power Systems",
+    name: "PSCAD-compat EMT Power Systems",
     badge: "PSC",
     ext: ".pscx",
     group: "power",
@@ -467,13 +468,13 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     tier: "alpha",
     role: "Electromagnetic Transients & IEEE 2800",
     summary:
-      "Dommel companion-circuit EMT solver, Bergeron traveling-wave lines, COMTRADE waveform capture, and IEEE 2800-2022 IBR compliance.",
+      "PSCAD-compatible Dommel companion-circuit EMT solver, Bergeron traveling-wave lines, COMTRADE waveform capture, and IEEE 2800-2022 IBR compliance.",
     docsUrl: "https://modelscript.org/languages/pscad",
     defaultTemplateId: "pscad-microgrid",
   },
   {
     id: "psse",
-    name: "PSS®E (Transmission Grid)",
+    name: "PSS/E-compat (Transmission Grid)",
     badge: "PSE",
     ext: ".raw",
     group: "power",
@@ -481,7 +482,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     tier: "alpha",
     role: "Transmission Power Flow & Stability",
     summary:
-      "Bulk transmission network buses, generators, branches, transformers, Newton-Raphson AC power flow, and N-1 contingency screening.",
+      "PSS/E-compatible bulk transmission network buses, generators, branches, transformers, Newton-Raphson AC power flow, and N-1 contingency screening.",
     docsUrl: "https://modelscript.org/languages/psse",
     defaultTemplateId: "psse-ieee14",
   },
@@ -501,7 +502,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "olga",
-    name: "OLGA (Multiphase Flow)",
+    name: "OLGA-compat (Multiphase Flow)",
     badge: "OLG",
     ext: ".opi",
     group: "oil-gas",
@@ -515,7 +516,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "lps",
-    name: "PipelineStudio (TGNET/TLNET)",
+    name: "PipelineStudio-compat (TGNET/TLNET)",
     badge: "LPS",
     ext: ".lps",
     group: "oil-gas",
@@ -529,7 +530,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "eclipse",
-    name: "ECLIPSE (Reservoir)",
+    name: "ECLIPSE-compat (Reservoir)",
     badge: "ECL",
     ext: ".data",
     group: "oil-gas",
@@ -543,7 +544,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "relap5",
-    name: "RELAP5-3D",
+    name: "RELAP5-3D-compat",
     badge: "R5D",
     ext: ".r5",
     group: "nuclear",
@@ -557,7 +558,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "sima",
-    name: "SIMA (SIMO/RIFLEX)",
+    name: "SIMA-compat (SIMO/RIFLEX)",
     badge: "SIM",
     ext: ".sima",
     group: "marine",
@@ -585,7 +586,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "verilog-a",
-    name: "Accellera Verilog-A / AMS",
+    name: "Verilog-A / AMS-compat",
     badge: "VLA",
     ext: ".va",
     group: "electronics",
@@ -641,7 +642,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "plcopen",
-    name: "IEC 61131-3 & PLCopen",
+    name: "IEC 61131-3 & PLCopen-compat",
     badge: "PLC",
     ext: ".st",
     group: "robotics",
@@ -655,7 +656,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "adams",
-    name: "Adams Multibody (.adm)",
+    name: "Adams-compat Multibody (.adm)",
     badge: "ADM",
     ext: ".adm",
     group: "robotics",
@@ -711,7 +712,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "aspen",
-    name: "Aspen Plus (.bkp / .inp)",
+    name: "Aspen-compat (.bkp / .inp)",
     badge: "ASP",
     ext: ".bkp",
     group: "process",
@@ -719,13 +720,13 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     tier: "pre-alpha",
     role: "Chemical Process Flowsheets & VLE",
     summary:
-      "Flash drums, CSTR/PFR reactors, distillation columns, Peng-Robinson/NRTL vapor-liquid equilibrium, and mass/energy balance checks.",
+      "Aspen-compatible flash drums, CSTR/PFR reactors, distillation columns, Peng-Robinson/NRTL vapor-liquid equilibrium, and mass/energy balance checks.",
     docsUrl: "https://modelscript.org/languages/aspen",
     defaultTemplateId: "aspen-methanol",
   },
   {
     id: "gproms",
-    name: "gPROMS Process",
+    name: "gPROMS-compat Process",
     badge: "GPR",
     ext: ".gproms",
     group: "process",
@@ -893,7 +894,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
   },
   {
     id: "nmtran",
-    name: "NMTRAN / NONMEM PK/PD",
+    name: "NMTRAN / NONMEM-compat PK/PD",
     badge: "NMT",
     ext: ".ctl",
     group: "life-sciences",
@@ -1275,7 +1276,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "simulink",
     title: "Adaptive Cruise Control Block Diagram",
     summary:
-      "Simulink ASCII .mdl control loop with Constant setpoint, Sum junction, proportional-integral Gain, and vehicle plant Integrator.",
+      "Simulink-compatible ASCII .mdl control loop with Constant setpoint, Sum junction, proportional-integral Gain, and vehicle plant Integrator.",
     badge: "SLX",
     tone: "teal",
     ext: ".mdl",
@@ -1288,7 +1289,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "gtsuite",
     title: "Turbocharged Inline-4 Engine & Gas Path",
     summary:
-      "GT-SUITE 1D engine model with ambient inlet, intake manifold, Wiebe combustion cylinder, and exhaust boundary.",
+      "GT-SUITE-compatible 1D engine model with ambient inlet, intake manifold, Wiebe combustion cylinder, and exhaust boundary.",
     badge: "GTS",
     tone: "amber",
     ext: ".gtm",
@@ -1327,7 +1328,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "gensys",
     title: "High-Speed Passenger Coach & EN 14363 Acceptance",
     summary:
-      "GENSYS railway vehicle model with carbody, 2 bogies, 4 wheelsets, primary/secondary suspension, and FASTSIM contact.",
+      "GENSYS-compatible railway vehicle model with carbody, 2 bogies, 4 wheelsets, primary/secondary suspension, and FASTSIM contact.",
     badge: "GEN",
     tone: "rose",
     ext: ".calc",
@@ -1340,7 +1341,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "simpack",
     title: "Double-Wishbone Automotive Suspension Mechanism",
     summary:
-      "SIMPACK spatial multibody deck with chassis, knuckle, revolute joints, coilover spring-damper, and Grübler mobility check.",
+      "SIMPACK-compatible spatial multibody deck with chassis, knuckle, revolute joints, coilover spring-damper, and Grübler mobility check.",
     badge: "SPK",
     tone: "indigo",
     ext: ".spck",
@@ -1353,7 +1354,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "pscad",
     title: "230 kV Inverter-Based Resource (IBR) Microgrid",
     summary:
-      "PSCAD EMT schematic with 16.5/230 kV substation, 50 km Bergeron transmission line, solar BESS IBR, and IEEE 2800-2022 audit.",
+      "PSCAD-compatible EMT schematic with 16.5/230 kV substation, 50 km Bergeron transmission line, solar BESS IBR, and IEEE 2800-2022 audit.",
     badge: "PSC",
     tone: "amber",
     ext: ".pscx",
@@ -1366,7 +1367,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "psse",
     title: "IEEE 14-Bus Transmission Network Power Flow",
     summary:
-      "PSS®E v33 .raw transmission network with slack/PV/PQ buses, loads, generators, branches, and Newton-Raphson AC power flow.",
+      "PSS/E-compatible v33 .raw transmission network with slack/PV/PQ buses, loads, generators, branches, and Newton-Raphson AC power flow.",
     badge: "PSE",
     tone: "teal",
     ext: ".raw",
@@ -1392,7 +1393,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "olga",
     title: "Subsea Multiphase Tieback & Slug Riser",
     summary:
-      "OLGA .opi subsea tieback from wellhead source through seabed flowline and vertical riser to topside separator.",
+      "OLGA-compatible .opi subsea tieback from wellhead source through seabed flowline and vertical riser to topside separator.",
     badge: "OLG",
     tone: "teal",
     ext: ".opi",
@@ -1405,7 +1406,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "lps",
     title: "High-Pressure Gas Transmission Corridor (TGNET)",
     summary:
-      "Pipeline Studio .lps natural gas corridor with supply receipt, centrifugal compressor station, and delivery sales node.",
+      "PipelineStudio-compatible .lps natural gas corridor with supply receipt, centrifugal compressor station, and delivery sales node.",
     badge: "LPS",
     tone: "sky",
     ext: ".lps",
@@ -1418,7 +1419,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "eclipse",
     title: "North Sea Black-Oil Waterflood Reservoir Deck",
     summary:
-      "SLB ECLIPSE 100 .data deck with 3D corner-point grid, PVDO/SWOF tables, producer/injector wells, and waterflood schedule.",
+      "ECLIPSE-compatible 100 .data deck with 3D corner-point grid, PVDO/SWOF tables, producer/injector wells, and waterflood schedule.",
     badge: "ECL",
     tone: "amber",
     ext: ".data",
@@ -1431,7 +1432,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "relap5",
     title: "PWR Primary Coolant Loop & Point Reactor Kinetics",
     summary:
-      "RELAP5-3D nuclear thermal-hydraulics deck with reactor core pipe, pressurizer, pump, heat structure, and 10 CFR 50.46 PCT checks.",
+      "RELAP5-3D-compatible nuclear thermal-hydraulics deck with reactor core pipe, pressurizer, pump, heat structure, and 10 CFR 50.46 PCT checks.",
     badge: "R5D",
     tone: "rose",
     ext: ".r5",
@@ -1444,7 +1445,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "sima",
     title: "OC4 DeepCwind Semi-Submersible Floating Wind Platform",
     summary:
-      "SIMA (SIMO/RIFLEX) offshore deck with 6-DOF semi-submersible hull, 3 catenary mooring lines, and JONSWAP wave spectrum.",
+      "SIMA-compatible (SIMO/RIFLEX) offshore deck with 6-DOF semi-submersible hull, 3 catenary mooring lines, and JONSWAP wave spectrum.",
     badge: "SIM",
     tone: "sky",
     ext: ".sima",
@@ -1470,7 +1471,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "verilog-a",
     title: "Nonlinear Thermal-Electrical Semiconductor Resistor",
     summary:
-      "Accellera Verilog-A behavioral compact device module with electrical ports, parameter declarations, and analog branch contributions.",
+      "Verilog-A-compatible behavioral compact device module with electrical ports, parameter declarations, and analog branch contributions.",
     badge: "VLA",
     tone: "teal",
     ext: ".va",
@@ -1533,9 +1534,9 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
   {
     id: "adams-pendulum",
     languageId: "adams",
-    title: "MSC Adams Damped Pendulum Mechanism",
+    title: "Adams-Compatible Damped Pendulum Mechanism",
     summary:
-      "MSC Adams/Solver .adm dataset with ground PART, pendulum link PART, coordinate MARKERS, REVOLUTE joint, and gravity.",
+      "Adams-compatible .adm dataset with ground PART, pendulum link PART, coordinate MARKERS, REVOLUTE joint, and gravity.",
     badge: "ADM",
     tone: "indigo",
     ext: ".adm",
@@ -1587,7 +1588,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "aspen",
     title: "Methanol-Water Flash Separation Flowsheet",
     summary:
-      "Aspen Plus process flowsheet with NRTL activity coefficient model, feed heater, vapor-liquid flash drum, and mass/energy balance.",
+      "Aspen-compatible process flowsheet with NRTL activity coefficient model, feed heater, vapor-liquid flash drum, and mass/energy balance.",
     badge: "ASP",
     tone: "amber",
     ext: ".bkp",
@@ -1665,7 +1666,7 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     languageId: "gproms",
     title: "Non-Isothermal Jacketed CSTR Process Model",
     summary:
-      "gPROMS declarative process model with Arrhenius reaction kinetics, energy balance equations, and cooling jacket control.",
+      "gPROMS-compatible declarative process model with Arrhenius reaction kinetics, energy balance equations, and cooling jacket control.",
     badge: "GPR",
     tone: "amber",
     ext: ".gproms",
@@ -2777,7 +2778,7 @@ export function renderLandingPageHtml(basePath = ""): string {
         <div>
           <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.4rem;">
             <span id="level2-badge" class="ms-tile-badge tone-teal">MO</span>
-            <h2 id="level2-title" class="ms-section-heading">Modelica 3.x</h2>
+            <h2 id="level2-title" class="ms-section-heading">Modelica-compat 3.x</h2>
             <span id="level2-ext" class="ms-tile-ext">.mo</span>
           </div>
           <p id="level2-summary" class="ms-empty-desc"></p>

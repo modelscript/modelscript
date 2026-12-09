@@ -6,8 +6,8 @@ export const DOCS_PROD_ORIGIN = "https://modelscript.org";
 
 export const SHARED_SOCIAL_LINKS: DefaultTheme.SocialLink[] = [
   { icon: "github", link: "https://github.com/modelscript/modelscript", ariaLabel: "GitHub repository" },
-  { icon: "x", link: "https://x.com/modelscript", ariaLabel: "ModelScript on X" },
-  { icon: "linkedin", link: "https://www.linkedin.com/company/modelscript", ariaLabel: "ModelScript on LinkedIn" },
+  { icon: "x", link: "https://x.com/realNachawati", ariaLabel: "X (@realNachawati)" },
+  { icon: "linkedin", link: "https://www.linkedin.com/in/nachawati", ariaLabel: "LinkedIn (nachawati)" },
 ];
 
 export interface SiteNavOptions {

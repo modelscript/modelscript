@@ -763,7 +763,9 @@ export function updateSwitchCurrents(
     const currentArrays = [ia, ib, ic];
     for (let p = 0; p < 3; p++) {
       const isClosed = swState.phaseClosed[p];
-      const rSw = isClosed ? Math.max(swState.sw.rClosedOhm || 1e-3, 1e-4) : Math.max(swState.sw.rOpenOhm || 1e6, 1e3);
+      const rSw = isClosed
+        ? Math.max(swState.sw.rClosedOhm || 1e-3, 1e-4)
+        : Math.min(Math.max(swState.sw.rOpenOhm || 1e6, 1e3), 1e8);
       const gSw = 1.0 / rSw;
       const vFrom = fromIdx >= 0 ? (p === 0 ? vaStep[fromIdx]! : p === 1 ? vbStep[fromIdx]! : vcStep[fromIdx]!) : 0;
       const vTo = toIdx >= 0 ? (p === 0 ? vaStep[toIdx]! : p === 1 ? vbStep[toIdx]! : vcStep[toIdx]!) : 0;

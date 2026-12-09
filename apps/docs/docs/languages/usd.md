@@ -1,11 +1,11 @@
 ---
-title: OpenUSD & UsdPhysics Digital Twins & Robotics Simulation
-description: Native compiler support for Alliance for OpenUSD (.usd, .usda, .usdz), UsdPhysics schemas, 64-byte aligned package archiver, semantic linter, and linear WebAssembly DAE lowering in ModelScript.
+title: OpenUSD-Compatible & UsdPhysics Digital Twins & Robotics Simulation
+description: Native compiler support for OpenUSD-compatible (.usd, .usda, .usdz), UsdPhysics schemas, 64-byte aligned package archiver, semantic linter, and linear WebAssembly DAE lowering in ModelScript.
 ---
 
-# OpenUSD & UsdPhysics Digital Twins
+# OpenUSD-Compatible & UsdPhysics Digital Twins
 
-ModelScript provides first-class support for **OpenUSD** (`.usd`, `.usda`, `.usdz`), the universal 3D scene description standard governed by the Alliance for OpenUSD (AOUSD). In ModelScript, OpenUSD serves as the high-fidelity 3D bridge connecting 1D/multibody physical simulation (Modelica, URDF, SIMPACK, Adams) and procedural 3D CAD (STEP, OpenSCAD) with photorealistic digital twins (NVIDIA Omniverse / Isaac Sim, Apple Vision Pro, Unreal Engine).
+ModelScript provides first-class support for **OpenUSD-compatible** (`.usd`, `.usda`, `.usdz`) 3D scene descriptions and `UsdPhysics` schemas. In ModelScript, OpenUSD-compatible stages serve as the high-fidelity 3D bridge connecting 1D/multibody physical simulation (Modelica, URDF, SIMPACK, Adams) and procedural 3D CAD (STEP, OpenSCAD) with photorealistic digital twins.
 
 ---
 

@@ -356,7 +356,11 @@ export interface EditorVisualizerPaneProps {
   externalCadComponents?: CadComponent[] | undefined;
   externalVerificationOverlay?: Verification3DOverlayPayload | null | undefined;
   externalGhostPoseSamples?: GhostPoseSample[] | undefined;
+  caeTreePortalTarget?: HTMLElement | null | undefined;
 }
+
+const CAD_COMPANION_DIALECTS = new Set(["scad", "step", "obj", "stl", "three-mf", "urdf", "usd", "modelica", "qif"]);
+const CAD_COMPANION_FILE_RE = /\.(scad|step|stp|p21|obj|stl|3mf|urdf|usd|usda|mo)$/i;
 
 const isSplit = (v: EditorView) => v === EditorView.SPLIT_COLUMNS || v === EditorView.SPLIT_ROWS;
 
@@ -530,6 +534,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   floatingRightInset = 0,
   registryDiagramUrl,
   registryClassMeta,
+  caeTreePortalTarget,
 }) => {
   const { hasCapability } = useCapabilities();
   const isCosimMqttEnabled = hasCapability("cosimMqtt");
@@ -575,14 +580,38 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     [projectFiles, setShowCadView, onSelectView],
   );
   useEffect(() => {
-    if (cadComponents.length > 0) {
+    const lowerDialect = (dialect || "").toLowerCase();
+    if (cadComponents.length > 0 && CAD_COMPANION_DIALECTS.has(lowerDialect)) {
       setCompanionCadComponents(cadComponents);
     }
-  }, [cadComponents]);
+  }, [cadComponents, dialect]);
   const hasActiveCaeFile =
     /\.(inp|bdf|dat|fem|su2|cfg|foam)$/i.test(activeFileName || "") ||
     Boolean(createdCaeStudySource) ||
     Boolean(vtkBuffer);
+  const prevExampleTargetRef = useRef<string>(`${dialect}\0${activeFileName || ""}`);
+  useEffect(() => {
+    const lowerDialect = (dialect || "").toLowerCase();
+    const target = `${lowerDialect}\0${activeFileName || ""}`;
+    const hasCompanionCadFile = Boolean(
+      projectFiles && Object.keys(projectFiles).some((f) => CAD_COMPANION_FILE_RE.test(f)),
+    );
+    if (prevExampleTargetRef.current !== target) {
+      prevExampleTargetRef.current = target;
+      if (createdCaeStudySource && editorValue !== createdCaeStudySource) {
+        setCreatedCaeStudySource(null);
+      }
+      if (!hasCompanionCadFile && !CAD_COMPANION_DIALECTS.has(lowerDialect)) {
+        setCompanionCadComponents([]);
+      }
+    } else if (
+      (hasActiveCaeFile || lowerDialect === "fea" || lowerDialect === "cfd") &&
+      !hasCompanionCadFile &&
+      !(createdCaeStudySource && editorValue === createdCaeStudySource)
+    ) {
+      setCompanionCadComponents([]);
+    }
+  }, [dialect, activeFileName, projectFiles, hasActiveCaeFile, createdCaeStudySource, editorValue]);
   const hasMultiFileProject = Boolean(projectFiles && Object.keys(projectFiles).length >= 2);
   const hasMlArena = useEditorFeatureFlag(["ml_arena", "editor_labs"]);
   const hasVrRotunda = useEditorFeatureFlag(["vr_rotunda", "editor_labs"]);
@@ -2790,6 +2819,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             scadSource={isScadActive ? editorValue : undefined}
             onScadParamChange={isScadActive ? handleScadParamChange : undefined}
             onScadReset={isScadActive ? handleScadReset : undefined}
+            caeTreePortalTarget={caeTreePortalTarget}
           />
         </Suspense>
 

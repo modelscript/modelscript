@@ -1,13 +1,13 @@
 ---
-title: "SLAM II (.slam)"
-description: "Combined discrete-event network & continuous ODE simulation"
+title: "SLAM II-Compatible Hybrid Simulation (.slam)"
+description: "SLAM II-compatible combined discrete-event network & continuous ODE simulation"
 ---
 
-# SLAM II (`.slam`)
+# SLAM II-Compatible (`.slam`)
 
 **Package:** `@modelscript/slam` · **Maturity:** `Pre-Alpha` · **Extensions:** `.slam`
 
-ModelScript Pre-Alpha language package for **SLAM II** (Simulation Language for Alternative Modeling, 1979).
+ModelScript Pre-Alpha language package for **SLAM II-compatible** (Simulation Language for Alternative Modeling, 1979) decks.
 
 ## Features
 

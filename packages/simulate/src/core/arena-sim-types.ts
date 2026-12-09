@@ -232,6 +232,8 @@ export interface ArenaSimulationResult {
   safetyViolations?: SafetyViolationRecord[] | undefined;
   /** Recorded interval domain and singularity issues. */
   intervalIssues?: string[] | undefined;
+  /** Optional stage timing breakdown in milliseconds (BLT/block preparation vs ODE/DAE integration). */
+  timings?: { prepareMs: number; simulateMs: number } | undefined;
 }
 
 /** Options for `simulateArena()`. */

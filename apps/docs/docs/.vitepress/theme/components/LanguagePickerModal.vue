@@ -367,10 +367,21 @@ watch(
   async (isOpen) => {
     if (isOpen) {
       ensureCodePreviewsLoaded();
+      const savedY = inBrowser ? window.scrollY : 0;
       const idx = flatLanguages.value.findIndex((l) => l.slug === props.activeSlug);
       highlightedIndex.value = idx >= 0 ? idx : 0;
       await nextTick();
-      searchInputRef.value?.focus();
+      searchInputRef.value?.focus({ preventScroll: true });
+      if (inBrowser && window.scrollY !== savedY) {
+        window.scrollTo(0, savedY);
+      }
+      if (inBrowser) {
+        requestAnimationFrame(() => {
+          if (window.scrollY !== savedY) {
+            window.scrollTo(0, savedY);
+          }
+        });
+      }
     } else {
       searchQuery.value = "";
       selectedDomain.value = "all";
@@ -380,16 +391,17 @@ watch(
 </script>
 
 <template>
-  <div
-    v-if="open"
-    class="sb-modal-backdrop sb-lang-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Select language"
-    data-testid="language-picker-modal"
-    @mousedown.self="emit('close')"
-    @keydown="onModalKeydown"
-  >
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="sb-modal-backdrop sb-lang-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Select language"
+      data-testid="language-picker-modal"
+      @mousedown.self="emit('close')"
+      @keydown="onModalKeydown"
+    >
     <div class="sb-lang-modal">
       <div class="sb-lang-modal-head">
         <div class="sb-lang-modal-title-wrap">
@@ -518,6 +530,7 @@ watch(
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>

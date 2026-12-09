@@ -1,0 +1,74 @@
+{
+  "ariaLabel": "Three Fault Epochs Equal Three Sparse LU Factorizations: Pre-fault (0.00 to 0.25 s), Fault-on (0.25 to 0.40 s), and Post-fault (0.40 to 2.00 s) with symbolic pivot reuse and O(nnz) triangular solves",
+  "layout": {
+    "frameGap": 68,
+    "padding": 16
+  },
+  "frames": [
+    {
+      "id": "epoch0",
+      "title": "Epoch 0 · Pre-Fault",
+      "columns": [
+        {
+          "width": 250,
+          "nodes": [
+            {
+              "id": "e0",
+              "title": "t = 0.00 – 0.25 s",
+              "subtitle": "1 Sparse LU Factor (AMD + CSC)",
+              "detail": "Cached → O(nnz) solves per stage",
+              "tone": "rose"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epoch1",
+      "title": "Epoch 1 · Fault-On",
+      "columns": [
+        {
+          "width": 250,
+          "nodes": [
+            {
+              "id": "e1",
+              "title": "t = 0.25 – 0.40 s",
+              "subtitle": "1 Sparse LU Refactorize (Xf = 0.25 pu)",
+              "detail": "Symbolic pivot reuse → O(nnz) solves",
+              "tone": "peach"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epoch2",
+      "title": "Epoch 2 · Post-Fault",
+      "columns": [
+        {
+          "width": 250,
+          "nodes": [
+            {
+              "id": "e2",
+              "title": "t = 0.40 – 2.00 s",
+              "subtitle": "1 Sparse LU Refactorize (Cleared)",
+              "detail": "Symbolic pivot reuse → O(nnz) solves",
+              "tone": "stone"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    { "from": "e0", "to": "e1", "kind": "output", "step": 1, "label": "PwFault ON" },
+    { "from": "e1", "to": "e2", "kind": "primary", "step": 2, "label": "PwFault CLEAR" }
+  ],
+  "legend": [
+    { "type": "edge", "kind": "output", "label": "Discrete fault inception" },
+    { "type": "edge", "kind": "primary", "label": "Fault clearing" },
+    { "type": "tone", "tone": "rose", "label": "Initial symbolic + numeric LU" },
+    { "type": "tone", "tone": "peach", "label": "Faulted Ybus refactorize" },
+    { "type": "tone", "tone": "stone", "label": "Restored Ybus refactorize" }
+  ]
+}

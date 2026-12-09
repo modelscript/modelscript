@@ -14,6 +14,7 @@ import {
   registeredPscadSourceEntries,
 } from "../model/workspace-registry.js";
 import { computePortWorldPosition, parsePscx } from "../parser/pscx-parser.js";
+import { solveTLineOrCableDefn, type PscxCableDefn, type PscxTLineDefn } from "../parser/tline-cable-parser.js";
 import { compileCStep } from "../script/c-codegen.js";
 import { compileFortranSegment } from "../script/fortran-codegen.js";
 import { parseBranchSegment } from "../script/script-parser.js";
@@ -39,7 +40,15 @@ import type {
   PscxModule,
   PscxProject,
 } from "../types.js";
-import { evalParamExpr, evalParamExprInUnit, resolveParamBag, type ParamScope, type ParamUnit } from "./param-eval.js";
+import {
+  copyParamScope,
+  evalParamExpr,
+  evalParamExprInUnit,
+  resolveParamBag,
+  setScopeParam,
+  type ParamScope,
+  type ParamUnit,
+} from "./param-eval.js";
 
 const EXTERNAL_PROJECT_CACHE_LIMIT = 32;
 const externalProjectCacheByUri = new Map<string, { text: string; project: PscxProject | null }>();
@@ -529,16 +538,41 @@ function getDefinitionParamConditions(
   return undefined;
 }
 
+function expandGlobalSubstitutions(
+  rawParams: Record<string, string | number>,
+  globalSubs: Record<string, string> | undefined,
+): Record<string, string | number> {
+  if (!globalSubs) return rawParams;
+  let changed = false;
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(rawParams)) {
+    if (typeof v === "string") {
+      const t = v.trim();
+      const bare = t.startsWith("$") ? t.slice(1) : t;
+      const sub = globalSubs[t] ?? globalSubs[bare];
+      if (sub !== undefined) {
+        out[k] = sub;
+        changed = true;
+        continue;
+      }
+    }
+    out[k] = v;
+  }
+  return changed ? out : rawParams;
+}
+
 function filterAndResolveParameters(
   rawParams: Record<string, string | number>,
   conds: Record<string, string> | undefined,
   scope: ParamScope,
+  globalSubs?: Record<string, string>,
 ): { effectiveRawParams: Record<string, string | number>; resolvedParams: Record<string, string | number> } {
+  const expandedParams = expandGlobalSubstitutions(rawParams, globalSubs);
   if (!conds) {
-    return { effectiveRawParams: rawParams, resolvedParams: resolveParamBag(rawParams, scope) };
+    return { effectiveRawParams: expandedParams, resolvedParams: resolveParamBag(expandedParams, scope) };
   }
   let hasActiveCond = false;
-  for (const k in rawParams) {
+  for (const k in expandedParams) {
     const cond = conds[k];
     if (cond) {
       const trimmed = cond.trim();
@@ -549,13 +583,13 @@ function filterAndResolveParameters(
     }
   }
   if (!hasActiveCond) {
-    return { effectiveRawParams: rawParams, resolvedParams: resolveParamBag(rawParams, scope) };
+    return { effectiveRawParams: expandedParams, resolvedParams: resolveParamBag(expandedParams, scope) };
   }
 
   const valScope = new Map<string, number | string>();
   for (const [k, v] of scope) valScope.set(k, v);
   const evalNumByKey: Record<string, number | undefined> = {};
-  for (const [k, v] of Object.entries(rawParams)) {
+  for (const [k, v] of Object.entries(expandedParams)) {
     const n = evalParamExpr(v, scope);
     evalNumByKey[k] = n;
     valScope.set(k, n !== undefined ? n : String(v));
@@ -563,7 +597,7 @@ function filterAndResolveParameters(
 
   const effectiveRawParams: Record<string, string | number> = {};
   const resolvedParams: Record<string, string | number> = {};
-  for (const [k, v] of Object.entries(rawParams)) {
+  for (const [k, v] of Object.entries(expandedParams)) {
     const cond = conds[k];
     if (cond && !evalParameterConditionWithScope(cond, valScope)) {
       continue;
@@ -740,6 +774,7 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
     boundaryBusOverrides: Map<string, string>,
     visitedDefs: Set<string>,
     scope: ParamScope = new Map(),
+    signalBoundaryOverrides: Map<string, string> = new Map(),
   ): void {
     let localVirtualBusCounter = 1;
     const nextVirtualBusNum = (): number => (prefix ? localVirtualBusCounter++ : virtualBusCounter++);
@@ -818,6 +853,14 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
             else if (pLower === "va") signalOutPortToBlockId.set(port.id, `${qn}_V_phaseA`);
             else if (pLower === "vb") signalOutPortToBlockId.set(port.id, `${qn}_V_phaseB`);
             else if (pLower === "vc") signalOutPortToBlockId.set(port.id, `${qn}_V_phaseC`);
+          } else if (defn.endsWith(":import")) {
+            const impName = String(cmp.parameters["Name"] ?? cmp.instanceName ?? "").trim();
+            const boundSig = signalBoundaryOverrides.get(impName) ?? signalBoundaryOverrides.get(impName.toLowerCase());
+            if (boundSig) {
+              signalOutPortToBlockId.set(port.id, boundSig);
+            } else if (port.name.toLowerCase() === "out") {
+              signalOutPortToBlockId.set(port.id, qn);
+            }
           } else {
             const pLower = port.name.toLowerCase();
             if (pLower === "out" || pLower === "dq0") {
@@ -1158,7 +1201,12 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         paramConds = getDefinitionParamConditions(project, rawDefn, cleanDefn, extLookup);
         condsCacheByDef.set(rawDefn, paramConds);
       }
-      const { effectiveRawParams, resolvedParams: p } = filterAndResolveParameters(cmp.parameters, paramConds, scope);
+      const { effectiveRawParams, resolvedParams: p } = filterAndResolveParameters(
+        cmp.parameters,
+        paramConds,
+        scope,
+        project.globalSubstitutions,
+      );
       const qCmpId = qualifyId(cmp.id);
       const qInstName = qualifyId(localName(cmp));
 
@@ -1172,9 +1220,17 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
       }
       if (subMod && !visitedDefs.has(subMod.name)) {
         const subBoundaryMap = new Map<string, string>();
+        const subSignalBoundaryMap = new Map<string, string>();
         for (let idx = 0; idx < cmp.ports.length; idx++) {
           const pt = cmp.ports[idx]!;
-          if (pt.kind === "signal") continue;
+          if (pt.kind === "signal") {
+            const sigSrc = signalPortSourceMap.get(pt.id);
+            if (sigSrc) {
+              subSignalBoundaryMap.set(pt.name, sigSrc);
+              subSignalBoundaryMap.set(pt.name.toLowerCase(), sigSrc);
+            }
+            continue;
+          }
           const connectedParentBus = getOrCreateBus(pt.id, `${cmp.instanceName}_${pt.name}`, qCmpId);
           subBoundaryMap.set(pt.name, connectedParentBus);
           subBoundaryMap.set(pt.name.toLowerCase(), connectedParentBus);
@@ -1191,26 +1247,25 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         }
         const nextVisited = new Set(visitedDefs);
         nextVisited.add(subMod.name);
-        // Child scope: definition defaults first, then instance overrides evaluated in the parent scope.
-        const childScope: ParamScope = new Map();
+        // Child scope: global substitutions (already in root scope), definition defaults, then instance overrides.
+        const childScope: ParamScope = copyParamScope(scope);
         for (const [k, v] of Object.entries(subMod.parameterDefaults ?? {})) {
-          const n = evalParamExpr(v, childScope);
-          if (n !== undefined) childScope.set(k, n);
+          setScopeParam(childScope, k, v, childScope);
         }
         for (const [k, v] of Object.entries(cmp.parameters)) {
-          const n = evalParamExpr(v, scope);
-          if (n !== undefined) childScope.set(k, n);
+          setScopeParam(childScope, k, v, scope);
         }
 
         const isExternalSubModule = !project.subModules.has(subMod.name) && !project.subModules.has(rawDefn);
         if (isExternalSubModule) {
           const boundarySig = [...subBoundaryMap.entries()].map(([k, v]) => `${k}=${v}`).join(";");
+          const signalBoundarySig = [...subSignalBoundaryMap.entries()].map(([k, v]) => `${k}=${v}`).join(";");
           const scopeSig = [...childScope.entries()]
             .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
             .map(([k, v]) => `${k}=${v}`)
             .join(";");
           const visitedSig = [...nextVisited].sort().join(",");
-          const deltaKey = `${qInstName}|${fastLint ? 1 : 0}|${project.settings.frequencyHz}|${project.definitions?.size ?? 0}|${extLibRevKey}|${boundarySig}|${scopeSig}|${visitedSig}`;
+          const deltaKey = `${qInstName}|${fastLint ? 1 : 0}|${project.settings.frequencyHz}|${project.definitions?.size ?? 0}|${extLibRevKey}|${boundarySig}|${signalBoundarySig}|${scopeSig}|${visitedSig}`;
           let modDeltaMap = externalSubmoduleDeltaCache.get(subMod);
           const cachedDelta = modDeltaMap?.get(deltaKey);
           if (cachedDelta) {
@@ -1271,7 +1326,7 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           const preVdl = voltageDependentLoads.length;
           const preAsm = assumptions.length;
 
-          processModule(subMod, qInstName, subBoundaryMap, nextVisited, childScope);
+          processModule(subMod, qInstName, subBoundaryMap, nextVisited, childScope, subSignalBoundaryMap);
 
           const addedBuses: Array<[string, EmtBus]> = [];
           const parentBusAttachments: Array<[string, string[]]> = [];
@@ -1318,7 +1373,26 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           continue;
         }
 
-        processModule(subMod, qInstName, subBoundaryMap, nextVisited, childScope);
+        processModule(subMod, qInstName, subBoundaryMap, nextVisited, childScope, subSignalBoundaryMap);
+        continue;
+      }
+
+      if (defn.endsWith(":import")) {
+        const impName = String(cmp.parameters["Name"] ?? cmp.instanceName ?? "").trim();
+        const boundSig = signalBoundaryOverrides.get(impName) ?? signalBoundaryOverrides.get(impName.toLowerCase());
+        if (!boundSig) {
+          const scopedVal =
+            scope.get(impName) ?? scope.get(`$${impName}`) ?? evalParamExpr(p["Value"] ?? p["Default"], scope);
+          if (scopedVal !== undefined && Number.isFinite(scopedVal)) {
+            controlBlocks.push({
+              id: qInstName,
+              componentId: cmp.id,
+              kind: "const",
+              inputs: [],
+              params: { value: scopedVal },
+            });
+          }
+        }
         continue;
       }
 
@@ -1445,7 +1519,7 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         const bus2 = getOrCreateBus(p2, `${cmp.instanceName}_To`, qCmpId);
 
         const isCable = defn.includes("cable");
-        const len = parseFloat(String(p["length"] ?? p["Length"] ?? p["Len"] ?? "50.0"));
+        const len = parseFloat(String(p["length"] ?? p["Length"] ?? p["Len"] ?? ""));
         const coreRadiusM = parseFloat(String(p["core_radius"] ?? p["r_core"] ?? p["r1"] ?? "0.020"));
         const insRadiusM = parseFloat(String(p["insulation_radius"] ?? p["r_ins"] ?? p["r2"] ?? "0.045"));
         const epsR = parseFloat(String(p["eps_r"] ?? p["insulation_eps_r"] ?? "2.3"));
@@ -1473,12 +1547,63 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         let defaultOverheadR = 0.03;
         let defaultOverheadL = 0.001;
         let defaultOverheadC = 1.1e-8;
+        let defCableR = defaultCableR;
+        let defCableL = defaultCableL;
+        let defCableC = defaultCableC;
         let computedR0: number | undefined;
         let computedL0: number | undefined;
         let computedC0: number | undefined;
         let computedPoles: number[] | undefined;
         let computedResidues: number[] | undefined;
         let computedD0: number | undefined;
+        let defLengthKm: number | undefined;
+        let defModelKind: string | undefined;
+
+        const lookupKeys = [
+          String(p["TLineName"] ?? "").trim(),
+          String(p["CableName"] ?? "").trim(),
+          String(p["Definition"] ?? "").trim(),
+          String(p["Name"] ?? "").trim(),
+          cmp.instanceName ?? "",
+          cleanDefn,
+        ].filter(Boolean);
+        let matchedGeomDef: PscxTLineDefn | PscxCableDefn | undefined;
+        for (const k of lookupKeys) {
+          const hit = isCable
+            ? project.cableDefinitions?.get(k)
+            : (project.tlineDefinitions?.get(k) ?? project.cableDefinitions?.get(k));
+          if (hit) {
+            matchedGeomDef = hit;
+            break;
+          }
+        }
+        if (matchedGeomDef && !fastLint) {
+          const freqHz = project.settings.frequencyHz || matchedGeomDef.frequencyHz || 60.0;
+          const omega = 2.0 * Math.PI * freqHz;
+          const lengthKmEff = !isNaN(len) && len > 0 ? len : matchedGeomDef.lengthKm;
+          defLengthKm = lengthKmEff;
+          defModelKind = matchedGeomDef.modelKind;
+          const lcpRes = solveTLineOrCableDefn(matchedGeomDef, {
+            lengthKm: lengthKmEff,
+            frequencyHz: freqHz,
+            numPoles: 6,
+          });
+          if (matchedGeomDef.kind === "cable") {
+            defCableR = lcpRes.r1OhmPerKm;
+            defCableL = lcpRes.x1OhmPerKm / omega;
+            defCableC = (lcpRes.b1MicroSiemensPerKm * 1e-6) / omega;
+          } else {
+            defaultOverheadR = lcpRes.r1OhmPerKm;
+            defaultOverheadL = lcpRes.x1OhmPerKm / omega;
+            defaultOverheadC = (lcpRes.b1MicroSiemensPerKm * 1e-6) / omega;
+          }
+          computedR0 = lcpRes.r0OhmPerKm;
+          computedL0 = lcpRes.x0OhmPerKm / omega;
+          computedC0 = (lcpRes.b0MicroSiemensPerKm * 1e-6) / omega;
+          computedPoles = lcpRes.rationalFit.poles;
+          computedResidues = lcpRes.rationalFit.residues;
+          computedD0 = lcpRes.rationalFit.d0;
+        }
 
         const hTower = !isNaN(towerHeightRaw) && towerHeightRaw > 1.0 ? towerHeightRaw : 22.0;
         const dSpace = !isNaN(phaseSpacingRaw) && phaseSpacingRaw > 0.2 ? phaseSpacingRaw : 8.0;
@@ -1593,14 +1718,14 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           }
         }
 
-        const r = parseFloat(String(p["R"] ?? p["r"] ?? p["r_per_km"] ?? (isCable ? defaultCableR : defaultOverheadR)));
-        const l = parseFloat(String(p["L"] ?? p["l"] ?? p["l_per_km"] ?? (isCable ? defaultCableL : defaultOverheadL)));
-        const c = parseFloat(String(p["C"] ?? p["c"] ?? p["c_per_km"] ?? (isCable ? defaultCableC : defaultOverheadC)));
+        const r = parseFloat(String(p["R"] ?? p["r"] ?? p["r_per_km"] ?? (isCable ? defCableR : defaultOverheadR)));
+        const l = parseFloat(String(p["L"] ?? p["l"] ?? p["l_per_km"] ?? (isCable ? defCableL : defaultOverheadL)));
+        const c = parseFloat(String(p["C"] ?? p["c"] ?? p["c_per_km"] ?? (isCable ? defCableC : defaultOverheadC)));
         const r0Raw = parseFloat(String(p["R0"] ?? p["r0"] ?? p["r0_per_km"] ?? ""));
         const l0Raw = parseFloat(String(p["L0"] ?? p["l0"] ?? p["l0_per_km"] ?? ""));
         const c0Raw = parseFloat(String(p["C0"] ?? p["c0"] ?? p["c0_per_km"] ?? ""));
         const rawModel = String(
-          p["model"] ?? p["modelType"] ?? p["model_type"] ?? (hasTowerGeometry ? "fdpm" : "bergeron"),
+          p["model"] ?? p["modelType"] ?? p["model_type"] ?? defModelKind ?? (hasTowerGeometry ? "fdpm" : "bergeron"),
         ).toLowerCase();
         const modelType =
           rawModel === "ulm" || rawModel === "fd_phase"
@@ -1615,10 +1740,10 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           id: qCmpId,
           fromBus: bus1,
           toBus: bus2,
-          lengthKm: isNaN(len) ? 50.0 : len,
-          rPerKm: isNaN(r) ? (isCable ? defaultCableR : defaultOverheadR) : r,
-          lPerKm: isNaN(l) ? (isCable ? defaultCableL : defaultOverheadL) : l,
-          cPerKm: isNaN(c) ? (isCable ? defaultCableC : defaultOverheadC) : c,
+          lengthKm: !isNaN(len) && len > 0 ? len : (defLengthKm ?? 50.0),
+          rPerKm: isNaN(r) ? (isCable ? defCableR : defaultOverheadR) : r,
+          lPerKm: isNaN(l) ? (isCable ? defCableL : defaultOverheadL) : l,
+          cPerKm: isNaN(c) ? (isCable ? defCableC : defaultOverheadC) : c,
           r0PerKm: !isNaN(r0Raw) ? r0Raw : computedR0,
           l0PerKm: !isNaN(l0Raw) ? l0Raw : computedL0,
           c0PerKm: !isNaN(c0Raw) ? c0Raw : computedC0,
@@ -1910,7 +2035,16 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           ctBurdenOhm: isNaN(ctBurdenOhm) ? undefined : ctBurdenOhm,
         });
         buses.get(bus1)?.connectedBranchIds.push(qCmpId);
-      } else if (defn.includes("fmu") || defn.includes("inverter") || defn.includes("ibr")) {
+      } else if (
+        (lowerClean.includes("fmu") ||
+          ((lowerClean.includes("inverter") || lowerClean.includes("ibr")) &&
+            cmp.ports.some((pt) => pt.kind !== "signal"))) &&
+        !lowerClean.includes("param") &&
+        !lowerClean.includes("config") &&
+        !lowerClean.includes("ctrl") &&
+        !lowerClean.includes("control") &&
+        !lowerClean.includes("logic")
+      ) {
         const p1 = cmp.ports[0]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_POI`, qCmpId);
         const fmuPath = String(p["fmu_path"] ?? p["source"] ?? "inverter.fmu");
@@ -2017,6 +2151,46 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           rSourceSpecified: true,
         });
         buses.get(bus1)?.connectedBranchIds.push(qCmpId);
+      } else if (defn.endsWith(":sig_gen") || lowerClean === "sig_gen") {
+        const minVal = parseFloat(String(p["Min"] ?? "-1"));
+        const maxVal = parseFloat(String(p["Max"] ?? "1"));
+        const lo = Number.isFinite(minVal) ? minVal : -1;
+        const hi = Number.isFinite(maxVal) ? maxVal : 1;
+        const defaultFreq = parseFloat(String(p["F"] ?? p["Freq"] ?? "1000"));
+        const fDefault = Number.isFinite(defaultFreq) && defaultFreq > 0 ? defaultFreq : 1000;
+        const inPort = cmp.ports.find((pt) => pt.kind === "signal" && pt.name.toLowerCase() !== "out");
+        const inSrc = inPort ? signalPortSourceMap.get(inPort.id) : undefined;
+        let phase = 0;
+        customFortranBlocks.push({
+          id: qInstName,
+          name: localName(cmp),
+          referencedPorts: inSrc ? ["in"] : [],
+          assignedPorts: ["out"],
+          inputs: inSrc ? [{ portName: "in", sourceId: inSrc }] : [],
+          outputs: [{ portName: "out", targetId: qInstName }],
+          numRealStates: 1,
+          numIntStates: 0,
+          params: effectiveRawParams,
+          step: (ctx) => {
+            const freqIn = inSrc
+              ? typeof ctx.inputs === "function"
+                ? ctx.inputs("in")
+                : ctx.inputs instanceof Map
+                  ? (ctx.inputs.get("in") ?? fDefault)
+                  : ((ctx.inputs as Record<string, number> | undefined)?.["in"] ?? fDefault)
+              : fDefault;
+            const fHz = Number.isFinite(freqIn) && freqIn > 0 ? freqIn : fDefault;
+            const dt = typeof ctx.dt === "number" && ctx.dt > 0 ? ctx.dt : 50e-6;
+            phase = (phase + fHz * dt) % 1.0;
+            if (phase < 0) phase += 1.0;
+            const tri = phase < 0.5 ? 2.0 * phase : 2.0 * (1.0 - phase);
+            const val = lo + (hi - lo) * tri;
+            if (ctx.outputs) {
+              if (ctx.outputs instanceof Map) ctx.outputs.set("out", val);
+              else (ctx.outputs as Record<string, number>)["out"] = val;
+            }
+          },
+        });
       } else if (defn.includes("source") || defn.includes("gen")) {
         const p1 = cmp.ports[0]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_Bus`, qCmpId);
@@ -2116,6 +2290,52 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
             `'${qInstName}' (fixed_load): PO/QO/VBO did not evaluate to numbers; missing elements omitted.`,
           );
         }
+      } else if (defn.endsWith(":resistive_load") || defn.endsWith(":capacitive_load")) {
+        const bus1 = getOrCreateBus(cmp.ports[0]?.id, `${cmp.instanceName}_1`, qCmpId);
+        const vKv = paramInUnit(effectiveRawParams, ["V", "VBO", "Vbase", "Vnom"], "kV") ?? 132.0;
+        const vVolts = Math.max(1e-3, vKv * 1e3);
+        if (defn.endsWith(":resistive_load")) {
+          const pMw = paramInUnit(effectiveRawParams, ["P", "PO", "P0"], "MW") ?? 10.0;
+          const pWatts = Math.max(1e-3, pMw * 1e6);
+          branches.push({
+            id: qCmpId,
+            kind: "rlc",
+            fromBus: bus1,
+            toBus: "GND",
+            resistanceOhm: (vVolts * vVolts) / pWatts,
+            inductanceH: 0,
+            capacitanceF: 0,
+          });
+        } else {
+          const qMvar = paramInUnit(effectiveRawParams, ["S", "Q", "QO", "Q0"], "MVAR") ?? 1.0;
+          const fHz = paramInUnit(effectiveRawParams, ["F", "FR", "freq"], "Hz") ?? project.settings.frequencyHz;
+          const omega = 2 * Math.PI * (fHz > 0 ? fHz : project.settings.frequencyHz);
+          const qVar = Math.max(1e-3, qMvar * 1e6);
+          branches.push({
+            id: qCmpId,
+            kind: "rlc",
+            fromBus: bus1,
+            toBus: "GND",
+            resistanceOhm: 0,
+            inductanceH: 0,
+            capacitanceF: qVar / (omega * vVolts * vVolts),
+          });
+        }
+        buses.get(bus1)?.connectedBranchIds.push(qCmpId);
+      } else if (defn.endsWith(":short") || lowerClean === "short") {
+        const bus1 = getOrCreateBus(cmp.ports[0]?.id, `${cmp.instanceName}_1`, qCmpId);
+        const bus2 = cmp.ports.length > 1 ? getOrCreateBus(cmp.ports[1]?.id, `${cmp.instanceName}_2`, qCmpId) : "GND";
+        branches.push({
+          id: qCmpId,
+          kind: "rlc",
+          fromBus: bus1,
+          toBus: bus2,
+          resistanceOhm: 1e-5,
+          inductanceH: 0,
+          capacitanceF: 0,
+        });
+        buses.get(bus1)?.connectedBranchIds.push(qCmpId);
+        if (bus2 !== "GND") buses.get(bus2)?.connectedBranchIds.push(qCmpId);
       } else if (
         defn.includes("resistor") ||
         defn.includes("inductor") ||
@@ -2127,14 +2347,32 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_1`, qCmpId);
         const bus2 = cmp.ports.length > 1 ? getOrCreateBus(p2, `${cmp.instanceName}_2`, qCmpId) : "GND";
 
-        const lRaw = parseFloat(String(p["L"] ?? p["l"] ?? (defn.includes("inductor") ? p["Value"] : "0")));
-        const cRaw = parseFloat(String(p["C"] ?? p["c"] ?? (defn.includes("capacitor") ? p["Value"] : "0")));
-        const l = isNaN(lRaw) ? 0 : lRaw;
-        const c = isNaN(cRaw) ? 0 : cRaw;
+        const isVarRlc = lowerClean === "varrlc" || defn.endsWith(":varrlc");
+        const rlcMode = isVarRlc ? Math.round(Number(p["RLC"] ?? 6)) : 6;
+        const allowR = !isVarRlc || rlcMode === 0 || rlcMode === 3 || rlcMode === 4 || rlcMode === 6;
+        const allowL = !isVarRlc || rlcMode === 1 || rlcMode === 3 || rlcMode === 5 || rlcMode === 6;
+        const allowC = !isVarRlc || rlcMode === 2 || rlcMode === 4 || rlcMode === 5 || rlcMode === 6;
 
-        const defaultR = l === 0 && c === 0 ? "0.001" : "0";
-        const rRaw = parseFloat(String(p["R"] ?? p["r"] ?? (defn.includes("resistor") ? p["Value"] : defaultR)));
-        const r = isNaN(rRaw) ? (l === 0 && c === 0 ? 0.001 : 0) : rRaw;
+        const lVal = allowL
+          ? (paramInUnit(effectiveRawParams, ["L", "l"], "H") ??
+            (defn.includes("inductor") ? paramInUnit(effectiveRawParams, ["Value", "value"], "H") : undefined) ??
+            0)
+          : 0;
+        const cVal = allowC
+          ? (paramInUnit(effectiveRawParams, ["C", "c"], "F") ??
+            (defn.includes("capacitor") ? paramInUnit(effectiveRawParams, ["Value", "value"], "F") : undefined) ??
+            0)
+          : 0;
+        const l = Number.isFinite(lVal) && lVal > 0 ? lVal : 0;
+        const c = Number.isFinite(cVal) && cVal > 0 ? cVal : 0;
+
+        const defaultR = l === 0 && c === 0 ? 0.001 : 0;
+        const rVal = allowR
+          ? (paramInUnit(effectiveRawParams, ["R", "r"], "ohm") ??
+            (defn.includes("resistor") ? paramInUnit(effectiveRawParams, ["Value", "value"], "ohm") : undefined) ??
+            defaultR)
+          : 0;
+        const r = Number.isFinite(rVal) && rVal >= 0 ? rVal : defaultR;
 
         const branch: EmtBranch = {
           id: qCmpId,
@@ -2402,7 +2640,7 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           inputs: [`${qInstName}_Q_inst`],
           params: { G: sScale / Math.sqrt(3), T: ts },
         });
-      } else if (defn.includes("breaker") || defn.includes("switch")) {
+      } else if ((defn.includes("breaker") || defn.includes("switch")) && !defn.endsWith(":var_switch")) {
         const p1 = cmp.ports[0]?.id;
         const p2 = cmp.ports[1]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_A`, qCmpId);
@@ -2430,18 +2668,23 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           singlePoleTripPhase: spPhase === 0 || spPhase === 1 || spPhase === 2 ? spPhase : undefined,
         };
         // PSCAD breaker1: NAME is the status signal it listens to; RON/ROFF are the contact resistances.
-        const num = (k: string): number => parseFloat(String(p[k] ?? ""));
-        const ron = num("RON");
-        const roff = num("ROFF");
-        if (!isNaN(ron) && ron > 0) branch.rClosedOhm = ron;
-        if (!isNaN(roff) && roff > 0) branch.rOpenOhm = roff;
+        const ron = paramInUnit(effectiveRawParams, ["RON", "Ron", "ron"], "ohm");
+        const roff = paramInUnit(effectiveRawParams, ["ROFF", "Roff", "roff"], "ohm");
+        if (ron !== undefined && Number.isFinite(ron) && ron > 0) branch.rClosedOhm = ron;
+        if (roff !== undefined && Number.isFinite(roff) && roff > 0) branch.rOpenOhm = roff;
         if (defn.endsWith(":peswitch")) {
           const swType = Number(p["Type"] ?? (String(p["L"] ?? "").trim() === "D" ? 0 : 3));
-          const efvdRaw = parseFloat(String(p["EFVD"] ?? p["Efvd"] ?? "0"));
-          const efvdV = !isNaN(efvdRaw) && efvdRaw > 0 ? efvdRaw : 0;
-          const intr = Number(p["INTR"] ?? p["Snub"] ?? 0);
-          const rsRaw = paramInUnit(effectiveRawParams, ["RS", "Rs", "Rsnub"], "ohm") ?? 0;
-          const csRaw = paramInUnit(effectiveRawParams, ["CS", "Cs", "Csnub"], "F") ?? 0;
+          const efvdRaw = paramInUnit(effectiveRawParams, ["EFVD", "Efvd"], "kV") ?? 0;
+          const efvdV = Number.isFinite(efvdRaw) && efvdRaw > 0 ? efvdRaw * 1000.0 : 0;
+          const snubEnabled =
+            p["SNUB"] !== undefined || p["Snub"] !== undefined
+              ? Number(p["SNUB"] ?? p["Snub"] ?? 0) !== 0
+              : p["RS"] !== undefined ||
+                p["CS"] !== undefined ||
+                p["SnubberR"] !== undefined ||
+                p["SnubberC"] !== undefined;
+          const rsRaw = paramInUnit(effectiveRawParams, ["RD", "RS", "Rs", "Rsnub", "SnubberR"], "ohm") ?? 0;
+          const csRaw = paramInUnit(effectiveRawParams, ["CD", "CS", "Cs", "Csnub", "SnubberC"], "F") ?? 0;
 
           // Anode = N2 (bus2), Cathode = N1 (bus1)
           branch.fromBus = bus2;
@@ -2455,7 +2698,7 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
 
           if (swType === 0 || String(p["L"] ?? "").trim() === "D") {
             branch.diode = true;
-          } else {
+          } else if (p["AlphaDeg"] === undefined || gateSrc !== undefined) {
             // Gate-controlled switch (IGBT / Thyristor / GTO): starts open until gate > 0.5
             branch.status = "open";
             branch.resistanceOhm = branch.rOpenOhm ?? 1e6;
@@ -2477,10 +2720,10 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
             peSwitchType: swType,
             forwardVoltageDropV: efvdV,
             ...(gateSrc ? { gateSignal: gateSrc } : {}),
-            ...(intr !== 0 && (rsRaw > 0 || csRaw > 0) ? { snubberROhm: rsRaw, snubberCF: csRaw } : {}),
+            ...(snubEnabled && (rsRaw > 0 || csRaw > 0) ? { snubberROhm: rsRaw, snubberCF: csRaw } : {}),
           };
 
-          if (intr !== 0 && (rsRaw > 0 || csRaw > 0)) {
+          if (snubEnabled && (rsRaw > 0 || csRaw > 0)) {
             const snubId = `${qCmpId}_snub`;
             branches.push({
               id: snubId,
@@ -2643,10 +2886,27 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         defn.endsWith(":range") ||
         defn.endsWith(":compare") ||
         defn.endsWith(":maxmin") ||
+        defn.endsWith(":maxmin_array") ||
         defn.endsWith(":x_power_y") ||
         defn.endsWith(":tbreakn") ||
+        defn.endsWith(":tbreak") ||
         defn.endsWith(":angle_resolver") ||
+        defn.endsWith(":complex") ||
         defn.endsWith(":rms3ph") ||
+        defn.endsWith(":rms-inst") ||
+        defn.endsWith(":sign") ||
+        defn.endsWith(":deadband") ||
+        lowerClean === "deadband" ||
+        defn.endsWith(":diffpole") ||
+        defn.endsWith(":filter-hp") ||
+        defn.endsWith(":exp") ||
+        defn.endsWith(":monostable") ||
+        defn.endsWith(":edge") ||
+        defn.endsWith(":tvekta") ||
+        defn.endsWith(":dynamic_datatap") ||
+        defn.endsWith(":buffer") ||
+        defn.endsWith(":fileread") ||
+        defn.endsWith(":var_switch") ||
         defn.endsWith(":ratelimit") ||
         defn.endsWith(":xy_transfer_function") ||
         defn.endsWith(":bin_delay") ||
@@ -2686,150 +2946,195 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         defn.endsWith(":timerdefn")
       ) {
         const kind: EmtControlBlock["kind"] =
-          defn.endsWith(":tbreakn") || defn.endsWith(":tfaultn") || defn.endsWith(":timerdefn")
+          defn.endsWith(":tbreakn") ||
+          defn.endsWith(":tbreak") ||
+          defn.endsWith(":tfaultn") ||
+          defn.endsWith(":timerdefn")
             ? "tbreakn"
-            : defn.endsWith(":x_power_y") || defn.endsWith(":sqrt")
-              ? "x_power_y"
-              : defn.endsWith(":angle_resolver") || defn.endsWith(":polar_rec")
-                ? "angle_resolver"
-                : defn.endsWith(":abs")
-                  ? "abs"
-                  : defn.endsWith(":maxmin")
-                    ? "maxmin"
-                    : defn.endsWith(":rms3ph")
-                      ? "rms3ph"
-                      : defn.endsWith(":pll")
-                        ? "pll"
-                        : defn.endsWith(":freq-meas")
-                          ? "freq_meas"
-                          : defn.endsWith(":fft")
-                            ? "fft"
-                            : defn.endsWith(":pwm")
-                              ? "pwm"
-                              : defn.endsWith(":sample_hold") || defn.endsWith(":sandhdefn")
-                                ? "sample_hold"
-                                : defn.endsWith(":flip_flop")
-                                  ? "flip_flop"
-                                  : defn.endsWith(":sequencer")
-                                    ? "sequencer"
-                                    : defn.endsWith(":avr_ieeet1") ||
-                                        defn.endsWith(":exciter_st1a") ||
-                                        defn.endsWith(":exciter_ac1a")
-                                      ? "ieee_exciter"
-                                      : defn.endsWith(":tgov1") || defn.endsWith(":hygov")
-                                        ? "ieee_governor"
-                                        : defn.endsWith(":pss1a")
-                                          ? "ieee_pss"
-                                          : defn.endsWith(":wecc_regc") ||
-                                              defn.endsWith(":wecc_reec") ||
-                                              defn.endsWith(":wecc_repc")
-                                            ? "wecc_ibr"
-                                            : defn.endsWith(":compare")
-                                              ? "compare"
-                                              : defn.endsWith(":trans_filt") || defn.endsWith(":trans_fcn")
-                                                ? "trans_filt"
-                                                : defn.endsWith(":tdelay") || defn.endsWith(":delay")
-                                                  ? "tdelay"
-                                                  : defn.endsWith(":zminusone")
-                                                    ? "zminusone"
-                                                    : defn.endsWith(":bin_delay")
-                                                      ? "bin_delay"
-                                                      : defn.endsWith(":range")
-                                                        ? "range"
-                                                        : defn.endsWith(":xy_transfer_function") ||
-                                                            defn.endsWith(":nl_tfun")
-                                                          ? "xy_table"
-                                                          : defn.endsWith(":ratelimit")
-                                                            ? "ratelimit"
-                                                            : defn.endsWith(":logic_mult")
-                                                              ? "logic"
-                                                              : defn.endsWith(":trig")
-                                                                ? "trig"
-                                                                : defn.endsWith(":simple_ppc")
-                                                                  ? "pi"
-                                                                  : defn.endsWith(":sum_array")
-                                                                    ? "sum"
-                                                                    : defn.endsWith(":time-sig")
-                                                                      ? "time_sig"
-                                                                      : defn.endsWith(":upramp")
-                                                                        ? "upramp"
-                                                                        : defn.endsWith(":select")
-                                                                          ? "select"
-                                                                          : defn.endsWith(":square")
-                                                                            ? "square"
-                                                                            : defn.endsWith(":inv")
-                                                                              ? "inv"
-                                                                              : defn.endsWith(":integral")
-                                                                                ? "integral"
-                                                                                : defn.endsWith(":fp_int")
-                                                                                  ? "fp_int"
-                                                                                  : defn.endsWith(":hardlimit")
-                                                                                    ? "limit"
-                                                                                    : defn.endsWith(":unity")
-                                                                                      ? "gain"
-                                                                                      : defn.endsWith(":mult")
-                                                                                        ? "mult"
-                                                                                        : defn.endsWith(":div")
-                                                                                          ? "div"
-                                                                                          : defn.endsWith(":sumjct")
-                                                                                            ? "sum"
-                                                                                            : defn.endsWith(
-                                                                                                  ":over_current",
-                                                                                                )
-                                                                                              ? "compar"
-                                                                                              : defn.endsWith(
-                                                                                                    ":emtconst",
-                                                                                                  ) ||
-                                                                                                  defn.endsWith(
-                                                                                                    ":consti",
-                                                                                                  ) ||
-                                                                                                  defn.endsWith(
-                                                                                                    ":var",
-                                                                                                  ) ||
-                                                                                                  defn.endsWith(
-                                                                                                    ":var_pot",
-                                                                                                  )
-                                                                                                ? "const"
+            : defn.endsWith(":sign")
+              ? "sign"
+              : defn.endsWith(":deadband") || lowerClean === "deadband"
+                ? "deadband"
+                : defn.endsWith(":diffpole") || defn.endsWith(":filter-hp")
+                  ? "diffpole"
+                  : defn.endsWith(":exp")
+                    ? "exp"
+                    : defn.endsWith(":monostable")
+                      ? "monostable"
+                      : defn.endsWith(":edge")
+                        ? "edge"
+                        : defn.endsWith(":rms-inst")
+                          ? "rms_inst"
+                          : defn.endsWith(":x_power_y") || defn.endsWith(":sqrt")
+                            ? "x_power_y"
+                            : defn.endsWith(":angle_resolver") ||
+                                defn.endsWith(":polar_rec") ||
+                                defn.endsWith(":complex")
+                              ? "angle_resolver"
+                              : defn.endsWith(":abs")
+                                ? "abs"
+                                : defn.endsWith(":maxmin") || defn.endsWith(":maxmin_array")
+                                  ? "maxmin"
+                                  : defn.endsWith(":rms3ph")
+                                    ? "rms3ph"
+                                    : defn.endsWith(":pll")
+                                      ? "pll"
+                                      : defn.endsWith(":freq-meas")
+                                        ? "freq_meas"
+                                        : defn.endsWith(":fft")
+                                          ? "fft"
+                                          : defn.endsWith(":pwm")
+                                            ? "pwm"
+                                            : defn.endsWith(":sample_hold") || defn.endsWith(":sandhdefn")
+                                              ? "sample_hold"
+                                              : defn.endsWith(":flip_flop")
+                                                ? "flip_flop"
+                                                : defn.endsWith(":sequencer")
+                                                  ? "sequencer"
+                                                  : defn.endsWith(":avr_ieeet1") ||
+                                                      defn.endsWith(":exciter_st1a") ||
+                                                      defn.endsWith(":exciter_ac1a")
+                                                    ? "ieee_exciter"
+                                                    : defn.endsWith(":tgov1") || defn.endsWith(":hygov")
+                                                      ? "ieee_governor"
+                                                      : defn.endsWith(":pss1a")
+                                                        ? "ieee_pss"
+                                                        : defn.endsWith(":wecc_regc") ||
+                                                            defn.endsWith(":wecc_reec") ||
+                                                            defn.endsWith(":wecc_repc")
+                                                          ? "wecc_ibr"
+                                                          : defn.endsWith(":compare")
+                                                            ? "compare"
+                                                            : defn.endsWith(":trans_filt") ||
+                                                                defn.endsWith(":trans_fcn")
+                                                              ? "trans_filt"
+                                                              : defn.endsWith(":tdelay") || defn.endsWith(":delay")
+                                                                ? "tdelay"
+                                                                : defn.endsWith(":zminusone")
+                                                                  ? "zminusone"
+                                                                  : defn.endsWith(":bin_delay")
+                                                                    ? "bin_delay"
+                                                                    : defn.endsWith(":range")
+                                                                      ? "range"
+                                                                      : defn.endsWith(":xy_transfer_function") ||
+                                                                          defn.endsWith(":nl_tfun")
+                                                                        ? "xy_table"
+                                                                        : defn.endsWith(":ratelimit")
+                                                                          ? "ratelimit"
+                                                                          : defn.endsWith(":logic_mult")
+                                                                            ? "logic"
+                                                                            : defn.endsWith(":trig")
+                                                                              ? "trig"
+                                                                              : defn.endsWith(":simple_ppc")
+                                                                                ? "pi"
+                                                                                : defn.endsWith(":sum_array")
+                                                                                  ? "sum"
+                                                                                  : defn.endsWith(":time-sig")
+                                                                                    ? "time_sig"
+                                                                                    : defn.endsWith(":upramp")
+                                                                                      ? "upramp"
+                                                                                      : defn.endsWith(":select")
+                                                                                        ? "select"
+                                                                                        : defn.endsWith(":square")
+                                                                                          ? "square"
+                                                                                          : defn.endsWith(":inv")
+                                                                                            ? "inv"
+                                                                                            : defn.endsWith(":integral")
+                                                                                              ? "integral"
+                                                                                              : defn.endsWith(":fp_int")
+                                                                                                ? "fp_int"
                                                                                                 : defn.endsWith(
-                                                                                                      ":scale_changer",
+                                                                                                      ":hardlimit",
                                                                                                     )
-                                                                                                  ? "gain"
+                                                                                                  ? "limit"
                                                                                                   : defn.endsWith(
-                                                                                                        ":derivative",
+                                                                                                        ":unity",
                                                                                                       )
-                                                                                                    ? "trans_filt"
-                                                                                                    : defn.includes(
-                                                                                                          "pi",
+                                                                                                    ? "gain"
+                                                                                                    : defn.endsWith(
+                                                                                                          ":mult",
                                                                                                         )
-                                                                                                      ? "pi"
-                                                                                                      : defn.includes(
-                                                                                                            "gain",
+                                                                                                      ? "mult"
+                                                                                                      : defn.endsWith(
+                                                                                                            ":div",
                                                                                                           )
-                                                                                                        ? "gain"
-                                                                                                        : defn.includes(
-                                                                                                              "sum",
+                                                                                                        ? "div"
+                                                                                                        : defn.endsWith(
+                                                                                                              ":sumjct",
                                                                                                             )
                                                                                                           ? "sum"
-                                                                                                          : defn.includes(
-                                                                                                                "leadlag",
+                                                                                                          : defn.endsWith(
+                                                                                                                ":over_current",
                                                                                                               )
-                                                                                                            ? "leadlag"
-                                                                                                            : defn.includes(
-                                                                                                                  "pole",
+                                                                                                            ? "compar"
+                                                                                                            : defn.endsWith(
+                                                                                                                  ":emtconst",
                                                                                                                 ) ||
-                                                                                                                defn.includes(
-                                                                                                                  "lag",
+                                                                                                                defn.endsWith(
+                                                                                                                  ":consti",
+                                                                                                                ) ||
+                                                                                                                defn.endsWith(
+                                                                                                                  ":var",
+                                                                                                                ) ||
+                                                                                                                defn.endsWith(
+                                                                                                                  ":var_pot",
+                                                                                                                ) ||
+                                                                                                                defn.endsWith(
+                                                                                                                  ":var_switch",
+                                                                                                                ) ||
+                                                                                                                defn.endsWith(
+                                                                                                                  ":fileread",
                                                                                                                 )
-                                                                                                              ? "lag"
-                                                                                                              : defn.includes(
-                                                                                                                    "limit",
+                                                                                                              ? "const"
+                                                                                                              : defn.endsWith(
+                                                                                                                    ":scale_changer",
+                                                                                                                  ) ||
+                                                                                                                  defn.endsWith(
+                                                                                                                    ":tvekta",
+                                                                                                                  ) ||
+                                                                                                                  defn.endsWith(
+                                                                                                                    ":dynamic_datatap",
+                                                                                                                  ) ||
+                                                                                                                  defn.endsWith(
+                                                                                                                    ":buffer",
                                                                                                                   )
-                                                                                                                ? "limit"
-                                                                                                                : defn.includes(
-                                                                                                                      "compar",
+                                                                                                                ? "gain"
+                                                                                                                : defn.endsWith(
+                                                                                                                      ":derivative",
                                                                                                                     )
-                                                                                                                  ? "compar"
-                                                                                                                  : "const";
+                                                                                                                  ? "trans_filt"
+                                                                                                                  : defn.includes(
+                                                                                                                        "pi",
+                                                                                                                      )
+                                                                                                                    ? "pi"
+                                                                                                                    : defn.includes(
+                                                                                                                          "gain",
+                                                                                                                        )
+                                                                                                                      ? "gain"
+                                                                                                                      : defn.includes(
+                                                                                                                            "sum",
+                                                                                                                          )
+                                                                                                                        ? "sum"
+                                                                                                                        : defn.includes(
+                                                                                                                              "leadlag",
+                                                                                                                            )
+                                                                                                                          ? "leadlag"
+                                                                                                                          : defn.includes(
+                                                                                                                                "pole",
+                                                                                                                              ) ||
+                                                                                                                              defn.includes(
+                                                                                                                                "lag",
+                                                                                                                              )
+                                                                                                                            ? "lag"
+                                                                                                                            : defn.includes(
+                                                                                                                                  "limit",
+                                                                                                                                )
+                                                                                                                              ? "limit"
+                                                                                                                              : defn.includes(
+                                                                                                                                    "compar",
+                                                                                                                                  )
+                                                                                                                                ? "compar"
+                                                                                                                                : "const";
         const params: Record<string, number> = {};
         for (const [k, v] of Object.entries(p)) {
           const num = typeof v === "number" ? v : parseFloat(String(v));
@@ -2846,6 +3151,12 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
           params["F0"] ??= project.settings.frequencyHz;
         } else if (defn.endsWith(":wecc_reec")) {
           params["Mode"] ??= 1;
+        } else if (defn.endsWith(":tbreak")) {
+          const to = paramInUnit(effectiveRawParams, ["TO", "T0", "To"], "s") ?? params["TO"] ?? 1.0;
+          const tc = paramInUnit(effectiveRawParams, ["TC", "Tc"], "s") ?? params["TC"] ?? 1.05;
+          params["TO1"] = to;
+          if (tc > to) params["TO2"] = tc;
+          params["INIT"] = params["INIT"] ?? params["Init"] ?? 0;
         } else if (defn.endsWith(":timerdefn")) {
           const tStart =
             paramInUnit(effectiveRawParams, ["T1", "T0", "Tstart", "Ts", "T", "TO1"], "s") ??
@@ -2963,10 +3274,27 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         // If explicit 'inputs' parameter is omitted, resolve upstream block IDs from graphical <Wire> connections
         const wiredInputs: string[] = [];
         if (explicitInputs.length === 0) {
+          const isSumjct = defn.endsWith(":sumjct");
+          const sumPortFlag: Record<string, string> = { in1: "D", in2: "B", in3: "F" };
+          const hasSumFlags = isSumjct && (p["D"] !== undefined || p["B"] !== undefined || p["F"] !== undefined);
           for (const pt of cmp.ports) {
             if (pt.kind === "signal" && pt.name !== "out") {
+              let signWeight: number | undefined;
+              if (hasSumFlags) {
+                const flagKey = sumPortFlag[pt.name];
+                if (flagKey) {
+                  const w = Number(p[flagKey] ?? 1);
+                  if (w === 0) continue;
+                  if (Number.isFinite(w)) signWeight = w;
+                }
+              }
               const srcBlock = signalPortSourceMap.get(pt.id);
-              if (srcBlock) wiredInputs.push(srcBlock);
+              if (srcBlock) {
+                wiredInputs.push(srcBlock);
+                if (signWeight !== undefined && params[`s${wiredInputs.length}`] === undefined) {
+                  params[`s${wiredInputs.length}`] = signWeight;
+                }
+              }
             }
           }
         }
@@ -3265,7 +3593,13 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
     }
   }
 
-  processModule(project.rootModule, "", new Map<string, string>(), new Set<string>(["Main"]));
+  const rootScope: ParamScope = new Map();
+  if (project.globalSubstitutions) {
+    for (const [k, v] of Object.entries(project.globalSubstitutions)) {
+      setScopeParam(rootScope, k, v, rootScope);
+    }
+  }
+  processModule(project.rootModule, "", new Map<string, string>(), new Set<string>(["Main"]), rootScope);
 
   // Expand Dim=3 vector blocks into per-phase scalar blocks. Inputs follow their own phase signal when
   // one exists, otherwise they broadcast as a scalar.

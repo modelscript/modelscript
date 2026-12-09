@@ -69,13 +69,21 @@ describe("Smart Actuator SysML v2 Landing-Page Workspace E2E", () => {
     // 2. KiCad 8 schematic & 3D PCB layout
     const schCode = byName.get("inverter.kicad_sch")!.code;
     const schDoc = parseKiCadSchematic(schCode);
-    const schErrs = lintKiCadSchematic(schDoc).filter((d) => d.severity === "error");
-    assert.equal(schErrs.length, 0, `inverter.kicad_sch lint errors: ${schErrs.map((d) => d.message).join("; ")}`);
+    const schDiags = lintKiCadSchematic(schDoc);
+    assert.equal(
+      schDiags.length,
+      0,
+      `inverter.kicad_sch lint diagnostics: ${schDiags.map((d) => `[${d.code}] ${d.severity}: ${d.message}`).join("; ")}`,
+    );
 
     const pcbCode = byName.get("inverter.kicad_pcb")!.code;
     const pcbDoc = parseKiCadBoard(pcbCode);
-    const pcbErrs = lintKiCadBoard(pcbDoc).filter((d) => d.severity === "error");
-    assert.equal(pcbErrs.length, 0, `inverter.kicad_pcb lint errors: ${pcbErrs.map((d) => d.message).join("; ")}`);
+    const pcbDiags = lintKiCadBoard(pcbDoc);
+    assert.equal(
+      pcbDiags.length,
+      0,
+      `inverter.kicad_pcb lint diagnostics: ${pcbDiags.map((d) => `[${d.code}] ${d.severity}: ${d.message}`).join("; ")}`,
+    );
     const pcbLayout = kicadBoardToPcbLayout(pcbDoc);
     assert.ok(pcbDoc.footprints.length >= 4, "Expected >= 4 KiCad PCB footprints");
     assert.ok(pcbLayout.pads.length >= 8, "Expected >= 8 lowered PCB pads for 3D PCBA view");

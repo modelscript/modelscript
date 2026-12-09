@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { INDUSTRIES } from "../docs/.vitepress/theme/data/industries.js";
 import { LANGUAGES, TIER_LABELS } from "../docs/.vitepress/theme/data/languages.js";
 import { METRICS, expandMetricTokens } from "../docs/.vitepress/theme/data/metrics.js";
+import { isOgMotifId, resolveDomainPalette, type OgMotifId } from "./og-motifs.js";
 import { loadResvg, renderOgCardSvg, renderSvgToPng } from "./og-template.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,11 @@ interface CardSpec {
   accent: string;
   accentSecondary: string;
   tags?: string[];
+  motif?: OgMotifId;
+  motifSeed?: string;
+  motifTelemetry?: string;
+  motifWatermark?: string;
+  languageGroup?: string;
 }
 
 const SECTION_ACCENTS: Record<string, { accent: string; accentSecondary: string }> = {
@@ -47,15 +53,24 @@ function walkMarkdown(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-function extractTitleAndDesc(content: string, fallbackTitle: string): { title: string; subtitle: string } {
+function extractTitleAndDesc(
+  content: string,
+  fallbackTitle: string,
+): { title: string; subtitle: string; ogMotif?: OgMotifId } {
   const fmMatch = /^---\n([\s\S]*?)\n---/.exec(content);
   let title = "";
   let subtitle = "";
+  let ogMotif: OgMotifId | undefined;
   if (fmMatch && fmMatch[1]) {
     const titleMatch = /^title:\s*(.+)$/m.exec(fmMatch[1]);
     const descMatch = /^description:\s*(.+)$/m.exec(fmMatch[1]);
+    const motifMatch = /^ogMotif:\s*(.+)$/m.exec(fmMatch[1]);
     if (titleMatch && titleMatch[1]) title = titleMatch[1].trim().replace(/^["']|["']$/g, "");
     if (descMatch && descMatch[1]) subtitle = descMatch[1].trim().replace(/^["']|["']$/g, "");
+    if (motifMatch && motifMatch[1]) {
+      const candidate = motifMatch[1].trim().replace(/^["']|["']$/g, "");
+      if (isOgMotifId(candidate)) ogMotif = candidate;
+    }
   }
   if (!title) {
     const h1Match = /^#\s+(.+)$/m.exec(content);
@@ -64,7 +79,7 @@ function extractTitleAndDesc(content: string, fallbackTitle: string): { title: s
   if (!subtitle) {
     subtitle = "Open-Core Computable Digital Thread for Polyglot Engineering & Simulation";
   }
-  return { title: expandMetricTokens(title), subtitle: expandMetricTokens(subtitle) };
+  return { title: expandMetricTokens(title), subtitle: expandMetricTokens(subtitle), ogMotif };
 }
 
 async function main(): Promise<void> {
@@ -90,7 +105,7 @@ async function main(): Promise<void> {
     const cleanRoute = rawPath ? rawPath.replace(/^\/+/, "") : "";
     const slug = cleanRoute ? cleanRoute.replace(/\//g, "-") : "index";
     const content = fs.readFileSync(mdFile, "utf8");
-    const { title, subtitle } = extractTitleAndDesc(content, slug === "index" ? "ModelScript" : slug);
+    const { title, subtitle, ogMotif } = extractTitleAndDesc(content, slug === "index" ? "ModelScript" : slug);
     const section = cleanRoute.split("/")[0]?.toUpperCase() || "MODELSCRIPT";
     const palette = SECTION_ACCENTS[section] ?? { accent: "#22d3ee", accentSecondary: "#818cf8" };
     cards.set(slug, {
@@ -103,18 +118,27 @@ async function main(): Promise<void> {
       routeLabel: cleanRoute ? `/${cleanRoute}` : "/",
       accent: palette.accent,
       accentSecondary: palette.accentSecondary,
+      motif: ogMotif,
+      motifSeed: slug,
+      motifTelemetry: section,
     });
   }
 
   for (const lang of LANGUAGES) {
+    const langPalette = resolveDomainPalette({ languageGroup: lang.group });
+    const primaryExt = lang.ext.split(",")[0]?.trim() || lang.ext;
     cards.set(`languages-${lang.slug}`, {
       title: lang.name,
       subtitle: lang.role,
       eyebrow: "POLYGLOT LANGUAGE",
       routeLabel: `/languages/${lang.slug}`,
-      accent: "#2dd4bf",
-      accentSecondary: "#38bdf8",
+      accent: langPalette.accent,
+      accentSecondary: langPalette.accentSecondary,
       tags: [lang.ext, TIER_LABELS[lang.tier].toUpperCase()],
+      languageGroup: lang.group,
+      motifSeed: `lang-${lang.slug}`,
+      motifWatermark: primaryExt,
+      motifTelemetry: `${lang.group.toUpperCase()} · ${TIER_LABELS[lang.tier].toUpperCase()}`,
     });
   }
 
@@ -127,6 +151,8 @@ async function main(): Promise<void> {
       accent: ind.accent || "#38bdf8",
       accentSecondary: "#818cf8",
       tags: ind.standards.slice(0, 3),
+      motifSeed: `ind-${ind.slug}`,
+      motifTelemetry: ind.slug.toUpperCase(),
     });
   }
 
@@ -148,6 +174,11 @@ async function main(): Promise<void> {
       accent: card.accent,
       accentSecondary: card.accentSecondary,
       tags: card.tags,
+      motif: card.motif,
+      motifSeed: card.motifSeed,
+      motifTelemetry: card.motifTelemetry,
+      motifWatermark: card.motifWatermark,
+      languageGroup: card.languageGroup,
     });
 
     if (isCheck) {

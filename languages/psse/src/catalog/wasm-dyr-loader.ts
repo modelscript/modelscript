@@ -19,6 +19,9 @@ export interface PsseDynamicModelIO {
   pmech: number;
   vr: number;
   vi: number;
+  ifd?: number | undefined;
+  irMach?: number | undefined;
+  iiMach?: number | undefined;
 }
 
 export interface PsseLinkedDynamicInstance {
@@ -278,7 +281,7 @@ export function normalizeConForArchetype(
   if (archCode === 0) {
     set(0, pickParam(namedParams, "H"));
     set(1, pickParam(namedParams, "D"));
-  } else if (archCode >= 1 && archCode <= 7) {
+  } else if (archCode === 1 || archCode === 2 || archCode === 4) {
     set(0, pickParam(namedParams, "Td0p", "Tdo'"));
     set(1, pickParam(namedParams, "Td0pp", "Tdo''"));
     set(2, pickParam(namedParams, "Tq0p", "Tqo'"));
@@ -289,9 +292,42 @@ export function normalizeConForArchetype(
     set(7, pickParam(namedParams, "Xq"));
     set(8, pickParam(namedParams, "Xdp", "Xd'"));
     set(9, pickParam(namedParams, "Xqp", "Xq'"));
+    set(10, pickParam(namedParams, "Xdpp", "Xpp", "Xd''"));
+    set(11, pickParam(namedParams, "Xl"));
     set(12, pickParam(namedParams, "S10", "S(1.0)"));
     set(13, pickParam(namedParams, "S12", "S(1.2)"));
     set(14, pickParam(namedParams, "Kis"));
+    set(15, pickParam(namedParams, "Xqpp", "Xq''"));
+    set(16, pickParam(namedParams, "Ra", "R_a"));
+  } else if (archCode === 3) {
+    // Salient-pole (GENSAL / GENSAE / GENSDO) canonical CON order matches STD_SALIENT_PARAMS
+    set(0, pickParam(namedParams, "Td0p", "Tdo'"));
+    set(1, pickParam(namedParams, "Td0pp", "Tdo''"));
+    set(2, pickParam(namedParams, "Tq0pp", "Tqo''"));
+    set(3, pickParam(namedParams, "H"));
+    set(4, pickParam(namedParams, "D"));
+    set(5, pickParam(namedParams, "Xd"));
+    set(6, pickParam(namedParams, "Xq"));
+    set(7, pickParam(namedParams, "Xdp", "Xd'"));
+    set(8, pickParam(namedParams, "Xdpp", "Xpp", "Xd''"));
+    set(9, pickParam(namedParams, "Xl"));
+    set(10, pickParam(namedParams, "S10", "S(1.0)"));
+    set(11, pickParam(namedParams, "S12", "S(1.2)"));
+    set(12, pickParam(namedParams, "Xqpp", "Xq''"));
+    set(13, pickParam(namedParams, "Ra", "R_a"));
+  } else if (archCode >= 5 && archCode <= 7) {
+    set(0, pickParam(namedParams, "T0p", "Td0p", "Tdo'"));
+    set(1, pickParam(namedParams, "T0pp", "Td0pp", "Tdo''"));
+    set(2, pickParam(namedParams, "H"));
+    set(3, pickParam(namedParams, "X", "Xd"));
+    set(4, pickParam(namedParams, "Xp", "Xeq", "Xdp"));
+    set(5, pickParam(namedParams, "Xpp", "Xdpp"));
+    set(6, pickParam(namedParams, "Xl"));
+    set(7, pickParam(namedParams, "E1"));
+    set(8, pickParam(namedParams, "SE1", "S10"));
+    set(9, pickParam(namedParams, "E2"));
+    set(10, pickParam(namedParams, "SE2", "S12"));
+    set(11, pickParam(namedParams, "D"));
   } else if (archCode === 10 || archCode === 11) {
     set(0, pickParam(namedParams, "TA_TB", "Ta/Tb"));
     set(1, pickParam(namedParams, "TB", "Tb"));
@@ -337,26 +373,30 @@ export function normalizeConForArchetype(
     set(7, pickParam(namedParams, "VRMAX"));
     set(8, pickParam(namedParams, "VRMIN"));
     set(9, pickParam(namedParams, "KC"));
-  } else if (archCode === 15 || archCode === 16) {
+  } else if (archCode === 15) {
     set(0, pickParam(namedParams, "TR"));
-    if (archCode === 15 && namedParams["KPR"] !== undefined && namedParams["KP"] !== undefined) {
-      // ESST4B combines outer PI (KPR, KIR), inner gain (KPM), and potential source Vb ~ KP * Vt <= VBMAX.
-      const vBridge = Math.min(
-        pickParam(namedParams, "VBMAX") ?? 8.0,
-        Math.max(1.0, pickParam(namedParams, "KP") ?? 5.0),
-      );
-      const innerGain = Math.max(0.1, pickParam(namedParams, "KPM") ?? 1.0);
-      const totalGain = innerGain * vBridge;
-      set(3, (pickParam(namedParams, "KPR") ?? 10.0) * totalGain);
-      set(4, (pickParam(namedParams, "KIR") ?? 5.0) * totalGain);
-      set(5, Math.max(pickParam(namedParams, "VRMAX", "VMAX", "VMMAX") ?? 4.5, pickParam(namedParams, "VBMAX") ?? 8.0));
-      set(6, pickParam(namedParams, "VRMIN", "VMIN", "VMMIN"));
-    } else {
-      set(3, pickParam(namedParams, "KPR", "KP", "KA"));
-      set(4, pickParam(namedParams, "KIR", "KI"));
-      set(5, pickParam(namedParams, "VRMAX", "VMAX", "VMMAX"));
-      set(6, pickParam(namedParams, "VRMIN", "VMIN", "VMMIN"));
-    }
+    set(1, pickParam(namedParams, "KPR", "KP_REG"));
+    set(2, pickParam(namedParams, "KIR", "KI_REG"));
+    set(3, pickParam(namedParams, "VRMAX", "VMAX"));
+    set(4, pickParam(namedParams, "VRMIN", "VMIN"));
+    set(5, pickParam(namedParams, "TA"));
+    set(6, pickParam(namedParams, "KPM"));
+    set(7, pickParam(namedParams, "KIM"));
+    set(8, pickParam(namedParams, "VMMAX"));
+    set(9, pickParam(namedParams, "VMMIN"));
+    set(10, pickParam(namedParams, "KG"));
+    set(11, pickParam(namedParams, "KP"));
+    set(12, pickParam(namedParams, "KI"));
+    set(13, pickParam(namedParams, "VBMAX"));
+    set(14, pickParam(namedParams, "KC"));
+    set(15, pickParam(namedParams, "XL"));
+    set(16, pickParam(namedParams, "THETAP"));
+  } else if (archCode === 16) {
+    set(0, pickParam(namedParams, "TR"));
+    set(3, pickParam(namedParams, "KPR", "KA", "KP"));
+    set(4, pickParam(namedParams, "KIR", "KI", "TA"));
+    set(5, pickParam(namedParams, "VRMAX", "VAMAX"));
+    set(6, pickParam(namedParams, "VRMIN", "VAMIN"));
   } else if (archCode === 17) {
     set(1, pickParam(namedParams, "Ifdlim", "IFDLIM", "Ifdmax"));
     set(2, pickParam(namedParams, "Kr", "KR"));
@@ -523,6 +563,9 @@ export function createWasmDyrBatchSession(psseCase: PsseCase): WasmDyrBatchSessi
       f64[o + 3] = io.pmech;
       f64[o + 4] = io.vr;
       f64[o + 5] = io.vi;
+      if (io.ifd !== undefined) f64[o + 8] = io.ifd;
+      if (io.irMach !== undefined) f64[o + 9] = io.irMach;
+      if (io.iiMach !== undefined) f64[o + 10] = io.iiMach;
     },
     readSlotOutput(slotIndex: number) {
       const o = slots[slotIndex]!.ioF64Offset;

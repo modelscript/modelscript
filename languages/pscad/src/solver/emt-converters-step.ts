@@ -108,7 +108,13 @@ export function stepIbrFmuConverters(
   const tauLvrt = 0.008;
   const alphaLvrt = 1.0 - Math.exp(-timeStepSec / tauLvrt);
   for (const fmuState of fmuStates) {
-    const { busIdx, iRatedPeak, ia, ib, ic } = fmuState;
+    const { busIdx, isolated, iRatedPeak, ia, ib, ic } = fmuState;
+    if (isolated) {
+      ia[k] = 0.0;
+      ib[k] = 0.0;
+      ic[k] = 0.0;
+      continue;
+    }
     const vaInst = vaStep[busIdx]!;
     const vbInst = vbStep[busIdx]!;
     const vcInst = vcStep[busIdx]!;

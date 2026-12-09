@@ -4,6 +4,7 @@ import {
   EditorHostProvider,
   isDefaultHostFlagEnabled,
   registerEditorLanguageUi,
+  setActiveEditorLspHostConfig,
   type EditorHostAdapter,
 } from "@modelscript/editor";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
@@ -164,8 +165,10 @@ function buildDocsHost(isDark: boolean, lspBasePath: string, registryUrl?: strin
     },
     lspBasePath,
     registryUrl: resolvedRegistryUrl,
-    disableRemoteLookups: true,
-    enableLocalStdlibs: false,
+    disableRemoteLookups: false,
+    enableLocalStdlibs:
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"),
     maxCachedLanguages: 8,
     notify: (message, level = "info") => {
       if (level === "error") {
@@ -496,17 +499,32 @@ function syncContainerTheme(container: HTMLElement, isDark: boolean): void {
   container.setAttribute("data-theme", mode);
 }
 
+function syncDocsHostLspConfig(props: DocsEditorMountProps): void {
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+  setActiveEditorLspHostConfig({
+    lspBasePath: resolveLspBasePath(props.lspBasePath),
+    registryUrl: resolveDocsRegistryUrl(),
+    disableRemoteLookups: false,
+    enableLocalStdlibs: isLocalHost,
+    maxCachedLanguages: 8,
+  });
+}
+
 export function mountDocsModelScriptEditor(
   container: HTMLElement,
   initialProps: DocsEditorMountProps,
 ): DocsEditorMountHandle {
   syncContainerTheme(container, initialProps.isDark);
+  syncDocsHostLspConfig(initialProps);
   const root: Root = createRoot(container);
   root.render(renderBridgeTree(initialProps));
 
   return {
     update(nextProps: DocsEditorMountProps) {
       syncContainerTheme(container, nextProps.isDark);
+      syncDocsHostLspConfig(nextProps);
       root.render(renderBridgeTree(nextProps));
     },
     unmount() {
@@ -535,11 +553,14 @@ export { importFmuArchive, uint8ArrayToBase64 };
 
 export async function ensureSharedDocsLsp(initialLang = "modelica", lspBasePath?: string, registryUrl?: string) {
   const { setActiveEditorLspHostConfig } = await import("@modelscript/editor");
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
   setActiveEditorLspHostConfig({
     lspBasePath: resolveLspBasePath(lspBasePath),
     registryUrl: resolveDocsRegistryUrl(registryUrl),
-    disableRemoteLookups: true,
-    enableLocalStdlibs: false,
+    disableRemoteLookups: false,
+    enableLocalStdlibs: isLocalHost,
     maxCachedLanguages: 8,
   });
   return startLsp(initialLang);
@@ -612,7 +633,7 @@ function extractSandboxRelativePath(uri: string): string | null {
   return embedMatch?.[1] ?? null;
 }
 
-async function syncSandboxFilesToSharedLsp(
+export async function syncSandboxFilesToSharedLsp(
   files: Array<{ fileName: string; langSlug: string; code: string }>,
   activeFileName: string,
   lspBasePath?: string,
@@ -630,7 +651,13 @@ async function syncSandboxFilesToSharedLsp(
     const uriByFileName: Record<string, string> = {};
     const isMarkdownEntry = (f: { fileName: string; langSlug: string }) =>
       f.langSlug === "markdown" || /\.(md|markdown)$/i.test(f.fileName);
-    const nonMarkdownFiles = files.filter((f) => !isMarkdownEntry(f));
+    const activeLang = activeEntry?.langSlug ?? "";
+    const isLazyCrossLangCompanion = (f: { fileName: string; langSlug: string }) =>
+      f.fileName !== activeFileName &&
+      Boolean(activeLang) &&
+      f.langSlug !== activeLang &&
+      !(activeLang === "pscad" && f.langSlug === "fortran");
+    const nonMarkdownFiles = files.filter((f) => !isMarkdownEntry(f) && !isLazyCrossLangCompanion(f));
     const allowedCleanNames = new Set(nonMarkdownFiles.map((f) => f.fileName.replace(/^\/+/, "")));
 
     // Close any stale sandbox/embed URIs no longer in the workspace, or sandbox URIs duplicated by an active embed_ URI
@@ -658,6 +685,7 @@ async function syncSandboxFilesToSharedLsp(
     }
 
     const remainingUris = getOpenedDocumentUris();
+    const syncOps: Array<Promise<void>> = [];
     for (const f of nonMarkdownFiles) {
       const clean = f.fileName.replace(/^\/+/, "");
       const matchingUris = remainingUris.filter((u) => extractSandboxRelativePath(u) === clean);
@@ -668,14 +696,17 @@ async function syncSandboxFilesToSharedLsp(
           if (u !== preferred) {
             didClose(u);
           } else if (getOpenedDocumentText(u) !== f.code) {
-            await didChange(u, f.code);
+            syncOps.push(didChange(u, f.code));
           }
         }
       } else {
         const targetUri = `file:///sandbox/${clean}`;
         uriByFileName[f.fileName] = targetUri;
-        await didOpen(targetUri, f.code, f.langSlug);
+        syncOps.push(didOpen(targetUri, f.code, f.langSlug));
       }
+    }
+    if (syncOps.length > 0) {
+      await Promise.all(syncOps);
     }
 
     const activeUri = uriByFileName[activeFileName] ?? Object.values(uriByFileName)[0] ?? "";
@@ -734,8 +765,26 @@ export async function verifyProjectionParitySharedLsp(
     tolerance?: number;
     customModelicaSource?: string;
     customModelName?: string;
+    onProgress?: (progress: {
+      stage: string;
+      stageIndex: number;
+      totalStages: number;
+      label: string;
+      detail?: string;
+      percent: number;
+      elapsedMs: number;
+    }) => void;
   },
 ): Promise<any> {
+  options?.onProgress?.({
+    stage: "sync",
+    stageIndex: 1,
+    totalStages: 7,
+    label: "Syncing workspace & starting LSP worker",
+    detail: activeFileName,
+    percent: 4,
+    elapsedMs: 0,
+  });
   const { activeUri } = await syncSandboxFilesToSharedLsp(files, activeFileName, options?.lspBasePath);
   return verifyProjectionParityInLsp({
     uri: activeUri,
@@ -745,6 +794,7 @@ export async function verifyProjectionParitySharedLsp(
     tolerance: options?.tolerance ?? 0.15,
     customModelicaSource: options?.customModelicaSource,
     customModelName: options?.customModelName,
+    onProgress: options?.onProgress,
   });
 }
 

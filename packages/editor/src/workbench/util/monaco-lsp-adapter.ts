@@ -298,8 +298,21 @@ function convertWorkspaceEdit(
   return { edits };
 }
 
-let allLanguagesRegistered = false;
-const monarchRegisteredLanguages = new Set<string>();
+const registeredMonacoInstances = new WeakSet<object>();
+const monarchRegisteredByMonaco = new WeakMap<object, Set<string>>();
+
+const MODELICA_BUILTIN_FUNCTION_KEYWORDS = new Set([
+  "der",
+  "connect",
+  "pre",
+  "noEvent",
+  "reinit",
+  "smooth",
+  "homotopy",
+  "edge",
+  "change",
+  "terminal",
+]);
 
 const BUILTIN_MONACO_LANGUAGES = new Set([
   "typescript",
@@ -511,19 +524,6 @@ function buildFamilyMonarchTokenizer(family: EditorSyntaxFamily | string): Monac
         "output",
         "flow",
         "stream",
-        "equation",
-        "initial",
-        "algorithm",
-        "if",
-        "then",
-        "else",
-        "elseif",
-        "for",
-        "loop",
-        "in",
-        "while",
-        "when",
-        "elsewhen",
         "end",
         "annotation",
         "redeclare",
@@ -537,25 +537,66 @@ function buildFamilyMonarchTokenizer(family: EditorSyntaxFamily | string): Monac
         "partial",
         "pure",
         "impure",
-        "return",
         "and",
         "or",
         "not",
-        "connect",
+        "in",
+      ],
+      controlKeywords: [
+        "if",
+        "then",
+        "else",
+        "elseif",
+        "for",
+        "loop",
+        "while",
+        "when",
+        "elsewhen",
+        "return",
+        "break",
+        "equation",
+        "initial",
+        "algorithm",
+      ],
+      builtinFunctions: [
         "der",
+        "connect",
+        "pre",
+        "noEvent",
+        "reinit",
+        "smooth",
+        "homotopy",
+        "edge",
+        "change",
+        "terminal",
+        "sin",
+        "cos",
+        "tan",
+        "exp",
+        "log",
+        "sqrt",
+        "abs",
+        "min",
+        "max",
+        "sum",
+        "size",
       ],
       typeKeywords: ["Real", "Integer", "Boolean", "String", "StateSelect", "ExternalObject", "true", "false", "time"],
       tokenizer: {
         root: [
+          [/\s+/, "white"],
           [/\/\/.*$/, "comment"],
           [/\/\*/, "comment", "@comment"],
           [/"(?:\\.|[^"\\])*"/, "string"],
           [/'(?:\\.|[^'\\])*'/, "string"],
           [/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, "number"],
+          [/[{}()[\]]/, "@brackets"],
           [
             /[A-Za-z_][A-Za-z0-9_]*/,
             {
               cases: {
+                "@controlKeywords": "keyword.control",
+                "@builtinFunctions": "predefined",
                 "@keywords": "keyword",
                 "@typeKeywords": "type",
                 "@default": "identifier",
@@ -638,11 +679,20 @@ function buildFamilyMonarchTokenizer(family: EditorSyntaxFamily | string): Monac
  * WASM LSP semantic tokens layer richer semantic classification on top when available.
  */
 export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
-  if (allLanguagesRegistered) return;
-  allLanguagesRegistered = true;
+  if (!monaco || (typeof monaco === "object" && registeredMonacoInstances.has(monaco))) return;
+  if (typeof monaco === "object") {
+    registeredMonacoInstances.add(monaco);
+  }
+
+  let monarchRegisteredLanguages = typeof monaco === "object" ? monarchRegisteredByMonaco.get(monaco) : undefined;
+  if (!monarchRegisteredLanguages) {
+    monarchRegisteredLanguages = new Set<string>();
+    if (typeof monaco === "object") {
+      monarchRegisteredByMonaco.set(monaco, monarchRegisteredLanguages);
+    }
+  }
 
   const existingIds = new Set(monaco.languages.getLanguages().map((l) => l.id));
-  const builtinIds = new Set<string>([...existingIds, ...BUILTIN_MONACO_LANGUAGES]);
   const languagesToRegister: Array<{
     id: string;
     name: string;
@@ -716,7 +766,7 @@ export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
       ],
     });
     if (
-      !builtinIds.has(lang.id) &&
+      !BUILTIN_MONACO_LANGUAGES.has(lang.id) &&
       !monarchRegisteredLanguages.has(lang.id) &&
       typeof monaco.languages.setMonarchTokensProvider === "function"
     ) {
@@ -978,17 +1028,26 @@ export function setupMonacoLspAdapter(
       const mod = raw[i + 4]!;
       curLine += dl;
       curChar = dl === 0 ? curChar + dc : dc;
-      // Preserve Monarch's keyword.control (purple) vs keyword (blue) distinction for Modelica
-      if (isModelica && typeIdx === 0) continue;
       if (curLine < 0 || curLine >= lineCount || curChar < 0 || len <= 0) continue;
       const maxLineLen = model.getLineLength(curLine + 1);
       if (curChar >= maxLineLen) continue;
       const clampedLen = Math.min(len, maxLineLen - curChar);
       if (clampedLen <= 0) continue;
+      let effectiveTypeIdx = typeIdx;
+      if (isModelica && typeIdx === 0) {
+        const lineText =
+          typeof (model as { getLineContent?: (ln: number) => string }).getLineContent === "function"
+            ? (model as { getLineContent: (ln: number) => string }).getLineContent(curLine + 1)
+            : undefined;
+        const word = lineText ? lineText.slice(curChar, curChar + clampedLen) : "";
+        if (MODELICA_BUILTIN_FUNCTION_KEYWORDS.has(word)) {
+          effectiveTypeIdx = 5;
+        }
+      }
       const outDl = curLine - prevEmittedLine;
       const outDc = outDl === 0 ? curChar - prevEmittedChar : curChar;
       if (outDl < 0 || outDc < 0) continue;
-      sanitized.push(outDl, outDc, clampedLen, typeIdx, mod);
+      sanitized.push(outDl, outDc, clampedLen, effectiveTypeIdx, mod);
       prevEmittedLine = curLine;
       prevEmittedChar = curChar;
     }

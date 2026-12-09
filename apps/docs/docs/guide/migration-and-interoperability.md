@@ -5,7 +5,7 @@ description: Day-1 coexistence playbooks to keep PSS/E, PSCAD, MagicDraw/Cameo, 
 
 # Coexistence & Migration Guides
 
-Engineering organizations rarely replace incumbent desktop authoring tools overnight. ModelScript is designed for **Day-1 Coexistence**: keep your existing GUI tools for interactive model authoring while adding ModelScript in Git CI/CD and HPC clusters for automated linting, regulatory compliance gating, cross-domain verification, and large-scale parameter sweeps.
+Engineering organizations rarely replace incumbent desktop authoring tools overnight. ModelScript is designed for **Day-1 Coexistence**: keep your existing GUI tools for interactive model authoring while adding ModelScript in Git CI/CD and HPC clusters for automated **format-compatible** linting, regulatory compliance gating, cross-domain verification, and large-scale parameter sweeps.
 
 Because ModelScript ships **{{metrics.cleanroomStdlibs}} built-in cleanroom standard libraries** ([Cleanroom Standard Libraries](/guide/cleanroom-standard-libraries)) and native WASM GLR parsers, your CI runners do **not** require vendor desktop installations or floating GUI licenses to parse, lint, flatten, or simulate committed artifacts.
 
@@ -20,9 +20,9 @@ flowchart LR
 
 ---
 
-## 1. PSS/E / PSCAD + ModelScript ISO Gatekeeper & N-1 Sweeps
+## 1. PSS/E / PSCAD-Compatible CI + ISO Gatekeeper & N-1 Sweeps
 
-**Keep PSS/E and PSCAD** for utility planner case building and EMT schematic capture. Add ModelScript to automate NERC MOD-032 / PRC-024 / IEEE Std 2800-2022 screening on every submission, run sharded $N-1$ contingency and SCR/LVRT sweeps, and optionally project cases to Modelica/SSP for open co-simulation.
+**Keep PSS/E and PSCAD** for utility planner case building and EMT schematic capture. Add ModelScript's **PSS/E- and PSCAD-compatible** toolchain to automate NERC MOD-032 / PRC-024 / IEEE Std 2800-2022 screening on every submission, run sharded $N-1$ contingency and SCR/LVRT sweeps, and optionally project cases to Modelica-compatible/SSP models for open co-simulation.
 
 ### Day-1 Coexistence Workflow
 
@@ -58,9 +58,9 @@ msx pscad export-ssp grid/GridInterconnection.pswx --out dist/GridInterconnectio
 
 ---
 
-## 2. MagicDraw / Cameo (`.mdzip`) + ModelScript SysML v2 / ReqIF CI
+## 2. MagicDraw / Cameo-Compatible (`.mdzip`) + SysML v2 / ReqIF CI
 
-**Keep MagicDraw / Cameo Systems Modeler** for SysML 1.x architectural diagramming and DOORS/Polarion ReqIF exchanges. Add ModelScript in CI to enforce structural/traceability lints directly on `.mdzip`, `.mdxml`, and `.reqif` exports, verify requirements against physics decks, and publish OMG SysML v2 REST representations.
+**Keep MagicDraw / Cameo Systems Modeler** for SysML 1.x architectural diagramming and DOORS/Polarion ReqIF exchanges. Add ModelScript's **MagicDraw/Cameo-compatible** CLI in CI to enforce structural/traceability lints directly on `.mdzip`, `.mdxml`, and `.reqif` exports, verify requirements against physics decks, and publish SysML v2-compatible REST representations.
 
 ### Day-1 Coexistence Workflow
 
@@ -93,9 +93,9 @@ msx reqif to-sysml requirements/SystemSpecs.reqif --contract-policy ears --out s
 
 ---
 
-## 3. Dymola / Simulink + ModelScript Headless CI & SSP/Modelica UQ
+## 3. Modelica / Simulink-Compatible Headless CI & SSP UQ
 
-**Keep Dymola or MATLAB/Simulink** on engineer workstations for interactive block-diagram editing. Add ModelScript as your license-free headless Linux CI verifier, cross-platform FMI 2.0/3.0 FMU builder (including WASM FMUs and in-WASM CPU emulation for legacy vendor `.dll`/`.so` FMUs), and uncertainty quantification (UQ) engine.
+**Keep Dymola or MATLAB/Simulink** on engineer workstations for interactive block-diagram editing. Add ModelScript's **Modelica- and Simulink-compatible** engine as your license-free headless Linux CI verifier, cross-platform FMI 2.0/3.0 FMU builder (including WASM FMUs and in-WASM CPU emulation for legacy vendor `.dll`/`.so` FMUs), and uncertainty quantification (UQ) engine.
 
 ### Day-1 Coexistence Workflow
 

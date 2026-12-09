@@ -10,10 +10,10 @@ import {
 } from "@modelscript/psse";
 import { evaluateGenericDigitalThread, type GenericWorkspaceFile } from "@modelscript/runtime";
 import {
-  extractSysML2SeasonalSpec,
-  parseBusIdMapAttribute,
-  runSysML2SeasonalVerificationSweep,
-  type SeasonalVerificationMatrix,
+  extractSysML2VariationSpec,
+  resolvePowerFlowComparisonOptions,
+  runSysML2VariationSweep,
+  type VariationVerificationMatrix,
 } from "@modelscript/sysml2";
 import React, { useMemo, useState } from "react";
 import { InspectorTabs } from "./InspectorTabs.js";
@@ -26,7 +26,7 @@ export interface RequirementsOntologyInspectorProps {
   lines: string[];
   colorMode: "dark" | "light";
   projectFiles?: Record<string, string> | undefined;
-  defaultSubView?: "matrix" | "seasonal" | "owl" | "compliance" | undefined;
+  defaultSubView?: "matrix" | "variants" | "seasonal" | "owl" | "compliance" | undefined;
   variantsOnly?: boolean | undefined;
   onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
 }
@@ -327,18 +327,18 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
   onRevealLine,
 }) => {
   const isDark = colorMode === "dark";
-  const [subView, setSubView] = useState<"matrix" | "seasonal" | "owl" | "compliance">(() => {
-    if (variantsOnly) return "seasonal";
-    if (defaultSubView) return defaultSubView;
+  const [subView, setSubView] = useState<"matrix" | "variants" | "owl" | "compliance">(() => {
+    if (variantsOnly) return "variants";
+    if (defaultSubView) return defaultSubView === "seasonal" ? "variants" : defaultSubView;
     if (typeof window !== "undefined") {
       const q = new URLSearchParams(window.location.search).get("subTab");
-      if (q === "seasonal") return "seasonal";
+      if (q === "variants" || q === "variations" || q === "seasonal") return "variants";
     }
     return "matrix";
   });
   const [sweepRunning, setSweepRunning] = useState(false);
   const [sweepError, setSweepError] = useState<string | null>(null);
-  const [sweepMatrix, setSweepMatrix] = useState<SeasonalVerificationMatrix | null>(null);
+  const [sweepMatrix, setSweepMatrix] = useState<VariationVerificationMatrix | null>(null);
   const [expandedVariant, setExpandedVariant] = useState<string | null>(null);
 
   const borderCol = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
@@ -350,7 +350,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
   const brandFg = isDark ? "var(--ms-brand, #22d3ee)" : "var(--ms-brand, #0891b2)";
 
   const { requirements, owl, oscal } = useMemo(() => analyzeRequirementsOntology(code, lines), [code, lines]);
-  const seasonalSpec = useMemo(() => extractSysML2SeasonalSpec(code), [code]);
+  const variationSpec = useMemo(() => extractSysML2VariationSpec(code), [code]);
 
   // Discover connected polyglot artifacts & domains via the actual TGG / @thread digital thread graph
   const digitalThreadDiscovery = useMemo(() => {
@@ -416,12 +416,12 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
     }
   }, [projectFiles, code]);
 
-  const runSeasonalSweep = async () => {
+  const runVariationSweep = async () => {
     setSweepRunning(true);
     setSweepError(null);
     try {
       const files = projectFiles ?? {};
-      const matrix = await runSysML2SeasonalVerificationSweep(code, async (variant) => {
+      const matrix = await runSysML2VariationSweep(code, async (variant, spec) => {
         const metrics: Record<string, number | boolean | string> = {};
 
         // 1. Always evaluate the generic TGG / @thread digital thread for this variant
@@ -463,11 +463,20 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
         let baseline: PowerFlowSnapshot | undefined;
         let psseCase;
         let pfResult;
-        const busIdMap = parseBusIdMapAttribute(variant.attributes["busIdMap"]);
         const loadScale =
           typeof variant.attributes["loadScale"] === "number" && variant.attributes["loadScale"] > 0
             ? variant.attributes["loadScale"]
             : 1.0;
+        const attrFreqHz =
+          typeof variant.attributes["nominalFrequencyHz"] === "number" && variant.attributes["nominalFrequencyHz"] > 0
+            ? variant.attributes["nominalFrequencyHz"]
+            : typeof variant.attributes["frequencyHz"] === "number" && variant.attributes["frequencyHz"] > 0
+              ? variant.attributes["frequencyHz"]
+              : undefined;
+        const attrSbaseMva =
+          typeof variant.attributes["sbaseMva"] === "number" && variant.attributes["sbaseMva"] > 0
+            ? variant.attributes["sbaseMva"]
+            : undefined;
 
         if (rawKey && files[rawKey]) {
           psseCase = parseRaw(files[rawKey]!);
@@ -495,21 +504,21 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
         const comparators = await collectComparatorPowerFlowSnapshots(
           files,
           psseCase,
-          baseline?.frequencyHz ?? 60,
-          baseline?.sbaseMva ?? 100,
+          attrFreqHz ?? baseline?.frequencyHz ?? 60,
+          attrSbaseMva ?? baseline?.sbaseMva ?? 100,
           pfResult,
         );
 
         return {
           baseline,
           comparators,
-          comparisonOptions: { vmTolerancePu: 0.01, vaToleranceDeg: 3.0, ...(busIdMap ? { busIdMap } : {}) },
+          comparisonOptions: resolvePowerFlowComparisonOptions(variant.attributes, spec.subjectDefaults),
           metrics,
         };
       });
       (
-        globalThis as { __MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__?: SeasonalVerificationMatrix | null }
-      ).__MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__ = matrix;
+        globalThis as { __MODELSCRIPT_LATEST_VARIATION_VERIFICATION__?: VariationVerificationMatrix | null }
+      ).__MODELSCRIPT_LATEST_VARIATION_VERIFICATION__ = matrix;
       setSweepMatrix(matrix);
     } catch (err) {
       setSweepError(err instanceof Error ? err.message : String(err));
@@ -527,7 +536,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
           onChange={(id) => setSubView(id as typeof subView)}
           tabs={[
             { id: "matrix", label: `Traceability Matrix (${requirements.length} reqs)` },
-            { id: "seasonal", label: `Variants (${seasonalSpec.variants.length})` },
+            { id: "variants", label: `Variants (${variationSpec.variants.length})` },
             { id: "owl", label: `OWL2 Description Logic (${owl.classes.length} classes)` },
             { id: "compliance", label: `OSCAL Controls (${oscal.controls.length})` },
           ]}
@@ -746,7 +755,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
         </div>
       )}
 
-      {subView === "seasonal" && (
+      {subView === "variants" && (
         <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
           <div
             style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}
@@ -754,8 +763,8 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
             <div>
               <div style={{ fontWeight: 700, fontSize: 12 }}>SysML v2 Variant Verification Sweep</div>
               <div style={{ fontSize: 12, color: textMuted }}>
-                {seasonalSpec.variants.length > 0
-                  ? `Detected ${seasonalSpec.variants.length} variant(s): ${seasonalSpec.variants.map((v) => v.name).join(", ")}`
+                {variationSpec.variants.length > 0
+                  ? `Detected ${variationSpec.variants.length} variant(s): ${variationSpec.variants.map((v) => v.name).join(", ")}`
                   : "No `variation`/`variant` blocks detected; sweep will run against default configuration."}
                 {digitalThreadDiscovery.linkedLangs.length > 0 && (
                   <span>
@@ -770,7 +779,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
             <button
               type="button"
               disabled={sweepRunning}
-              onClick={runSeasonalSweep}
+              onClick={runVariationSweep}
               style={{
                 padding: "5px 12px",
                 fontSize: 12,

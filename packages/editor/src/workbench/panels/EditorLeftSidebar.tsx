@@ -34,6 +34,34 @@ import { EditorResizeHandle } from "./EditorResizeHandle";
 const CadComponentTree = React.lazy(() =>
   import("@modelscript/cad-viewer/CadComponentTree").then((m) => ({ default: m.CadComponentTree })),
 );
+const CaeFallbackTree = React.lazy(() =>
+  import("@modelscript/cad-viewer/CaeSimulationTree").then((m) => ({
+    default: function CaeFallbackTreeInner({
+      source,
+      dark,
+      onRevealLine,
+      onTriggerRun,
+    }: {
+      source: string;
+      dark: boolean;
+      onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
+      onTriggerRun?: (() => void) | undefined;
+    }) {
+      const model = React.useMemo(() => m.buildCaeSimulationModel(source), [source]);
+      return (
+        <m.CaeSimulationTree
+          model={model}
+          fullWidth
+          dark={dark}
+          onSelectItem={(item) => {
+            if (item.line) onRevealLine?.(item.line, item.targetSet);
+          }}
+          onTriggerRun={onTriggerRun}
+        />
+      );
+    },
+  })),
+);
 const OptimizationExperimentSettings = React.lazy(() =>
   import("../SimulationParameters").then((m) => ({ default: m.OptimizationExperimentSettings })),
 );
@@ -143,6 +171,16 @@ export interface EditorLeftSidebarProps {
   cadTree?: CadComponentTreeProps | undefined;
   /** Prefer showing the CAD tree over 2D diagram nodes when 3D view is active or for CAD-native languages. */
   preferCadTree?: boolean | undefined;
+  /** True when the live 3D CadViewer is portaling its interactive CaeSimulationTree into COMPONENTS. */
+  caeTreePortalActive?: boolean | undefined;
+  /** Ref callback receiving the DOM slot element inside COMPONENTS for portaling CaeSimulationTree. */
+  onCaeTreePortalRef?: ((el: HTMLDivElement | null) => void) | undefined;
+  /** Fallback CAE source buffer when viewing a CAE file outside the 3D view. */
+  caeFallbackSource?: string | undefined;
+  /** Jump to source line when clicking a node in the fallback CAE tree. */
+  onCaeRevealLine?: ((line: number, identifier?: string) => void) | undefined;
+  /** Switch to 3D view when triggering a CAE run from the fallback tree. */
+  onCaeSwitchTo3dAndRun?: (() => void) | undefined;
 }
 
 export type MobileSidebarSection = "parameters" | "variables" | "components" | "libraries" | "solver";
@@ -210,6 +248,11 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
   dirtyFiles,
   cadTree,
   preferCadTree = false,
+  caeTreePortalActive = false,
+  onCaeTreePortalRef,
+  caeFallbackSource,
+  onCaeRevealLine,
+  onCaeSwitchTo3dAndRun,
 }) => {
   const { hasCapability } = useCapabilities();
   const isCaeComputeEnabled = hasCapability("caeCompute");
@@ -247,9 +290,12 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
   const isAmpl = langInfo.id === "ampl";
   const isSimulatable = langInfo.supportsSimulation;
 
-  const showLibrariesSection = isNarrow ? mobileSection === "libraries" : !showResultsView;
-  const showComponentsSection = isNarrow ? mobileSection === "components" : !showResultsView;
-  const showProjectFilesSection = showLibrariesSection && !hideProjectFiles && projectFiles !== undefined;
+  const isCaeRailMode = !isNarrow && !showResultsView && Boolean(caeTreePortalActive || caeFallbackSource);
+
+  const showLibrariesSection = isNarrow ? mobileSection === "libraries" : !showResultsView && !isCaeRailMode;
+  const showComponentsSection = isNarrow ? mobileSection === "components" : !showResultsView && !isCaeRailMode;
+  const showProjectFilesSection =
+    !isCaeRailMode && showLibrariesSection && !hideProjectFiles && projectFiles !== undefined;
   const minSidebarWidth = embed ? 180 : 200;
   const showVariablesSection = isNarrow ? mobileSection === "variables" : showResultsView;
   const showParametersSection = isNarrow
@@ -360,26 +406,71 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
           minWidth: isNarrow ? 0 : minSidebarWidth,
           maxWidth: isNarrow ? "86vw" : 600,
           flexShrink: 0,
-          overflow: "hidden",
+          overflow: isCaeRailMode ? "visible" : "hidden",
           boxSizing: "border-box",
-          pointerEvents: "auto",
-          backgroundColor: isFloating
-            ? "var(--ms-surface-glass, rgba(255, 255, 255, 0.86))"
-            : "var(--bgColor-muted, var(--ms-bg-alt))",
-          backdropFilter: isFloating ? "blur(14px)" : undefined,
-          WebkitBackdropFilter: isFloating ? "blur(14px)" : undefined,
-          borderRadius: isFloating ? 12 : isNarrow || embed ? 0 : 12,
-          borderTop: isNarrow ? "none" : sideBorder,
-          borderBottom: isNarrow ? "none" : sideBorder,
-          borderLeft: isNarrow ? "none" : sideBorder,
-          borderRight: isNarrow
-            ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))"
-            : !isFloating && embed
-              ? `1px solid ${dividerColor}`
-              : sideBorder,
-          boxShadow: isNarrow ? "0 16px 40px rgba(0, 0, 0, 0.36)" : isFloating ? floatingShadow : undefined,
+          pointerEvents: isCaeRailMode ? "none" : "auto",
+          backgroundColor: isCaeRailMode
+            ? "transparent"
+            : isFloating
+              ? "var(--ms-surface-glass, rgba(255, 255, 255, 0.86))"
+              : "var(--bgColor-muted, var(--ms-bg-alt))",
+          backdropFilter: !isCaeRailMode && isFloating ? "blur(14px)" : undefined,
+          WebkitBackdropFilter: !isCaeRailMode && isFloating ? "blur(14px)" : undefined,
+          borderRadius: isCaeRailMode ? 0 : isFloating ? 12 : isNarrow || embed ? 0 : 12,
+          borderTop: isCaeRailMode || isNarrow ? "none" : sideBorder,
+          borderBottom: isCaeRailMode || isNarrow ? "none" : sideBorder,
+          borderLeft: isCaeRailMode || isNarrow ? "none" : sideBorder,
+          borderRight: isCaeRailMode
+            ? "none"
+            : isNarrow
+              ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))"
+              : !isFloating && embed
+                ? `1px solid ${dividerColor}`
+                : sideBorder,
+          boxShadow: isCaeRailMode
+            ? undefined
+            : isNarrow
+              ? "0 16px 40px rgba(0, 0, 0, 0.36)"
+              : isFloating
+                ? floatingShadow
+                : undefined,
         }}
       >
+        {isCaeRailMode &&
+          (caeTreePortalActive ? (
+            <div
+              ref={onCaeTreePortalRef}
+              data-testid="sidebar-cae-tree-slot"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                flex: 1,
+                minHeight: 0,
+                width: "100%",
+                pointerEvents: "none",
+              }}
+            />
+          ) : caeFallbackSource ? (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                flex: 1,
+                minHeight: 0,
+                width: "100%",
+                pointerEvents: "none",
+              }}
+            >
+              <Suspense fallback={null}>
+                <CaeFallbackTree
+                  source={caeFallbackSource}
+                  dark={_colorMode === "dark"}
+                  onRevealLine={onCaeRevealLine}
+                  onTriggerRun={onCaeSwitchTo3dAndRun}
+                />
+              </Suspense>
+            </div>
+          ) : null)}
         {isNarrow && (
           <div
             style={{
@@ -1059,7 +1150,24 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                 }}
               >
                 {showComponentsSection ? (
-                  useCadTree && cadTree ? (
+                  caeTreePortalActive ? (
+                    <div
+                      ref={onCaeTreePortalRef}
+                      data-testid="sidebar-cae-tree-slot"
+                      style={{ width: "100%", padding: "4px 6px", boxSizing: "border-box" }}
+                    />
+                  ) : caeFallbackSource ? (
+                    <div style={{ width: "100%", padding: "4px 6px", boxSizing: "border-box" }}>
+                      <Suspense fallback={null}>
+                        <CaeFallbackTree
+                          source={caeFallbackSource}
+                          dark={_colorMode === "dark"}
+                          onRevealLine={onCaeRevealLine}
+                          onTriggerRun={onCaeSwitchTo3dAndRun}
+                        />
+                      </Suspense>
+                    </div>
+                  ) : useCadTree && cadTree ? (
                     <Suspense fallback={null}>
                       <CadComponentTree
                         {...cadTree}

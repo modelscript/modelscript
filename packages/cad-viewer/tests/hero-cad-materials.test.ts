@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as THREE from "three";
-import { ensureGeometryBrushedUvs, resolveSiliconStudioPalette } from "../src/HeroCadMaterials";
+import {
+  ensureGeometryBrushedUvs,
+  resolveSiliconStudioPalette,
+  synthesizeStudioSoftboxHdrTexture,
+} from "../src/HeroCadMaterials";
 
 describe("@modelscript/cad-viewer HeroCadMaterials", () => {
   it("assigns consistent triplanar box UVs across all 6 faces of a BoxGeometry(2, 2, 2)", () => {
@@ -130,5 +134,36 @@ describe("@modelscript/cad-viewer HeroCadMaterials", () => {
     assert.ok(luminance(pcbLight.backgroundHex) > 0.55, `Expected bright PCB light bg, got ${pcbLight.backgroundHex}`);
     assert.ok(luminance(pcbLight.stageHex) > 0.6, `Expected bright PCB light stage, got ${pcbLight.stageHex}`);
     assert.ok(luminance(pcbDark.backgroundHex) < 0.1, `Expected dark PCB dark bg, got ${pcbDark.backgroundHex}`);
+  });
+
+  it("synthesizes an equirectangular HDR studio softbox texture with high-dynamic-range peaks and negative-fill bands", () => {
+    const tex = synthesizeStudioSoftboxHdrTexture(128, 64);
+
+    assert.equal(tex.type, THREE.FloatType);
+    assert.equal(tex.format, THREE.RGBAFormat);
+    assert.equal(tex.mapping, THREE.EquirectangularReflectionMapping);
+    assert.equal(tex.image.width, 128);
+    assert.equal(tex.image.height, 64);
+
+    const data = tex.image.data as Float32Array;
+    assert.equal(data.length, 128 * 64 * 4);
+
+    let maxLum = -Infinity;
+    let minLum = Infinity;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i]!;
+      const g = data[i + 1]!;
+      const b = data[i + 2]!;
+      const a = data[i + 3]!;
+      assert.ok(Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) && a === 1);
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (lum > maxLum) maxLum = lum;
+      if (lum < minLum) minLum = lum;
+    }
+
+    assert.ok(maxLum > 4.0, `Expected HDR softbox peak luminance > 4.0, got ${maxLum}`);
+    assert.ok(minLum < 0.25, `Expected negative-fill luminance < 0.25, got ${minLum}`);
+
+    tex.dispose();
   });
 });

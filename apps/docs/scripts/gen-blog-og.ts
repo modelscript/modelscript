@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { BLOG_OG_ROOT, discoverPosts } from "./blog-schema.js";
+import { isOgMotifId, resolveDomainPalette } from "./og-motifs.js";
 import { loadResvg, renderOgCardSvg, renderSvgToPng, type OgCardOptions } from "./og-template.js";
 
 const ogDir = BLOG_OG_ROOT;
@@ -32,8 +33,19 @@ async function main(): Promise<void> {
     count++;
   };
 
+  const expectedSlugs = new Set<string>();
+  const writeThemedCards = (baseSlug: string, opts: Omit<OgCardOptions, "theme">): void => {
+    expectedSlugs.add(baseSlug);
+    expectedSlugs.add(`${baseSlug}-dark`);
+    expectedSlugs.add(`${baseSlug}-light`);
+    // Keep `${baseSlug}.png` as the canonical dark Open Graph image, plus explicit -dark & -light variants.
+    writeCard(baseSlug, { ...opts, theme: "dark" });
+    writeCard(`${baseSlug}-dark`, { ...opts, theme: "dark" });
+    writeCard(`${baseSlug}-light`, { ...opts, theme: "light" });
+  };
+
   // Blog home OG card
-  writeCard("index", {
+  writeThemedCards("index", {
     title: "ModelScript Engineering Blog",
     subtitle:
       "Deep dives on polyglot simulation, linear-memory WebAssembly compilers, and interactive ModelScript artifacts.",
@@ -43,26 +55,46 @@ async function main(): Promise<void> {
     accent: "#38bdf8",
     accentSecondary: "#818cf8",
     tags: ["#modelica", "#wasm", "#network", "#simulation"],
+    motif: "transient-wave",
+    motifSeed: "blog-index",
+    motifTelemetry: "WASM · DAE · SMT",
   });
 
   const includeDrafts = process.env["INCLUDE_DRAFTS"] === "1";
   const { posts } = discoverPosts({ includeDrafts });
-  const expectedSlugs = new Set<string>(["index"]);
   for (const post of posts) {
     if (!post.urlSlug) continue;
     // Only skip auto-generation if the post points to a different custom OG image
     if (post.ogImageExplicit && post.ogImageExplicit !== `/blog/og/${post.urlSlug}.png`) continue;
 
-    expectedSlugs.add(post.urlSlug);
-    writeCard(post.urlSlug, {
+    const palette = resolveDomainPalette({ tags: post.tags, routeLabel: post.urlSlug });
+    const rawMotif = post.rawFrontmatter["ogMotif"];
+    const motif = isOgMotifId(rawMotif) ? rawMotif : undefined;
+    const rawBgImage = post.rawFrontmatter["ogBgImage"];
+    const backgroundImagePath =
+      typeof rawBgImage === "string" && rawBgImage.trim()
+        ? path.resolve(ogDir, "..", "..", rawBgImage.trim().replace(/^\/+/, ""))
+        : undefined;
+    const motifTelemetry =
+      post.tags
+        .slice(0, 2)
+        .map((t) => t.toUpperCase())
+        .join(" · ") || "MODELSCRIPT";
+
+    writeThemedCards(post.urlSlug, {
       title: post.title || post.slug,
       subtitle: post.description || "ModelScript & ModelScript Network Engineering",
       eyebrow: `BLOG · ${post.date}`,
       footerMeta: `${post.readingTimeMinutes} min read`,
       routeLabel: `/blog/${post.urlSlug}`,
-      accent: "#38bdf8",
-      accentSecondary: "#818cf8",
+      accent: palette.accent,
+      accentSecondary: palette.accentSecondary,
       tags: post.tags.slice(0, 4).map((t) => `#${t}`),
+      matchTags: post.tags,
+      motif,
+      motifSeed: post.urlSlug,
+      motifTelemetry,
+      ...(backgroundImagePath && fs.existsSync(backgroundImagePath) ? { backgroundImagePath } : {}),
     });
   }
 

@@ -101,8 +101,8 @@ export async function probeMedia(filePath) {
 export async function startCdpRecorder(page, options) {
   const width = options.width ?? 1920;
   const height = options.height ?? 1080;
-  const fps = options.fps ?? 60;
-  const quality = options.quality ?? 85;
+  const fps = options.fps ?? 30;
+  const quality = options.quality ?? 72;
   const outputPath = options.outputPath;
   const isMp4 = outputPath.toLowerCase().endsWith(".mp4");
 
@@ -205,9 +205,7 @@ export async function startCdpRecorder(page, options) {
     if (firstFrameAtMs === null) {
       firstFrameAtMs = lastLiveFrameAtMs;
     }
-    if (!ffmpeg.stdin.writableNeedDrain) {
-      ffmpeg.stdin.write(buf);
-    }
+    ffmpeg.stdin.write(buf);
   });
 
   await cdp.send("Page.startScreencast", {

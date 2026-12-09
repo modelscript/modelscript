@@ -7,31 +7,43 @@ import React from "react";
 import { AbsoluteFill, OffthreadVideo, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { evaluateSpringCamera } from "../lib/camera-physics.js";
 import type { ShowcaseSceneSpec, ShowcaseSectionSpec } from "../types.js";
-import { LinearMeshBackdrop, MONO_FONT_STACK, OBSIDIAN_BG, SANS_FONT_STACK, joinMediaUrl } from "./StudioBackdrop.js";
+import {
+  LIGHT_BG,
+  LinearMeshBackdrop,
+  MONO_FONT_STACK,
+  OBSIDIAN_BG,
+  SANS_FONT_STACK,
+  joinMediaUrl,
+} from "./StudioBackdrop.js";
 
-const BROWSER_WIDTH = 1640;
-const BROWSER_HEIGHT = 908;
-const CHROME_BAR_HEIGHT = 38;
+const BROWSER_WIDTH = 1600;
+const CHROME_BAR_HEIGHT = 36;
 const VIEWPORT_WIDTH = BROWSER_WIDTH;
-const VIEWPORT_HEIGHT = BROWSER_HEIGHT - CHROME_BAR_HEIGHT; // 870px (~16:8.5 clean widescreen)
+const VIEWPORT_HEIGHT = 900; // Exact 16:9 viewport matches 1920x1080 capture without bottom cropping
+const BROWSER_HEIGHT = VIEWPORT_HEIGHT + CHROME_BAR_HEIGHT;
 
 const SceneViewportCard: React.FC<{
   scene: ShowcaseSceneSpec;
   tailOverlapFrames: number;
   mediaBaseUrl: string;
-}> = ({ scene, tailOverlapFrames, mediaBaseUrl }) => {
+  disableMotion?: boolean;
+  theme?: "dark" | "light";
+}> = ({ scene, tailOverlapFrames, mediaBaseUrl, disableMotion, theme = "dark" }) => {
+  const isLight = theme === "light";
   const localFrame = useCurrentFrame();
   const { fps, width: compWidth, height: compHeight } = useVideoConfig();
 
-  const cam = evaluateSpringCamera({
-    keyframes: scene.cameraKeyframes,
-    localFrame,
-    fps,
-    vpWidth: VIEWPORT_WIDTH,
-    vpHeight: VIEWPORT_HEIGHT,
-    sourceWidth: compWidth,
-    sourceHeight: compHeight,
-  });
+  const cam = disableMotion
+    ? { scale: 1, tx: 0, ty: 0 }
+    : evaluateSpringCamera({
+        keyframes: scene.cameraKeyframes,
+        localFrame,
+        fps,
+        vpWidth: VIEWPORT_WIDTH,
+        vpHeight: VIEWPORT_HEIGHT,
+        sourceWidth: compWidth,
+        sourceHeight: compHeight,
+      });
 
   const parts = scene.browserUrl.split("·").map((s) => s.trim());
   const hostPath = parts[0] ?? "modelscript.org/studio";
@@ -40,7 +52,7 @@ const SceneViewportCard: React.FC<{
   return (
     <AbsoluteFill
       style={{
-        backgroundColor: "#0c0e14",
+        backgroundColor: isLight ? "#ffffff" : "#0c0e14",
         fontFamily: SANS_FONT_STACK,
         overflow: "hidden",
       }}
@@ -50,8 +62,10 @@ const SceneViewportCard: React.FC<{
         style={{
           height: CHROME_BAR_HEIGHT,
           width: "100%",
-          background: "linear-gradient(180deg, rgba(24, 24, 29, 0.98) 0%, rgba(15, 16, 21, 0.98) 100%)",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.09)",
+          background: isLight
+            ? "linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)"
+            : "linear-gradient(180deg, rgba(24, 24, 29, 0.98) 0%, rgba(15, 16, 21, 0.98) 100%)",
+          borderBottom: isLight ? "1px solid rgba(15, 23, 42, 0.08)" : "1px solid rgba(255, 255, 255, 0.09)",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -67,8 +81,8 @@ const SceneViewportCard: React.FC<{
               width: 10.5,
               height: 10.5,
               borderRadius: 999,
-              backgroundColor: "rgba(255, 95, 87, 0.72)",
-              boxShadow: "inset 0 0 0 0.5px rgba(255, 255, 255, 0.2)",
+              backgroundColor: "rgba(255, 95, 87, 0.78)",
+              boxShadow: "inset 0 0 0 0.5px rgba(0, 0, 0, 0.12)",
             }}
           />
           <span
@@ -76,8 +90,8 @@ const SceneViewportCard: React.FC<{
               width: 10.5,
               height: 10.5,
               borderRadius: 999,
-              backgroundColor: "rgba(254, 188, 46, 0.72)",
-              boxShadow: "inset 0 0 0 0.5px rgba(255, 255, 255, 0.2)",
+              backgroundColor: "rgba(254, 188, 46, 0.82)",
+              boxShadow: "inset 0 0 0 0.5px rgba(0, 0, 0, 0.12)",
             }}
           />
           <span
@@ -85,11 +99,11 @@ const SceneViewportCard: React.FC<{
               width: 10.5,
               height: 10.5,
               borderRadius: 999,
-              backgroundColor: "rgba(40, 200, 64, 0.72)",
-              boxShadow: "inset 0 0 0 0.5px rgba(255, 255, 255, 0.2)",
+              backgroundColor: "rgba(40, 200, 64, 0.78)",
+              boxShadow: "inset 0 0 0 0.5px rgba(0, 0, 0, 0.12)",
             }}
           />
-          <div style={{ display: "flex", gap: 6, marginLeft: 10, color: "rgba(148, 163, 184, 0.5)", fontSize: 12 }}>
+          <div style={{ display: "flex", gap: 6, marginLeft: 10, color: "rgba(148, 163, 184, 0.65)", fontSize: 12 }}>
             <span>‹</span>
             <span>›</span>
           </div>
@@ -103,26 +117,33 @@ const SceneViewportCard: React.FC<{
             gap: 8,
             padding: "4px 16px",
             borderRadius: 8,
-            background: "rgba(255, 255, 255, 0.045)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
+            background: isLight ? "rgba(15, 23, 42, 0.045)" : "rgba(255, 255, 255, 0.045)",
+            border: isLight ? "1px solid rgba(15, 23, 42, 0.08)" : "1px solid rgba(255, 255, 255, 0.08)",
             fontSize: 12.5,
             fontFamily: MONO_FONT_STACK,
-            color: "#e4e4e7",
+            color: isLight ? "#334155" : "#e4e4e7",
             maxWidth: 740,
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis",
           }}
         >
-          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#34d399" strokeWidth="1.7">
+          <svg
+            width="11"
+            height="11"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke={isLight ? "#059669" : "#34d399"}
+            strokeWidth="1.7"
+          >
             <rect x="3" y="7" width="10" height="7" rx="2" />
             <path d="M5 7V5a3 3 0 0 1 6 0v2" />
           </svg>
-          <span style={{ fontWeight: 600, color: "#f4f4f5" }}>{hostPath}</span>
+          <span style={{ fontWeight: 600, color: isLight ? "#0f172a" : "#f4f4f5" }}>{hostPath}</span>
           {docLabel ? (
             <>
-              <span style={{ color: "rgba(148, 163, 184, 0.45)" }}>·</span>
-              <span style={{ color: "#94a3b8" }}>{docLabel}</span>
+              <span style={{ color: "rgba(148, 163, 184, 0.55)" }}>·</span>
+              <span style={{ color: isLight ? "#64748b" : "#94a3b8" }}>{docLabel}</span>
             </>
           ) : null}
         </div>
@@ -143,11 +164,11 @@ const SceneViewportCard: React.FC<{
               gap: 6,
               padding: "3px 10px",
               borderRadius: 999,
-              background: "rgba(16, 185, 129, 0.1)",
-              border: "1px solid rgba(52, 211, 153, 0.28)",
+              background: isLight ? "rgba(16, 185, 129, 0.1)" : "rgba(16, 185, 129, 0.1)",
+              border: isLight ? "1px solid rgba(5, 150, 105, 0.28)" : "1px solid rgba(52, 211, 153, 0.28)",
               fontSize: 11.5,
               fontWeight: 600,
-              color: "#6ee7b7",
+              color: isLight ? "#047857" : "#6ee7b7",
               letterSpacing: "0.01em",
             }}
           >
@@ -156,8 +177,8 @@ const SceneViewportCard: React.FC<{
                 width: 6,
                 height: 6,
                 borderRadius: 999,
-                backgroundColor: "#34d399",
-                boxShadow: "0 0 8px rgba(52, 211, 153, 0.9)",
+                backgroundColor: isLight ? "#10b981" : "#34d399",
+                boxShadow: "0 0 8px rgba(52, 211, 153, 0.85)",
               }}
             />
             <span>{scene.statusBadge}</span>
@@ -172,7 +193,7 @@ const SceneViewportCard: React.FC<{
           width: VIEWPORT_WIDTH,
           height: VIEWPORT_HEIGHT,
           overflow: "hidden",
-          backgroundColor: "#0d1117",
+          backgroundColor: isLight ? "#ffffff" : "#0d1117",
         }}
       >
         <div
@@ -301,48 +322,61 @@ const FloatingHudPill: React.FC<{
 export const BrowserShowcase: React.FC<{
   showcase: ShowcaseSectionSpec;
   mediaBaseUrl: string;
-}> = ({ showcase, mediaBaseUrl }) => {
+  hideCalloutPill?: boolean;
+  theme?: "dark" | "light";
+}> = ({ showcase, mediaBaseUrl, hideCalloutPill, theme = "dark" }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const totalDuration = Math.max(1, showcase.endFrame - showcase.startFrame);
   const transitionFrames = Math.max(8, showcase.transitionFrames || 18);
+  const isLight = theme === "light";
 
-  const stageEnter = spring({
-    frame,
-    fps,
-    config: { damping: 24, stiffness: 120, mass: 0.9 },
-  });
+  const hasAnyZoom = showcase.scenes.some((s) => s.cameraKeyframes.some((k) => Math.abs(k.scale - 1) > 0.002));
+
+  const stageEnter = hasAnyZoom
+    ? spring({
+        frame,
+        fps,
+        config: { damping: 24, stiffness: 120, mass: 0.9 },
+      })
+    : interpolate(frame, [0, 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const stageExit = interpolate(frame, [Math.max(0, totalDuration - 14), totalDuration], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
 
-  const browserScale = interpolate(stageEnter, [0, 1], [0.955, 1]);
-  const browserY = interpolate(stageEnter, [0, 1], [22, 0]);
+  const browserScale = hasAnyZoom ? interpolate(stageEnter, [0, 1], [0.955, 1]) : 1;
+  const browserY = hasAnyZoom ? interpolate(stageEnter, [0, 1], [22, 0]) : 0;
 
   return (
-    <AbsoluteFill style={{ backgroundColor: OBSIDIAN_BG, opacity: stageExit }}>
-      <LinearMeshBackdrop />
+    <AbsoluteFill style={{ backgroundColor: isLight ? LIGHT_BG : OBSIDIAN_BG, opacity: stageExit }}>
+      <LinearMeshBackdrop theme={theme} />
 
       {/* Centered Sleek Rounded Arc / Linear Browser Window */}
       <div
         style={{
           position: "absolute",
           left: (1920 - BROWSER_WIDTH) / 2,
-          top: 42,
+          top: 48,
           width: BROWSER_WIDTH,
           height: BROWSER_HEIGHT,
           borderRadius: 18,
           overflow: "hidden",
-          transform: `translateY(${browserY.toFixed(2)}px) scale(${browserScale.toFixed(4)})`,
+          transform: hasAnyZoom ? `translateY(${browserY.toFixed(2)}px) scale(${browserScale.toFixed(4)})` : "none",
           opacity: stageEnter,
-          border: "1px solid rgba(255, 255, 255, 0.15)",
-          boxShadow: [
-            "0 44px 110px rgba(0, 0, 0, 0.78)",
-            "0 14px 36px rgba(0, 0, 0, 0.56)",
-            "0 0 0 1px rgba(56, 189, 248, 0.1)",
-          ].join(", "),
-          backgroundColor: "#0c0e14",
+          border: isLight ? "1px solid rgba(15, 23, 42, 0.14)" : "1px solid rgba(255, 255, 255, 0.15)",
+          boxShadow: isLight
+            ? [
+                "0 34px 88px rgba(15, 23, 42, 0.16)",
+                "0 12px 30px rgba(15, 23, 42, 0.08)",
+                "0 0 0 1px rgba(14, 165, 233, 0.08)",
+              ].join(", ")
+            : [
+                "0 44px 110px rgba(0, 0, 0, 0.78)",
+                "0 14px 36px rgba(0, 0, 0, 0.56)",
+                "0 0 0 1px rgba(56, 189, 248, 0.1)",
+              ].join(", "),
+          backgroundColor: isLight ? "#ffffff" : "#0c0e14",
         }}
       >
         <TransitionSeries>
@@ -356,11 +390,19 @@ export const BrowserShowcase: React.FC<{
             return (
               <React.Fragment key={scene.id}>
                 <TransitionSeries.Sequence durationInFrames={seqDur}>
-                  <SceneViewportCard scene={scene} tailOverlapFrames={overlap} mediaBaseUrl={mediaBaseUrl} />
+                  <SceneViewportCard
+                    scene={scene}
+                    tailOverlapFrames={overlap}
+                    mediaBaseUrl={mediaBaseUrl}
+                    disableMotion={!hasAnyZoom}
+                    theme={theme}
+                  />
                 </TransitionSeries.Sequence>
                 {!isLast && nextScene ? (
                   <TransitionSeries.Transition
-                    presentation={nextScene.transition === "slide-right" ? slide({ direction: "from-right" }) : fade()}
+                    presentation={
+                      hasAnyZoom && nextScene.transition === "slide-right" ? slide({ direction: "from-right" }) : fade()
+                    }
                     timing={springTiming({
                       config: { damping: 200 },
                       durationInFrames: transitionFrames,
@@ -387,16 +429,17 @@ export const BrowserShowcase: React.FC<{
         />
       </div>
 
-      {/* Minimal Scene-Synced Floating Glass HUD Pill */}
-      {showcase.scenes.map((scene) => {
-        const localFrom = Math.max(0, scene.startFrame - showcase.startFrame);
-        const dur = Math.max(1, scene.endFrame - scene.startFrame);
-        return (
-          <Sequence key={`hud-${scene.id}`} from={localFrom} durationInFrames={dur}>
-            <FloatingHudPill scene={scene} sceneDurationFrames={dur} />
-          </Sequence>
-        );
-      })}
+      {/* Minimal Scene-Synced Floating Glass HUD Pill (suppressed when bottom subtitles are active) */}
+      {!hideCalloutPill &&
+        showcase.scenes.map((scene) => {
+          const localFrom = Math.max(0, scene.startFrame - showcase.startFrame);
+          const dur = Math.max(1, scene.endFrame - scene.startFrame);
+          return (
+            <Sequence key={`hud-${scene.id}`} from={localFrom} durationInFrames={dur}>
+              <FloatingHudPill scene={scene} sceneDurationFrames={dur} />
+            </Sequence>
+          );
+        })}
     </AbsoluteFill>
   );
 };

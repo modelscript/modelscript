@@ -34,6 +34,7 @@ export interface CadInspectorDrawerProps {
   assemblyVisibility: AssemblyVisibilityState;
   onChangeAssemblyVisibility: (next: AssemblyVisibilityState) => void;
   hasCaeContext: boolean;
+  caeTabLabel?: string | undefined;
   parametricSlot?: React.ReactNode | undefined;
   caeTreeSlot?: React.ReactNode | undefined;
   physicsSlot?: React.ReactNode | undefined;
@@ -61,6 +62,7 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
   assemblyVisibility,
   onChangeAssemblyVisibility,
   hasCaeContext,
+  caeTabLabel = "CAE Tree",
   parametricSlot,
   caeTreeSlot,
   physicsSlot,
@@ -72,7 +74,7 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
     ...(components.length > 0 ? [{ id: "parts" as const, label: `Parts (${components.length})` }] : []),
     ...(showSubsystemsTab ? [{ id: "subsystems" as const, label: "Subsystems" }] : []),
     ...(parametricSlot ? [{ id: "parameters" as const, label: "Parameters" }] : []),
-    ...(hasCaeContext ? [{ id: "cae" as const, label: "CAE Tree" }] : []),
+    ...(hasCaeContext && caeTreeSlot ? [{ id: "cae" as const, label: caeTabLabel }] : []),
     ...(hasCaeContext && physicsSlot ? [{ id: "physics" as const, label: "Physics" }] : []),
     ...(hasCaeContext && advancedSlot ? [{ id: "advanced" as const, label: "Adjoint & V&V" }] : []),
   ];
@@ -177,9 +179,12 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
           style={{
             display: "flex",
             alignItems: "flex-start",
+            alignSelf: "flex-start",
             gap: 10,
             minHeight: 0,
-            overflow: "auto",
+            maxWidth: "100%",
+            overflowY: "auto",
+            overflowX: "hidden",
           }}
         >
           {activeCustomSlot}

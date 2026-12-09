@@ -1307,7 +1307,7 @@ export function SceneContents({
       {vtkBuffer && (
         <VtkRenderer
           vtkBuffer={vtkBuffer}
-          opacity={0.85}
+          opacity={1.0}
           activeField={activeCaeField}
           showVectors={showCaeVectors}
           showStreamlines={showCaeStreamlines}

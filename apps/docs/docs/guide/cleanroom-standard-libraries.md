@@ -16,44 +16,44 @@ Every cleanroom standard library follows a uniform, browser- and Node.js-isomorp
 
 ### Electrical Power Grids, Protection & EMT (11)
 
-| Language       | Package                             | Cleanroom Coverage                                                                                                                     |
-| -------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `pscad`        | `@modelscript/pscad-master-lib`     | Clean-room PSCAD-compatible EMT library (sources, RLC, Bergeron/FD lines, transformers, machines, converters, controls)                |
-| `psse`         | `@modelscript/psse-std-lib`         | 366 clean-room IEEE/WECC PSS/E-compatible dynamic models (`GENROU`, `SEXS`, `ESAC1A`, `TGOV1`, `REGCA1`, `CMPLDW`, etc.)               |
-| `pslf`         | `@modelscript/pslf-std-lib`         | 94 clean-room PSLF-compatible / WECC dynamic models (`genrou`, `exst1`, `hygov`, `pss2a`, `regc_a`, `reec_a`, `cmpldw`, `lshd1`, etc.) |
-| `powerworld`   | `@modelscript/powerworld-std-lib`   | 43 clean-room PowerWorld-compatible `.aux` transient stability & dynamic models                                                        |
-| `powerfactory` | `@modelscript/powerfactory-std-lib` | 66 clean-room PowerFactory-compatible cable/line/transformer types, IEEE/IEC DSL frames, and protection relays                         |
-| `rtds`         | `@modelscript/rtds-std-lib`         | 30 clean-room RSCAD-compatible EMT components (50 µs Dommel RLC, Bergeron, VSC/MMC, SRF-PLL, Park `abc ↔ dq0`, relays)                 |
-| `cyme`         | `@modelscript/cyme-std-lib`         | 25 distribution equipment models (Carson conductors, 32-step regulators, fuses, IEEE 1547-2018 DER)                                    |
-| `oneliner`     | `@modelscript/oneliner-std-lib`     | 28 relay & sequence equipment models (IEEE C37.112 / IEC 60255 overcurrent, Mho/Quad 21, Diff 87, Dir 67)                              |
-| `sel`          | `@modelscript/sel-std-lib`          | 29 clean-room SEL-compatible relay elements (U1–U5 / C1–C5 TCC curves, 50/51/21/67/87/79/81/50BF, `SV_TIMER`, SELogic)                 |
-| `plscadd`      | `@modelscript/plscadd-std-lib`      | 22 ASTM/IEC `.wir` conductors, hyperbolic catenary sag-tension, ruling-span state-change, NESC C2 / IEEE 738                           |
-| `atp`          | `@modelscript/atp-std-lib`          | 26 EMTP-ATP cards (Dommel RLC, Bergeron/JMarti/Semlyen, Type 92 MOV, Type 15 impulse, TACS)                                            |
+| Language       | Package                             | Cleanroom Coverage                                                                                                                            |
+| -------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pscad`        | `@modelscript/pscad-master-lib`     | Clean-room PSCAD-compatible EMT library (sources, RLC, Bergeron/FD lines, transformers, machines, converters, controls)                       |
+| `psse`         | `@modelscript/psse-std-lib`         | 366 clean-room IEEE/WECC PSS/E-compatible dynamic models (`GENROU`, `SEXS`, `ESAC1A`, `TGOV1`, `REGCA1`, `CMPLDW`, etc.)                      |
+| `pslf`         | `@modelscript/pslf-std-lib`         | 94 clean-room PSLF-compatible / WECC dynamic models (`genrou`, `exst1`, `hygov`, `pss2a`, `regc_a`, `reec_a`, `cmpldw`, `lshd1`, etc.)        |
+| `powerworld`   | `@modelscript/powerworld-std-lib`   | 43 clean-room PowerWorld-compatible `.aux` transient stability & dynamic models                                                               |
+| `powerfactory` | `@modelscript/powerfactory-std-lib` | 66 clean-room PowerFactory-compatible cable/line/transformer types, IEEE/IEC DSL frames, and protection relays                                |
+| `rtds`         | `@modelscript/rtds-std-lib`         | 30 clean-room RSCAD-compatible EMT components (50 µs Dommel RLC, Bergeron, VSC/MMC, SRF-PLL, Park `abc ↔ dq0`, relays)                        |
+| `cyme`         | `@modelscript/cyme-std-lib`         | 25 clean-room CYME-compatible distribution equipment models (Carson conductors, 32-step regulators, fuses, IEEE 1547-2018 DER)                |
+| `oneliner`     | `@modelscript/oneliner-std-lib`     | 28 clean-room OneLiner/CAPE-compatible relay & sequence equipment models (IEEE C37.112 / IEC 60255 overcurrent, Mho/Quad 21, Diff 87, Dir 67) |
+| `sel`          | `@modelscript/sel-std-lib`          | 29 clean-room SEL-compatible relay elements (U1–U5 / C1–C5 TCC curves, 50/51/21/67/87/79/81/50BF, `SV_TIMER`, SELogic)                        |
+| `plscadd`      | `@modelscript/plscadd-std-lib`      | 22 clean-room PLS-CADD-compatible ASTM/IEC `.wir` conductors, hyperbolic catenary sag-tension, ruling-span state-change, NESC C2 / IEEE 738   |
+| `atp`          | `@modelscript/atp-std-lib`          | 26 EMTP-ATP cards (Dommel RLC, Bergeron/JMarti/Semlyen, Type 92 MOV, Type 15 impulse, TACS)                                                   |
 
 ### Controls, Aerospace, Multibody & Marine (8)
 
-| Language   | Package                         | Cleanroom Coverage                                                                                                                     |
-| ---------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `simulink` | `@modelscript/simulink-std-lib` | 90 clean-room Simulink/Simscape-compatible blocks (Continuous, Discrete, Math, Discontinuities, Logic, Routing, Lookup, Sources/Sinks) |
-| `easy5`    | `@modelscript/easy5-std-lib`    | 47 components across `gp`, `hc`, `gd`, `ec`, `ae`, and `vc` libraries + US Standard Atmosphere 1976                                    |
-| `rocets`   | `@modelscript/rocets-std-lib`   | 30 rocket propulsion modules (turbopumps, choked nozzles, combustors, valves, NIST cryo fluids)                                        |
-| `adams`    | `@modelscript/adams-std-lib`    | 40 runtime functions (`STEP`, `STEP5`, `IMPACT`, `BISTOP`), joints, 6-DOF bushings, and Pacejka `PAC2002_TIRE`                         |
-| `simpack`  | `@modelscript/simpack-std-lib`  | 26 force elements (`$F_*`), joints (`$J_*`), Polach/Kalker wheel-rail contact, and Pacejka MF tires                                    |
-| `gtsuite`  | `@modelscript/gtsuite-std-lib`  | 24 1D gas-dynamics & powertrain templates (Wiebe combustion, Woschni heat transfer, turbomachinery, battery)                           |
-| `gensys`   | `@modelscript/gensys-std-lib`   | 29 rail multibody couplings (`k_s`, `c_s`, `k_air`, `wr_coupl_pe3`), Hertz contact, S1002/UIC60 profiles                               |
-| `sima`     | `@modelscript/sima-std-lib`     | 20 offshore SIMO/RIFLEX hydrodynamic, catenary mooring, JONSWAP/NPD metocean, fender & thruster elements                               |
+| Language   | Package                         | Cleanroom Coverage                                                                                                                          |
+| ---------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `simulink` | `@modelscript/simulink-std-lib` | 90 clean-room Simulink/Simscape-compatible blocks (Continuous, Discrete, Math, Discontinuities, Logic, Routing, Lookup, Sources/Sinks)      |
+| `easy5`    | `@modelscript/easy5-std-lib`    | 47 clean-room EASY5-compatible components across `gp`, `hc`, `gd`, `ec`, `ae`, and `vc` libraries + US Standard Atmosphere 1976             |
+| `rocets`   | `@modelscript/rocets-std-lib`   | 30 rocket propulsion modules (turbopumps, choked nozzles, combustors, valves, NIST cryo fluids)                                             |
+| `adams`    | `@modelscript/adams-std-lib`    | 40 clean-room Adams-compatible runtime functions (`STEP`, `STEP5`, `IMPACT`, `BISTOP`), joints, 6-DOF bushings, and Pacejka `PAC2002_TIRE`  |
+| `simpack`  | `@modelscript/simpack-std-lib`  | 26 clean-room SIMPACK-compatible force elements (`$F_*`), joints (`$J_*`), Polach/Kalker wheel-rail contact, and Pacejka MF tires           |
+| `gtsuite`  | `@modelscript/gtsuite-std-lib`  | 24 clean-room GT-SUITE-compatible 1D gas-dynamics & powertrain templates (Wiebe combustion, Woschni heat transfer, turbomachinery, battery) |
+| `gensys`   | `@modelscript/gensys-std-lib`   | 29 clean-room GENSYS-compatible rail multibody couplings (`k_s`, `c_s`, `k_air`, `wr_coupl_pe3`), Hertz contact, S1002/UIC60 profiles       |
+| `sima`     | `@modelscript/sima-std-lib`     | 20 clean-room SIMA/SIMO/RIFLEX-compatible offshore hydrodynamic, catenary mooring, JONSWAP/NPD metocean, fender & thruster elements         |
 
 ### Process, Oil & Gas, Subsurface & Nuclear (7)
 
-| Language  | Package                        | Cleanroom Coverage                                                                                                           |
-| --------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `aspen`   | `@modelscript/aspen-std-lib`   | 69 unit operations (`Flash2`, `RadFrac`, `HeatX`, `Compr`, `RCSTR`, etc.), Peng-Robinson/SRK/NRTL, NIST pure components      |
-| `gproms`  | `@modelscript/gproms-std-lib`  | 22 PML dynamic reactors, separators, heat exchangers, valves, and PID controllers                                            |
-| `olga`    | `@modelscript/olga-std-lib`    | 20 multiphase pipeline modules (Zuber-Findlay drift-flux, Beggs-Brill, Taitel-Dukler, Perkins choke, PVT)                    |
-| `lps`     | `@modelscript/lps-std-lib`     | 22 gas/liquid pipeline models (Weymouth, Darcy-Weisbach, Joukowsky surge, AGA-8, GERG-2008, Peng-Robinson)                   |
-| `eclipse` | `@modelscript/eclipse-std-lib` | 20 black-oil/compositional reservoir physics models (Peaceman PI, Corey/Stone I-II, Fetkovich aquifers, PVT/EOS)             |
-| `relap5`  | `@modelscript/relap5-std-lib`  | 25 thermal-hydraulic & nuclear models (6-group point kinetics, ANS-79 decay heat, Dittus-Boelter/Chen/Zuber CHF, IAPWS-IF97) |
-| `tough`   | `@modelscript/tough-std-lib`   | 22 EOS & porous-media models (`EOS1`–`EOS9`, `ECO2N`, Van Genuchten `IRP7`/`ICP7`, Corey `IRP3`)                             |
+| Language  | Package                        | Cleanroom Coverage                                                                                                                                        |
+| --------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aspen`   | `@modelscript/aspen-std-lib`   | 69 clean-room Aspen-compatible unit operations (`Flash2`, `RadFrac`, `HeatX`, `Compr`, `RCSTR`, etc.), Peng-Robinson/SRK/NRTL, NIST pure components       |
+| `gproms`  | `@modelscript/gproms-std-lib`  | 22 clean-room gPROMS/PML-compatible dynamic reactors, separators, heat exchangers, valves, and PID controllers                                            |
+| `olga`    | `@modelscript/olga-std-lib`    | 20 clean-room OLGA-compatible multiphase pipeline modules (Zuber-Findlay drift-flux, Beggs-Brill, Taitel-Dukler, Perkins choke, PVT)                      |
+| `lps`     | `@modelscript/lps-std-lib`     | 22 clean-room PipelineStudio-compatible gas/liquid pipeline models (Weymouth, Darcy-Weisbach, Joukowsky surge, AGA-8, GERG-2008, Peng-Robinson)           |
+| `eclipse` | `@modelscript/eclipse-std-lib` | 20 clean-room ECLIPSE-compatible black-oil/compositional reservoir physics models (Peaceman PI, Corey/Stone I-II, Fetkovich aquifers, PVT/EOS)            |
+| `relap5`  | `@modelscript/relap5-std-lib`  | 25 clean-room RELAP5-compatible thermal-hydraulic & nuclear models (6-group point kinetics, ANS-79 decay heat, Dittus-Boelter/Chen/Zuber CHF, IAPWS-IF97) |
+| `tough`   | `@modelscript/tough-std-lib`   | 22 EOS & porous-media models (`EOS1`–`EOS9`, `ECO2N`, Van Genuchten `IRP7`/`ICP7`, Corey `IRP3`)                                                          |
 
 ### Pharmacometrics & Hybrid Ecosystems (6)
 

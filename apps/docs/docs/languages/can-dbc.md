@@ -1,19 +1,19 @@
 ---
-title: "Vector CAN / CAN-FD Signal Database (.dbc)"
-description: "@modelscript/can-dbc provides parsing, signal codec generation, bus linting, AUTOSAR ARXML / Modelica export, and DAE lowering for CAN DBC files."
+title: "CAN / CAN-FD-Compatible Signal Database (.dbc)"
+description: "@modelscript/can-dbc provides parsing, signal codec generation, bus linting, AUTOSAR ARXML / Modelica export, and DAE lowering for CAN DBC-compatible files."
 ---
 
-# Vector CAN / CAN-FD Signal Database (`.dbc`)
+# CAN / CAN-FD-Compatible Signal Database (`.dbc`)
 
-`@modelscript/can-dbc` (`languages/can-dbc`) provides parsing, bit-level signal packing/unpacking, bus timing and bit-layout linting, **AUTOSAR ARXML** ([`@modelscript/autosar`](./autosar.md)) and **Modelica** ([`@modelscript/modelica`](./modelica.md)) projection, and DAE lowering for **Vector `.dbc`** networks.
+`@modelscript/can-dbc` (`languages/can-dbc`) provides parsing, bit-level signal packing/unpacking, bus timing and bit-layout linting, **AUTOSAR ARXML** ([`@modelscript/autosar`](./autosar.md)) and **Modelica** ([`@modelscript/modelica`](./modelica.md)) projection, and DAE lowering for **CAN DBC-compatible** (`.dbc`) networks.
 
 ---
 
 ## Supported Extensions & Standards
 
-| Extension | Format              | Description                                                          |
-| :-------- | :------------------ | :------------------------------------------------------------------- |
-| `.dbc`    | Vector CAN / CAN-FD | Network nodes (`BU_`), messages (`BO_`), signals (`SG_`), and `VAL_` |
+| Extension | Format                  | Description                                                          |
+| :-------- | :---------------------- | :------------------------------------------------------------------- |
+| `.dbc`    | CAN / CAN-FD-Compatible | Network nodes (`BU_`), messages (`BO_`), signals (`SG_`), and `VAL_` |
 
 ---
 

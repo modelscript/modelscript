@@ -92,9 +92,19 @@ const DISABLED_MODULE_STUBS = {
   rotundaComponent: "\0docs-stub:rotunda-component",
   mqtt: "\0docs-stub:mqtt",
   pcbRetro64Examples: "\0docs-stub:pcb-retro64-examples",
+  languageDefaultsGenerated: "\0docs-stub:language-defaults-generated",
 } as const;
 
 function resolveDisabledStubId(source: string): string | null {
+  if (
+    source.endsWith("/language-defaults.generated") ||
+    source.endsWith("/language-defaults.generated.js") ||
+    source.endsWith("/language-defaults.generated.ts") ||
+    source === "./generated/language-defaults.generated" ||
+    source === "./generated/language-defaults.generated.js"
+  ) {
+    return DISABLED_MODULE_STUBS.languageDefaultsGenerated;
+  }
   if (
     source.endsWith("/pcb-retro64-examples") ||
     source.endsWith("/pcb-retro64-examples.js") ||
@@ -350,6 +360,8 @@ X0Y0D01*
 M02*
 \`;
 `;
+        case DISABLED_MODULE_STUBS.languageDefaultsGenerated:
+          return `export const GENERATED_LANGUAGE_DEFAULTS = {};`;
         default:
           return null;
       }
@@ -618,6 +630,20 @@ export default defineConfig({
         format: "es",
         entryFileNames: "[name].js",
         chunkFileNames: "chunks/[name]-[hash].js",
+        manualChunks(id) {
+          if (
+            id.includes("node_modules/@primer/") ||
+            id.includes("node_modules/react/") ||
+            id.includes("node_modules/react-dom/") ||
+            id.includes("node_modules/scheduler/") ||
+            id.includes("node_modules/react-is/") ||
+            id.includes("node_modules/use-sync-external-store/") ||
+            id.includes("node_modules/@radix-ui/")
+          ) {
+            return "vendor-ui";
+          }
+          return undefined;
+        },
         assetFileNames: (assetInfo) => {
           const name = assetInfo.names?.[0] ?? assetInfo.name ?? "";
           return name.endsWith(".css") ? "docs-editor-mount.css" : "assets/[name]-[hash][extname]";

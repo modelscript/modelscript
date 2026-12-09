@@ -724,6 +724,7 @@ export function buildPolyglotNodes(params: BuildNodesParams): {
 
       if (config.role === "group") {
         node.zIndex = 1;
+        node.data = { ...(node.data ?? {}), isContainer: true };
       }
 
       enrichNodePresentation(node, config, sym);
@@ -822,6 +823,7 @@ export function buildPolyglotNodes(params: BuildNodesParams): {
 
     if (config.role === "group") {
       node.zIndex = 1;
+      node.data = { ...(node.data ?? {}), isContainer: true };
     }
 
     enrichNodePresentation(node, config, sym);

@@ -84,8 +84,13 @@ export class OpenFoamDialect implements CfdDialect {
    * Parses an OpenFOAM dictionary into flattened dot-notated directives and classified boundary patches.
    */
   public parse(content: string): CfdModelData {
-    const tree = getCfdWasmParser().parse(content);
-    const syntaxErrors = collectWasmSyntaxErrors(tree?.rootNode);
+    let syntaxErrors: ReturnType<typeof collectWasmSyntaxErrors> = [];
+    try {
+      const tree = getCfdWasmParser().parse(content);
+      syntaxErrors = collectWasmSyntaxErrors(tree?.rootNode);
+    } catch {
+      syntaxErrors = [];
+    }
     const rawDirectives = new Map<string, string>();
     const directives = new Map<string, string>();
     const directiveLines = new Map<string, number>();

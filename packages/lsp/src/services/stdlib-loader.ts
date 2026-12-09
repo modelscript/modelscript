@@ -26,7 +26,7 @@ import {
   verifySha256,
   writeCachedStdlibZip,
 } from "../vfs/browser-file-system.js";
-import { findCuratedPackageFallback } from "../vfs/curated-package-fallbacks.js";
+import { findCuratedPackageFallbackAsync } from "../vfs/curated-package-fallbacks.js";
 import {
   extractDeclaredDependenciesFromSource,
   loadDependencyFromRegistry,
@@ -670,7 +670,8 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
     await Promise.all(
       polyglotLibs.map(async (lib) => {
         const libKey = `${lib.packageName}@${lib.version}`;
-        if (host.failedStdlibKeys.has(libKey)) {
+        const normLibName = normalizeLibraryName(lib.packageName);
+        if (host.failedStdlibKeys.has(libKey) || mountedLibraryMetadata.has(normLibName)) {
           return;
         }
         const existingPromise = host.loadingStdlibPromises.get(libKey);
@@ -680,9 +681,9 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
         }
 
         let mountOk = false;
-        const curatedFallback = findCuratedPackageFallback(lib.packageName);
-        const hasBuiltInOrCurated = builtInPkgs.length > 0 || Boolean(curatedFallback);
         const mountPromise = (async () => {
+          const curatedFallback = await findCuratedPackageFallbackAsync(lib.packageName);
+          const hasBuiltInOrCurated = builtInPkgs.length > 0 || Boolean(curatedFallback);
           // Fast path: in browser mode, mount zero-I/O curated fallback directly instead of
           // issuing doomed HTTP fetches for unshipped .zip archives (which hit SPA fallback HTML).
           if (curatedFallback && host.isLazyLoadParsers()) {
@@ -914,7 +915,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
   }
 }
 
-const inflightLibrarySyncByUri = new Set<string>();
+const inflightLibrarySyncByUri = new Map<string, Promise<void>>();
 const lastSyncedDepsSigByUri = new Map<string, string>();
 
 export async function syncDocumentLibraryVersionsImpl(
@@ -922,49 +923,73 @@ export async function syncDocumentLibraryVersionsImpl(
   uri: string,
   text: string,
 ): Promise<void> {
-  if (inflightLibrarySyncByUri.has(uri)) return;
+  if (host.isDisableRemoteLookups?.() && !host.isUseLocalMsl()) return;
+  const existingSync = inflightLibrarySyncByUri.get(uri);
+  if (existingSync) {
+    await existingSync;
+    return;
+  }
   const declared = extractDeclaredDependenciesFromSource(text, uri);
+  if (declared.length === 0) return;
+  for (const dep of declared) {
+    const depNorm = normalizeLibraryName(dep.name);
+    const pending = host.loadingStdlibPromises.get(depNorm) ?? host.loadingStdlibPromises.get(dep.name);
+    if (pending) {
+      await pending.catch(() => {});
+    }
+  }
+  const allSatisfied = declared.every((dep) => {
+    const mounted = mountedLibraryMetadata.get(normalizeLibraryName(dep.name));
+    return Boolean(mounted && mounted.version === dep.version);
+  });
   const mountedSig = Array.from(mountedLibraryMetadata.entries())
     .map(([k, v]) => `${k}@${v.version}`)
     .sort()
     .join(",");
   const sig = `${declared.map((d) => `${d.name}@${d.version}`).join(",")}|${mountedSig}`;
+  if (allSatisfied) {
+    lastSyncedDepsSigByUri.set(uri, sig);
+    return;
+  }
   if (lastSyncedDepsSigByUri.get(uri) === sig) return;
   const loaderCtx = getOrCreateLoaderContextImpl(host);
   const serverDistBase = host.getServerDistBase();
   if (!loaderCtx || !serverDistBase) return;
-  inflightLibrarySyncByUri.add(uri);
-  try {
-    const resolved = await resolveWorkspaceLibraryVersions(text, loaderCtx, uri, serverDistBase);
-    lastSyncedDepsSigByUri.set(uri, sig);
-    const swapped = resolved.filter((r) => r.swapped);
-    if (swapped.length > 0) {
-      const deps = host.getProjectDependenciesRef();
-      const validationServiceRef = host.getValidationServiceRef();
-      for (const dep of swapped) {
-        const existingIdx = deps.findIndex((d) => d.name === dep.name);
-        if (existingIdx >= 0) {
-          deps[existingIdx] = { name: dep.name, version: dep.version };
-        } else {
-          deps.push({ name: dep.name, version: dep.version });
+  const syncPromise = (async () => {
+    try {
+      const resolved = await resolveWorkspaceLibraryVersions(text, loaderCtx, uri, serverDistBase);
+      lastSyncedDepsSigByUri.set(uri, sig);
+      const swapped = resolved.filter((r) => r.swapped);
+      if (swapped.length > 0) {
+        const deps = host.getProjectDependenciesRef();
+        const validationServiceRef = host.getValidationServiceRef();
+        for (const dep of swapped) {
+          const existingIdx = deps.findIndex((d) => d.name === dep.name);
+          if (existingIdx >= 0) {
+            deps[existingIdx] = { name: dep.name, version: dep.version };
+          } else {
+            deps.push({ name: dep.name, version: dep.version });
+          }
+          validationServiceRef?.markDependencyLoaded?.(dep.name, dep.version);
         }
-        validationServiceRef?.markDependencyLoaded?.(dep.name, dep.version);
-      }
-      host.clearDiagramCache();
-      host.sendProjectTreeChanged();
-      for (const doc of host.documents.all()) {
-        try {
-          await validationServiceRef?.validateTextDocument?.(doc, { skipLibrarySync: true });
-        } catch {
-          // Best-effort re-validation after library version swap; continue with remaining documents.
+        host.clearDiagramCache();
+        host.sendProjectTreeChanged();
+        for (const doc of host.documents.all()) {
+          try {
+            await validationServiceRef?.validateTextDocument?.(doc, { skipLibrarySync: true });
+          } catch {
+            // Best-effort re-validation after library version swap; continue with remaining documents.
+          }
         }
       }
+    } catch (err) {
+      host.connection.console.warn(`[lsp] syncDocumentLibraryVersions failed for ${uri}: ${err}`);
+    } finally {
+      inflightLibrarySyncByUri.delete(uri);
     }
-  } catch (err) {
-    host.connection.console.warn(`[lsp] syncDocumentLibraryVersions failed for ${uri}: ${err}`);
-  } finally {
-    inflightLibrarySyncByUri.delete(uri);
-  }
+  })();
+  inflightLibrarySyncByUri.set(uri, syncPromise);
+  await syncPromise;
 }
 
 export function openModelicaDocsNeedMslImpl(documents: TextDocuments<TextDocument>): boolean {
@@ -1019,9 +1044,12 @@ export async function ensureLanguageParserLoadedImpl(host: StdlibLoaderHost, lan
     }
   }
   if (host.isLazyLoadParsers()) {
-    // Avoid eagerly downloading & unzipping the 21 MB Modelica Standard Library when a
-    // self-contained companion .mo file in a polyglot workspace does not reference MSL.
-    if ((langId === "modelica" || langId === "modelscript") && !openModelicaDocsNeedMslImpl(host.documents)) {
+    // Avoid eagerly downloading & unzipping the 21 MB Modelica Standard Library when remote
+    // lookups + local stdlibs are disabled (e.g. docs sandbox) or no open file needs MSL.
+    if (
+      (langId === "modelica" || langId === "modelscript") &&
+      ((host.isDisableRemoteLookups?.() && !host.isUseLocalMsl()) || !openModelicaDocsNeedMslImpl(host.documents))
+    ) {
       return;
     }
     // Trigger stdlib loading in background if not already loaded, after parser is ready
