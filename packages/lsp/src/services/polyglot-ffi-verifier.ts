@@ -195,13 +195,39 @@ function extractCFunctionEnrichments(source: string): Map<
   >();
 
   const fnHeaderRe =
-    /(?:^|\n)([ \t]*(?:(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/[ \t]*\n?|\/\/[^\n]*\n)[ \t]*)*)(?:(?:static|inline|extern|const)\s+)*(?:unsigned\s+|signed\s+|long\s+|short\s+)*(?:void|double|float|int|long|short|char|size_t)\s*\*?\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*\{/g;
+    /(?:^|\n)[ \t]*(?:(?:static|inline|extern|const)\s+)*(?:unsigned\s+|signed\s+|long\s+|short\s+)*(?:void|double|float|int|long|short|char|size_t)\s*\*?\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*\{/g;
 
   for (const m of source.matchAll(fnHeaderRe)) {
-    const leadingComments = m[1] ?? "";
-    const fnName = m[2]!;
-    const rawParams = m[3]!.trim();
-    const bodyStart = (m.index ?? 0) + m[0].length;
+    const headerStart = m.index ?? 0;
+    const prefixLines = source.slice(0, headerStart).split(/\r?\n/);
+    const leadingCommentLines: string[] = [];
+    let inBlockComment = false;
+    for (let li = prefixLines.length - 1; li >= 0; li--) {
+      const line = prefixLines[li]!.trim();
+      if (!line) {
+        if (leadingCommentLines.length > 0 && !inBlockComment) break;
+        continue;
+      }
+      if (inBlockComment) {
+        leadingCommentLines.unshift(prefixLines[li]!);
+        if (line.includes("/*")) inBlockComment = false;
+        continue;
+      }
+      if (line.startsWith("//")) {
+        leadingCommentLines.unshift(prefixLines[li]!);
+        continue;
+      }
+      if (line.endsWith("*/")) {
+        leadingCommentLines.unshift(prefixLines[li]!);
+        if (!line.includes("/*")) inBlockComment = true;
+        continue;
+      }
+      break;
+    }
+    const leadingComments = leadingCommentLines.join("\n");
+    const fnName = m[1]!;
+    const rawParams = m[2]!.trim();
+    const bodyStart = headerStart + m[0].length;
 
     // Extract matching brace-delimited function body
     let depth = 1;

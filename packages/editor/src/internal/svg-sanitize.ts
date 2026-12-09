@@ -45,7 +45,7 @@ function scopeSvgDefIds(svg: string, scopeSuffix: string): string {
   let out = svg;
   for (const defId of SHARED_SVG_DEF_IDS) {
     if (out.includes(`id="${defId}"`) || out.includes(`url(#${defId})`)) {
-      const nextId = `${defId}-${safeSuffix}`;
+      const nextId = `${defId}-${safeSuffix}`.replace(/"/g, "");
       out = out.replaceAll(`id="${defId}"`, `id="${nextId}"`).replaceAll(`url(#${defId})`, `url(#${nextId})`);
     }
   }

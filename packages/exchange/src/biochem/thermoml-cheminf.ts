@@ -313,14 +313,22 @@ export function parseQuantumEspressoInput(text: string): {
   speciesCount: number;
   atomCount: number;
 } {
-  const namelists: Record<string, Record<string, string | number>> = {};
+  const namelists: Record<string, Record<string, string | number>> = Object.create(null) as Record<
+    string,
+    Record<string, string | number>
+  >;
   let current = "";
   for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
     const line = raw.replace(/!.*$/, "").trim();
     if (!line) continue;
     if (line.startsWith("&")) {
-      current = line.slice(1).trim().toUpperCase();
-      namelists[current] = {};
+      const nextGroup = line.slice(1).trim().toUpperCase();
+      if (nextGroup === "__PROTO__" || nextGroup === "CONSTRUCTOR" || nextGroup === "PROTOTYPE") {
+        current = "";
+        continue;
+      }
+      current = nextGroup;
+      namelists[current] = Object.create(null) as Record<string, string | number>;
       continue;
     }
     if (line === "/") {

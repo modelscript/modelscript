@@ -79,15 +79,18 @@ function parseXmlTree(xml: string, diagnostics: IPC2581Diagnostic[]): XmlNode | 
   const stack: XmlNode[] = [root];
 
   // Strip comments and processing instructions / DOCTYPE
-  let cleaned = xml;
-  let prev: string;
-  do {
-    prev = cleaned;
-    cleaned = cleaned
-      .replace(/<!--[\s\S]*?-->/g, "")
-      .replace(/<\?[\s\S]*?\?>/g, "")
-      .replace(/<!DOCTYPE[\s\S]*?>/gi, "");
-  } while (cleaned !== prev);
+  const stripLoop = (input: string, re: RegExp): string => {
+    let cur = input;
+    let prev: string;
+    do {
+      prev = cur;
+      cur = cur.replace(re, "");
+    } while (cur !== prev);
+    return cur;
+  };
+  let cleaned = stripLoop(xml, /<!--[\s\S]*?-->/g);
+  cleaned = stripLoop(cleaned, /<\?[\s\S]*?\?>/g);
+  cleaned = stripLoop(cleaned, /<!DOCTYPE[\s\S]*?>/gi);
 
   const tokenRe = /<(\/)?([A-Za-z_][\w:.-]*)([^>]*?)(\/)?>|([^<]+)/g;
   let m: RegExpExecArray | null;

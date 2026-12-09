@@ -28,15 +28,18 @@ export function wrapVisualDiffHtml(bodyHtml: string): string {
           FORBID_ATTR: ["onerror", "onload", "onclick", "onmouseover", "onfocus", "onblur"],
         })
       : (() => {
-          let out = bodyHtml;
-          let prev: string;
-          do {
-            prev = out;
-            out = out
-              .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
-              .replace(/<script\b[^>]*>/gi, "")
-              .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-          } while (out !== prev);
+          const stripLoop = (input: string, re: RegExp): string => {
+            let cur = input;
+            let prev: string;
+            do {
+              prev = cur;
+              cur = cur.replace(re, "");
+            } while (cur !== prev);
+            return cur;
+          };
+          let out = stripLoop(bodyHtml, /<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi);
+          out = stripLoop(out, /<script\b[^>]*>/gi);
+          out = stripLoop(out, /\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi);
           return out;
         })();
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';"></head><body>${sanitizedBody}</body></html>`;

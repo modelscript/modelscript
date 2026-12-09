@@ -406,15 +406,21 @@ export function parseSvgPrimitives(
   ];
 
   // Strip XML declarations, comments, <defs>...</defs>, <style>...</style>, <title>...</title>
-  let cleaned = svgString;
-  let prevCleaned: string;
-  do {
-    prevCleaned = cleaned;
-    cleaned = cleaned
-      .replace(/<\?[\s\S]*?\?>/g, "")
-      .replace(/<!--[\s\S]*?-->/g, "")
-      .replace(/<(defs|style|title|desc|clipPath|linearGradient|radialGradient)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
-  } while (cleaned !== prevCleaned);
+  const stripLoop = (input: string, re: RegExp): string => {
+    let cur = input;
+    let prev: string;
+    do {
+      prev = cur;
+      cur = cur.replace(re, "");
+    } while (cur !== prev);
+    return cur;
+  };
+  let cleaned = stripLoop(svgString, /<\?[\s\S]*?\?>/g);
+  cleaned = stripLoop(cleaned, /<!--[\s\S]*?-->/g);
+  cleaned = stripLoop(
+    cleaned,
+    /<(defs|style|title|desc|clipPath|linearGradient|radialGradient)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi,
+  );
 
   const tokenRe = /<(\/?)([a-zA-Z][a-zA-Z0-9_:-]*)([^>]*?)(\/?)>|([^<]+)/g;
   let match: RegExpExecArray | null;
