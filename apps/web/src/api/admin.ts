@@ -1249,7 +1249,7 @@ export const getPublicDomainBlocks = async (): Promise<{ domainBlocks: PublicDom
 };
 
 export interface SetupTierPreset {
-  id: "local" | "federated" | "enterprise" | "flagship";
+  id: "community" | "enterprise" | "flagship";
   label: string;
   description: string;
   registrationMode: "open" | "invite_only" | "domain_allowlist" | "closed";
@@ -1392,7 +1392,7 @@ export interface InstanceSetupStatus {
   airgapEnforced: boolean;
   settings: AdminInstanceSettings;
   preflight?: AdminPreflightResult | undefined;
-  presets: Record<"local" | "federated" | "enterprise" | "flagship", SetupTierPreset>;
+  presets: Record<"community" | "enterprise" | "flagship", SetupTierPreset>;
 }
 
 export const getInstanceSetupStatus = async (): Promise<InstanceSetupStatus> => {
