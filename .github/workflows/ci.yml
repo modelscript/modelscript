@@ -443,7 +443,7 @@ jobs:
         run: |
           export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
           export NX_HEAD="HEAD"
-          node scripts/ci/test-coordinator.js "${{ needs.build_prereqs.outputs.test_mode }}" --no-build --split-heavy --shard=${{ matrix.shard }}/${{ needs.build_prereqs.outputs.test_shards_count }}
+          node scripts/ci/test-coordinator.js "${{ needs.build_prereqs.outputs.test_mode }}" --no-build --split-heavy --parallel=1 --concurrency=2 --shard=${{ matrix.shard }}/${{ needs.build_prereqs.outputs.test_shards_count }}
       - name: Build & Test @modelscript/webgpu-slm
         if: format('{0}', matrix.shard) == needs.build_prereqs.outputs.test_shards_count && needs.build_prereqs.outputs.run_webgpu_slm == 'true'
         run: |
