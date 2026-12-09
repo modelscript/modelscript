@@ -170,7 +170,7 @@ console.log("=== Testing Phase 4: Live Multi-Physics Co-Simulation Master ===");
       fixedTag: "fixed_hub",
       loadTag: "motor_mount",
       tol: 1e-4,
-      maxIters: 150,
+      maxIters: 2000,
     },
     cfd: {
       config: cfdConfig,

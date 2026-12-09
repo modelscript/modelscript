@@ -269,7 +269,10 @@ describe("Engineering Artifact Viewers & Domain Dispatch", () => {
       "CadStepViewer must use OCCT STEP tessellation and step-tessellation must respect EDGE_CURVE same_sense",
     );
 
-    const vtuSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/util/vtu-parser.ts"), "utf8");
+    const vtuSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../packages/cad-viewer/src/vtu-parser.ts"),
+      "utf8",
+    );
     assert.ok(
       vtuSrc.includes("CellData") && vtuSrc.includes("Float64Array"),
       "vtu-parser must promote CellData scalar fields and support typed binary arrays",

@@ -150,20 +150,25 @@ function extractReferentPath(el: XmlElement): string | undefined {
   return undefined;
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  "&nbsp;": " ",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&amp;": "&",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&apos;": "'",
+};
+
 function stripHtmlText(raw: string): string {
   if (!raw.includes("<")) return raw.trim();
   return raw
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/p>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&(?:nbsp|lt|gt|amp|quot|#39|apos);/gi, (m) => HTML_ENTITY_MAP[m.toLowerCase()] ?? m)
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n+/g, "\n")
     .trim();
@@ -427,8 +432,7 @@ export function loadDiagramView(doc: MagicDrawDocument, diagramId: string): Magi
 export interface ParseMagicDrawOptions {
   metadata?: Partial<MagicDrawArchiveMetadata> | undefined;
   externalResolver?:
-    | ((href: string) => { name: string; id?: string; unit?: string; isPrimitive?: boolean } | undefined)
-    | undefined;
+    ((href: string) => { name: string; id?: string; unit?: string; isPrimitive?: boolean } | undefined) | undefined;
   readBinaryEntry?: ((entryName: string) => string | undefined) | undefined;
 }
 

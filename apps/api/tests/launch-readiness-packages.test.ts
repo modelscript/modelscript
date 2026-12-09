@@ -366,6 +366,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
 
       const origEnv = {
         NODE_ENV: process.env["NODE_ENV"],
+        FEATURE_FLAG_S3_STORAGE: process.env["FEATURE_FLAG_S3_STORAGE"],
         STORAGE_BACKEND: process.env["STORAGE_BACKEND"],
         S3_BUCKET: process.env["S3_BUCKET"],
         S3_ENDPOINT: process.env["S3_ENDPOINT"],
@@ -395,6 +396,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
         if (prevSk !== undefined) process.env["AWS_SECRET_ACCESS_KEY"] = prevSk;
 
         // Configure S3 via LibraryStorage.fromEnv() + AWS_SESSION_TOKEN
+        process.env["FEATURE_FLAG_S3_STORAGE"] = "true";
         process.env["STORAGE_BACKEND"] = "s3";
         process.env["S3_BUCKET"] = "s3-bucket";
         process.env["S3_ENDPOINT"] = endpoint;

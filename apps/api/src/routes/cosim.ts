@@ -18,6 +18,7 @@ import { applySspParameters, importSsp, wireSspCouplings } from "@modelscript/ex
 import express from "express";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
+import { defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { calculateCostCredits, getComputeProfile } from "../services/hpc/compute-profiles.js";
 import { checkComputeQuota } from "../services/hpc/quota-guard.js";
@@ -121,6 +122,7 @@ export function cosimRouter(
   historianRecorder?: HistorianRecorder | null,
 ): express.Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
 
   const requireCosimAuthInProd: express.RequestHandler = (req, res, next) => {
     if (process.env["NODE_ENV"] !== "test") {
@@ -830,6 +832,7 @@ export function cosimRouter(
  */
 export function mqttParticipantsRouter(mqttClient: CosimMqttClient | null): express.Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
 
   // GET /api/v1/mqtt/participants — List all active MQTT participants
   registerTypedRoute(

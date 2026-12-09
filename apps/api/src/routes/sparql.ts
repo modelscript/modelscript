@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { SqliteRdfSourceCache } from "../database-rdf.js";
 import type { LibraryDatabase } from "../database.js";
 import { canUserAccessPackage, optionalAuth } from "../middleware/auth-middleware.js";
-import { expensiveReadLimiter } from "../middleware/rate-limiter.js";
+import { defaultApiLimiter, expensiveReadLimiter } from "../middleware/rate-limiter.js";
 
 const require = createRequire(import.meta.url);
 
@@ -68,6 +68,7 @@ function getSparqlParser(): Promise<{ parse(text: string): { rootNode: GenericSy
  */
 export function sparqlRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  router.use(defaultApiLimiter);
   const urlencodedParser = express.urlencoded({ extended: false });
   const rdfSourceCache = new SqliteRdfSourceCache(database.db, {
     maxEntries: 16,

@@ -155,7 +155,7 @@ export function verifySignedEmbedToken(
   expectedArtifactId?: string,
   requestOrigin?: string,
 ): { valid: boolean; payload?: SignedEmbedTokenPayload; reason?: string } {
-  if (!token || !token.includes(".")) {
+  if (typeof token !== "string" || !token || !token.includes(".")) {
     return { valid: false, reason: "Malformed embed token" };
   }
   const [data, sig] = token.split(".");

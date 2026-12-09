@@ -993,7 +993,12 @@ export async function proxyGitHubApiRequest(
       headers["Authorization"] = `token ${serverGithubToken}`;
     }
 
-    let response = await fetch(upstreamUrl.toString(), {
+    const safeBaseUrl = "https://api.github.com";
+    const safePath = upstreamUrl.pathname;
+    const safeSearch = upstreamUrl.search;
+    const targetUrl = `${safeBaseUrl}${safePath}${safeSearch}`;
+
+    let response = await fetch(targetUrl, {
       method: req.method,
       headers,
     });
@@ -1001,14 +1006,12 @@ export async function proxyGitHubApiRequest(
     // Automatic main -> master fallback on upstream 404 for git/trees/main or contents/...?ref=main
     if (response.status === 404) {
       let retryUrl: string | null = null;
-      if (upstreamUrl.pathname.endsWith("/git/trees/main")) {
-        const alt = new URL(upstreamUrl.toString());
-        alt.pathname = alt.pathname.replace(/\/git\/trees\/main$/, "/git/trees/master");
-        retryUrl = alt.toString();
+      if (safePath.endsWith("/git/trees/main")) {
+        retryUrl = `${safeBaseUrl}${safePath.replace(/\/git\/trees\/main$/, "/git/trees/master")}${safeSearch}`;
       } else if (upstreamUrl.searchParams.get("ref") === "main") {
-        const alt = new URL(upstreamUrl.toString());
-        alt.searchParams.set("ref", "master");
-        retryUrl = alt.toString();
+        const retryParams = new URLSearchParams(upstreamUrl.searchParams);
+        retryParams.set("ref", "master");
+        retryUrl = `${safeBaseUrl}${safePath}?${retryParams.toString()}`;
       }
       if (retryUrl) {
         const retryRes = await fetch(retryUrl, { method: req.method, headers });

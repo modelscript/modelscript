@@ -29,7 +29,7 @@ export interface SpecctraSesResult {
 
 function quoteId(str: string): string {
   if (/^[A-Za-z0-9_.-]+$/.test(str)) return str;
-  return `"${str.replace(/"/g, '\\"')}"`;
+  return `"${str.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
 function fmt(n: number): string {

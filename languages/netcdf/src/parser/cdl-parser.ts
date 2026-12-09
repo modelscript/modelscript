@@ -676,7 +676,7 @@ export function formatCdl(dataset: NetcdfDataset): string {
     lines.push("data:");
     for (const v of varsWithData) {
       const formatted = (v.data ?? [])
-        .map((val) => (typeof val === "string" ? `"${val.replace(/"/g, '\\"')}"` : String(val)))
+        .map((val) => (typeof val === "string" ? `"${val.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : String(val)))
         .join(", ");
       lines.push(` ${v.name} = ${formatted} ;`);
     }

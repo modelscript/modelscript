@@ -2,6 +2,7 @@
 
 import express, { type Router } from "express";
 import fs from "node:fs";
+import { defaultApiLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { allMigrations } from "../../migrations/index.js";
 import { getClientIp } from "../../util/client-ip.js";
@@ -27,6 +28,7 @@ export function createDatabaseAndBackupsRouter({
   verifyAdminSudo,
 }: AdminRouteContext): Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
 
   // ── Database Operations & Migration Management ──
 

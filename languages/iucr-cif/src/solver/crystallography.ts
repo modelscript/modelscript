@@ -189,7 +189,7 @@ function parseSymComponent(comp: string): [number, number, number, number] | nul
     } else if (body === "z") {
       rz += sign;
     } else if (/^\d+\*?[xyz]$/.test(body)) {
-      const coeff = Number.parseInt(body.slice(0, -1).replace("*", ""), 10);
+      const coeff = Number.parseInt(body.slice(0, -1).replaceAll("*", ""), 10);
       const axis = body[body.length - 1]!;
       if (axis === "x") rx += sign * coeff;
       else if (axis === "y") ry += sign * coeff;

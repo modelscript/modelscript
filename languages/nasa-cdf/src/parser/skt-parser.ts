@@ -418,7 +418,7 @@ export function parseCdfSkeleton(source: string, uri?: string): CdfDocument {
 
 function formatScalar(val: CdfScalarValue): string {
   if (typeof val === "number") return String(val);
-  return `"${val.replace(/"/g, '\\"')}"`;
+  return `"${val.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
 /**

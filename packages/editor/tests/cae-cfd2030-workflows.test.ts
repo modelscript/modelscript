@@ -453,6 +453,7 @@ REYNOLDS_NUMBER= 1.5e6
       solverFamily: "lbm",
       turbulenceModel: "wmles",
       computeFlowFeatures: true,
+      allowSyntheticCylinder: true,
       steps: 8,
     });
     assert.equal(lbmRes.runEntry.status, "finished");
@@ -470,6 +471,7 @@ REYNOLDS_NUMBER= 1.5e6
       turbulenceModel: "ddes",
       fvmFlux: "hllc",
       computeFlowFeatures: true,
+      allowSyntheticCylinder: true,
       steps: 4,
     });
     assert.equal(fvmRes.runEntry.status, "finished");
@@ -483,6 +485,7 @@ REYNOLDS_NUMBER= 1.5e6
       solverFamily: "compressible_dg",
       dgOrder: 2,
       fvmFlux: "hllc",
+      allowSyntheticCylinder: true,
       steps: 4,
     });
     assert.equal(dgRes.runEntry.status, "finished");

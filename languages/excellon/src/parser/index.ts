@@ -291,9 +291,9 @@ export function parseExcellon(text: string, uri: string = "sample.drl"): Excello
       continue;
     }
 
-    // 11. Canned slot command: X05000Y05000G85X05000Y08000
+    // 11. Canned slot command: X05000Y05000G85X05000Y08000 (or with whitespace around G85)
     const slotMatch =
-      /^(?:G0[01235])?(X[+-]?\d+(?:\.\d+)?)?(Y[+-]?\d+(?:\.\d+)?)?G85(X[+-]?\d+(?:\.\d+)?)?(Y[+-]?\d+(?:\.\d+)?)?$/.exec(
+      /^(?:G0[01235])?\s*(X[+-]?\d+(?:\.\d+)?)?(Y[+-]?\d+(?:\.\d+)?)?\s*G85\s*(X[+-]?\d+(?:\.\d+)?)?(Y[+-]?\d+(?:\.\d+)?)?$/.exec(
         upper,
       );
     if (slotMatch && (slotMatch[1] || slotMatch[2] || slotMatch[3] || slotMatch[4])) {

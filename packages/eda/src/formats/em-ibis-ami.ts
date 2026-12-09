@@ -42,7 +42,12 @@ export interface OpenEmsCflValidation {
 }
 
 function parseXmlTags(xml: string, tag: string): Array<{ attrs: Record<string, string>; body: string }> {
-  const cleaned = xml.replace(/<!--[\s\S]*?-->/g, "");
+  let cleaned = xml;
+  let prev: string;
+  do {
+    prev = cleaned;
+    cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, "");
+  } while (cleaned !== prev);
   const out: Array<{ attrs: Record<string, string>; body: string }> = [];
   const re = new RegExp(`<${tag}(?=[\\s/>])([^>]*?)(?:/>|>([\\s\\S]*?)</${tag}>)`, "g");
   let m: RegExpExecArray | null;

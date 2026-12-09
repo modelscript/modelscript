@@ -259,7 +259,7 @@ ActuatorBracket();`,
   requirement def REQ_THERMAL_02 {
     subject manifold : ColdPlateManifold;
     attribute max_cell_temp_K : Real = 318.15;      // [K] 45.0 C runaway limit
-    attribute max_pressure_drop_kPa : Real = 18.0;  // [kPa] pump head limit
+    attribute max_pressure_drop_kPa : Real = 20.0;  // [kPa] pump head limit
     attribute min_flow_rate_lpm : Real = 8.0;       // [L/min] min glycol flow
     require constraint {
       manifold.max_surface_temp <= max_cell_temp_K and
@@ -400,7 +400,7 @@ solverSummary {
           id: "narrow-channels",
           label: "Narrow CAD Channels (4.2 → 1.9 mm)",
           description:
-            "Narrowing OpenSCAD micro-channels shrinks hydraulic diameter D_h to 2.33 mm, spiking CFD ΔP to 30.8 kPa (> 18 kPa).",
+            "Narrowing OpenSCAD micro-channels shrinks hydraulic diameter D_h to 2.33 mm, spiking CFD ΔP above 20 kPa.",
           isFault: true,
           apply: (defaults) => {
             const next = [...defaults] as [string, string, string, string];

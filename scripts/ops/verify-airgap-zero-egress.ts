@@ -108,7 +108,8 @@ export function auditAirgapDeploymentManifests(repoRoot: string): AirgapManifest
 
     const hpcWorkerBlock = extractYamlBlock(compose, /^ {2}hpc-worker:\s*$/);
     const hasHpcProfiles = Boolean(
-      hpcWorkerBlock && /profiles:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*appliance-hpc\b/m.test(hpcWorkerBlock),
+      hpcWorkerBlock &&
+      /profiles:[ \t]*\n(?:[ \t]*-[ \t]*[^\n]+\n)*?[ \t]*-[ \t]*appliance-hpc\b/m.test(hpcWorkerBlock),
     );
     checks.push({
       name: "compose:hpc-worker-profile",
@@ -128,7 +129,7 @@ export function auditAirgapDeploymentManifests(repoRoot: string): AirgapManifest
     });
 
     const hasCapDropAll = Boolean(
-      hpcWorkerBlock && /cap_drop:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*ALL\b/m.test(hpcWorkerBlock),
+      hpcWorkerBlock && /cap_drop:[ \t]*\n(?:[ \t]*-[ \t]*[^\n]+\n)*?[ \t]*-[ \t]*ALL\b/m.test(hpcWorkerBlock),
     );
     checks.push({
       name: "compose:cap-drop-all",

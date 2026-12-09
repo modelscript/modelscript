@@ -122,12 +122,27 @@ export function normalizeSvgForIcon(svgStr: string): string {
     }
   }
 
-  if (DOMParserCtor && XMLSerializerCtor) {
+  if (DOMParserCtor && XMLSerializerCtor && !/<!(?:DOCTYPE|ENTITY)\b/i.test(svgStr)) {
     try {
       const parser = new DOMParserCtor();
       const doc = parser.parseFromString(svgStr, "image/svg+xml");
       const svg = doc.querySelector("svg");
       if (svg && !doc.querySelector("parsererror")) {
+        for (const bad of Array.from(svg.querySelectorAll("script, foreignObject, iframe, object, embed"))) {
+          bad.remove();
+        }
+        for (const el of [svg, ...Array.from(svg.querySelectorAll("*"))]) {
+          for (const attr of Array.from(el.attributes)) {
+            const name = attr.name.toLowerCase();
+            if (
+              name.startsWith("on") ||
+              ((name === "href" || name === "xlink:href" || name === "src") &&
+                /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)/i.test(attr.value))
+            ) {
+              el.removeAttribute(attr.name);
+            }
+          }
+        }
         svg.setAttribute("width", "100%");
         svg.setAttribute("height", "100%");
         const existingStyle = svg.getAttribute("style") || "";

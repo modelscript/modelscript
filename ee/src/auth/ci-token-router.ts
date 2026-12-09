@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
 
 import express, { type Request, type Response, type Router } from "express";
-import { requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
+import { createEnterpriseRateLimiter, requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
 import {
   ALL_CI_SCOPES,
   exchangeCiOidcJwtForServiceToken,
@@ -110,6 +110,7 @@ function parsePositiveTtlSeconds(
  */
 export function createCiTokenRouter(options?: CiTokenRouterOptions): Router {
   const router = express.Router();
+  router.use(createEnterpriseRateLimiter());
   const resolveSecret = options?.getSecret ?? defaultGetSecret;
   const resolveOidcJwks = options?.getOidcJwks ?? defaultGetOidcJwks;
   const resolveOidcPolicy = options?.getOidcPolicy ?? defaultGetOidcPolicy;

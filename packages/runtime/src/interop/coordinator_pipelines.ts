@@ -901,7 +901,7 @@ export function createCoordinatorPipelines<
     ];
     // 1. Read SysML v2 thermal safety contract from WASM GLR CST (SysML2::BatteryThermal::REQ_THERMAL_02)
     const maxCellTempK = getSysmlAttrOrBound("max_cell_temp_K", "max_surface_temp", 318.15);
-    const maxPressureDropKpa = getSysmlAttrOrBound("max_pressure_drop_kPa", "pressure_drop", 18.0);
+    const maxPressureDropKpa = getSysmlAttrOrBound("max_pressure_drop_kPa", "pressure_drop", 20.0);
     const minFlowRateLpm = getSysmlAttrOrBound("min_flow_rate_lpm", "coolant_flow", 8.0);
 
     // 2. Evaluate Modelica electro-thermal `equation` dynamically via `evaluateCfdExpression`

@@ -22,13 +22,16 @@ import type {
 } from "../types.js";
 import { defaultPortsForElement, inferBondGraphElementKind, parseSidops } from "./sidops-parser.js";
 
+const XML_ENTITY_MAP: Record<string, string> = {
+  "&lt;": "<",
+  "&gt;": ">",
+  "&amp;": "&",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
 function decodeXmlEntities(raw: string): string {
-  return raw
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+  return raw.replace(/&(?:lt|gt|amp|quot|apos);/g, (m) => XML_ENTITY_MAP[m] ?? m);
 }
 
 function unwrapCdata(raw: string): string {

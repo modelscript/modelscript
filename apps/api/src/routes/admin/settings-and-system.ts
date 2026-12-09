@@ -4,6 +4,7 @@ import express, { type Request, type Response, type Router } from "express";
 import { getHttpRequestMetrics } from "../../app.js";
 import { isEnterpriseEditionActive } from "../../ee-loader.js";
 import { FEATURE_FLAGS } from "../../feature-flags.js";
+import { defaultApiLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { allMigrations } from "../../migrations/index.js";
 import { locationService } from "../../services/location.js";
@@ -24,6 +25,7 @@ export function createSettingsAndSystemRouter({
   verifyAdminSudo,
 }: AdminRouteContext): Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
 
   const AUDIT_METRICS_TTL_MS = 5 * 60 * 1000;
   let cachedAuditSummary: {

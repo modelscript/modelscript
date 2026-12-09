@@ -4,6 +4,7 @@ import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase, OrgRole } from "../database.js";
 import { optionalAuth, requireAuth, requireTokenScope } from "../middleware/auth-middleware.js";
+import { defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { publicErrorMessage } from "../util/http-error.js";
 import { logger } from "../util/logger.js";
@@ -155,6 +156,7 @@ function normalizeOrgRole(raw: unknown): OrgRole | null {
 
 export function organizationsRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  router.use(defaultApiLimiter);
   const requireOrgWriteScope = requireTokenScope("org:write", "account:write");
 
   /**

@@ -313,6 +313,7 @@ describe("Workstream 1: PC-SAFT EOS, UV Flash, WASM Thermo & WebGPU Batched Shad
     assert.ok(asBioChemSrc.includes("export function prCompressibilityFactorWasm"));
 
     const wasmPathCandidates = [
+      path.resolve(simulateRoot, "../dsl/dist/modelscript-core.wasm"),
       path.join(simulateRoot, "dist", "wasm", "simulate.wasm"),
       path.join(simulateRoot, "build", "simulate.wasm"),
     ];
@@ -325,6 +326,9 @@ describe("Workstream 1: PC-SAFT EOS, UV Flash, WASM Thermo & WebGPU Batched Shad
           throw new Error("[simulate.wasm] AssemblyScript abort");
         },
       },
+      parser: { logInt: () => {} },
+      engine: { debugLog: () => {} },
+      host: { runHostQuery: () => 0 },
     });
     const wasm = inst.exports as unknown as BioChemThermoWasmExports;
     assert.equal(typeof wasm.solveCubicEosRootWasm, "function");

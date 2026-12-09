@@ -4,7 +4,7 @@ import express, { type NextFunction, type Request, type Response, type Router } 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
+import { createEnterpriseRateLimiter, requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
 import { resolveActiveEnterpriseLicense, type LicenseVerificationResult } from "../license/verifier.js";
 
 export interface EnterpriseComplianceContext {
@@ -377,6 +377,7 @@ export function verifyAirgapRuntimePosture(options?: VerifyAirgapRuntimePostureO
  */
 export function createEnterpriseComplianceRouter(ctx: EnterpriseComplianceContext): Router {
   const router = express.Router();
+  router.use(createEnterpriseRateLimiter());
 
   router.get(
     "/compliance/airgap",

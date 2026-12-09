@@ -186,7 +186,7 @@ export function buildXRayHeatmapMonacoDecorations(
       clampedIntensity >= 0.7 ? "ms-xray-high" : clampedIntensity >= 0.35 ? "ms-xray-med" : "ms-xray-low";
     const inlineClassName = tok.exceedsRetrievalTau ? `${bandClass} ms-xray-tau-breach` : bandClass;
 
-    const escapedText = tok.text.replace(/`/g, "\\`");
+    const escapedText = tok.text.replace(/\\/g, "\\\\").replace(/`/g, "\\`");
     const isLocked = tok.groupId === 0;
     const groupLabel = isLocked ? "`group_id = 0` (Locked)" : `\`ε_${tok.groupId}\` (\`group_id = ${tok.groupId}\`)`;
     const tauStatus = tok.exceedsRetrievalTau

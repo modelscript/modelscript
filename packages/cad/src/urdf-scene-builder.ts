@@ -428,7 +428,12 @@ export function parseColladaMesh(xmlText: string): LoadedMeshBuffers {
   };
 
   // Strip XML comments before scanning tags
-  const cleanXml = xmlText.replace(/<!--[\s\S]*?-->/g, "");
+  let cleanXml = xmlText;
+  let prevXml: string;
+  do {
+    prevXml = cleanXml;
+    cleanXml = cleanXml.replace(/<!--[\s\S]*?-->/g, "");
+  } while (cleanXml !== prevXml);
   const meshRe = /<mesh\b[^>]*>([\s\S]*?)<\/mesh>/gi;
   let meshMatch: RegExpExecArray | null;
 

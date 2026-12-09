@@ -83,6 +83,9 @@ function writeFileAtomic(targetPath: string, data: Buffer | string): void {
 }
 
 function parseBufferPayload(buf: Buffer): unknown {
+  if (!Buffer.isBuffer(buf)) {
+    throw new TypeError("Expected Buffer workspace bundle payload.");
+  }
   if (buf.length === 0) {
     throw new Error("Empty workspace bundle payload.");
   }
@@ -224,7 +227,11 @@ export class WorkspaceBundleStore {
       return undefined;
     }
     const safeHash = bundleHash.toLowerCase();
-    const metaPath = path.join(this.bundlesDir, `${safeHash}.meta.json`);
+    const resolvedBase = path.resolve(this.bundlesDir);
+    const metaPath = path.resolve(resolvedBase, `${safeHash}.meta.json`);
+    if (!metaPath.startsWith(resolvedBase + path.sep)) {
+      return undefined;
+    }
     if (!fs.existsSync(metaPath)) {
       return undefined;
     }
@@ -248,7 +255,11 @@ export class WorkspaceBundleStore {
       return undefined;
     }
     const safeHash = bundleHash.toLowerCase();
-    const gzPath = path.join(this.bundlesDir, `${safeHash}.json.gz`);
+    const resolvedBase = path.resolve(this.bundlesDir);
+    const gzPath = path.resolve(resolvedBase, `${safeHash}.json.gz`);
+    if (!gzPath.startsWith(resolvedBase + path.sep)) {
+      return undefined;
+    }
     if (!fs.existsSync(gzPath)) {
       return undefined;
     }

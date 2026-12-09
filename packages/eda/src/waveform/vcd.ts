@@ -216,7 +216,7 @@ export function parseStlFormulaText(text: string, defaultTMax = 100): StlFormula
     return { kind: "not", child: parseStlFormulaText(unaryNot[1], defaultTMax) };
   }
 
-  const temporalBracket = /^(always|G|eventually|F)\s*\[\s*([0-9.+-eE]+)\s*,\s*([0-9.+-eE]+)\s*\]\s*(.+)$/i.exec(inner);
+  const temporalBracket = /^(always|G|eventually|F)\s*\[\s*([0-9.+eE-]+)\s*,\s*([0-9.+eE-]+)\s*\]\s*(.+)$/i.exec(inner);
   if (temporalBracket) {
     const kw = temporalBracket[1]!.toLowerCase();
     const t0 = Number.parseFloat(temporalBracket[2]!);
@@ -243,7 +243,7 @@ export function parseStlFormulaText(text: string, defaultTMax = 100): StlFormula
     };
   }
 
-  const pred = /^([A-Za-z_][\w.[\]:]*)\s*(>=|<=|>|<)\s*([0-9.+-eE]+)$/.exec(inner);
+  const pred = /^([A-Za-z_][\w.[\]:]*)\s*(>=|<=|>|<)\s*([0-9.+eE-]+)$/.exec(inner);
   if (pred) {
     const threshold = Number.parseFloat(pred[3]!);
     if (!Number.isFinite(threshold)) {

@@ -88,7 +88,7 @@ tag_port("motor_mount", "mechanical_flange")
       mesh,
       material: aluminum,
       tol: 1e-5,
-      maxIters: 200,
+      maxIters: 2000,
     },
     cfd: {
       config: cfdConfig,

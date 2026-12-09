@@ -27,7 +27,7 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
   });
 
   await t.test(
-    "Tier 1 (ModelScript Lab) automatically seeds open federation and enables activitypub_federation flag",
+    "Community preset disables federation by default and keeps activitypub_federation flag off",
     async () => {
       const labDir = path.join(tmpDir, "lab");
       fs.mkdirSync(labDir, { recursive: true });
@@ -38,28 +38,27 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
         username: "lab_admin",
         email: "lab@modelscript.test",
         password: "LabAdminPassword!2026",
-        preset: "federated",
+        preset: "community",
       });
 
       const settings = db.getInstanceSettings();
-      assert.strictEqual(settings.federationMode, "open");
+      assert.strictEqual(settings.federationMode, "disabled");
 
       const app = createApp({ database: db });
 
-      // NodeInfo should advertise activitypub protocol
+      // NodeInfo protocols must be empty when federation is disabled
       const nodeInfoRes = await request(app).get("/nodeinfo/2.0");
       assert.strictEqual(nodeInfoRes.status, 200);
-      assert.deepStrictEqual(nodeInfoRes.body.protocols, ["activitypub"]);
+      assert.deepStrictEqual(nodeInfoRes.body.protocols, []);
 
-      // Flags endpoint should show activitypub_federation: true for all users/guests
+      // Flags endpoint should show activitypub_federation: false for all users/guests
       const flagsRes = await request(app).get("/api/v1/flags");
       assert.strictEqual(flagsRes.status, 200);
-      assert.strictEqual(flagsRes.body.activitypub_federation, true);
+      assert.strictEqual(flagsRes.body.activitypub_federation, false);
 
-      // WebFinger should respond for seeded admin
+      // WebFinger must be rejected with 403 when federation is disabled
       const wfRes = await request(app).get("/.well-known/webfinger?resource=acct:lab_admin@localhost");
-      assert.strictEqual(wfRes.status, 200);
-      assert.strictEqual(wfRes.body.subject, "acct:lab_admin@localhost");
+      assert.strictEqual(wfRes.status, 403);
 
       db.db.close();
     },
@@ -92,6 +91,11 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
       const nodeInfoRes = await request(app).get("/nodeinfo/2.1");
       assert.strictEqual(nodeInfoRes.status, 200);
       assert.deepStrictEqual(nodeInfoRes.body.protocols, ["activitypub"]);
+
+      // WebFinger should respond for seeded admin when federation is open
+      const wfRes = await request(app).get("/.well-known/webfinger?resource=acct:flag_admin@localhost");
+      assert.strictEqual(wfRes.status, 200);
+      assert.strictEqual(wfRes.body.subject, "acct:flag_admin@localhost");
 
       db.db.close();
     },

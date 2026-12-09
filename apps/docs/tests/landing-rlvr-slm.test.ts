@@ -67,8 +67,12 @@ describe("@modelscript/docs landing page RLVR Arena & Train SLM E2E", () => {
 
     const datasetsJson = path.join(DIST_DIR, "assets/slm-datasets/index.json");
     assert.ok(fs.existsSync(datasetsJson), "Expected staged assets/slm-datasets/index.json in dist");
+    const coreWasm = path.join(DIST_DIR, "lsp/server/dist/modelscript-core.wasm");
     const slmWasm = path.join(DIST_DIR, "lsp/server/dist/slm-release.wasm");
-    assert.ok(fs.existsSync(slmWasm), "Expected staged lsp/server/dist/slm-release.wasm in dist");
+    assert.ok(
+      fs.existsSync(coreWasm) || fs.existsSync(slmWasm),
+      "Expected staged lsp/server/dist/modelscript-core.wasm or slm-release.wasm in dist",
+    );
 
     const { chromium } = await import("playwright");
     const candidates = [

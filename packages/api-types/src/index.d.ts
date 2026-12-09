@@ -13613,6 +13613,33 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/public-db/latest.zip": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/public-db/latest.zip.sha256": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/public-db/latest.zip.sig": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/public-db/metrics": {
     get: {
       responses: {

@@ -23,8 +23,7 @@ export interface CfdSurrogateParticipantConfig {
   patchNames?: string[] | undefined;
   /** Optional parameter extractor from boundary conditions map. */
   parameterExtractor?:
-    | ((boundaryConditions: Map<string, ContinuumBoundaryCondition>, time: number) => Record<string, number>)
-    | undefined;
+    ((boundaryConditions: Map<string, ContinuumBoundaryCondition>, time: number) => Record<string, number>) | undefined;
   /** Optional scalar outputs mapper to Vector3D force. */
   scalarOutputsMapper?:
     | ((scalarOutputs: Record<string, number>) => {
@@ -159,7 +158,7 @@ export class CfdSurrogateParticipant implements ICfdContinuumParticipant {
 
     for (const [name, range] of this.parameterRanges.entries()) {
       const val = parameters[name];
-      if (val === undefined) continue;
+      if (val === undefined || !Number.isFinite(val)) return 0.0;
 
       const delta = range.max - range.min;
       const span = delta > 1e-9 ? delta : range.std;
@@ -298,8 +297,7 @@ export interface MultiFidelityManagerConfig {
   snapshotCollector?: CfdSnapshotCollector | undefined;
   /** Callback fired whenever fidelity mode transitions occur. */
   onFidelityTransition?:
-    | ((from: "surrogate" | "continuum", to: "surrogate" | "continuum", reason: string) => void)
-    | undefined;
+    ((from: "surrogate" | "continuum", to: "surrogate" | "continuum", reason: string) => void) | undefined;
 }
 
 /**

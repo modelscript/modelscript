@@ -293,6 +293,8 @@ test("Cloudflare Tunnel & Ingress Verification", async (t) => {
     await new Promise<void>((resolve) => mockS3Server.listen(0, "127.0.0.1", resolve));
     const s3Addr = mockS3Server.address() as net.AddressInfo;
 
+    const prevS3Flag = process.env["FEATURE_FLAG_S3_STORAGE"];
+    process.env["FEATURE_FLAG_S3_STORAGE"] = "true";
     process.env["STORAGE_BACKEND"] = "s3";
     process.env["S3_BUCKET"] = "modelscript-backups";
     process.env["S3_ENDPOINT"] = `http://127.0.0.1:${s3Addr.port}`;
@@ -310,6 +312,8 @@ test("Cloudflare Tunnel & Ingress Verification", async (t) => {
       assert.equal(uploadedObjects.get(expectedDbKey)?.byteLength, snap.sizeBytes);
       assert.equal(uploadedObjects.get(expectedShaKey)?.toString("utf8"), snap.sha256);
     } finally {
+      if (prevS3Flag === undefined) delete process.env["FEATURE_FLAG_S3_STORAGE"];
+      else process.env["FEATURE_FLAG_S3_STORAGE"] = prevS3Flag;
       delete process.env["STORAGE_BACKEND"];
       delete process.env["S3_BUCKET"];
       delete process.env["S3_ENDPOINT"];

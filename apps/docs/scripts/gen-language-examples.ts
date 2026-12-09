@@ -6987,25 +6987,25 @@ M30`,
     action drillBoltPattern;
   }
 
-  requirement <'UMP-REQ-01'> EnergyBudgetReq {
+  requirement <'UMP-REQ-01'> energyBudgetReq {
     doc /* Electrical energy per bracket shall not exceed 0.45 kWh. */
     subject ump : MachiningUMP;
     require constraint { ump.energy_kWh <= 0.45 }
   }
 
-  requirement <'UMP-REQ-02'> CarbonBudgetReq {
+  requirement <'UMP-REQ-02'> carbonBudgetReq {
     doc /* Scope 2 machining carbon emissions shall not exceed 0.25 kg CO2e. */
     subject ump : MachiningUMP;
     require constraint { ump.co2_kg <= 0.25 }
   }
 
-  requirement <'UMP-REQ-03'> CycleTimeReq {
+  requirement <'UMP-REQ-03'> cycleTimeReq {
     doc /* Total VMC cycle time shall not exceed 120 seconds. */
     subject ump : MachiningUMP;
     require constraint { ump.cycle_time_s <= 120 }
   }
 
-  requirement <'UMP-REQ-04'> UnitCostReq {
+  requirement <'UMP-REQ-04'> unitCostReq {
     doc /* Amortized unit manufacturing cost shall not exceed 50 USD. */
     subject ump : MachiningUMP;
     require constraint { ump.unit_cost_usd <= 50 }
@@ -7013,10 +7013,10 @@ M30`,
 
   part sensorBracketProcess : MachiningUMP;
 
-  satisfy EnergyBudgetReq by sensorBracketProcess;
-  satisfy CarbonBudgetReq by sensorBracketProcess;
-  satisfy CycleTimeReq by sensorBracketProcess;
-  satisfy UnitCostReq by sensorBracketProcess;
+  satisfy energyBudgetReq by sensorBracketProcess;
+  satisfy carbonBudgetReq by sensorBracketProcess;
+  satisfy cycleTimeReq by sensorBracketProcess;
+  satisfy unitCostReq by sensorBracketProcess;
 }`,
       },
       {
@@ -7155,14 +7155,14 @@ Clear
 
 New Circuit.PlantMicrogrid480V basekv=12.47 pu=1.01 phases=3 bus1=UtilitySub
 
-New Transformer.PlantStepDown Phases=3 Windings=2 buses=[UtilitySub, Plant480V] kvs=[12.47, 0.48] kvas=[500, 500] %loadloss=1.1 XHL=4.5
+New Transformer.PlantStepDown Phases=3 Windings=2 buses=[UtilitySub Plant480V] kvs=[12.47 0.48] kvas=[500 500] XHL=4.5
 New Line.ShopFeederBusway bus1=Plant480V bus2=VmcPanel480V phases=3 R1=0.012 X1=0.024 Length=0.05 units=km
 
-New LoadShape.CncMilling_LS npts=6 minterval=0.3333 mult=(0.35, 0.85, 1.00, 0.92, 0.78, 0.40)
+New LoadShape.CncMilling_LS npts=6 minterval=0.3333 mult=(0.35 0.85 1.00 0.92 0.78 0.40)
 New Load.VMC_SensorBracket bus1=VmcPanel480V phases=3 kv=0.48 kw=4.55 pf=0.92 daily=CncMilling_LS
 New PVSystem.PlantRoofPV bus1=Plant480V phases=3 kv=0.48 kVA=50 Pmpp=45 irradiance=0.85
 
-Set VoltageBases=[12.47, 0.48]
+Set mode=daily
 CalcVoltageBases
 Solve`,
       },
@@ -9676,8 +9676,8 @@ X006.000Y006.000
 X074.000Y006.000
 X074.000Y044.000
 X006.000Y044.000
-X032.000Y008.000G85X040.000Y008.000
-X032.000Y042.000G85X040.000Y042.000
+X032.000Y008.000 G85 X040.000Y008.000
+X032.000Y042.000 G85 X040.000Y042.000
 M30`,
   },
 

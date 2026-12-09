@@ -190,6 +190,7 @@ export function initCoreRuntime(arenaBytes: u32 = 96 * 1024 * 1024): void {
     entry += `export * from "../simulate/assembly/fea_amg";\n`;
     entry += `export * from "../simulate/assembly/cfd_fvm";\n`;
     entry += `export * from "../simulate/assembly/nilss_adjoint";\n`;
+    entry += `export * from "../simulate/assembly/biochem_thermo";\n`;
 
     // WebGPU SLM kernels (export arena_* under slm_arena_* names to avoid colliding with CST arena_alloc)
     entry += `export {

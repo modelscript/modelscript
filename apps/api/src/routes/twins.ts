@@ -16,6 +16,7 @@ import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { requireAuth } from "../middleware/auth-middleware.js";
+import { defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { twinManager } from "../services/twin/index.js";
 import { publicErrorMessage } from "../util/http-error.js";
@@ -137,6 +138,7 @@ function canAccessTwin(
 
 export function twinsRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  router.use(defaultApiLimiter);
   router.use(requireAuth);
 
   /**

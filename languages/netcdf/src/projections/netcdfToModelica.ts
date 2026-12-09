@@ -35,7 +35,7 @@ export function netcdfToModelica(dataset: NetcdfDataset): string {
     const base = sanitizeMoId(v.name);
     const unitsAttr = v.attributes.find((a) => a.name === "units");
     const unitStr = unitsAttr && typeof unitsAttr.value === "string" ? unitsAttr.value : "";
-    const unitMod = unitStr ? `(unit="${unitStr.replace(/"/g, '\\"')}")` : "";
+    const unitMod = unitStr ? `(unit="${unitStr.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}")` : "";
 
     const unpacked = unpackVariableValues(v);
     const stats = computeFieldStats(unpacked);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
 
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
+import rateLimit, { type RateLimitRequestHandler } from "express-rate-limit";
 import { verifyCiServiceToken, type CiScope, type CiServiceTokenClaims } from "../auth/ci-workload-auth.js";
 import { resolveActiveEnterpriseLicense, type EnterpriseFeature, type LicenseVerificationResult } from "./verifier.js";
 
@@ -194,10 +195,24 @@ export function requireEnterpriseFeature(feature?: EnterpriseFeature, options?: 
 }
 
 /**
+ * Creates a standard rate limiter for Enterprise Edition API routers.
+ */
+export function createEnterpriseRateLimiter(): RateLimitRequestHandler {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: process.env["NODE_ENV"] === "test" ? 100000 : 1000,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many requests, please try again later." },
+  });
+}
+
+/**
  * Router exposing `/api/v1/ee/license/status` for appliance operators and compliance auditors.
  */
 export function createEnterpriseLicenseRouter(): Router {
   const router = express.Router();
+  router.use(createEnterpriseRateLimiter());
 
   router.get(
     "/ee/license/status",

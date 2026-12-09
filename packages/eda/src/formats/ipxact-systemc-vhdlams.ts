@@ -13,7 +13,12 @@ import { unescapeXml } from "@modelscript/runtime";
 import type { Net, NetlistComponent, NetlistGraph, NetlistPin } from "../ecad/netlist.js";
 
 function extractXml(xml: string, tag: string): Array<{ attrs: Record<string, string>; body: string }> {
-  const cleaned = xml.replace(/<!--[\s\S]*?-->/g, "");
+  let cleaned = xml;
+  let prev: string;
+  do {
+    prev = cleaned;
+    cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, "");
+  } while (cleaned !== prev);
   const out: Array<{ attrs: Record<string, string>; body: string }> = [];
   const re = new RegExp(
     `<(?:[A-Za-z_][\\w.-]*:)?${tag}(?=[\\s/>])([^>]*?)(?:/>|>([\\s\\S]*?)</(?:[A-Za-z_][\\w.-]*:)?${tag}>)`,

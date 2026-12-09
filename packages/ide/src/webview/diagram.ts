@@ -465,9 +465,9 @@ function initDiagramBridge() {
   // Handle messages forwarded from the top-level workbench or extension host
   window.addEventListener("message", (e) => {
     if (!e.data || typeof e.data !== "object") return;
-    if (e.data.type === "validateConnectionResult") {
+    if (e.data.type === "validateConnectionResult" && typeof e.data.requestId === "string") {
       const cb = pendingValidateRequests.get(e.data.requestId);
-      if (cb) {
+      if (typeof cb === "function") {
         pendingValidateRequests.delete(e.data.requestId);
         cb(e.data.result ?? { compatible: true });
       }

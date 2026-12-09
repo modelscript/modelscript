@@ -13,7 +13,9 @@ const __dirname = path.dirname(__filename);
 const docsRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(docsRoot, "../..");
 const cacheHarnessDir = path.join(docsRoot, ".cache", "webgpu-parity-harness");
-const wasmPath = path.join(repoRoot, "packages", "webgpu-slm", "build", "release.wasm");
+const slmBuildWasmPath = path.join(repoRoot, "packages", "webgpu-slm", "build", "release.wasm");
+const coreFallbackWasmPath = path.join(repoRoot, "packages", "dsl", "dist", "modelscript-core.wasm");
+const wasmPath = fs.existsSync(slmBuildWasmPath) ? slmBuildWasmPath : coreFallbackWasmPath;
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",

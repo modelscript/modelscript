@@ -18,6 +18,7 @@
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import { optionalAuth } from "../middleware/auth-middleware.js";
+import { defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { sysml2EventBus } from "../services/sysml2-event-bus.js";
 import { OMG_SYSML2_CONTEXT, SysML2OmgService } from "../services/sysml2-omg-service.js";
 import { publicErrorMessage } from "../util/http-error.js";
@@ -32,6 +33,7 @@ function getParam(val: string | string[] | undefined): string {
 
 export function sysml2OmgRouter(service?: SysML2OmgService): Router {
   const router = createRouter();
+  router.use(defaultApiLimiter);
   const omgService = service || new SysML2OmgService();
   router.use("/graphql", optionalAuth, sysml2GraphQLRouter(omgService));
   router.use("/projects", optionalAuth);

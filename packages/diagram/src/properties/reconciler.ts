@@ -150,7 +150,30 @@ export function reconcilePropertiesDOM(
         document.documentElement?.getAttribute("data-color-mode") === "dark"));
   const iconCacheKey = data.iconSvg ? `${isDark ? "dark" : "light"}:${data.iconSvg}` : "";
   if (iconWrapper && data.iconSvg && iconWrapper.dataset["svgRaw"] !== iconCacheKey) {
-    iconWrapper.innerHTML = isDark ? invertSvgColors(data.iconSvg, true) : data.iconSvg;
+    const rawSvg = isDark ? invertSvgColors(data.iconSvg, true) : data.iconSvg;
+    iconWrapper.replaceChildren();
+    if (typeof DOMParser !== "undefined" && !/<!(?:DOCTYPE|ENTITY)\b/i.test(rawSvg)) {
+      const parsed = new DOMParser().parseFromString(rawSvg, "image/svg+xml");
+      const svgEl = parsed.documentElement;
+      if (svgEl && svgEl.tagName.toLowerCase() === "svg" && !parsed.querySelector("parsererror")) {
+        for (const bad of Array.from(svgEl.querySelectorAll("script, foreignObject, iframe, object, embed"))) {
+          bad.remove();
+        }
+        for (const el of [svgEl, ...Array.from(svgEl.querySelectorAll("*"))]) {
+          for (const attr of Array.from(el.attributes)) {
+            const name = attr.name.toLowerCase();
+            if (
+              name.startsWith("on") ||
+              ((name === "href" || name === "xlink:href" || name === "src") &&
+                /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)/i.test(attr.value))
+            ) {
+              el.removeAttribute(attr.name);
+            }
+          }
+        }
+        iconWrapper.appendChild(document.importNode(svgEl, true));
+      }
+    }
     iconWrapper.dataset["svgRaw"] = iconCacheKey;
   }
   const typeDisplay = header.querySelector<HTMLElement>(".ms-prop-type-display");

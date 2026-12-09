@@ -1079,7 +1079,7 @@ test("Web Admin UI Integration & Client API Verification", async (t) => {
         assert.strictEqual(statusBefore.body.needsSetup, true);
         assert.strictEqual(statusBefore.body.hasAdmin, false);
         assert.strictEqual(statusBefore.body.setupCompleted, false);
-        assert.ok(statusBefore.body.presets.federated);
+        assert.ok(statusBefore.body.presets.community);
         assert.ok(statusBefore.body.presets.enterprise);
         assert.ok(statusBefore.body.presets.flagship);
 
@@ -1089,7 +1089,7 @@ test("Web Admin UI Integration & Client API Verification", async (t) => {
         const completeRes = await request(freshApp)
           .post("/api/v1/setup/complete")
           .send({
-            profileTier: "federated",
+            profileTier: "community",
             admin: {
               username: "founding_admin",
               email: "founder@federated.test",

@@ -239,8 +239,8 @@ interface ParsedCondition {
   bound: number;
 }
 
-const WHILE_LINE_RE = /^\s*(?:O\d+\s+)?(?:N\d+\s+)?WHILE\s*\[(.+?)\](?:\s*DO\s*(\d*))?\s*(?:;.*|\([^)]*\))*\s*$/i;
-const END_LINE_RE = /^\s*(?:O\d+\s+)?(?:N\d+\s+)?(?:END\s*(\d*)|ENDWHILE)\s*(?:;.*|\([^)]*\))*\s*$/i;
+const WHILE_LINE_RE = /^\s*(?:O\d+\s+)?(?:N\d+\s+)?WHILE\s*\[(.+?)\](?:\s*DO\s*(\d*))?\s*(?:\([^)]*\)\s*)*(?:;.*)?$/i;
+const END_LINE_RE = /^\s*(?:O\d+\s+)?(?:N\d+\s+)?(?:END\s*(\d*)|ENDWHILE)\s*(?:\([^)]*\)\s*)*(?:;.*)?$/i;
 
 function computeLineOffsets(source: string): number[] {
   const lines = source.split(/\r?\n/);

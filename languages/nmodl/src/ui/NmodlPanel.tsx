@@ -136,7 +136,7 @@ function renderNmodlMechanismSvg(m: NmodlModel, theme: "dark" | "light"): string
       : visibleStates
           .map((st, idx) => {
             const cy = 42 + idx * (stateCardH + 8);
-            const deriv = derivEqs.find((d) => d.stateName === st.name || d.lhs.replace("'", "").trim() === st.name);
+            const deriv = derivEqs.find((d) => d.stateName === st.name || d.lhs.replaceAll("'", "").trim() === st.name);
             const eqText = deriv ? `${deriv.lhs} = ${deriv.rhs}` : st.units ? `units: (${st.units})` : "ODE state";
             const eqShort = eqText.length > 28 ? `${eqText.slice(0, 26)}…` : eqText;
             const lineAttr = st.range?.startLine ? ` data-line="${st.range.startLine}"` : "";

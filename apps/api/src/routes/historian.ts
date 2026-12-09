@@ -5,6 +5,7 @@ import { HistorianReplayer } from "@modelscript/exchange/cosim";
 import express from "express";
 import type { Pool } from "pg";
 import { requireAuth } from "../middleware/auth-middleware.js";
+import { defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { publicErrorMessage } from "../util/http-error.js";
 import { logger } from "../util/logger.js";
@@ -54,6 +55,7 @@ function extractSessionOwnerIdFromMetadata(metadata: unknown): number | undefine
  */
 export function historianRouter(pool: Pool | null, mqttClient?: CosimMqttClient | null): express.Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
   router.use(requireAuth);
 
   function canAccessReplay(req: express.Request, entry: ReplayEntry): boolean {

@@ -772,6 +772,16 @@ export function classifyFlatExpressionConvexity(
     const n = variables.length;
     const hess: Interval[][] = Array.from({ length: n }, () => Array.from({ length: n }, () => new Interval(0, 0)));
     for (const qt of expr.quadraticTerms) {
+      if (
+        !Number.isInteger(qt.var1Id) ||
+        !Number.isInteger(qt.var2Id) ||
+        qt.var1Id < 0 ||
+        qt.var1Id >= n ||
+        qt.var2Id < 0 ||
+        qt.var2Id >= n
+      ) {
+        continue;
+      }
       if (qt.var1Id === qt.var2Id) {
         const cur = hess[qt.var1Id]![qt.var1Id]!;
         const v = cur.lo + 2 * qt.coeff;

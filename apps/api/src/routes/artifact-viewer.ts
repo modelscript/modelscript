@@ -270,8 +270,8 @@ export function artifactViewerRouter(database: LibraryDatabase): Router {
       }
 
       const rawUrl = req.query["url"];
-      const url = typeof rawUrl === "string" ? rawUrl : query.url;
-      if (!url || Array.isArray(rawUrl) || url.length > 2048 || /[\0\r\n]/.test(url)) {
+      const url = typeof rawUrl === "string" ? rawUrl : typeof query.url === "string" ? query.url : "";
+      if (typeof url !== "string" || !url || Array.isArray(rawUrl) || url.length > 2048 || /[\0\r\n]/.test(url)) {
         res.status(400).json({ error: "Missing or invalid 'url' query parameter" });
         return;
       }

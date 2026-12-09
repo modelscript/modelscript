@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { LibraryDatabase } from "../../database.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
-import { simulateRateLimiter } from "../../middleware/rate-limiter.js";
+import { defaultApiLimiter, simulateRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import {
   assertComputeJobAccess,
@@ -111,6 +111,7 @@ const JOB_ROW_SCHEMA = {
  */
 export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
 
   // ── 6. Execute a Study Run against a Model (via /templates/:id/run or /runs) ──
   registerTypedRoute(

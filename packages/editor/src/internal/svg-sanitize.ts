@@ -41,10 +41,11 @@ const SHARED_SVG_DEF_IDS = [
 ];
 
 function scopeSvgDefIds(svg: string, scopeSuffix: string): string {
+  const safeSuffix = scopeSuffix.replace(/[^A-Za-z0-9_-]/g, "");
   let out = svg;
   for (const defId of SHARED_SVG_DEF_IDS) {
     if (out.includes(`id="${defId}"`) || out.includes(`url(#${defId})`)) {
-      const nextId = `${defId}-${scopeSuffix}`;
+      const nextId = `${defId}-${safeSuffix}`;
       out = out.replaceAll(`id="${defId}"`, `id="${nextId}"`).replaceAll(`url(#${defId})`, `url(#${nextId})`);
     }
   }

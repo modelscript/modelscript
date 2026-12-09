@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
 import { extractTrustedClientIp, isAccountBlocked, verifySessionJwt } from "../middleware/auth-middleware.js";
-import { aiChatRateLimiter } from "../middleware/rate-limiter.js";
+import { aiChatRateLimiter, defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { checkComputeQuota, resolveRequestUserId } from "../services/hpc/quota-guard.js";
 import { isIpInAllowlist } from "../util/cidr-matcher.js";
 
@@ -49,6 +49,7 @@ function extractMcpProfile(req: Request): string | undefined {
 
 export function mcpRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  router.use(defaultApiLimiter);
   const sessions = new Map<string, ActiveSession>();
 
   function resolveAuth(req: Request): McpAuthResult {

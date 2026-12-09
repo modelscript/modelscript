@@ -316,6 +316,7 @@ test("Tier 2 Multi-Node Foundations", async (t) => {
 
       // Verify env factory produces S3CompatibleBlobStore when BLOB_STORE_BACKEND=s3
       const prevEnv = {
+        FEATURE_FLAG_S3_STORAGE: process.env["FEATURE_FLAG_S3_STORAGE"],
         BLOB_STORE_BACKEND: process.env["BLOB_STORE_BACKEND"],
         BLOB_S3_BUCKET: process.env["BLOB_S3_BUCKET"],
         BLOB_S3_ENDPOINT: process.env["BLOB_S3_ENDPOINT"],
@@ -323,6 +324,7 @@ test("Tier 2 Multi-Node Foundations", async (t) => {
         BLOB_S3_SECRET_ACCESS_KEY: process.env["BLOB_S3_SECRET_ACCESS_KEY"],
       };
       try {
+        process.env["FEATURE_FLAG_S3_STORAGE"] = "true";
         process.env["BLOB_STORE_BACKEND"] = "s3";
         process.env["BLOB_S3_BUCKET"] = bucket;
         process.env["BLOB_S3_ENDPOINT"] = endpoint;

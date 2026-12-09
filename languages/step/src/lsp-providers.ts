@@ -1227,7 +1227,8 @@ function inferStepEntityStub(text: string, entityId: string): { entityType: stri
     const schema = STEP_SCHEMA[ent.type];
     for (let idx = 0; idx < args.length; idx++) {
       const arg = args[idx] ?? "";
-      const hasRef = new RegExp(`${entityId.replace("#", "#")}(?!\\d)`).test(arg);
+      const escapedId = entityId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const hasRef = new RegExp(`${escapedId}(?!\\d)`).test(arg);
       if (!hasRef) continue;
       const paramType = schema?.parameters[idx]?.type?.replace(/\[\]$/, "") ?? "";
       switch (paramType) {

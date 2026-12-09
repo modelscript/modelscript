@@ -51,8 +51,9 @@ function getCsrfHmacKey(): Buffer {
 
 export function signCsrfToken(sessionToken: string): string {
   const nonce = crypto.randomBytes(24).toString("base64url");
-  const sessionDigest = crypto.createHash("sha256").update(sessionToken).digest("hex");
-  const mac = crypto.createHmac("sha256", getCsrfHmacKey()).update(`${nonce}.${sessionDigest}`).digest("base64url");
+  const csrfKey = getCsrfHmacKey();
+  const sessionDigest = crypto.createHmac("sha256", csrfKey).update(sessionToken).digest("hex");
+  const mac = crypto.createHmac("sha256", csrfKey).update(`${nonce}.${sessionDigest}`).digest("base64url");
   return `${nonce}.${mac}`;
 }
 
@@ -62,11 +63,9 @@ export function verifyCsrfTokenSignature(csrfToken: string, sessionToken: string
   if (dotIdx <= 0 || dotIdx === csrfToken.length - 1) return false;
   const nonce = csrfToken.slice(0, dotIdx);
   const mac = csrfToken.slice(dotIdx + 1);
-  const sessionDigest = crypto.createHash("sha256").update(sessionToken).digest("hex");
-  const expectedMac = crypto
-    .createHmac("sha256", getCsrfHmacKey())
-    .update(`${nonce}.${sessionDigest}`)
-    .digest("base64url");
+  const csrfKey = getCsrfHmacKey();
+  const sessionDigest = crypto.createHmac("sha256", csrfKey).update(sessionToken).digest("hex");
+  const expectedMac = crypto.createHmac("sha256", csrfKey).update(`${nonce}.${sessionDigest}`).digest("base64url");
   const actualBuf = Buffer.from(mac, "utf8");
   const expectedBuf = Buffer.from(expectedMac, "utf8");
   return actualBuf.length === expectedBuf.length && crypto.timingSafeEqual(actualBuf, expectedBuf);

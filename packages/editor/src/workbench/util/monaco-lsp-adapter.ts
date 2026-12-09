@@ -346,7 +346,7 @@ function buildFamilyMonarchTokenizer(family: EditorSyntaxFamily | string): Monac
           [/\d+(?:\.\d+)?/, "number"],
         ],
         comment: [
-          [/-->/, "comment", "@pop"],
+          [/--!?>/, "comment", "@pop"],
           [/./, "comment"],
         ],
       },

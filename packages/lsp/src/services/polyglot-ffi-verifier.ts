@@ -195,7 +195,7 @@ function extractCFunctionEnrichments(source: string): Map<
   >();
 
   const fnHeaderRe =
-    /(?:^|\n)([ \t]*(?:(?:\/\*[\s\S]*?\*\/|\/\/[^\n]*)\s*)*)(?:(?:static|inline|extern|const)\s+)*(?:unsigned\s+|signed\s+|long\s+|short\s+)*(?:void|double|float|int|long|short|char|size_t)\s*\*?\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*\{/g;
+    /(?:^|\n)([ \t]*(?:(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/[ \t]*\n?|\/\/[^\n]*\n)[ \t]*)*)(?:(?:static|inline|extern|const)\s+)*(?:unsigned\s+|signed\s+|long\s+|short\s+)*(?:void|double|float|int|long|short|char|size_t)\s*\*?\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*\{/g;
 
   for (const m of source.matchAll(fnHeaderRe)) {
     const leadingComments = m[1] ?? "";

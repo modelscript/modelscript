@@ -372,8 +372,10 @@ function minimizeGibbsTP(
     for (let j = 0; j < ns; j++) {
       sumNjMu += nj[j]! * muOverRT[j]!;
     }
-    M[ne]![ne] = sumNj - nTotal;
-    rhs[ne] = nTotal - sumNj + sumNjMu;
+    if (Number.isInteger(ne) && ne >= 0 && ne < M.length && M[ne]) {
+      M[ne]![ne] = sumNj - nTotal;
+      rhs[ne] = nTotal - sumNj + sumNjMu;
+    }
 
     const sol = solveLinearSystem(M, rhs);
     const dLnN = sol[ne]!;

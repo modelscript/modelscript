@@ -114,7 +114,7 @@ async function main() {
       mesh,
       material: aluminum,
       tol: 1e-5,
-      maxIters: 200,
+      maxIters: 2000,
       transient: true,
     },
     cfd: {

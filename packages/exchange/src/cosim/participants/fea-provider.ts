@@ -135,8 +135,8 @@ export class FeaCoSimParticipant implements CoSimParticipant {
     this.material = material;
     this.options = {
       loadAxis: "y",
-      tolerance: 1e-5,
-      maxIterations: 300,
+      tolerance: 1e-6,
+      maxIterations: 2000,
       corotational: true,
       ...options,
     };

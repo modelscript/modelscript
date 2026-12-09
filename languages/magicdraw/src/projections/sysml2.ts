@@ -47,7 +47,7 @@ function emitClassifier(cls: UmlClassifier, doc: MagicDrawDocument, indent: stri
   const abstractKw = cls.isAbstract ? "abstract " : "";
 
   if (cls.kind === "Requirement") {
-    const reqId = cls.requirementId ? `<'${cls.requirementId.replace(/'/g, "\\'")}'> ` : "";
+    const reqId = cls.requirementId ? `<'${cls.requirementId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'> ` : "";
     lines.push(`${indent}requirement def ${reqId}${name}${specClause} {`);
     if (cls.requirementText) {
       lines.push(`${indent}  doc /* ${escapeDocString(cls.requirementText)} */`);

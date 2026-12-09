@@ -395,7 +395,7 @@ jobs:
           else
             echo "needs_fmusim=false" >> "$GITHUB_OUTPUT"
           fi
-          if echo "$SHARD_OUT" | grep -q '"@modelscript/simulate"'; then
+          if echo "$SHARD_OUT" | grep -qE '"@modelscript/(simulate|docs)"'; then
             echo "needs_mujoco=true" >> "$GITHUB_OUTPUT"
           else
             echo "needs_mujoco=false" >> "$GITHUB_OUTPUT"

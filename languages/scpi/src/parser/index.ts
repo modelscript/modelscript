@@ -417,7 +417,7 @@ export function parseScpi(text: string, uri: string = "sample.scpi"): ScpiProgra
         continue;
       }
 
-      if (!/^:?[A-Za-z][A-Za-z0-9_]*(?::+[A-Za-z0-9_]*)*\??$/.test(rawHeader)) {
+      if (!/^:?[A-Za-z][A-Za-z0-9_]*(?::+[A-Za-z0-9_]+)*:*\??$/.test(rawHeader)) {
         parseDiagnostics.push({
           code: ScpiErrorCode.SYNTAX_ERROR.id,
           message: ScpiErrorCode.SYNTAX_ERROR.message(`unexpected token '${rawHeader}'`),

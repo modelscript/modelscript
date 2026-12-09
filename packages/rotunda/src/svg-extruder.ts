@@ -316,13 +316,16 @@ function parseInlineStyle(styleRaw: string | undefined): Record<string, string> 
   return out;
 }
 
+const SVG_ENTITY_MAP: Record<string, string> = {
+  "&lt;": "<",
+  "&gt;": ">",
+  "&amp;": "&",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
 function decodeSvgEntities(text: string): string {
-  return text
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+  return text.replace(/&(?:lt|gt|amp|quot|apos);/g, (m) => SVG_ENTITY_MAP[m] ?? m);
 }
 
 function parseXmlAttributes(attrChunk: string): Record<string, string> {
@@ -403,10 +406,15 @@ export function parseSvgPrimitives(
   ];
 
   // Strip XML declarations, comments, <defs>...</defs>, <style>...</style>, <title>...</title>
-  const cleaned = svgString
-    .replace(/<\?[\s\S]*?\?>/g, "")
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(defs|style|title|desc|clipPath|linearGradient|radialGradient)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+  let cleaned = svgString;
+  let prevCleaned: string;
+  do {
+    prevCleaned = cleaned;
+    cleaned = cleaned
+      .replace(/<\?[\s\S]*?\?>/g, "")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<(defs|style|title|desc|clipPath|linearGradient|radialGradient)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  } while (cleaned !== prevCleaned);
 
   const tokenRe = /<(\/?)([a-zA-Z][a-zA-Z0-9_:-]*)([^>]*?)(\/?)>|([^<]+)/g;
   let match: RegExpExecArray | null;

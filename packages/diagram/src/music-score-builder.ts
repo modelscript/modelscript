@@ -779,13 +779,23 @@ function extractMeiEvents(xmlSnippet: string, defaultStaff: number): MusicScoreN
   return events;
 }
 
+function stripXmlTagsLoop(input: string): string {
+  let out = input;
+  let prev: string;
+  do {
+    prev = out;
+    out = out.replace(/<[^>]+>/g, "");
+  } while (out !== prev);
+  return out;
+}
+
 export function parseMeiToScoreInput(xml: string, fallbackTitle?: string): MusicScoreInput {
   const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(xml);
-  const rawTitle = titleMatch ? titleMatch[1]!.replace(/<[^>]+>/g, "").trim() : "";
+  const rawTitle = titleMatch ? stripXmlTagsLoop(titleMatch[1]!).trim() : "";
   const title = rawTitle || fallbackTitle || "MEI Score";
 
   const composerMatch = /<(?:composer|persName)\b[^>]*>([\s\S]*?)<\/(?:composer|persName)>/i.exec(xml);
-  const composer = composerMatch ? composerMatch[1]!.replace(/<[^>]+>/g, "").trim() : undefined;
+  const composer = composerMatch ? stripXmlTagsLoop(composerMatch[1]!).trim() : undefined;
 
   let timeSignature = "4/4";
   let defaultClef: MusicScoreClef = "treble";
@@ -921,7 +931,7 @@ function parseKernNoteToken(token: string, staffNumber: number): MusicScoreNote 
     };
   }
 
-  const pitchMatch = /^([a-gA-G])\1*([#-n]?)/.exec(body);
+  const pitchMatch = /^([a-gA-G])\1*([#n-]?)/.exec(body);
   if (!pitchMatch) return undefined;
 
   const letterSeqMatch = /^([a-g]+|[A-G]+)/.exec(body);

@@ -330,8 +330,7 @@ function isUnsafeUrl(val: string): boolean {
   return (
     cleaned.startsWith("javascript:") ||
     cleaned.startsWith("vbscript:") ||
-    cleaned.startsWith("data:text/html") ||
-    cleaned.startsWith("data:image/svg+xml")
+    (cleaned.startsWith("data:") && !/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|ico);base64,/i.test(cleaned))
   );
 }
 

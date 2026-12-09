@@ -28,7 +28,13 @@ export function unescapeXml(value: string): string {
 }
 
 export function stripXmlComments(xml: string): string {
-  return xml.replace(/<!--[\s\S]*?-->/g, "");
+  let out = xml;
+  let prev: string;
+  do {
+    prev = out;
+    out = out.replace(/<!--[\s\S]*?-->/g, "");
+  } while (out !== prev);
+  return out;
 }
 
 export function parseXmlAttrs(attrText: string): Record<string, string> {

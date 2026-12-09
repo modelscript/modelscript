@@ -8,7 +8,7 @@ import path from "node:path";
 import type { LibraryDatabase } from "../../database.js";
 import type { JobQueue } from "../../jobs.js";
 import { optionalAuth } from "../../middleware/auth-middleware.js";
-import { simulateRateLimiter } from "../../middleware/rate-limiter.js";
+import { defaultApiLimiter, simulateRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { CaeResultProcessor } from "../../services/cae-result-processor.js";
 import type { CaeJobSpec, CaeSolverRunner } from "../../services/cae-solver-runner.js";
@@ -60,6 +60,7 @@ const CAE_COMPUTE_PROFILE_SCHEMA = {
  */
 export function createCaeJobsRouter(jobQueue: JobQueue, database: LibraryDatabase, runner: CaeSolverRunner): Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
   const activeStreamers = new Map<string, CaeTelemetryStreamer>();
 
   // 0. List Available Compute Profiles & Costs

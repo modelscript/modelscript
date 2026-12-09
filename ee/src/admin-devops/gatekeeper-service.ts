@@ -9,7 +9,7 @@
  */
 
 import express, { type Request, type Response, type Router } from "express";
-import { requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
+import { createEnterpriseRateLimiter, requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
 import {
   runGatekeeperScreeningPipelineAsync,
   type GatekeeperLiveEvaluator,
@@ -25,6 +25,7 @@ export interface GatekeeperRouterOptions {
  */
 export function createGatekeeperRouter(options?: GatekeeperRouterOptions): Router {
   const router = express.Router();
+  router.use(createEnterpriseRateLimiter());
 
   router.get("/grid-gatekeeper/health", (_req: Request, res: Response): void => {
     res.json({

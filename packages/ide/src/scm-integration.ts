@@ -27,10 +27,18 @@ export function wrapVisualDiffHtml(bodyHtml: string): string {
           FORBID_TAGS: ["script", "iframe", "object", "embed", "meta"],
           FORBID_ATTR: ["onerror", "onload", "onclick", "onmouseover", "onfocus", "onblur"],
         })
-      : bodyHtml
-          .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-          .replace(/<script\b[^>]*>/gi, "")
-          .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+      : (() => {
+          let out = bodyHtml;
+          let prev: string;
+          do {
+            prev = out;
+            out = out
+              .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
+              .replace(/<script\b[^>]*>/gi, "")
+              .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+          } while (out !== prev);
+          return out;
+        })();
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';"></head><body>${sanitizedBody}</body></html>`;
 }
 

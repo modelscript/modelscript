@@ -217,7 +217,7 @@ function extractCommentUnitMap(model: AmplModel, sourceText?: string): Map<strin
   const parseUnitFromComment = (text: string): string | null => {
     const m1 = /(?:unit|units)\s*[:=]\s*([A-Za-z0-9_/*^().-]+(?:\s*[*/^]\s*[A-Za-z0-9_/*^().-]+)*)/i.exec(text);
     if (m1?.[1]) return m1[1].trim();
-    const m2 = /\[\s*([A-Za-z0-9_/*^().-]+(?:\s*[*/^]\s*[A-Za-z0-9_/*^().-]+)*)\s*\]/.exec(text);
+    const m2 = /\[\s*([A-Za-z0-9_/*^().-]+(?:\s+[A-Za-z0-9_/*^().-]+)*)\s*\]/.exec(text);
     if (m2?.[1]) return m2[1].trim();
     return null;
   };

@@ -4,7 +4,7 @@ import express, { type Router } from "express";
 import path from "node:path";
 
 import type { LibraryDatabase } from "../../database.js";
-import { simulateRateLimiter } from "../../middleware/rate-limiter.js";
+import { defaultApiLimiter, simulateRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { DoEStrategy } from "../../services/cae-doe-sampler.js";
 import {
@@ -38,6 +38,7 @@ const VALID_DOE_STRATEGIES = new Set<DoEStrategy>(["lhs", "sobol", "grid", "rand
  */
 export function createCaeSweepsRouter(database: LibraryDatabase, sweepOrchestrator: CaeSweepOrchestrator): Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
   const bundleCacheDir =
     (sweepOrchestrator as unknown as { getCacheDir?: () => string; cacheDir?: string }).getCacheDir?.() ??
     (sweepOrchestrator as unknown as { cacheDir?: string }).cacheDir ??

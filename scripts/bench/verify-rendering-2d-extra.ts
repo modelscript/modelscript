@@ -199,7 +199,12 @@ function validateSvgOutput(svg: string, expectedTheme?: "light" | "dark"): SvgVa
   }
 
   // Check rendered text nodes (excluding <style> blocks) for NaN or undefined leakage
-  const withoutStyle = trimmed.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
+  let withoutStyle = trimmed;
+  let prevStyle: string;
+  do {
+    prevStyle = withoutStyle;
+    withoutStyle = withoutStyle.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "");
+  } while (withoutStyle !== prevStyle);
   const textStrip = withoutStyle.replace(/<[^>]+>/g, " ");
   let badTextTokens = 0;
   const textMatch = textStrip.match(/\b(?:NaN|undefined)\b/g);

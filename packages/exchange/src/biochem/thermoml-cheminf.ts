@@ -335,6 +335,7 @@ export function parseQuantumEspressoInput(text: string): {
         const eq = pair.indexOf("=");
         if (eq > 0) {
           const k = pair.slice(0, eq).trim().toLowerCase();
+          if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
           const v = pair
             .slice(eq + 1)
             .trim()

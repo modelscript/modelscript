@@ -349,7 +349,8 @@ export class CstXmlAdapter {
     if (open) {
       const broken = findErrorAttributeMatch(open, source, name);
       if (broken) {
-        tx.replaceRange(broken.start, broken.end, `${name}="${encodeXmlAttrValue(value, '"')}"`);
+        const safeVal = encodeXmlAttrValue(value, '"').replace(/"/g, "&quot;");
+        tx.replaceRange(broken.start, broken.end, `${name}="${safeVal}"`);
         return true;
       }
     }
@@ -381,7 +382,8 @@ export class CstXmlAdapter {
       return false;
     }
 
-    tx.insertAt(insertAt, ` ${name}="${encodeXmlAttrValue(value, '"')}"`);
+    const safeVal = encodeXmlAttrValue(value, '"').replace(/"/g, "&quot;");
+    tx.insertAt(insertAt, ` ${name}="${safeVal}"`);
     return true;
   }
 

@@ -263,6 +263,7 @@ const NON_SI_ENGINEERING_UNITS: Record<string, SIUnit> = {
 };
 
 function stripCommentsPreservingStrings(code: string): string {
+  if (typeof code !== "string") return "";
   let out = "";
   let i = 0;
   const n = code.length;
@@ -305,6 +306,7 @@ function stripCommentsPreservingStrings(code: string): string {
 }
 
 function stripCommentsAndStrings(code: string): string {
+  if (typeof code !== "string") return "";
   let out = "";
   let i = 0;
   const n = code.length;
@@ -344,6 +346,7 @@ function stripCommentsAndStrings(code: string): string {
 }
 
 function stripAnnotationBlocks(code: string): string {
+  if (typeof code !== "string") return "";
   let out = "";
   let i = 0;
   const n = code.length;
@@ -388,6 +391,7 @@ function hasBalancedParens(text: string): boolean {
 }
 
 function splitTopLevel(text: string, sep: string): string[] {
+  if (typeof text !== "string") return [];
   const parts: string[] = [];
   let parenDepth = 0;
   let bracketDepth = 0;

@@ -359,7 +359,7 @@ function extractFieldDeclarationsFromList(
         if (fnPtrMatch && fnPtrMatch[1]) {
           fields.push({ name: fnPtrMatch[1], type: `${typeText} ${decl}`.trim() });
         } else {
-          const idMatch = /^(?:\*+\s*)*([A-Za-z_][A-Za-z0-9_]*)/.exec(decl);
+          const idMatch = /^[\s*]*([A-Za-z_][A-Za-z0-9_]*)/.exec(decl);
           if (idMatch && idMatch[1]) {
             fields.push({ name: idMatch[1], type: typeText || "int" });
           }

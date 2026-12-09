@@ -122,13 +122,14 @@ export class S3StorageDriver implements StorageDriver {
 
     const keys: string[] = [];
     let continuationToken: string | undefined;
-    const decodeXml = (s: string) =>
-      s
-        .replace(/&amp;/g, "&")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&quot;/g, '"')
-        .replace(/&apos;/g, "'");
+    const xmlEntities: Record<string, string> = {
+      "&amp;": "&",
+      "&lt;": "<",
+      "&gt;": ">",
+      "&quot;": '"',
+      "&apos;": "'",
+    };
+    const decodeXml = (s: string) => s.replace(/&(?:amp|lt|gt|quot|apos);/g, (m) => xmlEntities[m] ?? m);
 
     for (let page = 0; page < 1000; page++) {
       const params: Record<string, string> = { "list-type": "2", prefix: fullPrefix };

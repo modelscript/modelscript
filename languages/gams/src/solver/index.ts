@@ -35,12 +35,20 @@ export function solveGams(
   const variableValues: Record<string, number> = {};
   const indexedValues: Record<string, Record<string, number>> = {};
 
+  const isUnsafeProp = (k: string): boolean => k === "__proto__" || k === "constructor" || k === "prototype";
   for (let j = 0; j < problem.variables.length; j++) {
     const v = problem.variables[j]!;
     const val = raw.primal[j] ?? 0;
-    variableValues[v.name] = val;
-    if (!indexedValues[v.baseName]) indexedValues[v.baseName] = {};
-    indexedValues[v.baseName]![v.indices.join(".")] = val;
+    if (!isUnsafeProp(v.name)) {
+      variableValues[v.name] = val;
+    }
+    const idxKey = v.indices.join(".");
+    if (!isUnsafeProp(v.baseName) && !isUnsafeProp(idxKey)) {
+      if (!Object.prototype.hasOwnProperty.call(indexedValues, v.baseName)) {
+        indexedValues[v.baseName] = Object.create(null) as Record<string, number>;
+      }
+      indexedValues[v.baseName]![idxKey] = val;
+    }
   }
 
   const duals: Record<string, number> = {};

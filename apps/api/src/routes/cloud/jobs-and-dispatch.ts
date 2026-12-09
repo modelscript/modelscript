@@ -8,7 +8,7 @@ import path from "node:path";
 
 import type { LibraryDatabase } from "../../database.js";
 import type { JobQueue } from "../../jobs.js";
-import { simulateRateLimiter } from "../../middleware/rate-limiter.js";
+import { defaultApiLimiter, simulateRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { CaeSolverRunner } from "../../services/cae-solver-runner.js";
 import {
@@ -85,6 +85,7 @@ export function createJobsAndDispatchRouter(
   database?: LibraryDatabase,
 ): Router {
   const router = express.Router();
+  router.use(defaultApiLimiter);
   const hpcEngine = new HpcEngine();
   const caeRunner = new CaeSolverRunner(hpcEngine);
 

@@ -111,7 +111,7 @@ function buildMonarchLanguage(
           [/[^<]+/, ""],
         ],
         comment: [
-          [/-->/, "comment", "@pop"],
+          [/--!?>/, "comment", "@pop"],
           [/[^-]+/, "comment"],
           [/./, "comment"],
         ],

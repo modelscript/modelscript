@@ -399,9 +399,13 @@ export const PrDiff: CommandModule<{}, PrDiffArgs> = {
 
       if (args.open) {
         if (process.platform === "win32") {
-          execFile("cmd", ["/c", "start", "", outFile], { shell: false }).on("error", () => {
-            console.warn(`Could not automatically open browser for: ${outFile}`);
-          });
+          if (/[&|<>^"`\r\n]/.test(outFile)) {
+            console.warn(`Could not automatically open browser for unsafe path: ${outFile}`);
+          } else {
+            execFile("cmd", ["/c", "start", "", outFile], { shell: false }).on("error", () => {
+              console.warn(`Could not automatically open browser for: ${outFile}`);
+            });
+          }
         } else {
           const opener = process.platform === "darwin" ? "open" : "xdg-open";
           execFile(opener, [outFile], { shell: false }).on("error", () => {

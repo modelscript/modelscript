@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
  */
 export function computeInlineScriptHashes(html: string): string[] {
   const hashes: string[] = [];
-  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
   let match: RegExpExecArray | null;
   while ((match = scriptRe.exec(html)) !== null) {
     const attrs = match[1] ?? "";

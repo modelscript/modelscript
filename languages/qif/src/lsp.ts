@@ -1670,7 +1670,7 @@ export function computeQifSemanticTokensData(content: string): number[] {
       const line = lines[lineIdx]!;
       // Comments <!-- ... -->
       let pos = 0;
-      const commentRe = /<!--.*?-->/g;
+      const commentRe = /<!--[\s\S]*?-->/g;
       let cm: RegExpExecArray | null;
       while ((cm = commentRe.exec(line)) !== null) {
         pushToken(lineIdx, cm.index, cm[0].length, "comment");

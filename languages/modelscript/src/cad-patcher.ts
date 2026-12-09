@@ -602,7 +602,7 @@ export class ModelScriptCadPatcher {
           ? fmtScalar(edit.parameterValue)
           : typeof edit.parameterValue === "boolean"
             ? String(edit.parameterValue)
-            : `"${String(edit.parameterValue).replace(/"/g, '\\"')}"`;
+            : `"${String(edit.parameterValue).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
       return patchCstRange(source, start, end, serialized);
     }
 

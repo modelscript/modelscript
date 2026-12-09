@@ -779,7 +779,11 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
         return res.status(400).json({ error: "Invalid model weight path." });
       }
 
-      const stagingPath = path.resolve(weightsBaseDir, `${finalFileName}.assembling-${uploadId}-${Date.now()}`);
+      const safeUploadId = sanitizePathSegment(uploadId);
+      const stagingPath = path.resolve(weightsBaseDir, `${finalFileName}.assembling-${safeUploadId}-${Date.now()}`);
+      if (!stagingPath.startsWith(weightsBaseDir + path.sep)) {
+        return res.status(400).json({ error: "Invalid model weight staging path." });
+      }
       const hasher = crypto.createHash("sha256");
       let totalBytes = 0;
 

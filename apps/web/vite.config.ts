@@ -802,12 +802,19 @@ function modelscriptLanguageUiPlugin(): Plugin {
         if (single.ui.toolbarButtons.length > 0) {
           toolbarButtonsByLanguage[single.language.id] = single.ui.toolbarButtons;
         }
+        const safeJsStr = (s: string): string =>
+          JSON.stringify(s)
+            .replace(/</g, "\\u003c")
+            .replace(/>/g, "\\u003e")
+            .replace(/\u2028/g, "\\u2028")
+            .replace(/\u2029/g, "\\u2029");
         for (const panel of single.ui.panels) {
-          const importSpec = JSON.stringify(panel.resolvedEntryPath);
+          const importSpec = safeJsStr(panel.resolvedEntryPath);
+          const safeExportName = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(panel.exportName) ? panel.exportName : "default";
           const loaderExpr =
-            panel.exportName === "default"
+            safeExportName === "default"
               ? `() => import(${importSpec})`
-              : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(panel.exportName)}] }))`;
+              : `() => import(${importSpec}).then((m) => ({ default: m[${safeJsStr(safeExportName)}] }))`;
 
           panelMetaEntries.push(
             JSON.stringify({
@@ -846,11 +853,12 @@ function modelscriptLanguageUiPlugin(): Plugin {
         }
 
         for (const card of single.ui.simulationCards) {
-          const importSpec = JSON.stringify(card.resolvedEntryPath);
+          const importSpec = safeJsStr(card.resolvedEntryPath);
+          const safeExportName = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(card.exportName) ? card.exportName : "default";
           const loaderExpr =
-            card.exportName === "default"
+            safeExportName === "default"
               ? `() => import(${importSpec})`
-              : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(card.exportName)}] }))`;
+              : `() => import(${importSpec}).then((m) => ({ default: m[${safeJsStr(safeExportName)}] }))`;
           simCardEntries.push(
             `{ languageId: ${JSON.stringify(card.languageId)}, id: ${JSON.stringify(card.id)}, title: ${JSON.stringify(card.title)}, load: ${loaderExpr} }`,
           );

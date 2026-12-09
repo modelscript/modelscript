@@ -16,7 +16,7 @@ function emitExpr(expr: AcslExpr): string {
     case "boolean":
       return expr.value ? "true" : "false";
     case "string":
-      return `"${expr.value.replace(/"/g, '\\"')}"`;
+      return `"${expr.value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
     case "ident": {
       const up = expr.name.toUpperCase();
       if (up === "T" || up === "TIME") return "time";
@@ -156,7 +156,7 @@ export function acslToModelica(programOrSource: AcslProgram | string): string {
   for (const termt of program.termts) {
     const msg = termt.message ?? "ACSL TERMT condition reached";
     lines.push(`  when ${emitExpr(termt.condition)} then`);
-    lines.push(`    terminate("${msg.replace(/"/g, '\\"')}");`);
+    lines.push(`    terminate("${msg.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}");`);
     lines.push("  end when;");
   }
 

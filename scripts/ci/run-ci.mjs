@@ -189,9 +189,12 @@ export function runCi(argv = process.argv.slice(2)) {
   const baseArgs = nxMode === "affected" ? [`--base=${baseRef}`] : [];
   const changedFiles = getChangedFiles(baseRef, repoRoot);
 
+  const skipNightlyFlag = env.CI_SKIP_NIGHTLY_TESTS === "1" ? "1" : "0";
+  const testCoverageFlag = env.TEST_COVERAGE === "1" ? "1" : "0";
+  const wasmOptFlag = env.MS_WASM_OPT === "1" ? "1" : "0";
   console.log(
     `[run-ci] mode=${opts.mode} stages=${stages.join(",")} base=${baseRef} clean=${opts.clean} ` +
-      `CI_SKIP_NIGHTLY_TESTS=${env.CI_SKIP_NIGHTLY_TESTS} TEST_COVERAGE=${env.TEST_COVERAGE} MS_WASM_OPT=${env.MS_WASM_OPT}`,
+      `CI_SKIP_NIGHTLY_TESTS=${skipNightlyFlag} TEST_COVERAGE=${testCoverageFlag} MS_WASM_OPT=${wasmOptFlag}`,
   );
 
   for (const stage of stages) {

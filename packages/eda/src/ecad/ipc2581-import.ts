@@ -79,10 +79,15 @@ function parseXmlTree(xml: string, diagnostics: IPC2581Diagnostic[]): XmlNode | 
   const stack: XmlNode[] = [root];
 
   // Strip comments and processing instructions / DOCTYPE
-  const cleaned = xml
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<\?[\s\S]*?\?>/g, "")
-    .replace(/<!DOCTYPE[\s\S]*?>/gi, "");
+  let cleaned = xml;
+  let prev: string;
+  do {
+    prev = cleaned;
+    cleaned = cleaned
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<\?[\s\S]*?\?>/g, "")
+      .replace(/<!DOCTYPE[\s\S]*?>/gi, "");
+  } while (cleaned !== prev);
 
   const tokenRe = /<(\/)?([A-Za-z_][\w:.-]*)([^>]*?)(\/)?>|([^<]+)/g;
   let m: RegExpExecArray | null;

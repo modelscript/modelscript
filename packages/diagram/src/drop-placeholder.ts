@@ -646,10 +646,15 @@ function normalizeRootSvgMarkup(root: DiagramMarkupNode, width: number, height: 
 }
 
 function parseSvgStringFallback(svgMarkup: string): DiagramMarkupNode | null {
-  const cleaned = svgMarkup
-    .replace(/<\?[\s\S]*?\?>/g, "")
-    .replace(/<!DOCTYPE[\s\S]*?>/gi, "")
-    .replace(/<!--[\s\S]*?-->/g, "");
+  let cleaned = svgMarkup;
+  let prev: string;
+  do {
+    prev = cleaned;
+    cleaned = cleaned
+      .replace(/<\?[\s\S]*?\?>/g, "")
+      .replace(/<!DOCTYPE[\s\S]*?>/gi, "")
+      .replace(/<!--[\s\S]*?-->/g, "");
+  } while (cleaned !== prev);
 
   const tokenRe = /<\/([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:\s+[^<>]*?)?)(\/?)>|([^<]+)/g;
   const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -718,18 +723,26 @@ export function parseIconSvgToMarkup(
   width: number,
   height: number,
 ): DiagramMarkupNode[] | null {
-  if (!iconSvg || !iconSvg.includes("<svg")) return null;
+  if (!iconSvg || !iconSvg.includes("<svg") || /<!(?:DOCTYPE|ENTITY)\b/i.test(iconSvg)) return null;
 
   if (typeof DOMParser !== "undefined") {
     try {
       const doc = new DOMParser().parseFromString(iconSvg, "image/svg+xml");
       const rootEl = doc.documentElement;
       if (rootEl && rootEl.tagName.toLowerCase() === "svg" && !doc.querySelector("parsererror")) {
+        const BLOCKED_TAGS = new Set(["script", "foreignobject", "iframe", "object", "embed"]);
         const convertEl = (el: Element): DiagramMarkupNode => {
           const attrs: Record<string, string | number> = {};
           for (let i = 0; i < el.attributes.length; i++) {
             const attr = el.attributes[i]!;
-            if (attr.name.toLowerCase().startsWith("on")) continue;
+            const attrLower = attr.name.toLowerCase();
+            if (attrLower.startsWith("on")) continue;
+            if (
+              (attrLower === "href" || attrLower === "xlink:href" || attrLower === "src") &&
+              /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)/i.test(attr.value)
+            ) {
+              continue;
+            }
             attrs[attr.name] = attr.value;
           }
           const children: DiagramMarkupNode[] = [];
@@ -737,7 +750,10 @@ export function parseIconSvgToMarkup(
           for (let i = 0; i < el.childNodes.length; i++) {
             const child = el.childNodes[i]!;
             if (child.nodeType === 1) {
-              children.push(convertEl(child as Element));
+              const childEl = child as Element;
+              if (!BLOCKED_TAGS.has(childEl.tagName.toLowerCase())) {
+                children.push(convertEl(childEl));
+              }
             } else if (child.nodeType === 3 && child.textContent) {
               directText += child.textContent;
             }

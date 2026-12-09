@@ -4,6 +4,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import type { LibraryDatabase } from "../database.js";
 import type { GitMergeRequestItem } from "../interfaces/git-provider.js";
 import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
+import { defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { getGitProvider } from "../util/git-factory.js";
 import { GitLabProvider, GitlabError, gitlabRequest } from "../util/gitlab.js";
@@ -192,6 +193,7 @@ function requireGitWriteAuth(req: Request, res: Response, next: NextFunction): v
 
 export function gitRouter(database?: LibraryDatabase): Router {
   const router = Router();
+  router.use(defaultApiLimiter);
   router.use(requireGitWriteAuth);
 
   router.use("/projects/:id", (req: Request, res: Response, next: NextFunction) => {

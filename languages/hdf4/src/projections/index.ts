@@ -28,7 +28,7 @@ function dfntToNetcdfType(code: number): string {
 }
 
 function formatCdlAttr(val: string | number | number[]): string {
-  if (typeof val === "string") return `"${val.replace(/"/g, '\\"')}"`;
+  if (typeof val === "string") return `"${val.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   if (Array.isArray(val)) return val.join(", ");
   return String(val);
 }

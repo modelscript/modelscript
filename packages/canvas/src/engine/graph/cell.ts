@@ -358,7 +358,17 @@ export class UnifiedCell {
     if (slash > 0) {
       const sel = path.slice(0, slash);
       const key = path.slice(slash + 1);
-      if (!this.attrs[sel]) this.attrs[sel] = {};
+      if (
+        sel === "__proto__" ||
+        sel === "constructor" ||
+        sel === "prototype" ||
+        key === "__proto__" ||
+        key === "constructor" ||
+        key === "prototype"
+      ) {
+        return this;
+      }
+      if (!Object.prototype.hasOwnProperty.call(this.attrs, sel)) this.attrs[sel] = {};
       if (val === null || val === undefined) {
         Reflect.deleteProperty(this.attrs[sel]!, key);
       } else {
