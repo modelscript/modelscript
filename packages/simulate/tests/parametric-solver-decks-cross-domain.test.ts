@@ -36,6 +36,9 @@ Automated 3D Structural FEA
 *STATIC
 *BOUNDARY
  1, 1, 3
+ 3, 1, 1
+ 3, 3, 3
+ 4, 2, 2
 *CLOAD
  2, 2, {{ DroneArm.thrustForce * 1.5 }}
 *END STEP

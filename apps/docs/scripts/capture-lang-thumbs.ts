@@ -260,10 +260,16 @@ async function captureSlugInSession(
       const trigger = document.querySelector<HTMLButtonElement>("#polyglot-sandbox .sb-primer-trigger");
       trigger?.click();
     });
-    const searchInput = page.locator("#polyglot-sandbox .sb-primer-search").first();
+    const searchInput = page
+      .locator('[data-testid="language-picker-modal"] .sb-primer-search, #polyglot-sandbox .sb-primer-search')
+      .first();
     await searchInput.waitFor({ state: "visible", timeout: 10_000 });
     await searchInput.fill(slug);
-    const option = page.locator(`#polyglot-sandbox .sb-primer-option[data-lang="${slug}"]`).first();
+    const option = page
+      .locator(
+        `[data-testid="language-picker-modal"] .sb-primer-option[data-lang="${slug}"], #polyglot-sandbox .sb-primer-option[data-lang="${slug}"]`,
+      )
+      .first();
     await option.waitFor({ state: "visible", timeout: 10_000 });
     await option.click();
     await page.waitForFunction(

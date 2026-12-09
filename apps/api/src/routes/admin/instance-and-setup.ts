@@ -662,7 +662,7 @@ export function createInstanceAndSetupRouter({
           process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
         );
         const isProductionOrPreset =
-          process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "local");
+          process.env["NODE_ENV"] === "production" || (Boolean(envPreset) && process.env["DEV_AUTO_AUTH"] !== "true");
         const isTestEnv = process.env["NODE_ENV"] === "test" && !isProductionOrPreset;
         const isExplicitLocalDev =
           process.env["NODE_ENV"] === "development" &&
@@ -849,7 +849,7 @@ export function createInstanceAndSetupRouter({
           process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
         );
         const isProductionOrPreset =
-          process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "local");
+          process.env["NODE_ENV"] === "production" || (Boolean(envPreset) && process.env["DEV_AUTO_AUTH"] !== "true");
         const isTestEnv = process.env["NODE_ENV"] === "test" && !isProductionOrPreset;
 
         // Lock out unauthenticated callers if an admin already exists, or anyone if setup was already completed

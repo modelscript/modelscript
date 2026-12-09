@@ -11,7 +11,7 @@ console.log("=== Testing Smagorinsky LES & Bouzidi Curved Wall LBM CFD Engine ==
     ny: 20,
     nz: 20,
     dx: 0.005, // 5 mm grid spacing (Domain: 180mm x 100mm x 100mm)
-    dt: 1e-4, // 0.1 ms time step
+    dt: 5e-5, // 0.05 ms time step (Ma_lat = 0.173 < 0.2 compressibility limit)
     tau: 0.505, // High Reynolds number regime (tau very close to 0.5, highly unstable without LES)
     density: 1.225, // air density kg/m^3
     inletVelocity: [10.0, 0.0, 0.0], // 10 m/s inflow (Re ~ 1e4)

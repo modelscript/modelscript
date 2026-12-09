@@ -402,8 +402,19 @@ export async function runLiveDigitalThreadValidationImpl(
     return;
   }
 
+  const hashContent = (s: string): string => {
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
+    }
+    return `${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+  };
   const fingerprint = files
-    .map((f) => `${f.uri}:${f.content.length}:${f.content.slice(0, 64)}:${f.content.slice(-64)}`)
+    .map((f) => `${f.uri}:${f.content.length}:${hashContent(f.content)}`)
     .sort()
     .join("|");
   if (fingerprint === ctx.getLastDigitalThreadFingerprint() && fingerprint !== "") {

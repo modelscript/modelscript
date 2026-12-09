@@ -5527,6 +5527,18 @@
         "rule": "bus-utilization-warning",
         "severity": "warning",
         "message": "Estimated CAN bus utilization is <value>% at <baudrate> bps (exceeds 80% threshold)."
+      },
+      {
+        "code": "M9611",
+        "rule": "signal-bit-width-overflow",
+        "severity": "error",
+        "message": "Signal '<sigName>' in message '<msgName>' physical range [<minVal>|<maxVal>] requires raw [<rawMin>, <rawMax>], exceeding <bitLength>-bit <signedLabel> range [<bitMin>, <bitMax>]."
+      },
+      {
+        "code": "M9612",
+        "rule": "missing-e2e-protection",
+        "severity": "error",
+        "message": "Safety-critical message '<msgName>' (<safetyTag>) is missing E2E protection signal(s): <missingSignals>."
       }
     ]
   },

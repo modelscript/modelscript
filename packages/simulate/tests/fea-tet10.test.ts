@@ -54,7 +54,7 @@ console.log("=== Testing Tet10 Quadratic FEA Engine: Bending Accuracy vs Euler-B
   const bcs: FeaBoundaryConditions = { fixedNodes, nodalLoads };
 
   const startTime = performance.now();
-  const res = solver.step(bcs, 1e-7, 1500);
+  const res = solver.step(bcs, 1e-7, 5000);
   const duration = performance.now() - startTime;
 
   // Measure tip deflection (average Y displacement at maxX tip nodes)

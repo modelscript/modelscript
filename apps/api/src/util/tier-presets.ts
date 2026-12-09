@@ -20,49 +20,30 @@ export interface SetupTierPreset {
 }
 
 export const SETUP_TIER_PRESETS: Record<string, SetupTierPreset> = {
-  local: {
-    id: "local",
-    label: "Tier 0: ModelScript Local (Offline Developer Sandbox)",
+  community: {
+    id: "community",
+    label: "Community (Self-Hosted)",
     description:
-      "Open local registration with zero federation or internet dependencies. Ideal for standalone workstation modeling and offline debugging.",
-    registrationMode: "open",
-    federationMode: "disabled",
-    waitlistEnabled: false,
-    userInvitesEnabled: false,
-    onboardingWizardEnabled: false,
-    academicFastTrackEnabled: false,
-    requireAdmin2FA: false,
-    autoQuarantineReportThreshold: 10,
-    backupRetentionCount: 3,
-    defaultInstanceName: "ModelScript Local",
-    defaultInstanceBadge: "Local",
-    defaultDocsBaseUrl: "https://modelscript.org",
-    defaultShowPoweredBy: false,
-  },
-  federated: {
-    id: "federated",
-    label: "Tier 1: ModelScript Lab (Independent Federated Node)",
-    description:
-      "Invite-only registration with open ActivityPub S2S federation. Ideal for research labs, universities, and self-hosted federated operators.",
+      "Invite-only self-hosted hub with ActivityPub federation disabled by default (configurable in env or Admin UI). Ideal for teams, labs, and independent operators.",
     registrationMode: "invite_only",
-    federationMode: "open",
+    federationMode: "disabled",
     waitlistEnabled: false,
     userInvitesEnabled: true,
     onboardingWizardEnabled: true,
     academicFastTrackEnabled: true,
     requireAdmin2FA: false,
-    autoQuarantineReportThreshold: 3,
+    autoQuarantineReportThreshold: 5,
     backupRetentionCount: 7,
-    defaultInstanceName: "ModelScript Lab",
-    defaultInstanceBadge: "Lab",
+    defaultInstanceName: "ModelScript Community",
+    defaultInstanceBadge: "Community",
     defaultDocsBaseUrl: "https://modelscript.org",
     defaultShowPoweredBy: true,
   },
   enterprise: {
     id: "enterprise",
-    label: "Tier 2: ModelScript Enterprise (Corporate Intranet / Air-Gapped Appliance)",
+    label: "Enterprise (Corporate Intranet / Air-Gapped Appliance)",
     description:
-      "Email domain allowlist registration with outbound ActivityPub federation disabled. Ideal for internal R&D intranets and secure air-gapped lab appliances.",
+      "Email domain allowlist registration with outbound ActivityPub federation locked off. Ideal for internal R&D intranets and secure air-gapped lab appliances.",
     registrationMode: "domain_allowlist",
     federationMode: "disabled",
     waitlistEnabled: false,
@@ -79,7 +60,7 @@ export const SETUP_TIER_PRESETS: Record<string, SetupTierPreset> = {
   },
   flagship: {
     id: "flagship",
-    label: "Tier 3: ModelScript Network (Public Flagship Node at modelscript.net)",
+    label: "ModelScript Network (Public Flagship Hub)",
     description:
       "Open or gated registration with anti-Sybil verification, open ActivityPub federation, and automated report threshold quarantine. Flagship node at modelscript.net.",
     registrationMode: "open",
@@ -101,10 +82,9 @@ export const SETUP_TIER_PRESETS: Record<string, SetupTierPreset> = {
 /**
  * Normalizes a tier name or alias into a canonical SetupTierPreset.
  * Supported aliases:
- * - "flagship" | "tier3" | "tier3_flagship" -> flagship
- * - "federated" | "federated-lite" | "tier1" | "tier1_federated" -> federated
- * - "corporate" | "enterprise" | "tier2" | "tier2_corporate" -> enterprise
- * - "local" | "dev" | "standalone" | "tier0" | "tier0_local_dev" -> local
+ * - "community" | "ce" | "self-hosted" | "self_hosted" -> community
+ * - "corporate" | "enterprise" | "ee" -> enterprise
+ * - "flagship" | "fe" -> flagship
  */
 export function resolveTierPreset(presetNameOrAlias?: string | null): SetupTierPreset | undefined {
   if (!presetNameOrAlias) return undefined;
@@ -115,22 +95,14 @@ export function resolveTierPreset(presetNameOrAlias?: string | null): SetupTierP
   }
 
   const aliasMap: Record<string, string> = {
-    flagship: "flagship",
-    tier3: "flagship",
-    tier3_flagship: "flagship",
-    federated: "federated",
-    federated_lite: "federated",
-    tier1: "federated",
-    tier1_federated: "federated",
+    community: "community",
+    ce: "community",
+    self_hosted: "community",
     corporate: "enterprise",
     enterprise: "enterprise",
-    tier2: "enterprise",
-    tier2_corporate: "enterprise",
-    local: "local",
-    dev: "local",
-    standalone: "local",
-    tier0: "local",
-    tier0_local_dev: "local",
+    ee: "enterprise",
+    flagship: "flagship",
+    fe: "flagship",
   };
 
   const targetKey = aliasMap[normalized];

@@ -139,6 +139,10 @@ export class CstEditWorkerCore {
     return this.sessions.get(uri)?.session;
   }
 
+  public hasLanguageParser(langId: string): boolean {
+    return this.recordParsers.has(langId.toLowerCase());
+  }
+
   /** Lazily loads only the requested language's CST edit planner module. */
   public async ensureLanguageLoaded(langId: string): Promise<void> {
     const lang = langId.toLowerCase();
@@ -243,8 +247,21 @@ export class CstEditWorkerCore {
       case "close": {
         const existing = this.sessions.get(msg.uri);
         if (existing) {
+          const closedLangId = existing.langId;
           existing.session.dispose();
           this.sessions.delete(msg.uri);
+          if (this.recordParsers.size > 4 && this.recordParsers.has(closedLangId)) {
+            let langStillInUse = false;
+            for (const entry of this.sessions.values()) {
+              if (entry.langId === closedLangId) {
+                langStillInUse = true;
+                break;
+              }
+            }
+            if (!langStillInUse) {
+              this.recordParsers.delete(closedLangId);
+            }
+          }
         }
         return null;
       }

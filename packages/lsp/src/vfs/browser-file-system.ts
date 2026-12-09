@@ -20,15 +20,52 @@ export interface MemDir {
   children: Map<string, boolean>; // name → isDirectory
 }
 
+export const MAX_LAZY_MATERIALIZED_FILES = 128;
+export const MAX_LAZY_MATERIALIZED_BYTES = 16 * 1024 * 1024;
+
 export class BrowserFileSystem implements FileSystem {
+  static readonly #encoder = new TextEncoder();
   static readonly #decoder = new TextDecoder();
   readonly #files = new Map<string, MemFile>();
   readonly #lazyFiles = new Map<string, LazyZipEntry>();
+  readonly #lazyMaterialized = new Map<string, MemFile>();
+  #lazyMaterializedBytes = 0;
   readonly #dirs = new Map<string, MemDir>();
 
   /** Normalise a path: collapse double-slashes, remove trailing slash */
   #norm(p: string): string {
     return p.replace(/\/+/g, "/").replace(/\/$/, "") || "/";
+  }
+
+  #deleteLazyMaterialized(p: string): void {
+    const prev = this.#lazyMaterialized.get(p);
+    if (prev) {
+      this.#lazyMaterialized.delete(p);
+      this.#lazyMaterializedBytes = Math.max(0, this.#lazyMaterializedBytes - prev.binary.byteLength);
+    }
+  }
+
+  #getLazyMaterialized(p: string): MemFile | undefined {
+    const entry = this.#lazyMaterialized.get(p);
+    if (entry !== undefined) {
+      this.#lazyMaterialized.delete(p);
+      this.#lazyMaterialized.set(p, entry);
+    }
+    return entry;
+  }
+
+  #setLazyMaterialized(p: string, mem: MemFile): void {
+    this.#deleteLazyMaterialized(p);
+    this.#lazyMaterialized.set(p, mem);
+    this.#lazyMaterializedBytes += mem.binary.byteLength;
+    while (
+      this.#lazyMaterialized.size > MAX_LAZY_MATERIALIZED_FILES ||
+      this.#lazyMaterializedBytes > MAX_LAZY_MATERIALIZED_BYTES
+    ) {
+      const oldest = this.#lazyMaterialized.keys().next();
+      if (oldest.done) break;
+      this.#deleteLazyMaterialized(oldest.value);
+    }
   }
 
   #ensureParents(p: string): void {
@@ -53,15 +90,54 @@ export class BrowserFileSystem implements FileSystem {
   /** Add a file from zip decompression */
   addFile(path: string, data: Uint8Array): void {
     const p = this.#norm(path);
+    this.#deleteLazyMaterialized(p);
     this.#lazyFiles.delete(p);
     this.#files.set(p, { binary: data });
     this.#ensureParents(p);
   }
 
+  /** Write a non-lazy file (explicit user/workspace buffer, never LRU-evicted). */
+  write(path: string, content: string | Uint8Array): void {
+    const p = this.#norm(path);
+    this.#deleteLazyMaterialized(p);
+    this.#lazyFiles.delete(p);
+    if (typeof content === "string") {
+      this.#files.set(p, { content, binary: BrowserFileSystem.#encoder.encode(content) });
+    } else {
+      this.#files.set(p, { binary: content });
+    }
+    this.#ensureParents(p);
+  }
+
+  /** Delete a file from explicit, materialized, and lazy storage. */
+  delete(path: string): boolean {
+    const p = this.#norm(path);
+    const existed = this.#files.has(p) || this.#lazyMaterialized.has(p) || this.#lazyFiles.has(p);
+    this.#files.delete(p);
+    this.#deleteLazyMaterialized(p);
+    this.#lazyFiles.delete(p);
+    if (existed && !this.#dirs.has(p) && p !== "/") {
+      const lastSlash = p.lastIndexOf("/");
+      const parentDir = lastSlash > 0 ? p.slice(0, lastSlash) : "/";
+      const name = p.slice(lastSlash + 1);
+      this.#dirs.get(parentDir)?.children.delete(name);
+    }
+    return existed;
+  }
+
+  /** Returns current count and byte size of bounded `#lazyMaterialized` cache entries. */
+  get lazyMaterializedStats(): { count: number; bytes: number; lazyCount: number } {
+    return {
+      count: this.#lazyMaterialized.size,
+      bytes: this.#lazyMaterializedBytes,
+      lazyCount: this.#lazyFiles.size,
+    };
+  }
+
   /**
    * Lazily mount all entries from a ZIP archive by indexing only its Central Directory
    * (zero eager decompression). Individual entries are inflated on-demand in `read()` / `readBinary()`
-   * and cached in memory. Falls back to `unzipSync` for ZIP64 or non-standard archives.
+   * and cached in a bounded LRU cache (`#lazyMaterialized`). Falls back to `unzipSync` for ZIP64 or non-standard archives.
    */
   mountZipArchive(prefix: string, zipBytes: Uint8Array): { fileCount: number; entryNames: string[] } {
     const normPrefix = this.#norm(prefix);
@@ -136,6 +212,7 @@ export class BrowserFileSystem implements FileSystem {
 
       const fullPath = this.#norm(`${normPrefix}/${name}`);
       this.#files.delete(fullPath);
+      this.#deleteLazyMaterialized(fullPath);
       this.#lazyFiles.set(fullPath, {
         zip: zipBytes,
         localHeaderOffset,
@@ -153,6 +230,10 @@ export class BrowserFileSystem implements FileSystem {
   #materializeLazy(p: string): MemFile | undefined {
     const existing = this.#files.get(p);
     if (existing) return existing;
+
+    const materialized = this.#getLazyMaterialized(p);
+    if (materialized) return materialized;
+
     const lazy = this.#lazyFiles.get(p);
     if (!lazy) return undefined;
 
@@ -175,8 +256,8 @@ export class BrowserFileSystem implements FileSystem {
     }
 
     const mem: MemFile = { binary };
-    this.#files.set(p, mem);
-    this.#lazyFiles.delete(p);
+    // Keep #lazyFiles entry intact so evicted entries can always be re-inflated on demand.
+    this.#setLazyMaterialized(p, mem);
     return mem;
   }
 
@@ -212,7 +293,7 @@ export class BrowserFileSystem implements FileSystem {
   }
   exists(path: string): boolean {
     const p = this.#norm(path);
-    return this.#files.has(p) || this.#lazyFiles.has(p) || this.#dirs.has(p);
+    return this.#files.has(p) || this.#lazyMaterialized.has(p) || this.#lazyFiles.has(p) || this.#dirs.has(p);
   }
   read(path: string): string {
     const p = this.#norm(path);
@@ -250,9 +331,9 @@ export class BrowserFileSystem implements FileSystem {
   stat(path: string): Stats | null {
     const p = this.#norm(path);
     const epoch = new Date(0);
-    if (this.#files.has(p)) {
-      const file = this.#files.get(p);
-      const size = file ? file.binary.length : 0;
+    const file = this.#files.get(p) ?? this.#getLazyMaterialized(p);
+    if (file) {
+      const size = file.binary.length;
       return {
         isDirectory: () => false,
         isFile: () => true,

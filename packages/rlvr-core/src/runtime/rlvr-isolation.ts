@@ -17,7 +17,7 @@
  *                           gVisor is available) for untrusted native/C99 SiL workloads.
  */
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import * as path from "node:path";
 import { Worker } from "node:worker_threads";
@@ -287,42 +287,88 @@ function resolveContainedWorkspace(
   return resolvedWorkspace;
 }
 
-function defaultExecProbe(file: string, args: string[], timeoutMs: number): Promise<ExecProbeOutcome> {
+export function defaultExecProbe(file: string, args: string[], timeoutMs: number): Promise<ExecProbeOutcome> {
+  const MAX_BUFFER_CHARS = 256 * 1024;
   return new Promise<ExecProbeOutcome>((resolve) => {
-    const controller = new AbortController();
-    let settled = false;
-    const guardTimer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        controller.abort();
-        resolve({ ok: false, stdout: "", stderr: "probe timed out" });
-      }
-    }, timeoutMs + 50);
-    guardTimer.unref();
-
-    execFile(
-      file,
-      args,
-      {
-        timeout: timeoutMs,
-        signal: controller.signal,
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(file, args, {
+        stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
-        killSignal: "SIGKILL",
-        maxBuffer: 256 * 1024,
-      },
-      (err, stdout, stderr) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        clearTimeout(guardTimer);
-        resolve({
-          ok: err === null,
-          stdout: typeof stdout === "string" ? stdout : "",
-          stderr: typeof stderr === "string" ? stderr : "",
-        });
-      },
-    );
+      });
+    } catch (err) {
+      resolve({
+        ok: false,
+        stdout: "",
+        stderr: err instanceof Error ? err.message : String(err),
+      });
+      return;
+    }
+
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    let exitGraceTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (outcome: ExecProbeOutcome) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timeoutTimer);
+      if (exitGraceTimer) {
+        clearTimeout(exitGraceTimer);
+      }
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      try {
+        child.unref();
+      } catch {
+        // Ignore if already exited or unsupported
+      }
+      resolve(outcome);
+    };
+
+    const timeoutTimer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // Ignore if child already exited
+      }
+      finish({ ok: false, stdout: "", stderr: "probe timed out" });
+    }, timeoutMs);
+    timeoutTimer.unref();
+
+    child.stdout?.on("error", () => {});
+    child.stderr?.on("error", () => {});
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      if (stdout.length < MAX_BUFFER_CHARS) {
+        stdout += chunk.toString().slice(0, MAX_BUFFER_CHARS - stdout.length);
+      }
+    });
+    child.stderr?.on("data", (chunk: Buffer | string) => {
+      if (stderr.length < MAX_BUFFER_CHARS) {
+        stderr += chunk.toString().slice(0, MAX_BUFFER_CHARS - stderr.length);
+      }
+    });
+
+    child.once("error", (err) => {
+      finish({ ok: false, stdout: "", stderr: err.message });
+    });
+    child.once("close", (code, signal) => {
+      finish({ ok: code === 0 && signal === null, stdout, stderr });
+    });
+    child.once("exit", (code, signal) => {
+      if (settled) {
+        return;
+      }
+      // Detached grandchildren (e.g. podman's catatonit pause process) can inherit
+      // stdout/stderr pipes and prevent `close` from ever firing after the direct child exits.
+      exitGraceTimer = setTimeout(() => {
+        finish({ ok: code === 0 && signal === null, stdout, stderr });
+      }, 50);
+      exitGraceTimer.unref();
+    });
   });
 }
 

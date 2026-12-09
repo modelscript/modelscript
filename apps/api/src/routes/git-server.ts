@@ -28,6 +28,7 @@ import {
   limitedRequestBody,
 } from "../util/git-hardening.js";
 import { logger } from "../util/logger.js";
+import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -237,12 +238,20 @@ export interface GitServerOptions {
 
 export function gitServerRouter(database: LibraryDatabase, options?: GitServerOptions): Router {
   const router = createRouter();
+  router.use((_req, res, next) => {
+    if (isPublicDbModeEnabled()) {
+      res.status(404).json({ error: "Bare Git hosting is disabled on Flagship Public-Database Mode." });
+      return;
+    }
+    next();
+  });
+
   const baseDir =
     options?.reposDir ||
     process.env["GIT_REPOS_DIR"] ||
     path.join(process.env["DATA_DIR"] || database.dbDir || path.join(process.cwd(), "data"), "git-repos");
 
-  if (!fs.existsSync(baseDir)) {
+  if (!isPublicDbModeEnabled() && !fs.existsSync(baseDir)) {
     fs.mkdirSync(baseDir, { recursive: true });
   }
   const localGitVault = new LocalGitVaultService({ gitReposBaseDirs: [path.resolve(baseDir)] });

@@ -21,6 +21,7 @@ function hasCapturedPoster(slug: string): boolean {
   return slug === "modelica" || CAPTURED_POSTER_SLUGS.has(slug);
 }
 const DIST_DIR = path.resolve(__dirname, "../docs/.vitepress/dist");
+const CHROMIUM_CI_ARGS = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"];
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -94,7 +95,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true, executablePath });
+      browser = await chromium.launch({ headless: true, executablePath, args: CHROMIUM_CI_ARGS, timeout: 30_000 });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
@@ -246,6 +247,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {
       await browser?.close();
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
@@ -279,7 +281,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true, executablePath });
+      browser = await chromium.launch({ headless: true, executablePath, args: CHROMIUM_CI_ARGS, timeout: 30_000 });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       const consoleErrors: string[] = [];
@@ -444,6 +446,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {
       await browser?.close();
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
@@ -477,7 +480,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true, executablePath });
+      browser = await chromium.launch({ headless: true, executablePath, args: CHROMIUM_CI_ARGS, timeout: 30_000 });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
@@ -620,6 +623,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {
       await browser?.close();
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
@@ -648,7 +652,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true, executablePath });
+      browser = await chromium.launch({ headless: true, executablePath, args: CHROMIUM_CI_ARGS, timeout: 30_000 });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
@@ -693,6 +697,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {
       await browser?.close();
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
@@ -754,7 +759,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true, executablePath });
+      browser = await chromium.launch({ headless: true, executablePath, args: CHROMIUM_CI_ARGS, timeout: 30_000 });
       const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
@@ -855,6 +860,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {
       await browser?.close();
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
@@ -883,7 +889,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true, executablePath });
+      browser = await chromium.launch({ headless: true, executablePath, args: CHROMIUM_CI_ARGS, timeout: 30_000 });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
@@ -951,6 +957,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {
       await browser?.close();
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });

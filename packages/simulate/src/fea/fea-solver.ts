@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { dotFloat64, getDefaultWasmExports } from "@modelscript/runtime";
+import { computeOrthotropicConstitutiveMatrix, returnMapJ2Plasticity } from "./aerospace-materials.js";
+import { SmoothedAggregationAmg } from "./amg-preconditioner.js";
 import { Tet10Element } from "./tet10-stiffness.js";
 import { Tet4Element } from "./tet4-stiffness.js";
-import type { FeaBoundaryConditions, FeaStepResult, MaterialProperties, Tet4Mesh } from "./tet4-types.js";
+import {
+  InvertedElementError,
+  type FeaBoundaryConditions,
+  type FeaStepResult,
+  type MaterialProperties,
+  type Tet4Mesh,
+} from "./tet4-types.js";
 
 /**
  * High-Performance Sparse Linear & Quadratic (Tet4 / Tet10) Finite Element Solver.
@@ -28,9 +36,16 @@ export class FeaSolver {
   private diagInv!: Float64Array;
 
   // State vectors for dynamic stepping & warm-starting
+  private readonly nodeCoords64: Float64Array;
   private lastDisplacements: Float64Array;
   private currentVelocities: Float64Array;
   private currentAccelerations: Float64Array;
+  private hasSteppedTransient = false;
+
+  // Precomputed element-connected components for rigid-body singularity detection
+  private nodeComponentId!: Int32Array;
+  private numMeshComponents = 0;
+  private componentNodeCounts!: Int32Array;
 
   constructor(mesh: Tet4Mesh, material: MaterialProperties) {
     this.mesh = mesh;
@@ -38,11 +53,23 @@ export class FeaSolver {
     this.isQuadratic = mesh.elementOrder === "quadratic" || mesh.nodesPerElement === 10;
     this.nodesPerElement = this.isQuadratic ? 10 : 4;
     this.numDofs = mesh.numNodes * 3;
+    this.nodeCoords64 = mesh.nodeCoords64 ? new Float64Array(mesh.nodeCoords64) : new Float64Array(mesh.nodeCoords);
     this.lastDisplacements = new Float64Array(this.numDofs);
     this.currentVelocities = new Float64Array(this.numDofs);
     this.currentAccelerations = new Float64Array(this.numDofs);
 
-    this.D = Tet4Element.computeConstitutiveMatrix(material);
+    this.pcgR = new Float64Array(this.numDofs);
+    this.pcgZ = new Float64Array(this.numDofs);
+    this.pcgP = new Float64Array(this.numDofs);
+    this.pcgAp = new Float64Array(this.numDofs);
+    this.scratchFInt = new Float64Array(this.numDofs);
+    this.scratchNlRes = new Float64Array(this.numDofs);
+    this.scratchNodalStress6 = new Float64Array(mesh.numNodes * 6);
+    this.scratchNodeCounts = new Uint32Array(mesh.numNodes);
+
+    this.D = material.orthotropic
+      ? computeOrthotropicConstitutiveMatrix(material.orthotropic)
+      : Tet4Element.computeConstitutiveMatrix(material);
     this.elementB = new Array(mesh.numElements);
     this.elementKe = new Array(mesh.numElements);
     this.elementMe = new Array(mesh.numElements);
@@ -54,14 +81,45 @@ export class FeaSolver {
     this.scratchFLocal = new Float64Array(edof);
     this.scratchRotResult = { KeRot: this.scratchKeRot, R: this.scratchR };
 
+    if (material.plasticity) {
+      const numGp = this.isQuadratic ? 4 : 1;
+      const totalGp = mesh.numElements * numGp;
+      this.gpEqPlasticStrain = new Float64Array(totalGp);
+      this.gpPlasticStrain6 = new Float64Array(totalGp * 6);
+      this.gpStress6 = new Float64Array(totalGp * 6);
+      this.gpVolume = new Float64Array(totalGp);
+      this.trialEqPlasticStrain = new Float64Array(totalGp);
+      this.trialDeltaPlasticStrain6 = new Float64Array(totalGp * 6);
+      this.trialStress6 = new Float64Array(totalGp * 6);
+      this.tangentKe = Array.from({ length: mesh.numElements }, () => new Float64Array(edof * edof));
+      this.lastElementPlasticStress6 = new Float64Array(mesh.numElements * 6);
+      this.lastElementPlasticVonMises = new Float64Array(mesh.numElements);
+    }
+
+    this.precomputeConnectedComponents();
     this.precomputeElementMatrices();
     this.assembleSparsityPattern();
   }
+
+  // Optional J2 plasticity Gauss-point state (allocated only when material.plasticity is defined)
+  private gpEqPlasticStrain?: Float64Array;
+  private gpPlasticStrain6?: Float64Array;
+  private gpStress6?: Float64Array;
+  private gpVolume?: Float64Array;
+  private trialEqPlasticStrain?: Float64Array;
+  private trialDeltaPlasticStrain6?: Float64Array;
+  private trialStress6?: Float64Array;
+  private tangentKe?: Float64Array[];
+  private lastElementPlasticStress6?: Float64Array;
+  private lastElementPlasticVonMises?: Float64Array;
+  private hasPlasticSolveResult = false;
+  private flatKeDirty = false;
 
   // Pre-allocated scratch buffers to eliminate per-element GC allocations
   private scratchM = new Float64Array(9);
   private scratchRM = new Float64Array(9);
   private scratchR = new Float64Array(9);
+  private scratchRPrev = new Float64Array(9);
   private scratchInvE0 = new Float64Array(9);
   private scratchF = new Float64Array(9);
   private scratchInvR_T = new Float64Array(9);
@@ -70,19 +128,120 @@ export class FeaSolver {
   private scratchFLocal: Float64Array;
   private scratchKeRot: Float64Array;
   private scratchKeEff: Float64Array;
+  private pcgR: Float64Array;
+  private pcgZ: Float64Array;
+  private pcgP: Float64Array;
+  private pcgAp: Float64Array;
+  private scratchFInt: Float64Array;
+  private scratchNlRes: Float64Array;
+  private scratchNodalStress6: Float64Array;
+  private scratchNodeCounts: Uint32Array;
   private elementCsrMap!: Int32Array;
   private diagCsrIndices!: Int32Array;
   private flatKe!: Float64Array;
   private fixedMask!: Uint8Array;
   private prescribedDisp!: Float64Array;
 
+  private precomputeConnectedComponents(): void {
+    const { elements, numElements, numNodes } = this.mesh;
+    const npe = this.nodesPerElement;
+    this.nodeComponentId = new Int32Array(numNodes).fill(-1);
+    if (numNodes === 0 || numElements === 0) {
+      this.numMeshComponents = 0;
+      this.componentNodeCounts = new Int32Array(0);
+      return;
+    }
+
+    const parent = new Int32Array(numNodes);
+    const inElem = new Uint8Array(numNodes);
+    for (let i = 0; i < numNodes; i++) parent[i] = i;
+
+    const find = (x: number): number => {
+      let r = x;
+      while (parent[r] !== r) r = parent[r]!;
+      let cur = x;
+      while (cur !== r) {
+        const nxt = parent[cur]!;
+        parent[cur] = r;
+        cur = nxt;
+      }
+      return r;
+    };
+
+    for (let e = 0; e < numElements; e++) {
+      const base = e * npe;
+      const n0 = elements[base]!;
+      inElem[n0] = 1;
+      const r0 = find(n0);
+      for (let i = 1; i < npe; i++) {
+        const ni = elements[base + i]!;
+        inElem[ni] = 1;
+        const ri = find(ni);
+        if (ri !== r0) parent[ri] = r0;
+      }
+    }
+
+    const rootToComp = new Int32Array(numNodes).fill(-1);
+    let numComps = 0;
+    for (let i = 0; i < numNodes; i++) {
+      if (!inElem[i]) continue;
+      const r = find(i);
+      if (rootToComp[r] === -1) {
+        rootToComp[r] = numComps++;
+      }
+      this.nodeComponentId[i] = rootToComp[r]!;
+    }
+
+    this.numMeshComponents = numComps;
+    this.componentNodeCounts = new Int32Array(numComps);
+    for (let i = 0; i < numNodes; i++) {
+      const c = this.nodeComponentId[i]!;
+      if (c >= 0) {
+        this.componentNodeCounts[c] = this.componentNodeCounts[c]! + 1;
+      }
+    }
+  }
+
+  private verifyRigidBodyConstraints(fixedDofs: Set<number>): void {
+    if (this.numMeshComponents === 0) return;
+    const compConstrained = new Int32Array(this.numMeshComponents);
+    for (const dof of fixedDofs) {
+      if (dof < 0 || dof >= this.numDofs) continue;
+      const node = Math.floor(dof / 3);
+      const comp = this.nodeComponentId[node]!;
+      if (comp >= 0) {
+        compConstrained[comp] = compConstrained[comp]! + 1;
+      }
+    }
+    for (let c = 0; c < this.numMeshComponents; c++) {
+      const count = compConstrained[c]!;
+      if (count < 6) {
+        throw new Error(
+          `Rigid-body / underconstrained system detected: connected mesh component ${c} ` +
+            `(${this.componentNodeCounts[c]} nodes) has only ${count} constrained DOFs ` +
+            `(minimum 6 required to suppress 3D rigid-body modes). Pass allowUnconstrained: true to override.`,
+        );
+      }
+    }
+  }
+
   private precomputeElementMatrices(): void {
-    const { nodeCoords, elements, numElements } = this.mesh;
+    const nodeCoords = this.nodeCoords64;
+    const { elements, numElements } = this.mesh;
     const rho = this.material.rho ?? 2700.0;
     const edof = this.nodesPerElement * 3;
     this.flatKe = new Float64Array(numElements * edof * edof);
     this.fixedMask = new Uint8Array(this.numDofs);
     this.prescribedDisp = new Float64Array(this.numDofs);
+
+    const alpha = (5.0 + 3.0 * Math.sqrt(5.0)) / 20.0;
+    const beta = (5.0 - Math.sqrt(5.0)) / 20.0;
+    const tet10Gp: [number, number, number, number][] = [
+      [alpha, beta, beta, beta],
+      [beta, alpha, beta, beta],
+      [beta, beta, alpha, beta],
+      [beta, beta, beta, alpha],
+    ];
 
     for (let e = 0; e < numElements; e++) {
       if (this.isQuadratic) {
@@ -97,6 +256,38 @@ export class FeaSolver {
         this.elementB[e] = B_gauss;
         this.elementMe[e] = Me;
         this.flatKe.set(Ke, e * edof * edof);
+        if (this.tangentKe) {
+          this.tangentKe[e]!.set(Ke);
+        }
+        if (this.gpVolume) {
+          for (let g = 0; g < 4; g++) {
+            const [L0, L1, L2, L3] = tet10Gp[g]!;
+            const { dNdr, dNds, dNdt } = Tet10Element.computeNaturalDerivatives(L0, L1, L2, L3);
+            let J11 = 0,
+              J12 = 0,
+              J13 = 0;
+            let J21 = 0,
+              J22 = 0,
+              J23 = 0;
+            let J31 = 0,
+              J32 = 0,
+              J33 = 0;
+            for (let i = 0; i < 10; i++) {
+              const [x, y, z] = pts[i]!;
+              J11 += dNdr[i]! * x;
+              J12 += dNdr[i]! * y;
+              J13 += dNdr[i]! * z;
+              J21 += dNds[i]! * x;
+              J22 += dNds[i]! * y;
+              J23 += dNds[i]! * z;
+              J31 += dNdt[i]! * x;
+              J32 += dNdt[i]! * y;
+              J33 += dNdt[i]! * z;
+            }
+            const detJ = J11 * (J22 * J33 - J23 * J32) - J12 * (J21 * J33 - J23 * J31) + J13 * (J21 * J32 - J22 * J31);
+            this.gpVolume[e * 4 + g] = detJ / 24.0;
+          }
+        }
       } else {
         const n0 = elements[e * 4 + 0]!;
         const n1 = elements[e * 4 + 1]!;
@@ -108,12 +299,18 @@ export class FeaSolver {
         const p2: [number, number, number] = [nodeCoords[n2 * 3]!, nodeCoords[n2 * 3 + 1]!, nodeCoords[n2 * 3 + 2]!];
         const p3: [number, number, number] = [nodeCoords[n3 * 3]!, nodeCoords[n3 * 3 + 1]!, nodeCoords[n3 * 3 + 2]!];
 
-        const { Ke, B } = Tet4Element.computeElementStiffness(p0, p1, p2, p3, this.D);
+        const { Ke, B, volume } = Tet4Element.computeElementStiffness(p0, p1, p2, p3, this.D);
         const { Me } = Tet4Element.computeElementMass(p0, p1, p2, p3, rho);
         this.elementKe[e] = Ke;
         this.elementB[e] = B;
         this.elementMe[e] = Me;
         this.flatKe.set(Ke, e * edof * edof);
+        if (this.tangentKe) {
+          this.tangentKe[e]!.set(Ke);
+        }
+        if (this.gpVolume) {
+          this.gpVolume[e] = volume;
+        }
       }
     }
   }
@@ -283,73 +480,18 @@ export class FeaSolver {
     }
   }
 
-  private static wasmCorotScratch?:
-    | {
-        wasm: {
-          memory: WebAssembly.Memory;
-          __new: (bytes: number, id: number) => number;
-          __pin?: ((ptr: number) => void) | undefined;
-          fea_compute_corotational_rotation: (coordsPtr: number, uElemPtr: number, rPtr: number) => void;
-        };
-        coordsPtr: number;
-        uElemPtr: number;
-        rPtr: number;
-      }
-    | undefined;
-
   /**
    * Computes the 3x3 rotation matrix R_e via polar decomposition of element deformation.
    */
   private computeElementRotation(e: number, u: Float64Array): Float64Array {
-    const { nodeCoords, elements } = this.mesh;
+    const nodeCoords = this.nodeCoords64;
+    const { elements } = this.mesh;
     const npe = this.nodesPerElement;
 
     const n0 = elements[e * npe + 0]!;
     const n1 = elements[e * npe + 1]!;
     const n2 = elements[e * npe + 2]!;
     const n3 = elements[e * npe + 3]!;
-
-    const wasm = getDefaultWasmExports() as
-      | {
-          memory: WebAssembly.Memory;
-          __new?: ((bytes: number, id: number) => number) | undefined;
-          __pin?: ((ptr: number) => void) | undefined;
-          fea_compute_corotational_rotation?: ((coordsPtr: number, uElemPtr: number, rPtr: number) => void) | undefined;
-        }
-      | null
-      | undefined;
-    if (wasm && typeof wasm.fea_compute_corotational_rotation === "function" && typeof wasm.__new === "function") {
-      const validWasm = wasm as NonNullable<typeof FeaSolver.wasmCorotScratch>["wasm"];
-      if (!FeaSolver.wasmCorotScratch || FeaSolver.wasmCorotScratch.wasm !== validWasm) {
-        const alloc = (bytes: number): number => {
-          const ptr = validWasm.__new(bytes, 0);
-          if (typeof validWasm.__pin === "function") validWasm.__pin(ptr);
-          return ptr;
-        };
-        FeaSolver.wasmCorotScratch = {
-          wasm: validWasm,
-          coordsPtr: alloc(12 * 8),
-          uElemPtr: alloc(12 * 8),
-          rPtr: alloc(9 * 8),
-        };
-      }
-      const s = FeaSolver.wasmCorotScratch;
-      const cView = new Float64Array(wasm.memory.buffer, s.coordsPtr, 12);
-      const uView = new Float64Array(wasm.memory.buffer, s.uElemPtr, 12);
-      const ns = [n0, n1, n2, n3];
-      for (let i = 0; i < 4; i++) {
-        const ni = ns[i]! * 3;
-        cView[i * 3 + 0] = nodeCoords[ni + 0]!;
-        cView[i * 3 + 1] = nodeCoords[ni + 1]!;
-        cView[i * 3 + 2] = nodeCoords[ni + 2]!;
-        uView[i * 3 + 0] = u[ni + 0]!;
-        uView[i * 3 + 1] = u[ni + 1]!;
-        uView[i * 3 + 2] = u[ni + 2]!;
-      }
-      wasm.fea_compute_corotational_rotation(s.coordsPtr, s.uElemPtr, s.rPtr);
-      this.scratchR.set(new Float64Array(wasm.memory.buffer, s.rPtr, 9));
-      return this.scratchR;
-    }
 
     // Undeformed edges
     const X0 = [nodeCoords[n0 * 3]!, nodeCoords[n0 * 3 + 1]!, nodeCoords[n0 * 3 + 2]!];
@@ -388,17 +530,11 @@ export class FeaSolver {
       E0[1]! * (E0[3]! * E0[8]! - E0[5]! * E0[6]!) +
       E0[2]! * (E0[3]! * E0[7]! - E0[4]! * E0[6]!);
 
-    if (Math.abs(detE0) < 1e-15) {
-      this.scratchR[0] = 1;
-      this.scratchR[1] = 0;
-      this.scratchR[2] = 0;
-      this.scratchR[3] = 0;
-      this.scratchR[4] = 1;
-      this.scratchR[5] = 0;
-      this.scratchR[6] = 0;
-      this.scratchR[7] = 0;
-      this.scratchR[8] = 1;
-      return this.scratchR;
+    if (!Number.isFinite(detE0) || detE0 <= 1e-18) {
+      throw new InvertedElementError(
+        `Inverted or degenerate undeformed element ${e} in corotational rotation (detE0 = ${detE0}).`,
+        detE0,
+      );
     }
 
     const invDet = 1.0 / detE0;
@@ -424,19 +560,37 @@ export class FeaSolver {
       }
     }
 
-    // Polar decomposition via Higham iterations: R_{k+1} = 0.5 * (R_k + R_k^{-T})
+    const detF =
+      F[0]! * (F[4]! * F[8]! - F[5]! * F[7]!) -
+      F[1]! * (F[3]! * F[8]! - F[5]! * F[6]!) +
+      F[2]! * (F[3]! * F[7]! - F[4]! * F[6]!);
+    if (!Number.isFinite(detF) || detF <= 0.0) {
+      throw new InvertedElementError(
+        `Element ${e} inverted under deformation in corotational solve (det(F) = ${detF}).`,
+        detF,
+      );
+    }
+
+    // Polar decomposition via convergence-checked Frobenius-scaled Higham iterations
     const R = this.scratchR;
+    const RPrev = this.scratchRPrev;
+    const invR_T = this.scratchInvR_T;
     R.set(F);
-    for (let iter = 0; iter < 6; iter++) {
+    let converged = false;
+    for (let iter = 0; iter < 20; iter++) {
       const detR =
         R[0]! * (R[4]! * R[8]! - R[5]! * R[7]!) -
         R[1]! * (R[3]! * R[8]! - R[5]! * R[6]!) +
         R[2]! * (R[3]! * R[7]! - R[4]! * R[6]!);
 
-      if (Math.abs(detR) < 1e-12) break;
+      if (!Number.isFinite(detR) || detR <= 0.0) {
+        throw new InvertedElementError(
+          `Polar decomposition encountered non-positive det(R) = ${detR} on element ${e}.`,
+          detR,
+        );
+      }
       const iDet = 1.0 / detR;
 
-      const invR_T = this.scratchInvR_T;
       invR_T[0] = (R[4]! * R[8]! - R[5]! * R[7]!) * iDet;
       invR_T[1] = (R[5]! * R[6]! - R[3]! * R[8]!) * iDet;
       invR_T[2] = (R[3]! * R[7]! - R[4]! * R[6]!) * iDet;
@@ -447,9 +601,34 @@ export class FeaSolver {
       invR_T[7] = (R[2]! * R[3]! - R[0]! * R[5]!) * iDet;
       invR_T[8] = (R[0]! * R[4]! - R[1]! * R[3]!) * iDet;
 
+      let normRSq = 0.0;
+      let normInvSq = 0.0;
       for (let i = 0; i < 9; i++) {
-        R[i] = 0.5 * (R[i]! + invR_T[i]!);
+        normRSq += R[i]! * R[i]!;
+        normInvSq += invR_T[i]! * invR_T[i]!;
       }
+      const gamma = normRSq > 0 && normInvSq > 0 ? Math.pow(normInvSq / normRSq, 0.25) : 1.0;
+      const invGamma = 1.0 / gamma;
+
+      RPrev.set(R);
+      let diffSq = 0.0;
+      let normNextSq = 0.0;
+      for (let i = 0; i < 9; i++) {
+        const nextVal = 0.5 * (gamma * RPrev[i]! + invGamma * invR_T[i]!);
+        R[i] = nextVal;
+        const d = nextVal - RPrev[i]!;
+        diffSq += d * d;
+        normNextSq += nextVal * nextVal;
+      }
+
+      if (Math.sqrt(diffSq) <= 1e-10 * Math.max(1.0, Math.sqrt(normNextSq))) {
+        converged = true;
+        break;
+      }
+    }
+
+    if (!converged) {
+      throw new Error(`Polar decomposition failed to converge within 20 Higham iterations on element ${e}.`);
     }
 
     return R;
@@ -499,7 +678,8 @@ export class FeaSolver {
    * Accumulates the corotational geometric load correction -T_e * Ke * (R_e^T - I) * (X_e - X_c) into rhs.
    */
   private accumulateCorotationalGeometricLoad(u: Float64Array, rhs: Float64Array, fixedDofs: Set<number>): void {
-    const { nodeCoords, elements, numElements } = this.mesh;
+    const nodeCoords = this.nodeCoords64;
+    const { elements, numElements } = this.mesh;
     const npe = this.nodesPerElement;
     const edof = npe * 3;
     const ge = this.scratchGe;
@@ -567,6 +747,99 @@ export class FeaSolver {
   }
 
   /**
+   * Computes global corotational internal force vector f_int(u) = sum_e T_e * Ke * u_local(u)
+   * into `fIntOut`.
+   */
+  private computeCorotationalInternalForce(u: Float64Array, fIntOut: Float64Array): void {
+    const nodeCoords = this.nodeCoords64;
+    const { elements, numElements } = this.mesh;
+    const npe = this.nodesPerElement;
+    const edof = npe * 3;
+    const uLocal = this.scratchGe;
+    const fLocal = this.scratchFLocal;
+
+    fIntOut.fill(0);
+
+    for (let e = 0; e < numElements; e++) {
+      const R = this.computeElementRotation(e, u);
+      const KeBase = this.elementKe[e]!;
+      const eBase = e * npe;
+
+      let Xcx = 0.0,
+        Xcy = 0.0,
+        Xcz = 0.0;
+      let xcx = 0.0,
+        xcy = 0.0,
+        xcz = 0.0;
+      for (let i = 0; i < npe; i++) {
+        const ni = elements[eBase + i]!;
+        const Xx = nodeCoords[ni * 3 + 0]!;
+        const Xy = nodeCoords[ni * 3 + 1]!;
+        const Xz = nodeCoords[ni * 3 + 2]!;
+        Xcx += Xx;
+        Xcy += Xy;
+        Xcz += Xz;
+        xcx += Xx + u[ni * 3 + 0]!;
+        xcy += Xy + u[ni * 3 + 1]!;
+        xcz += Xz + u[ni * 3 + 2]!;
+      }
+      Xcx /= npe;
+      Xcy /= npe;
+      Xcz /= npe;
+      xcx /= npe;
+      xcy /= npe;
+      xcz /= npe;
+
+      for (let i = 0; i < npe; i++) {
+        const ni = elements[eBase + i]!;
+        const Xx = nodeCoords[ni * 3 + 0]!;
+        const Xy = nodeCoords[ni * 3 + 1]!;
+        const Xz = nodeCoords[ni * 3 + 2]!;
+        const dx = Xx + u[ni * 3 + 0]! - xcx;
+        const dy = Xy + u[ni * 3 + 1]! - xcy;
+        const dz = Xz + u[ni * 3 + 2]! - xcz;
+
+        uLocal[i * 3 + 0] = R[0]! * dx + R[3]! * dy + R[6]! * dz - (Xx - Xcx);
+        uLocal[i * 3 + 1] = R[1]! * dx + R[4]! * dy + R[7]! * dz - (Xy - Xcy);
+        uLocal[i * 3 + 2] = R[2]! * dx + R[5]! * dy + R[8]! * dz - (Xz - Xcz);
+      }
+
+      for (let r = 0; r < edof; r++) {
+        let sum = 0.0;
+        const rOff = r * edof;
+        for (let c = 0; c < edof; c++) {
+          sum += KeBase[rOff + c]! * uLocal[c]!;
+        }
+        fLocal[r] = sum;
+      }
+
+      for (let i = 0; i < npe; i++) {
+        const ni = elements[eBase + i]!;
+        const flx = fLocal[i * 3 + 0]!;
+        const fly = fLocal[i * 3 + 1]!;
+        const flz = fLocal[i * 3 + 2]!;
+        const r0 = ni * 3 + 0;
+        fIntOut[r0] = fIntOut[r0]! + R[0]! * flx + R[1]! * fly + R[2]! * flz;
+        fIntOut[r0 + 1] = fIntOut[r0 + 1]! + R[3]! * flx + R[4]! * fly + R[5]! * flz;
+        fIntOut[r0 + 2] = fIntOut[r0 + 2]! + R[6]! * flx + R[7]! * fly + R[8]! * flz;
+      }
+    }
+  }
+
+  private validateDiagonalsAndComputeInv(): void {
+    for (let i = 0; i < this.numDofs; i++) {
+      const p = this.diagCsrIndices[i]!;
+      const diag = p !== -1 ? this.values[p]! : 0.0;
+      if (!Number.isFinite(diag) || diag <= 1e-18) {
+        throw new Error(
+          `Singular or non-positive stiffness diagonal at DOF ${i} (node ${Math.floor(i / 3)}, axis ${i % 3}): diag = ${diag}.`,
+        );
+      }
+      this.diagInv[i] = 1.0 / diag;
+    }
+  }
+
+  /**
    * Assembles the global stiffness values and enforces Dirichlet boundary constraints.
    * If dynFactors is provided, assembles the dynamic effective matrix KeEff = kFactor * Ke + mFactor * Me.
    */
@@ -576,19 +849,22 @@ export class FeaSolver {
     dynFactors?: { kFactor: number; mFactor: number },
     prescribedDisplacements?: Map<number, number>,
     prescribedCorr?: Float64Array,
+    elementMatrices?: Float64Array[],
   ): void {
     const { elements, numElements } = this.mesh;
     const npe = this.nodesPerElement;
     const edof = npe * 3;
     const kFactor = dynFactors ? dynFactors.kFactor : 1.0;
     const mFactor = dynFactors ? dynFactors.mFactor : 0.0;
+    const keSource = elementMatrices ?? this.elementKe;
 
     const bufs = this.ensureWasmBuffers();
     if (bufs && typeof bufs.wasm.fea_assemble_csr_values === "function") {
       const memBuf = bufs.wasm.memory.buffer;
-      if (corotational || kFactor !== 1.0 || mFactor !== 0.0) {
+      if (corotational || kFactor !== 1.0 || mFactor !== 0.0 || elementMatrices !== undefined) {
+        this.flatKeDirty = true;
         for (let e = 0; e < numElements; e++) {
-          let Ke = this.elementKe[e]!;
+          let Ke = keSource[e]!;
           if (corotational) {
             Ke = this.computeRotatedElementStiffness(e, this.lastDisplacements).KeRot;
           }
@@ -598,10 +874,15 @@ export class FeaSolver {
             for (let i = 0; i < edof * edof; i++) {
               this.flatKe[base + i] = kFactor * Ke[i]! + mFactor * Me[i]!;
             }
-          } else if (corotational) {
+          } else {
             this.flatKe.set(Ke, base);
           }
         }
+      } else if (this.flatKeDirty) {
+        for (let e = 0; e < numElements; e++) {
+          this.flatKe.set(this.elementKe[e]!, e * edof * edof);
+        }
+        this.flatKeDirty = false;
       }
 
       new Float64Array(memBuf, bufs.keAllPtr, this.flatKe.length).set(this.flatKe);
@@ -646,7 +927,7 @@ export class FeaSolver {
       }
 
       this.values.set(new Float64Array(memBuf, bufs.valuesPtr, this.values.length));
-      this.diagInv.set(new Float64Array(memBuf, bufs.diagInvPtr, this.numDofs));
+      this.validateDiagonalsAndComputeInv();
       return;
     }
 
@@ -654,7 +935,7 @@ export class FeaSolver {
     if (prescribedCorr) prescribedCorr.fill(0);
 
     for (let e = 0; e < numElements; e++) {
-      const KeBase = this.elementKe[e]!;
+      const KeBase = keSource[e]!;
       let Ke = KeBase;
 
       if (corotational) {
@@ -717,11 +998,260 @@ export class FeaSolver {
       }
     }
 
-    // Precompute Jacobi preconditioner: diagInv[i] = 1.0 / A[i, i]
-    for (let i = 0; i < this.numDofs; i++) {
-      const p = this.diagCsrIndices[i]!;
-      const diag = p !== -1 && Math.abs(this.values[p]!) > 1e-18 ? this.values[p]! : 1.0;
-      this.diagInv[i] = 1.0 / diag;
+    this.validateDiagonalsAndComputeInv();
+  }
+
+  /**
+   * Computes consistent initial acceleration a_0 = M^{-1} (F_0 - C v_0 - K u_0)
+   * on free DOFs before the first Newmark-beta time step.
+   */
+  private computeConsistentInitialAcceleration(
+    fixedDofs: Set<number>,
+    baseRhs: Float64Array,
+    corotational: boolean,
+    alphaM: number,
+    betaK: number,
+    tol: number,
+    maxIters: number,
+    preconditioner: "jacobi" | "amg",
+    allowUnconverged: boolean,
+    prescribed?: Map<number, number>,
+  ): void {
+    const { elements, numElements } = this.mesh;
+    const npe = this.nodesPerElement;
+    const edof = npe * 3;
+
+    const u0 = new Float64Array(this.lastDisplacements);
+    if (prescribed) {
+      for (const [dof, val] of prescribed) {
+        u0[dof] = val;
+      }
+    }
+
+    const rhsA0 = new Float64Array(baseRhs);
+    for (const dof of fixedDofs) {
+      rhsA0[dof] = 0.0;
+    }
+
+    for (let e = 0; e < numElements; e++) {
+      const Me = this.elementMe[e]!;
+      const Ke = corotational ? this.computeRotatedElementStiffness(e, u0).KeRot : this.elementKe[e]!;
+      const eBase = e * npe;
+      for (let i = 0; i < npe; i++) {
+        const ni = elements[eBase + i]!;
+        for (let di = 0; di < 3; di++) {
+          const row = ni * 3 + di;
+          if (fixedDofs.has(row)) continue;
+          let sum = 0.0;
+          for (let j = 0; j < npe; j++) {
+            const nj = elements[eBase + j]!;
+            for (let dj = 0; dj < 3; dj++) {
+              const col = nj * 3 + dj;
+              const idx = (i * 3 + di) * edof + (j * 3 + dj);
+              const uVal = u0[col]!;
+              const vVal = this.currentVelocities[col]!;
+              sum += Ke[idx]! * (uVal + betaK * vVal) + alphaM * Me[idx]! * vVal;
+            }
+          }
+          rhsA0[row] = rhsA0[row]! - sum;
+        }
+      }
+    }
+
+    if (dotFloat64(rhsA0, rhsA0) <= 0.0) {
+      this.currentAccelerations.fill(0);
+      return;
+    }
+
+    this.assembleGlobalStiffness(fixedDofs, false, { kFactor: 0.0, mFactor: 1.0 });
+    this.currentAccelerations.fill(0);
+    const res = this.solvePcg(
+      rhsA0,
+      this.currentAccelerations,
+      Math.min(tol, 1e-10),
+      Math.max(maxIters, 2000),
+      undefined,
+      preconditioner,
+    );
+    if (!res.converged && !allowUnconverged) {
+      throw new Error(
+        `Consistent initial acceleration solve (M * a_0 = F_0 - C*v_0 - K*u_0) failed: ` +
+          `${res.failureReason ?? "did not converge"} (relResidual = ${res.relativeResidual.toExponential(3)}).`,
+      );
+    }
+  }
+
+  /**
+   * Computes unconstrained internal force K_unconstrained * u directly from element stiffness matrices.
+   */
+  private computeLinearInternalForce(u: Float64Array, fIntOut: Float64Array): void {
+    const { elements, numElements } = this.mesh;
+    const npe = this.nodesPerElement;
+    const edof = npe * 3;
+    const ue = this.scratchGe;
+    fIntOut.fill(0);
+
+    for (let e = 0; e < numElements; e++) {
+      const Ke = this.elementKe[e]!;
+      const eBase = e * npe;
+      for (let i = 0; i < npe; i++) {
+        const ni = elements[eBase + i]!;
+        ue[i * 3 + 0] = u[ni * 3 + 0]!;
+        ue[i * 3 + 1] = u[ni * 3 + 1]!;
+        ue[i * 3 + 2] = u[ni * 3 + 2]!;
+      }
+      for (let i = 0; i < npe; i++) {
+        const ni = elements[eBase + i]!;
+        const baseDof = ni * 3;
+        for (let di = 0; di < 3; di++) {
+          const rOff = (i * 3 + di) * edof;
+          let sum = 0.0;
+          for (let c = 0; c < edof; c++) {
+            sum += Ke[rOff + c]! * ue[c]!;
+          }
+          const dof = baseDof + di;
+          fIntOut[dof] = fIntOut[dof]! + sum;
+        }
+      }
+    }
+  }
+
+  /**
+   * Evaluates J2 elastoplastic radial return-mapping across all Gauss points for trial displacement u,
+   * assembling internal force vector fIntOut and consistent elastoplastic element tangent matrices.
+   */
+  private evaluatePlasticityState(u: Float64Array, fIntOut: Float64Array, updateTangents: boolean): void {
+    const plasticity = this.material.plasticity!;
+    const { E, nu } = this.material;
+    const { elements, numElements } = this.mesh;
+    const npe = this.nodesPerElement;
+    const edof = npe * 3;
+    const numGp = this.isQuadratic ? 4 : 1;
+
+    const ue = this.scratchGe;
+    const eps = new Float64Array(6);
+    const trialStress = new Float64Array(6);
+    const CB = new Float64Array(6 * edof);
+
+    fIntOut.fill(0);
+
+    for (let e = 0; e < numElements; e++) {
+      const eBase = e * npe;
+      for (let i = 0; i < npe; i++) {
+        const ni = elements[eBase + i]!;
+        ue[i * 3 + 0] = u[ni * 3 + 0]!;
+        ue[i * 3 + 1] = u[ni * 3 + 1]!;
+        ue[i * 3 + 2] = u[ni * 3 + 2]!;
+      }
+
+      const KeT = updateTangents ? this.tangentKe![e]! : undefined;
+      if (KeT) KeT.fill(0);
+
+      let avgS0 = 0,
+        avgS1 = 0,
+        avgS2 = 0,
+        avgS3 = 0,
+        avgS4 = 0,
+        avgS5 = 0;
+
+      for (let g = 0; g < numGp; g++) {
+        const gpIdx = e * numGp + g;
+        const B = this.isQuadratic ? (this.elementB[e] as Float64Array[])[g]! : (this.elementB[e] as Float64Array);
+        const dV = this.gpVolume![gpIdx]!;
+
+        // Total strain eps = B * ue
+        for (let r = 0; r < 6; r++) {
+          let sum = 0.0;
+          const rOff = r * edof;
+          for (let c = 0; c < edof; c++) {
+            sum += B[rOff + c]! * ue[c]!;
+          }
+          eps[r] = sum - this.gpPlasticStrain6![gpIdx * 6 + r]!;
+        }
+
+        // Elastic trial stress D * (eps - eps_p^n)
+        for (let r = 0; r < 6; r++) {
+          let sum = 0.0;
+          const dOff = r * 6;
+          for (let c = 0; c < 6; c++) {
+            sum += this.D[dOff + c]! * eps[c]!;
+          }
+          trialStress[r] = sum;
+        }
+
+        const ret = returnMapJ2Plasticity(
+          trialStress,
+          this.gpEqPlasticStrain![gpIdx]!,
+          E,
+          nu,
+          plasticity.yieldStress,
+          plasticity.hardeningModulus,
+        );
+
+        this.trialEqPlasticStrain![gpIdx] = ret.eqPlasticStrain;
+        this.trialStress6!.set(ret.stress, gpIdx * 6);
+        this.trialDeltaPlasticStrain6!.set(ret.plasticStrainIncrement6, gpIdx * 6);
+
+        avgS0 += ret.stress[0]! / numGp;
+        avgS1 += ret.stress[1]! / numGp;
+        avgS2 += ret.stress[2]! / numGp;
+        avgS3 += ret.stress[3]! / numGp;
+        avgS4 += ret.stress[4]! / numGp;
+        avgS5 += ret.stress[5]! / numGp;
+
+        // Scatter internal force dV * B^T * stress
+        for (let i = 0; i < npe; i++) {
+          const ni = elements[eBase + i]!;
+          for (let di = 0; di < 3; di++) {
+            const col = i * 3 + di;
+            let fSum = 0.0;
+            for (let r = 0; r < 6; r++) {
+              fSum += B[r * edof + col]! * ret.stress[r]!;
+            }
+            const dof = ni * 3 + di;
+            fIntOut[dof] = fIntOut[dof]! + dV * fSum;
+          }
+        }
+
+        // Accumulate consistent element tangent KeT += dV * B^T * Cep * B
+        if (KeT) {
+          const Cep = ret.consistentTangent;
+          for (let r = 0; r < 6; r++) {
+            const cOff = r * 6;
+            for (let c = 0; c < edof; c++) {
+              let sum = 0.0;
+              for (let k = 0; k < 6; k++) {
+                sum += Cep[cOff + k]! * B[k * edof + c]!;
+              }
+              CB[r * edof + c] = sum;
+            }
+          }
+          for (let r = 0; r < edof; r++) {
+            for (let c = 0; c < edof; c++) {
+              let sum = 0.0;
+              for (let k = 0; k < 6; k++) {
+                sum += B[k * edof + r]! * CB[k * edof + c]!;
+              }
+              KeT[r * edof + c] = KeT[r * edof + c]! + dV * sum;
+            }
+          }
+        }
+      }
+
+      const sBase = e * 6;
+      this.lastElementPlasticStress6![sBase + 0] = avgS0;
+      this.lastElementPlasticStress6![sBase + 1] = avgS1;
+      this.lastElementPlasticStress6![sBase + 2] = avgS2;
+      this.lastElementPlasticStress6![sBase + 3] = avgS3;
+      this.lastElementPlasticStress6![sBase + 4] = avgS4;
+      this.lastElementPlasticStress6![sBase + 5] = avgS5;
+
+      const d1 = avgS0 - avgS1;
+      const d2 = avgS1 - avgS2;
+      const d3 = avgS2 - avgS0;
+      this.lastElementPlasticVonMises![e] = Math.sqrt(
+        0.5 * (d1 * d1 + d2 * d2 + d3 * d3) + 3.0 * (avgS3 * avgS3 + avgS4 * avgS4 + avgS5 * avgS5),
+      );
     }
   }
 
@@ -732,7 +1262,7 @@ export class FeaSolver {
   public solve(
     bcs: FeaBoundaryConditions,
     tol: number = 1e-6,
-    maxIters: number = 500,
+    maxIters: number = 5000,
     onIteration?: (iter: number, relResidual: number) => void,
   ): FeaStepResult {
     return this.step(bcs, tol, maxIters, onIteration);
@@ -741,13 +1271,25 @@ export class FeaSolver {
   public step(
     bcs: FeaBoundaryConditions,
     tol: number = 1e-6,
-    maxIters: number = 500,
+    maxIters: number = 5000,
     onIteration?: (iter: number, relResidual: number) => void,
   ): FeaStepResult {
     if (bcs.resetDynamics) {
       this.lastDisplacements.fill(0);
       this.currentVelocities.fill(0);
       this.currentAccelerations.fill(0);
+      this.hasSteppedTransient = false;
+      if (this.material.plasticity) {
+        this.gpEqPlasticStrain?.fill(0);
+        this.gpPlasticStrain6?.fill(0);
+        this.gpStress6?.fill(0);
+        this.hasPlasticSolveResult = false;
+        if (this.tangentKe) {
+          for (let e = 0; e < this.mesh.numElements; e++) {
+            this.tangentKe[e]!.set(this.elementKe[e]!);
+          }
+        }
+      }
     }
 
     // 1. Identify all constrained DOFs (from fixedNodes, fixedDofs, and prescribedDisplacements)
@@ -773,9 +1315,30 @@ export class FeaSolver {
     const corotational = bcs.corotational ?? false;
     const isTransient = (bcs.transient ?? false) && bcs.dt !== undefined && bcs.dt > 0;
     const dt = bcs.dt ?? 0.005;
-    const alphaM = this.material.alphaM ?? 0.05;
-    const betaK = this.material.betaK ?? 0.001;
+    const alphaM = this.material.alphaM ?? 0.0;
+    const betaK = this.material.betaK ?? 0.0;
+    const allowUnconverged = bcs.allowUnconverged ?? false;
+    const preconditioner = bcs.preconditioner ?? "jacobi";
     const prescribedCorr = new Float64Array(this.numDofs);
+
+    if (!isTransient && !bcs.allowUnconstrained) {
+      this.verifyRigidBodyConstraints(fixedDofs);
+    }
+
+    // Assemble external load vector F_0 on free DOFs and full F_ext across all DOFs
+    const baseRhs = new Float64Array(this.numDofs);
+    const fExtFull = new Float64Array(this.numDofs);
+    for (const [node, force] of bcs.nodalLoads) {
+      for (let d = 0; d < 3; d++) {
+        const dof = node * 3 + d;
+        if (dof >= 0 && dof < this.numDofs) {
+          fExtFull[dof] = fExtFull[dof]! + force[d]!;
+          if (!fixedDofs.has(dof)) {
+            baseRhs[dof] = baseRhs[dof]! + force[d]!;
+          }
+        }
+      }
+    }
 
     let a0 = 0,
       a1 = 0,
@@ -797,6 +1360,21 @@ export class FeaSolver {
       a6 = dt * (1.0 - gamma);
       a7 = gamma * dt;
 
+      if (!this.hasSteppedTransient) {
+        this.computeConsistentInitialAcceleration(
+          fixedDofs,
+          baseRhs,
+          corotational,
+          alphaM,
+          betaK,
+          tol,
+          maxIters,
+          preconditioner,
+          allowUnconverged,
+          prescribed,
+        );
+      }
+
       this.assembleGlobalStiffness(
         fixedDofs,
         corotational,
@@ -808,20 +1386,17 @@ export class FeaSolver {
         prescribedCorr,
       );
     } else {
-      this.assembleGlobalStiffness(fixedDofs, corotational, undefined, prescribed, prescribedCorr);
+      this.assembleGlobalStiffness(
+        fixedDofs,
+        corotational,
+        undefined,
+        prescribed,
+        prescribedCorr,
+        this.material.plasticity ? this.tangentKe : undefined,
+      );
     }
 
     // 3. Assemble RHS load vector f
-    const baseRhs = new Float64Array(this.numDofs);
-    for (const [node, force] of bcs.nodalLoads) {
-      for (let d = 0; d < 3; d++) {
-        const dof = node * 3 + d;
-        if (!fixedDofs.has(dof)) {
-          baseRhs[dof] = baseRhs[dof]! + force[d]!;
-        }
-      }
-    }
-
     const rhs = new Float64Array(baseRhs);
     for (let i = 0; i < this.numDofs; i++) {
       rhs[i] = rhs[i]! + prescribedCorr[i]!;
@@ -886,11 +1461,139 @@ export class FeaSolver {
       u[dof] = prescribed?.get(dof) ?? 0.0;
     }
 
-    this.solvePcg(rhs, u, tol, maxIters, onIteration);
+    let converged = true;
+    let totalIters = 0;
+    let finalRelResidual = 0.0;
 
-    // For static corotational solves, perform up to 5 nonlinear Picard/Newton iterations
-    // with updated element rotations R(u^(k)) and corotational geometric load correction
-    if (corotational && !isTransient) {
+    if (this.material.plasticity && !isTransient) {
+      // Incremental J2 elastoplastic Newton-Raphson starting from previous converged state u_n
+      const nlTol = tol <= 1e-5 ? Math.min(tol, 1e-7) : tol;
+      const maxNrIters = 30;
+      let fExtFreeSq = 0.0;
+      for (let i = 0; i < this.numDofs; i++) {
+        if (!fixedDofs.has(i)) fExtFreeSq += baseRhs[i]! * baseRhs[i]!;
+      }
+      const fExtNorm = Math.sqrt(fExtFreeSq);
+
+      let initialZeroLoadScale = 0.0;
+      const computePlasticNlResidual = (uVec: Float64Array, updateTangents: boolean): number => {
+        this.evaluatePlasticityState(uVec, this.scratchFInt, updateTangents);
+        let resSq = 0.0;
+        let fIntAllSq = 0.0;
+        for (let i = 0; i < this.numDofs; i++) {
+          const fi = this.scratchFInt[i]!;
+          fIntAllSq += fi * fi;
+          if (!fixedDofs.has(i)) {
+            const diff = baseRhs[i]! - fi;
+            this.scratchNlRes[i] = diff;
+            resSq += diff * diff;
+          } else {
+            this.scratchNlRes[i] = 0.0;
+          }
+        }
+        const resNorm = Math.sqrt(resSq);
+        if (resNorm <= 1e-30) return 0.0;
+        const fIntNorm = Math.sqrt(fIntAllSq);
+        if (fExtNorm > 1e-30) {
+          return resNorm / fExtNorm;
+        }
+        if (initialZeroLoadScale === 0.0) {
+          initialZeroLoadScale = Math.max(resNorm, fIntNorm);
+        }
+        return resNorm / Math.max(initialZeroLoadScale, fIntNorm, 1e-30);
+      };
+
+      let nlRelRes = computePlasticNlResidual(u, true);
+      let nlConverged = nlRelRes <= nlTol;
+      const du = new Float64Array(this.numDofs);
+      const uTrial = new Float64Array(this.numDofs);
+
+      for (let nrIter = 0; nrIter < maxNrIters && !nlConverged; nrIter++) {
+        // Use elastic stiffness on nrIter === 0 as predictor (handles elastic unloading cleanly),
+        // then consistent elastoplastic tangent Cep for subsequent Newton iterations.
+        const stiffSource = nrIter === 0 ? this.elementKe : this.tangentKe!;
+        this.assembleGlobalStiffness(fixedDofs, false, undefined, undefined, undefined, stiffSource);
+        du.fill(0);
+        const iterRes = this.solvePcg(
+          this.scratchNlRes,
+          du,
+          Math.min(tol, 1e-8),
+          maxIters,
+          onIteration,
+          preconditioner,
+        );
+        totalIters += iterRes.iterations;
+        if (!iterRes.converged) {
+          converged = false;
+          finalRelResidual = iterRes.relativeResidual;
+          if (!allowUnconverged) {
+            throw new Error(
+              `J2 plasticity FEA linear solve failed at Newton-Raphson iteration ${nrIter + 1}: ` +
+                `${iterRes.failureReason ?? "max iterations reached"} (relResidual = ${iterRes.relativeResidual.toExponential(3)}).`,
+            );
+          }
+          break;
+        }
+
+        // Backtracking line search to prevent reverse-yield overshoot on large load steps
+        let accepted = false;
+        let stepAlpha = 1.0;
+        for (let ls = 0; ls < 5; ls++) {
+          for (let i = 0; i < this.numDofs; i++) {
+            uTrial[i] = fixedDofs.has(i) ? u[i]! : u[i]! + stepAlpha * du[i]!;
+          }
+          const trialRelRes = computePlasticNlResidual(uTrial, true);
+          if (trialRelRes <= nlTol || trialRelRes < nlRelRes || ls === 4) {
+            u.set(uTrial);
+            nlRelRes = trialRelRes;
+            accepted = true;
+            break;
+          }
+          stepAlpha *= 0.5;
+        }
+        if (!accepted) {
+          break;
+        }
+        if (nlRelRes <= nlTol) {
+          nlConverged = true;
+          break;
+        }
+      }
+
+      finalRelResidual = nlRelRes;
+      converged = converged && nlConverged;
+      if (!nlConverged && !allowUnconverged) {
+        throw new Error(
+          `J2 plasticity Newton-Raphson failed to converge within ${maxNrIters} iterations ` +
+            `(nonlinear relative residual = ${nlRelRes.toExponential(3)}, tol = ${nlTol.toExponential(3)}).`,
+        );
+      }
+
+      if (nlConverged) {
+        this.gpEqPlasticStrain!.set(this.trialEqPlasticStrain!);
+        this.gpStress6!.set(this.trialStress6!);
+        for (let i = 0; i < this.gpPlasticStrain6!.length; i++) {
+          this.gpPlasticStrain6![i] = this.gpPlasticStrain6![i]! + this.trialDeltaPlasticStrain6![i]!;
+        }
+        this.hasPlasticSolveResult = true;
+      }
+    } else {
+      const pcgRes = this.solvePcg(rhs, u, tol, maxIters, onIteration, preconditioner);
+      converged = pcgRes.converged;
+      totalIters = pcgRes.iterations;
+      finalRelResidual = pcgRes.relativeResidual;
+
+      if (!pcgRes.converged && !allowUnconverged) {
+        throw new Error(
+          `FEA linear solver failed to converge: ${pcgRes.failureReason ?? "max iterations reached"} ` +
+            `after ${pcgRes.iterations} iterations (relative residual = ${pcgRes.relativeResidual.toExponential(3)}, tol = ${tol.toExponential(3)}).`,
+        );
+      }
+    }
+
+    // For static corotational solves, perform nonlinear Picard iterations with updated element rotations
+    // R(u^(k)) and check the true nonlinear equilibrium residual ||f_ext - f_int(u)||_2 / ||f_ext||_2.
+    if (corotational && !isTransient && !this.material.plasticity) {
       let hasNonZeroDisp = false;
       for (let i = 0; i < this.numDofs; i++) {
         if (Math.abs(u[i]!) > 1e-12) {
@@ -899,10 +1602,34 @@ export class FeaSolver {
         }
       }
       if (hasNonZeroDisp) {
-        const uPrev = new Float64Array(this.numDofs);
-        const maxNonlinearIters = 5;
-        for (let nlIter = 0; nlIter < maxNonlinearIters; nlIter++) {
-          uPrev.set(u);
+        const nlTol = Math.max(tol, 1e-5);
+        const maxNonlinearIters = 25;
+        let fExtFreeSq = 0.0;
+        for (let i = 0; i < this.numDofs; i++) {
+          if (!fixedDofs.has(i)) fExtFreeSq += baseRhs[i]! * baseRhs[i]!;
+        }
+        const fExtNorm = Math.sqrt(fExtFreeSq);
+
+        const computeNlRelResidual = (): number => {
+          this.computeCorotationalInternalForce(u, this.scratchFInt);
+          let resSq = 0.0;
+          let fIntAllSq = 0.0;
+          for (let i = 0; i < this.numDofs; i++) {
+            const fi = this.scratchFInt[i]!;
+            fIntAllSq += fi * fi;
+            if (!fixedDofs.has(i)) {
+              const diff = baseRhs[i]! - fi;
+              this.scratchNlRes[i] = diff;
+              resSq += diff * diff;
+            }
+          }
+          const denom = fExtNorm > 1e-30 ? fExtNorm : Math.max(Math.sqrt(fIntAllSq), 1e-30);
+          return Math.sqrt(resSq) / denom;
+        };
+
+        let nlRelRes = computeNlRelResidual();
+        let nlConverged = nlRelRes <= nlTol;
+        for (let nlIter = 0; nlIter < maxNonlinearIters && !nlConverged; nlIter++) {
           this.lastDisplacements.set(u);
           this.assembleGlobalStiffness(fixedDofs, true, undefined, prescribed, prescribedCorr);
           rhs.set(baseRhs);
@@ -915,18 +1642,33 @@ export class FeaSolver {
             rhs[dof] = val;
             u[dof] = val;
           }
-          this.solvePcg(rhs, u, tol, maxIters, onIteration);
-
-          let diffSq = 0.0;
-          let normSq = 0.0;
-          for (let i = 0; i < this.numDofs; i++) {
-            const d = u[i]! - uPrev[i]!;
-            diffSq += d * d;
-            normSq += u[i]! * u[i]!;
-          }
-          if (normSq < 1e-24 || Math.sqrt(diffSq / normSq) < Math.max(tol, 1e-4)) {
+          const iterRes = this.solvePcg(rhs, u, tol, maxIters, onIteration, preconditioner);
+          totalIters += iterRes.iterations;
+          if (!iterRes.converged) {
+            converged = false;
+            finalRelResidual = iterRes.relativeResidual;
+            if (!allowUnconverged) {
+              throw new Error(
+                `Corotational FEA linear solve failed at nonlinear iteration ${nlIter + 1}: ` +
+                  `${iterRes.failureReason ?? "max iterations reached"} (relResidual = ${iterRes.relativeResidual.toExponential(3)}).`,
+              );
+            }
             break;
           }
+
+          nlRelRes = computeNlRelResidual();
+          if (nlRelRes <= nlTol) {
+            nlConverged = true;
+            break;
+          }
+        }
+        finalRelResidual = nlRelRes;
+        converged = converged && nlConverged;
+        if (!nlConverged && !allowUnconverged) {
+          throw new Error(
+            `Corotational static nonlinear equilibrium failed to converge within ${maxNonlinearIters} iterations ` +
+              `(nonlinear relative residual = ${nlRelRes.toExponential(3)}, tol = ${nlTol.toExponential(3)}).`,
+          );
         }
       }
     }
@@ -950,10 +1692,80 @@ export class FeaSolver {
       }
     }
 
+    this.hasSteppedTransient = isTransient;
     this.lastDisplacements.set(u);
 
+    // 5b. For static solves, reconstruct unconstrained stiffness action K_unconstrained * u
+    // to compute reaction forces at constrained DOFs and global force equilibrium residual.
+    let reactionForces: Float64Array | undefined;
+    let equilibriumResidual: number | undefined;
+    if (!isTransient) {
+      if (!this.material.plasticity) {
+        if (corotational) {
+          this.computeCorotationalInternalForce(u, this.scratchFInt);
+        } else {
+          this.computeLinearInternalForce(u, this.scratchFInt);
+        }
+      }
+
+      const computeReactionsAndEqRes = (): { rf: Float64Array; eqRes: number } => {
+        const rf = new Float64Array(this.numDofs);
+        for (const dof of fixedDofs) {
+          if (dof >= 0 && dof < this.numDofs) {
+            rf[dof] = this.scratchFInt[dof]! - fExtFull[dof]!;
+          }
+        }
+        let sumFx = 0.0,
+          sumFy = 0.0,
+          sumFz = 0.0;
+        let sumRx = 0.0,
+          sumRy = 0.0,
+          sumRz = 0.0;
+        const numNodes = this.mesh.numNodes;
+        for (let n = 0; n < numNodes; n++) {
+          sumFx += fExtFull[n * 3 + 0]!;
+          sumFy += fExtFull[n * 3 + 1]!;
+          sumFz += fExtFull[n * 3 + 2]!;
+          sumRx += rf[n * 3 + 0]!;
+          sumRy += rf[n * 3 + 1]!;
+          sumRz += rf[n * 3 + 2]!;
+        }
+        const netNorm = Math.hypot(sumFx + sumRx, sumFy + sumRy, sumFz + sumRz);
+        const fExtGlobalNorm = Math.hypot(sumFx, sumFy, sumFz);
+        return { rf, eqRes: netNorm / Math.max(fExtGlobalNorm, 1e-30) };
+      };
+
+      let eq = computeReactionsAndEqRes();
+      if (
+        converged &&
+        !corotational &&
+        !this.material.plasticity &&
+        eq.eqRes >= 1e-6 &&
+        tol <= 1e-5 &&
+        totalIters < maxIters
+      ) {
+        const polishRes = this.solvePcg(rhs, u, Math.min(tol, 1e-8), maxIters - totalIters, undefined, preconditioner);
+        totalIters += polishRes.iterations;
+        if (polishRes.relativeResidual < finalRelResidual) {
+          finalRelResidual = polishRes.relativeResidual;
+        }
+        this.lastDisplacements.set(u);
+        this.computeLinearInternalForce(u, this.scratchFInt);
+        eq = computeReactionsAndEqRes();
+      }
+
+      reactionForces = eq.rf;
+      equilibriumResidual = eq.eqRes;
+    }
+
     // 6. Post-process: Compute element and nodal von Mises stresses
-    return this.postProcess(u, corotational, isTransient);
+    return this.postProcess(u, corotational, isTransient, {
+      converged,
+      iterations: totalIters,
+      relativeResidual: finalRelResidual,
+      reactionForces,
+      equilibriumResidual,
+    });
   }
 
   private static wasmBuffers?:
@@ -1148,79 +1960,128 @@ export class FeaSolver {
     tol: number,
     maxIters: number,
     onIteration?: (iter: number, relResidual: number) => void,
-  ): void {
+    preconditioner: "jacobi" | "amg" = "jacobi",
+  ): { converged: boolean; iterations: number; relativeResidual: number; failureReason?: string | undefined } {
     const n = this.numDofs;
-    const bufs = onIteration ? null : this.ensureWasmBuffers();
-
-    if (bufs && typeof bufs.wasm.fea_solve_csr_pcg === "function" && n > 0) {
-      const memBuf = bufs.wasm.memory.buffer;
-      new Float64Array(memBuf, bufs.bPtr, n).set(b);
-      new Float64Array(memBuf, bufs.xPtr, n).set(x);
-
-      bufs.wasm.fea_solve_csr_pcg(
-        n,
-        bufs.rowOffsetsPtr,
-        bufs.colIndicesPtr,
-        bufs.valuesPtr,
-        bufs.diagInvPtr,
-        bufs.bPtr,
-        bufs.xPtr,
-        bufs.rPtr,
-        bufs.zPtr,
-        bufs.pPtr,
-        bufs.apPtr,
-        tol,
-        maxIters,
-      );
-
-      x.set(new Float64Array(memBuf, bufs.xPtr, n));
-      return;
+    if (n === 0) {
+      return { converged: true, iterations: 0, relativeResidual: 0 };
     }
 
-    const r = new Float64Array(n);
-    const z = new Float64Array(n);
-    const p = new Float64Array(n);
-    const Ap = new Float64Array(n);
+    const r = this.pcgR;
+    const z = this.pcgZ;
+    const p = this.pcgP;
+    const Ap = this.pcgAp;
+
+    const bNorm = Math.sqrt(dotFloat64(b, b));
 
     // r = b - A * x
     this.spmv(x, Ap);
     for (let i = 0; i < n; i++) {
       r[i] = b[i]! - Ap[i]!;
-      z[i] = r[i]! * this.diagInv[i]!; // Preconditioned z = M^-1 * r
-      p[i] = z[i]!;
     }
+
+    let rNorm = Math.sqrt(dotFloat64(r, r));
+    if (bNorm <= 1e-30 && rNorm <= 1e-30) {
+      onIteration?.(0, 0);
+      return { converged: true, iterations: 0, relativeResidual: 0 };
+    }
+    const refNorm = bNorm > 1e-30 ? bNorm : rNorm;
+    let relRes = rNorm / refNorm;
+
+    if (relRes <= tol) {
+      onIteration?.(0, relRes);
+      return { converged: true, iterations: 0, relativeResidual: relRes };
+    }
+
+    let applyPrecond: (rVec: Float64Array, zVec: Float64Array) => void;
+    if (preconditioner === "amg") {
+      const amg = new SmoothedAggregationAmg(
+        {
+          n,
+          rowOffsets: this.rowOffsets,
+          colIndices: this.colIndices,
+          values: this.values,
+        },
+        {
+          dofPerNode: 3,
+          nodeCoords: this.nodeCoords64,
+        },
+      );
+      applyPrecond = (rVec, zVec) => amg.applyVcycle(rVec, zVec);
+    } else {
+      const diagInv = this.diagInv;
+      applyPrecond = (rVec, zVec) => {
+        for (let i = 0; i < n; i++) {
+          zVec[i] = rVec[i]! * diagInv[i]!;
+        }
+      };
+    }
+
+    applyPrecond(r, z);
+    p.set(z);
 
     let rzOld = dotFloat64(r, z);
-    const initialResidual = Math.sqrt(Math.max(0, rzOld));
-    const refNorm = Math.max(initialResidual, 1e-30);
-
-    if (initialResidual < 1e-18) {
-      onIteration?.(1, 0);
-      return;
+    if (!Number.isFinite(rzOld) || rzOld <= 0.0) {
+      return {
+        converged: false,
+        iterations: 0,
+        relativeResidual: relRes,
+        failureReason: `non-positive preconditioned residual (r^T z = ${rzOld})`,
+      };
     }
 
-    onIteration?.(0, 1.0);
+    onIteration?.(0, relRes);
 
-    for (let iter = 0; iter < maxIters; iter++) {
+    let iters = 0;
+    for (let iter = 1; iter <= maxIters; iter++) {
+      iters = iter;
       this.spmv(p, Ap);
       const pAp = dotFloat64(p, Ap);
-      if (Math.abs(pAp) < 1e-24) break;
+      if (!Number.isFinite(pAp) || pAp <= 0.0) {
+        return {
+          converged: false,
+          iterations: iter,
+          relativeResidual: relRes,
+          failureReason: `non-positive curvature (p^T A p = ${pAp})`,
+        };
+      }
 
       const alpha = rzOld / pAp;
       for (let i = 0; i < n; i++) {
         x[i] = x[i]! + alpha * p[i]!;
         r[i] = r[i]! - alpha * Ap[i]!;
-        z[i] = r[i]! * this.diagInv[i]!;
       }
 
-      const rzNew = dotFloat64(r, z);
-      const relRes = Math.sqrt(Math.max(0, rzNew)) / refNorm;
-      if (relRes < tol) {
-        onIteration?.(iter + 1, Math.max(1e-12, relRes));
-        break;
+      rNorm = Math.sqrt(dotFloat64(r, r));
+      relRes = rNorm / refNorm;
+
+      if (relRes <= tol) {
+        // Verify true residual ||b - A x||_2 / ||b||_2 directly to eliminate floating-point drift
+        this.spmv(x, Ap);
+        for (let i = 0; i < n; i++) {
+          r[i] = b[i]! - Ap[i]!;
+        }
+        rNorm = Math.sqrt(dotFloat64(r, r));
+        relRes = rNorm / refNorm;
+        if (relRes <= tol) {
+          onIteration?.(iter, relRes);
+          return { converged: true, iterations: iter, relativeResidual: relRes };
+        }
       }
-      if (iter === 0 || (iter + 1) % 10 === 0 || iter === maxIters - 1) {
-        onIteration?.(iter + 1, relRes);
+
+      if (iter === 1 || iter % 10 === 0 || iter === maxIters) {
+        onIteration?.(iter, relRes);
+      }
+
+      applyPrecond(r, z);
+      const rzNew = dotFloat64(r, z);
+      if (!Number.isFinite(rzNew) || rzNew <= 0.0) {
+        return {
+          converged: false,
+          iterations: iter,
+          relativeResidual: relRes,
+          failureReason: `non-positive preconditioned residual (r^T z = ${rzNew})`,
+        };
       }
 
       const beta = rzNew / rzOld;
@@ -1229,6 +2090,20 @@ export class FeaSolver {
       }
       rzOld = rzNew;
     }
+
+    // Recompute exact true residual upon hitting maxIters
+    this.spmv(x, Ap);
+    for (let i = 0; i < n; i++) {
+      r[i] = b[i]! - Ap[i]!;
+    }
+    relRes = Math.sqrt(dotFloat64(r, r)) / refNorm;
+
+    return {
+      converged: relRes <= tol,
+      iterations: iters,
+      relativeResidual: relRes,
+      failureReason: relRes <= tol ? undefined : "max iterations reached",
+    };
   }
 
   /**
@@ -1249,14 +2124,30 @@ export class FeaSolver {
 
   /**
    * Post-processes displacements to calculate element and nodal von Mises stresses.
+   * Nodal von Mises stress is computed from the averaged 6-component nodal stress tensor.
    */
-  public postProcess(u: Float64Array, corotational: boolean = false, isTransient: boolean = false): FeaStepResult {
-    const { nodeCoords, elements, numNodes, numElements } = this.mesh;
+  public postProcess(
+    u: Float64Array,
+    corotational: boolean = false,
+    isTransient: boolean = false,
+    solveInfo?: {
+      converged: boolean;
+      iterations: number;
+      relativeResidual: number;
+      reactionForces?: Float64Array | undefined;
+      equilibriumResidual?: number | undefined;
+    },
+  ): FeaStepResult {
+    const nodeCoords = this.nodeCoords64;
+    const { elements, numNodes, numElements } = this.mesh;
     const npe = this.nodesPerElement;
     const edof = npe * 3;
-    const elementVonMises = new Float32Array(numElements);
-    const nodalVonMises = new Float32Array(numNodes);
-    const nodeCounts = new Uint32Array(numNodes);
+    const elementVonMises64 = new Float64Array(numElements);
+    const nodalVonMises64 = new Float64Array(numNodes);
+    const nodalStress6 = this.scratchNodalStress6;
+    const nodeCounts = this.scratchNodeCounts;
+    nodalStress6.fill(0);
+    nodeCounts.fill(0);
 
     let maxDispSq = 0.0;
     for (let i = 0; i < numNodes; i++) {
@@ -1279,32 +2170,36 @@ export class FeaSolver {
       if (corotational) {
         const R = this.computeElementRotation(e, u);
         // Compute element centroid in undeformed and deformed states across all npe nodes
-        let Xc = [0, 0, 0];
-        let xc = [0, 0, 0];
+        let Xcx = 0.0,
+          Xcy = 0.0,
+          Xcz = 0.0;
+        let xcx = 0.0,
+          xcy = 0.0,
+          xcz = 0.0;
         for (let i = 0; i < npe; i++) {
           const ni = elNodes[i]!;
-          Xc[0] = Xc[0]! + nodeCoords[ni * 3 + 0]! / npe;
-          Xc[1] = Xc[1]! + nodeCoords[ni * 3 + 1]! / npe;
-          Xc[2] = Xc[2]! + nodeCoords[ni * 3 + 2]! / npe;
-          xc[0] = xc[0]! + (nodeCoords[ni * 3 + 0]! + u[ni * 3 + 0]!) / npe;
-          xc[1] = xc[1]! + (nodeCoords[ni * 3 + 1]! + u[ni * 3 + 1]!) / npe;
-          xc[2] = xc[2]! + (nodeCoords[ni * 3 + 2]! + u[ni * 3 + 2]!) / npe;
+          Xcx += nodeCoords[ni * 3 + 0]! / npe;
+          Xcy += nodeCoords[ni * 3 + 1]! / npe;
+          Xcz += nodeCoords[ni * 3 + 2]! / npe;
+          xcx += (nodeCoords[ni * 3 + 0]! + u[ni * 3 + 0]!) / npe;
+          xcy += (nodeCoords[ni * 3 + 1]! + u[ni * 3 + 1]!) / npe;
+          xcz += (nodeCoords[ni * 3 + 2]! + u[ni * 3 + 2]!) / npe;
         }
 
         // Local displacement u_local = R^T * (x - xc) + Xc - X
         for (let i = 0; i < npe; i++) {
           const ni = elNodes[i]!;
-          const dx = nodeCoords[ni * 3 + 0]! + u[ni * 3 + 0]! - xc[0]!;
-          const dy = nodeCoords[ni * 3 + 1]! + u[ni * 3 + 1]! - xc[1]!;
-          const dz = nodeCoords[ni * 3 + 2]! + u[ni * 3 + 2]! - xc[2]!;
+          const dx = nodeCoords[ni * 3 + 0]! + u[ni * 3 + 0]! - xcx;
+          const dy = nodeCoords[ni * 3 + 1]! + u[ni * 3 + 1]! - xcy;
+          const dz = nodeCoords[ni * 3 + 2]! + u[ni * 3 + 2]! - xcz;
 
           const rx = R[0]! * dx + R[3]! * dy + R[6]! * dz;
           const ry = R[1]! * dx + R[4]! * dy + R[7]! * dz;
           const rz = R[2]! * dx + R[5]! * dy + R[8]! * dz;
 
-          ue[i * 3 + 0] = rx + Xc[0]! - nodeCoords[ni * 3 + 0]!;
-          ue[i * 3 + 1] = ry + Xc[1]! - nodeCoords[ni * 3 + 1]!;
-          ue[i * 3 + 2] = rz + Xc[2]! - nodeCoords[ni * 3 + 2]!;
+          ue[i * 3 + 0] = rx + Xcx - nodeCoords[ni * 3 + 0]!;
+          ue[i * 3 + 1] = ry + Xcy - nodeCoords[ni * 3 + 1]!;
+          ue[i * 3 + 2] = rz + Xcz - nodeCoords[ni * 3 + 2]!;
         }
       } else {
         for (let i = 0; i < npe; i++) {
@@ -1315,40 +2210,84 @@ export class FeaSolver {
         }
       }
 
-      let vonMises = 0.0;
-      if (this.isQuadratic) {
-        const res = Tet10Element.computeElementStress(this.elementB[e] as Float64Array[], this.D, ue);
-        vonMises = res.vonMises;
+      let vonMises: number;
+      let s: Float64Array | ArrayLike<number>;
+      if (
+        this.material.plasticity &&
+        this.hasPlasticSolveResult &&
+        this.lastElementPlasticStress6 &&
+        this.lastElementPlasticVonMises
+      ) {
+        vonMises = this.lastElementPlasticVonMises[e]!;
+        s = this.lastElementPlasticStress6.subarray(e * 6, e * 6 + 6);
       } else {
-        const res = Tet4Element.computeElementStress(this.elementB[e] as Float64Array, this.D, ue);
+        const res = this.isQuadratic
+          ? Tet10Element.computeElementStress(this.elementB[e] as Float64Array[], this.D, ue)
+          : Tet4Element.computeElementStress(this.elementB[e] as Float64Array, this.D, ue);
         vonMises = res.vonMises;
+        s = res.stress;
       }
 
-      elementVonMises[e] = vonMises;
+      elementVonMises64[e] = vonMises;
       if (vonMises > maxStress) maxStress = vonMises;
 
       for (let i = 0; i < npe; i++) {
         const ni = elNodes[i]!;
-        nodalVonMises[ni] = nodalVonMises[ni]! + vonMises;
+        const base = ni * 6;
+        nodalStress6[base + 0] = nodalStress6[base + 0]! + s[0]!;
+        nodalStress6[base + 1] = nodalStress6[base + 1]! + s[1]!;
+        nodalStress6[base + 2] = nodalStress6[base + 2]! + s[2]!;
+        nodalStress6[base + 3] = nodalStress6[base + 3]! + s[3]!;
+        nodalStress6[base + 4] = nodalStress6[base + 4]! + s[4]!;
+        nodalStress6[base + 5] = nodalStress6[base + 5]! + s[5]!;
         nodeCounts[ni] = nodeCounts[ni]! + 1;
       }
     }
 
     for (let i = 0; i < numNodes; i++) {
-      if (nodeCounts[i]! > 0) {
-        nodalVonMises[i] = nodalVonMises[i]! / nodeCounts[i]!;
+      const cnt = nodeCounts[i]!;
+      if (cnt > 0) {
+        const invCnt = 1.0 / cnt;
+        const base = i * 6;
+        const sxx = nodalStress6[base + 0]! * invCnt;
+        const syy = nodalStress6[base + 1]! * invCnt;
+        const szz = nodalStress6[base + 2]! * invCnt;
+        const sxy = nodalStress6[base + 3]! * invCnt;
+        const syz = nodalStress6[base + 4]! * invCnt;
+        const szx = nodalStress6[base + 5]! * invCnt;
+        const d1 = sxx - syy;
+        const d2 = syy - szz;
+        const d3 = szz - sxx;
+        nodalVonMises64[i] = Math.sqrt(0.5 * (d1 * d1 + d2 * d2 + d3 * d3) + 3.0 * (sxy * sxy + syz * syz + szx * szx));
       }
     }
 
+    const safetyFactor =
+      this.material.yieldStrength !== undefined
+        ? maxStress < 1e-6
+          ? Infinity
+          : this.material.yieldStrength / maxStress
+        : undefined;
+
     return {
       displacements: new Float32Array(u),
+      displacements64: new Float64Array(u),
       velocities: isTransient ? new Float32Array(this.currentVelocities) : undefined,
+      velocities64: isTransient ? new Float64Array(this.currentVelocities) : undefined,
       accelerations: isTransient ? new Float32Array(this.currentAccelerations) : undefined,
-      elementVonMises,
-      nodalVonMises,
+      accelerations64: isTransient ? new Float64Array(this.currentAccelerations) : undefined,
+      elementVonMises: new Float32Array(elementVonMises64),
+      elementVonMises64,
+      nodalVonMises: new Float32Array(nodalVonMises64),
+      nodalVonMises64,
       maxDisplacement: Math.sqrt(maxDispSq),
       maxVonMisesStress: maxStress,
-      safetyFactor: this.material.yieldStrength ? this.material.yieldStrength / Math.max(1e-6, maxStress) : undefined,
+      safetyFactor,
+      converged: solveInfo?.converged,
+      iterations: solveInfo?.iterations,
+      relativeResidual: solveInfo?.relativeResidual,
+      reactionForces: solveInfo?.reactionForces,
+      equilibriumResidual: solveInfo?.equilibriumResidual,
     };
   }
 }

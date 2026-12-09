@@ -334,7 +334,11 @@ describe("@modelscript/docs TurbineHero Live WASM LSP Studio", () => {
       try {
         browser = await chromium.launch({
           headless: true,
+          timeout: 30_000,
           args: [
+            "--no-sandbox",
+            "--disable-setuid-sandbox",
+            "--disable-dev-shm-usage",
             "--use-gl=angle",
             "--use-angle=swiftshader",
             "--enable-webgl",
@@ -492,6 +496,7 @@ describe("@modelscript/docs TurbineHero Live WASM LSP Studio", () => {
         assert.deepStrictEqual(consoleErrors, [], `Unexpected console errors: ${consoleErrors.join("; ")}`);
       } finally {
         await browser?.close();
+        server.closeAllConnections?.();
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
     },

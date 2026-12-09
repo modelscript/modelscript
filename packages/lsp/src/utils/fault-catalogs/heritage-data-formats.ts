@@ -1025,14 +1025,14 @@ export const HERITAGE_DATA_FORMATS_FAULTS: Record<string, readonly FaultDefiniti
     {
       id: "invalid-physical-range",
       title: "Inverted signal physical range",
-      description: "Swaps signal physical bounds to [400|-400] where min > max (M9606)",
+      description: "Swaps signal physical bounds so min > max (M9606)",
       category: "type",
       code: "M9606",
       anchor: {
-        fallbackRegex: /\[-400\|400\]/,
-        replacePattern: /\[-400\|400\]/,
+        fallbackRegex: /\[(?:-450\|450|-400\|400)\]/,
+        replacePattern: /\[(?:-450\|450|-400\|400)\]/,
         position: "replace-match",
-        snippet: "[400|-400]",
+        snippet: "[450|-450]",
       },
     },
     {
@@ -1042,21 +1042,21 @@ export const HERITAGE_DATA_FORMATS_FAULTS: Record<string, readonly FaultDefiniti
       category: "semantic",
       code: "M9605",
       anchor: {
-        fallbackRegex: /SG_\s+TargetTorque_Nm[^\n]*/,
+        fallbackRegex: /SG_\s+(?:TorqueCmdL|TargetTorque_Nm)[^\n]*/,
         position: "after",
-        snippet: '\n SG_ GhostSignal : 40|8@1+ (1,0) [0|255] "" GhostECU',
+        snippet: '\n SG_ GhostSignal : 56|8@1+ (1,0) [0|255] "" GhostECU',
       },
     },
     {
       id: "overlapping-signal-bits",
       title: "Overlapping CAN signal bit range",
-      description: "Packs a second signal at bit 16 colliding with DriveEnable (M9602)",
+      description: "Packs a second signal colliding with DriveEnable (M9602)",
       category: "physics",
       code: "M9602",
       anchor: {
         fallbackRegex: /SG_\s+DriveEnable[^\n]*/,
         position: "after",
-        snippet: '\n SG_ OverlapSig : 16|8@1+ (1,0) [0|255] "" Inverter',
+        snippet: '\n SG_ OverlapSig : 24|8@1+ (1,0) [0|255] "" Inverter',
       },
     },
     {
@@ -1066,7 +1066,7 @@ export const HERITAGE_DATA_FORMATS_FAULTS: Record<string, readonly FaultDefiniti
       category: "semantic",
       code: "M9601",
       anchor: {
-        fallbackRegex: /SG_\s+IGBT_Temp_C[^\n]*/,
+        fallbackRegex: /SG_\s+(?:DcBusVoltage_V|IGBT_Temp_C)[^\n]*/,
         position: "after",
         snippet: '\n\nBO_ 256 Duplicate_Cmd: 8 VCU\n SG_ DupSig : 0|8@1+ (1,0) [0|255] "" Inverter',
       },

@@ -272,6 +272,7 @@ function buildZipBufferWithYazl(files: Map<string, Buffer>): Promise<Buffer> {
   });
 }
 
+import { isS3StorageEnabled } from "./feature-flags.js";
 import type { StorageDriver } from "./storage/driver.js";
 import { FilesystemStorageDriver } from "./storage/filesystem-driver.js";
 import { S3StorageDriver } from "./storage/s3-driver.js";
@@ -328,7 +329,7 @@ export class LibraryStorage {
    */
   static fromEnv(defaultDir?: string): LibraryStorage {
     const backend = process.env["STORAGE_BACKEND"] || "filesystem";
-    if (backend === "s3") {
+    if (backend === "s3" && isS3StorageEnabled()) {
       const bucket = process.env["S3_BUCKET"] || "modelscript-packages";
       const endpoint = process.env["S3_ENDPOINT"];
       const region = process.env["S3_REGION"] || "us-east-1";

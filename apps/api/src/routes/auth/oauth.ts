@@ -35,6 +35,21 @@ import {
 } from "./auth-helpers.js";
 import { exchangeOAuthProviderCode, handleFediverseLogin, type OAuthStateData } from "./oauth-providers.js";
 
+function isAdminOAuthUser(provider: string, providerUsername: string): boolean {
+  if (provider !== "github" && provider !== "gitlab") {
+    return false;
+  }
+  const raw = process.env["ADMIN_OAUTH_USERNAMES"]?.trim();
+  if (!raw) return false;
+  const normalizedUser = providerUsername.trim().toLowerCase();
+  const normalizedQualified = `${provider.toLowerCase()}:${normalizedUser}`;
+  const allowlist = raw
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return allowlist.includes(normalizedUser) || allowlist.includes(normalizedQualified);
+}
+
 function safeDecodeURIComponent(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   try {
@@ -486,6 +501,12 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           res.status(403).json({ error: `Account is ${user.status}. Please contact support.` });
           return;
         }
+        if (user && isAdminOAuthUser(provider, username) && user.account_type !== "admin") {
+          database.db
+            .prepare("UPDATE users SET account_type = 'admin', updated_at = datetime('now') WHERE id = ?")
+            .run(user.id);
+          user = database.getUserById(user.id);
+        }
         if (!publicDbMode) {
           database.updateOAuthTokens(userId, provider, accessToken, refreshToken, expiresAt);
         }
@@ -534,7 +555,11 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
             }
           }
           user = database.registerFederatedUser(finalUsername, effectiveEmail, provider, providerUserId, {
-            accountType: provider === "fediverse" ? "community_federated" : "user",
+            accountType: isAdminOAuthUser(provider, username)
+              ? "admin"
+              : provider === "fediverse"
+                ? "community_federated"
+                : "user",
             displayName: remoteDisplayName || username,
             avatarUrl: remoteAvatar || undefined,
             bio: remoteBio || undefined,

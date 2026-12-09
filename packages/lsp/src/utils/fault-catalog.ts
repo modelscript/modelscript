@@ -273,6 +273,47 @@ const CONTEXTUAL_FAULT_CATALOG: Record<string, readonly ContextualFaultDefinitio
   ],
   "can-dbc": [
     {
+      id: "ev-dbc-bit-truncation",
+      title: "Truncate TorqueCmdL bit-width (12 → 10 bits)",
+      description:
+        "Truncates TorqueCmdL from 12 to 10 bits, causing raw overflow (M9611 / BITVECTOR_DBC_OVERFLOW) and cross-domain drift",
+      category: "type",
+      code: "M9611",
+      whenPattern: /SG_\s+TorqueCmdL\s*:\s*0\|12@1\+/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /0\|12@1\+/,
+        snippet: "0|10@1+",
+      },
+    },
+    {
+      id: "ev-dbc-drop-e2e-crc",
+      title: "Remove ASIL-D E2E CRC8_E2E signal",
+      description: "Strips CRC8_E2E from E2E-protected TORQUE_CMD_FD frame (M9612)",
+      category: "semantic",
+      code: "M9612",
+      whenPattern: /SG_\s+CRC8_E2E\s*:\s*40\|8@1\+/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /\r?\n\s*SG_\s+CRC8_E2E\s*:\s*40\|8@1\+[^\n]*/,
+        snippet: "",
+      },
+    },
+    {
+      id: "ev-dbc-scale-drift",
+      title: "CAN torque scale drift (0.25 → 0.5 Nm/LSB)",
+      description:
+        "Changes TorqueCmdL scaling from 0.25 to 0.5 Nm/LSB, breaking AUTOSAR CM_TorqueCmd & SysML v2 parity",
+      category: "digital-thread",
+      code: "POLYGLOT_THREAD_DRIFT",
+      whenPattern: /SG_\s+TorqueCmdL\s*:[^\n]*\(0\.25,-500\)/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /\(0\.25,-500\)/,
+        snippet: "(0.5,-500)",
+      },
+    },
+    {
       id: "can-scale-drift",
       title: "CAN torque scale drift (0.01 → 0.1)",
       description: "Changes TorqueCmd scaling from 0.01 to 0.1 Nm/LSB (10x actuator command mismatch)",
@@ -286,7 +327,64 @@ const CONTEXTUAL_FAULT_CATALOG: Record<string, readonly ContextualFaultDefinitio
       },
     },
   ],
+  autosar: [
+    {
+      id: "ev-arxml-period-overrun",
+      title: "Runnable period overrun (10 ms → 25 ms)",
+      description: "Slows TE_TV_10ms TIMING-EVENT period to 0.025 s, violating ControlLoopLatencyReq <= 10 ms",
+      category: "digital-thread",
+      code: "POLYGLOT_THREAD_DRIFT",
+      whenPattern: /<SHORT-NAME>TE_TV_10ms<\/SHORT-NAME>[\s\S]*?<PERIOD>0\.01<\/PERIOD>/,
+      anchor: {
+        cstNodeTypes: ["TIMING-EVENT"],
+        cstNodeTextPattern: /<SHORT-NAME>TE_TV_10ms<\/SHORT-NAME>/,
+        occurrence: "last",
+        position: "replace-match",
+        replacePattern: /<PERIOD>0\.01<\/PERIOD>/,
+        snippet: "<PERIOD>0.025</PERIOD>",
+      },
+    },
+    {
+      id: "ev-arxml-wcet-breach",
+      title: "WCET exceeds 10 ms period (2 ms → 15 ms)",
+      description: "Raises Run_TorqueVectoring_10ms MINIMUM-START-INTERVAL to 0.015 s > 0.01 s period (M7405)",
+      category: "physics",
+      code: "M7405",
+      whenPattern: /<MINIMUM-START-INTERVAL>0\.002<\/MINIMUM-START-INTERVAL>/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /<MINIMUM-START-INTERVAL>0\.002<\/MINIMUM-START-INTERVAL>/,
+        snippet: "<MINIMUM-START-INTERVAL>0.015</MINIMUM-START-INTERVAL>",
+      },
+    },
+    {
+      id: "ev-arxml-torque-constr-drift",
+      title: "DATA-CONSTR upper limit mismatch (450 → 300 Nm)",
+      description: "Lowers DC_TorqueCmd UPPER-LIMIT to 300 Nm, breaking Modelica/DBC/SysML v2 torque envelope parity",
+      category: "digital-thread",
+      code: "POLYGLOT_THREAD_DRIFT",
+      whenPattern: /<UPPER-LIMIT>450<\/UPPER-LIMIT>/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /<UPPER-LIMIT>450<\/UPPER-LIMIT>/,
+        snippet: "<UPPER-LIMIT>300</UPPER-LIMIT>",
+      },
+    },
+  ],
   modelica: [
+    {
+      id: "ev-mo-torque-spike",
+      title: "Unclamped peak rear torque (450 → 620 Nm)",
+      description: "Raises EvTorqueVectoring.tau_max to 620.0 Nm, violating PeakTorqueEnvelopeReq <= 450.0 Nm",
+      category: "digital-thread",
+      code: "POLYGLOT_THREAD_DRIFT",
+      whenPattern: /parameter\s+Real\s+tau_max\s*=\s*450\.0\b/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /parameter\s+Real\s+tau_max\s*=\s*450\.0\b/,
+        snippet: "parameter Real tau_max = 620.0",
+      },
+    },
     {
       id: "vla-torque-spike",
       title: "Unclamped actuator torque envelope (45 → 65 Nm)",
@@ -298,6 +396,21 @@ const CONTEXTUAL_FAULT_CATALOG: Record<string, readonly ContextualFaultDefinitio
         position: "replace-match",
         replacePattern: /parameter\s+Real\s+tau_max\s*=\s*45\.0\b/,
         snippet: "parameter Real tau_max = 65.0",
+      },
+    },
+  ],
+  sysml2: [
+    {
+      id: "ev-sysml-latency-tighten",
+      title: "Tighten ASIL-D loop latency requirement (10 ms → 5 ms)",
+      description: "Tightens EvChassisSafetySystem.controlPeriodS to 0.005 s, flagging 10 ms AUTOSAR & Modelica drift",
+      category: "digital-thread",
+      code: "POLYGLOT_THREAD_DRIFT",
+      whenPattern: /attribute\s+controlPeriodS\s*:\s*Real\s*=\s*0\.01\s*;/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /attribute\s+controlPeriodS\s*:\s*Real\s*=\s*0\.01\s*;/,
+        snippet: "attribute controlPeriodS : Real = 0.005;",
       },
     },
   ],

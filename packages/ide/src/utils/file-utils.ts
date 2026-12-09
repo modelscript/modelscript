@@ -23,6 +23,13 @@ export const SUPPORTED_MODEL_EXTENSIONS = [
   ".qif",
   ".gcode",
   ".nc",
+  ".cnc",
+  ".tap",
+  ".apt",
+  ".drl",
+  ".xln",
+  ".hpgl",
+  ".plt",
   ".usd",
   ".usda",
   ".usdc",
@@ -156,7 +163,7 @@ export const SUPPORTED_MODEL_EXTENSIONS = [
 ] as const;
 
 export const SUPPORTED_MODEL_REGEX =
-  /\.(oscal\.(json|yaml|yml|xml)|(dcm|nii|igtl|qif)\.json|mo|mos|sysml|sysml2|kerml|msx|reqif|step|stp|p21|scad|3mf|qif|gcode|nc|usd|usda|usdc|owl|owl2|ofn|ttl|csv|tsv|cfg|cfgt|su2|inp|inpt|bdf|ssp|ssd|fmu|aml|caex|pscx|pslx|psout|raw|dss|sp|cir|va|s2p|s1p|ibs|calc|tsimf|gpf|sub|run|spck|sim|mbs|urdf|adm|acf|arxml|xodr|xosc|mdl|oem|ez5|ezm|ezd|eas|roc|deck|jsbsim|sima|stask|opi|key|genkey|tpl|ppl|lps|lpsx|tgx|aspen|gproms|cti|pqi|smi|swmm|data|r5|relap5|idf|gtm|gtp|gtd|tough|modflow|landgem|c|h|f90|f|st|plcopen|iec|ampl|sbml|sedml|sbol|gb|pdb|ant|bngl|cellml|ctl|osim|feb|dcm|nii|topas|igtl)$/i;
+  /\.(oscal\.(json|yaml|yml|xml)|(dcm|nii|igtl|qif)\.json|mo|mos|sysml|sysml2|kerml|msx|reqif|step|stp|p21|scad|3mf|qif|gcode|nc|cnc|tap|apt|drl|xln|hpgl|plt|usd|usda|usdc|owl|owl2|ofn|ttl|csv|tsv|cfg|cfgt|su2|inp|inpt|bdf|ssp|ssd|fmu|aml|caex|pscx|pslx|psout|raw|dss|sp|cir|va|s2p|s1p|ibs|calc|tsimf|gpf|sub|run|spck|sim|mbs|urdf|adm|acf|arxml|xodr|xosc|mdl|oem|ez5|ezm|ezd|eas|roc|deck|jsbsim|sima|stask|opi|key|genkey|tpl|ppl|lps|lpsx|tgx|aspen|gproms|cti|pqi|smi|swmm|data|r5|relap5|idf|gtm|gtp|gtd|tough|modflow|landgem|c|h|f90|f|st|plcopen|iec|ampl|sbml|sedml|sbol|gb|pdb|ant|bngl|cellml|ctl|osim|feb|dcm|nii|topas|igtl)$/i;
 
 /**
  * Checks whether the given file path or URI belongs to a supported ModelScript model file.

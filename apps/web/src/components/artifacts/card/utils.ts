@@ -22,7 +22,18 @@ export function resolvePlaceholder(vt?: string): PlaceholderType {
   ) {
     return "cad";
   }
-  if (v === "gcode" || v === "cam-result" || v === "cam") return "gcode";
+  if (
+    v === "gcode" ||
+    v === "cam-result" ||
+    v === "cam" ||
+    v === "step-nc" ||
+    v === "stepnc" ||
+    v === "apt" ||
+    v === "excellon" ||
+    v === "hpgl"
+  ) {
+    return "gcode";
+  }
   if (v === "fmu" || v === "fmi" || v === "fmu-package" || v === "fmu-simulator" || v === "ssp" || v === "ssd") {
     return "fmu";
   }
@@ -154,6 +165,10 @@ export function formatViewType(
   if (vt === "qif") return "QIF";
   if (vt === "reqif" || vt === "reqifz") return "REQIF";
   if (vt === "gcode" || vt === "cam-result" || vt === "cam") return "G-CODE";
+  if (vt === "step-nc" || vt === "stepnc") return "STEP-NC";
+  if (vt === "apt") return "APT";
+  if (vt === "excellon") return "EXCELLON";
+  if (vt === "hpgl") return "HPGL";
   if (vt === "owl" || vt === "owl2") return "OWL";
   if (vt === "mermaid" || vt === "mermaid-diagram" || vt === "diagram") return "DIAGRAM";
   if (vt === "vega" || vt === "vega-plot") return "VEGA";

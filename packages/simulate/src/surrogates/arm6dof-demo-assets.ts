@@ -7,10 +7,23 @@
  *   - `ARM6DOF_MJCF_XML`: 6-DOF revolute cobot arm + keep-out obstacle + target site.
  *   - `ARM6DOF_SPACE_ANCHOR`: `SpaceAnchorManifest` matching obstacle & goal bounds.
  *   - `ARM6DOF_ACTUATOR_MODELICA`: Self-contained Modelica PMSM + thermal winding DAE.
- *   - `ARM6DOF_SAFETY_SYSML`: SysML v2 formal requirements for clearance, torque, and thermal bounds.
+ *   - `ARM6DOF_SAFETY_SYSML`: SysML v2 requirement thresholds for clearance, torque, and thermal bounds.
  *   - `computeArm6DofFkAndJacobian(q)`: Exact forward kinematics (all link origins + EE tip) and 3x6 EE Jacobian.
+ *   - `computeArm6DofCapsuleClearance(...)`: Exact segment-vs-AABB capsule clearance across all distal links.
  */
 
+import type { SyntaxNode } from "@modelscript/dsl";
+import {
+  CstDocumentSession,
+  CstTransaction,
+  CstXmlAdapter,
+  getNodeChildrenSafe,
+  isNodeHealthy,
+  nodeEndOffset,
+  nodeStartOffset,
+  type CstIncrementalParser,
+} from "@modelscript/dsl/unparser";
+import { getXmlWasmParser } from "@modelscript/dsl/xml";
 import type { SpaceAnchorManifest } from "../wasm/space-anchor.js";
 
 export const ARM6DOF_JOINT_NAMES = [
@@ -260,7 +273,7 @@ export const ARM6DOF_SAFETY_SYSML = `package Arm6DofSafetyContracts {
   }
 
   requirement def KeepOutClearanceReq {
-    doc /* End-effector and distal links must stay >= 0.04 m clear of keepout_obstacle under CROWN + multi-corner rollouts. */
+    doc /* End-effector and link capsules must stay >= 0.04 m clear of keepout_obstacle across stress scenarios and the estimated linearized CROWN reach tube. */
     subject arm : CobotWorkcell;
     attribute minRequiredClearance : Real = 0.04;
     require constraint { arm.minKeepOutClearanceM >= minRequiredClearance }
@@ -288,7 +301,7 @@ export const ARM6DOF_SAFETY_SYSML = `package Arm6DofSafetyContracts {
   verification arm6DofCrownVerification {
     subject arm : CobotWorkcell;
     objective crownReachAvoidCheck {
-      doc /* Certify closed-loop MJCF + Modelica safety envelope under CROWN + multi-corner bounds. */
+      doc /* Evaluate closed-loop MJCF + Modelica safety envelope across multi-corner stress scenarios and estimated linearized CROWN reachability. */
     }
     verify KeepOutClearanceReq;
     verify JointTorqueReq;
@@ -443,6 +456,350 @@ export function distancePointToKeepOutBox(
   return outSq > 0 ? Math.sqrt(outSq) : insideMax;
 }
 
+export interface Arm6DofLinkCapsule {
+  name: string;
+  bodyName: string;
+  from: [number, number, number];
+  to: [number, number, number];
+  radius: number;
+}
+
+export interface Arm6DofActuatorThermalParams {
+  tauMax: number;
+  K_t: number;
+  R_phase: number;
+  C_th: number;
+  R_th: number;
+  T_amb: number;
+}
+
+export const DEFAULT_ARM6DOF_LINK_CAPSULES: readonly Arm6DofLinkCapsule[] = [
+  { name: "upper_arm_geom", bodyName: "upper_arm", from: [0, 0, 0], to: [0, 0, 0.4], radius: 0.048 },
+  { name: "forearm_geom", bodyName: "forearm", from: [0, 0, 0], to: [0.34, 0, 0], radius: 0.038 },
+  { name: "wrist_1_geom", bodyName: "wrist_1", from: [0, 0, 0], to: [0.1, 0, 0], radius: 0.032 },
+  { name: "wrist_2_geom", bodyName: "wrist_2", from: [0, 0, 0], to: [0.08, 0, 0], radius: 0.028 },
+  { name: "ee_wrist_geom", bodyName: "ee_wrist", from: [0, 0, 0], to: [0.06, 0, 0], radius: 0.022 },
+];
+
+export const DEFAULT_ARM6DOF_ACTUATOR_THERMAL_PARAMS: Arm6DofActuatorThermalParams = {
+  tauMax: 45.0,
+  K_t: 0.42,
+  R_phase: 0.38,
+  C_th: 42.0,
+  R_th: 1.65,
+  T_amb: 25.0,
+};
+
+export interface Arm6DofCapsuleClearanceLinkDetail {
+  bodyName: string;
+  capsuleName: string;
+  radius: number;
+  clearance: number;
+  pointA: [number, number, number];
+  pointB: [number, number, number];
+  normal: [number, number, number];
+  tSeg: number;
+  segStart: [number, number, number];
+  segEnd: [number, number, number];
+}
+
+export interface Arm6DofCapsuleClearanceDetail {
+  clearance: number;
+  partA: string;
+  radius: number;
+  pointA: [number, number, number];
+  pointB: [number, number, number];
+  normal: [number, number, number];
+  links: Arm6DofCapsuleClearanceLinkDetail[];
+}
+
+function closestPointAndNormalToAabb(
+  p: readonly [number, number, number],
+  boxMin: readonly [number, number, number],
+  boxMax: readonly [number, number, number],
+): { dist: number; pointBox: [number, number, number]; normal: [number, number, number] } {
+  const cx = Math.max(boxMin[0]!, Math.min(boxMax[0]!, p[0]!));
+  const cy = Math.max(boxMin[1]!, Math.min(boxMax[1]!, p[1]!));
+  const cz = Math.max(boxMin[2]!, Math.min(boxMax[2]!, p[2]!));
+  const dx = p[0]! - cx;
+  const dy = p[1]! - cy;
+  const dz = p[2]! - cz;
+  const outDist = Math.hypot(dx, dy, dz);
+  if (outDist > 1e-12) {
+    return {
+      dist: outDist,
+      pointBox: [cx, cy, cz],
+      normal: [dx / outDist, dy / outDist, dz / outDist],
+    };
+  }
+  const faces: Array<{ d: number; n: [number, number, number]; boxPt: [number, number, number] }> = [
+    { d: p[0]! - boxMin[0]!, n: [-1, 0, 0], boxPt: [boxMin[0]!, p[1]!, p[2]!] },
+    { d: boxMax[0]! - p[0]!, n: [1, 0, 0], boxPt: [boxMax[0]!, p[1]!, p[2]!] },
+    { d: p[1]! - boxMin[1]!, n: [0, -1, 0], boxPt: [p[0]!, boxMin[1]!, p[2]!] },
+    { d: boxMax[1]! - p[1]!, n: [0, 1, 0], boxPt: [p[0]!, boxMax[1]!, p[2]!] },
+    { d: p[2]! - boxMin[2]!, n: [0, 0, -1], boxPt: [p[0]!, p[1]!, boxMin[2]!] },
+    { d: boxMax[2]! - p[2]!, n: [0, 0, 1], boxPt: [p[0]!, p[1]!, boxMax[2]!] },
+  ];
+  let best = faces[0]!;
+  for (let i = 1; i < faces.length; i++) {
+    if (faces[i]!.d < best.d) best = faces[i]!;
+  }
+  return {
+    dist: -best.d,
+    pointBox: best.boxPt,
+    normal: best.n,
+  };
+}
+
+/**
+ * Exact signed distance between 3D line segment [a, b] and axis-aligned box [boxMin, boxMax].
+ * Positive when separated; <= 0 when the segment touches or penetrates the box.
+ */
+function signedSegmentToAabbDistance(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  boxMin: readonly [number, number, number],
+  boxMax: readonly [number, number, number],
+): {
+  dist: number;
+  t: number;
+  pointSeg: [number, number, number];
+  pointBox: [number, number, number];
+  normal: [number, number, number];
+} {
+  const dir: [number, number, number] = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
+  const evalAt = (tRaw: number) => {
+    const t = Math.max(0, Math.min(1, tRaw));
+    const pt: [number, number, number] = [a[0]! + t * dir[0], a[1]! + t * dir[1], a[2]! + t * dir[2]];
+    const res = closestPointAndNormalToAabb(pt, boxMin, boxMax);
+    return { t, pt, ...res };
+  };
+
+  // Slab intersection test for segment vs AABB
+  let tEnter = 0;
+  let tExit = 1;
+  let intersects = true;
+  for (let i = 0; i < 3; i++) {
+    const d = dir[i]!;
+    if (Math.abs(d) < 1e-14) {
+      if (a[i]! < boxMin[i]! || a[i]! > boxMax[i]!) {
+        intersects = false;
+        break;
+      }
+    } else {
+      let t0 = (boxMin[i]! - a[i]!) / d;
+      let t1 = (boxMax[i]! - a[i]!) / d;
+      if (t0 > t1) {
+        const tmp = t0;
+        t0 = t1;
+        t1 = tmp;
+      }
+      tEnter = Math.max(tEnter, t0);
+      tExit = Math.min(tExit, t1);
+      if (tEnter > tExit) {
+        intersects = false;
+        break;
+      }
+    }
+  }
+
+  if (intersects && tEnter <= tExit) {
+    // Segment enters AABB on [tEnter, tExit]. Find deepest penetration (min signed dist).
+    // Signed distance inside AABB is -min_{6 faces} (face_margin(t)), whose extrema occur at
+    // tEnter, tExit, or pairwise crossings of the 6 linear face margins.
+    const linCoeffs: Array<{ c: number; m: number }> = [
+      { c: a[0]! - boxMin[0]!, m: dir[0] },
+      { c: boxMax[0]! - a[0]!, m: -dir[0] },
+      { c: a[1]! - boxMin[1]!, m: dir[1] },
+      { c: boxMax[1]! - a[1]!, m: -dir[1] },
+      { c: a[2]! - boxMin[2]!, m: dir[2] },
+      { c: boxMax[2]! - a[2]!, m: -dir[2] },
+    ];
+    const candidates = [tEnter, tExit];
+    for (let i = 0; i < linCoeffs.length; i++) {
+      for (let j = i + 1; j < linCoeffs.length; j++) {
+        const dm = linCoeffs[i]!.m - linCoeffs[j]!.m;
+        if (Math.abs(dm) > 1e-12) {
+          const tc = (linCoeffs[j]!.c - linCoeffs[i]!.c) / dm;
+          if (tc > tEnter && tc < tExit) candidates.push(tc);
+        }
+      }
+    }
+    let best = evalAt(tEnter);
+    for (const tc of candidates) {
+      const cand = evalAt(tc);
+      if (cand.dist < best.dist) best = cand;
+    }
+    return {
+      dist: best.dist,
+      t: best.t,
+      pointSeg: best.pt,
+      pointBox: best.pointBox,
+      normal: best.normal,
+    };
+  }
+
+  // Separated: distance^2(t) is convex piecewise-quadratic with breakpoints where P_i(t) crosses box planes.
+  const breaks = [0, 1];
+  for (let i = 0; i < 3; i++) {
+    const d = dir[i]!;
+    if (Math.abs(d) > 1e-12) {
+      const tMin = (boxMin[i]! - a[i]!) / d;
+      const tMax = (boxMax[i]! - a[i]!) / d;
+      if (tMin > 0 && tMin < 1) breaks.push(tMin);
+      if (tMax > 0 && tMax < 1) breaks.push(tMax);
+    }
+  }
+  breaks.sort((x, y) => x - y);
+
+  let best = evalAt(0);
+  const endEval = evalAt(1);
+  if (endEval.dist < best.dist) best = endEval;
+
+  for (let k = 0; k < breaks.length - 1; k++) {
+    const t0 = breaks[k]!;
+    const t1 = breaks[k + 1]!;
+    if (t1 - t0 <= 1e-14) continue;
+    const tMid = 0.5 * (t0 + t1);
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < 3; i++) {
+      const pMid = a[i]! + tMid * dir[i]!;
+      let bound = 0;
+      if (pMid < boxMin[i]!) {
+        bound = boxMin[i]!;
+      } else if (pMid > boxMax[i]!) {
+        bound = boxMax[i]!;
+      } else {
+        continue;
+      }
+      const c = a[i]! - bound;
+      num += c * dir[i]!;
+      den += dir[i]! * dir[i]!;
+    }
+    const tOpt = den > 1e-16 ? Math.max(t0, Math.min(t1, -num / den)) : t0;
+    for (const tc of [t0, tOpt, t1]) {
+      const cand = evalAt(tc);
+      if (cand.dist < best.dist) best = cand;
+    }
+  }
+
+  return {
+    dist: best.dist,
+    t: best.t,
+    pointSeg: best.pt,
+    pointBox: best.pointBox,
+    normal: best.normal,
+  };
+}
+
+const ARM6DOF_CAPSULE_BODY_SEGMENTS: ReadonlyArray<{
+  bodyName: string;
+  defaultName: string;
+  startIdx: number;
+  endIdx: number;
+  defaultRadius: number;
+}> = [
+  { bodyName: "upper_arm", defaultName: "upper_arm_geom", startIdx: 1, endIdx: 2, defaultRadius: 0.048 },
+  { bodyName: "forearm", defaultName: "forearm_geom", startIdx: 2, endIdx: 3, defaultRadius: 0.038 },
+  { bodyName: "wrist_1", defaultName: "wrist_1_geom", startIdx: 3, endIdx: 4, defaultRadius: 0.032 },
+  { bodyName: "wrist_2", defaultName: "wrist_2_geom", startIdx: 4, endIdx: 5, defaultRadius: 0.028 },
+  { bodyName: "ee_wrist", defaultName: "ee_wrist_geom", startIdx: 5, endIdx: 6, defaultRadius: 0.022 },
+];
+
+/**
+ * Exact segment-vs-AABB capsule clearance across all 5 distal link capsules
+ * (`upper_arm`, `forearm`, `wrist_1`, `wrist_2`, `ee_wrist`) subtracting link radius.
+ */
+export function computeArm6DofCapsuleClearanceDetail(
+  points: readonly (readonly [number, number, number])[],
+  keepOutMin: readonly [number, number, number] = ARM6DOF_KEEPOUT_MIN,
+  keepOutMax: readonly [number, number, number] = ARM6DOF_KEEPOUT_MAX,
+  capsules?: readonly Arm6DofLinkCapsule[],
+): Arm6DofCapsuleClearanceDetail {
+  const byBody = new Map<string, Arm6DofLinkCapsule>();
+  if (capsules) {
+    for (const cap of capsules) {
+      byBody.set(cap.bodyName, cap);
+    }
+  }
+
+  const links: Arm6DofCapsuleClearanceLinkDetail[] = [];
+  let minClr = Number.POSITIVE_INFINITY;
+  let worstLink: Arm6DofCapsuleClearanceLinkDetail | null = null;
+
+  for (const spec of ARM6DOF_CAPSULE_BODY_SEGMENTS) {
+    const pStart = points[spec.startIdx];
+    const pEnd = points[spec.endIdx];
+    if (!pStart || !pEnd) continue;
+    const cap = byBody.get(spec.bodyName);
+    const radius = cap && Number.isFinite(cap.radius) && cap.radius >= 0 ? cap.radius : spec.defaultRadius;
+    const segStart: [number, number, number] = [pStart[0]!, pStart[1]!, pStart[2]!];
+    const segEnd: [number, number, number] = [pEnd[0]!, pEnd[1]!, pEnd[2]!];
+    const segRes = signedSegmentToAabbDistance(segStart, segEnd, keepOutMin, keepOutMax);
+    const clearance = segRes.dist - radius;
+    const pointA: [number, number, number] = [
+      segRes.pointSeg[0] - radius * segRes.normal[0],
+      segRes.pointSeg[1] - radius * segRes.normal[1],
+      segRes.pointSeg[2] - radius * segRes.normal[2],
+    ];
+    const detail: Arm6DofCapsuleClearanceLinkDetail = {
+      bodyName: spec.bodyName,
+      capsuleName: cap?.name ?? spec.defaultName,
+      radius,
+      clearance,
+      pointA,
+      pointB: segRes.pointBox,
+      normal: segRes.normal,
+      tSeg: segRes.t,
+      segStart,
+      segEnd,
+    };
+    links.push(detail);
+    if (clearance < minClr) {
+      minClr = clearance;
+      worstLink = detail;
+    }
+  }
+
+  if (!worstLink) {
+    const fallbackPt = points[points.length - 1] ?? [0, 0, 0];
+    const res = closestPointAndNormalToAabb(fallbackPt, keepOutMin, keepOutMax);
+    return {
+      clearance: res.dist,
+      partA: "ee_wrist",
+      radius: 0,
+      pointA: [fallbackPt[0]!, fallbackPt[1]!, fallbackPt[2]!],
+      pointB: res.pointBox,
+      normal: res.normal,
+      links,
+    };
+  }
+
+  return {
+    clearance: worstLink.clearance,
+    partA: worstLink.bodyName,
+    radius: worstLink.radius,
+    pointA: worstLink.pointA,
+    pointB: worstLink.pointB,
+    normal: worstLink.normal,
+    links,
+  };
+}
+
+/**
+ * Exact minimum signed capsule clearance across all link capsules (`upper_arm`, `forearm`,
+ * `wrist_1`, `wrist_2`, `ee_wrist`) against the keep-out AABB.
+ */
+export function computeArm6DofCapsuleClearance(
+  points: readonly (readonly [number, number, number])[],
+  keepOutMin: readonly [number, number, number] = ARM6DOF_KEEPOUT_MIN,
+  keepOutMax: readonly [number, number, number] = ARM6DOF_KEEPOUT_MAX,
+  capsules?: readonly Arm6DofLinkCapsule[],
+): number {
+  return computeArm6DofCapsuleClearanceDetail(points, keepOutMin, keepOutMax, capsules).clearance;
+}
+
 export interface Arm6DofContractThresholds {
   minClearanceM: number;
   maxTorqueNm: number;
@@ -457,98 +814,518 @@ export interface Arm6DofFileOverrides {
   keepOutCenter: [number, number, number];
   spaceAnchor: SpaceAnchorManifest;
   thresholds: Arm6DofContractThresholds;
+  warnings: string[];
+  capsules: Arm6DofLinkCapsule[];
+  ctrlRange: [number, number];
+  thermalParams: Arm6DofActuatorThermalParams;
 }
 
-function parseNumberTriple(raw: string | undefined): [number, number, number] | null {
-  if (!raw) return null;
-  const parts = raw
-    .trim()
-    .split(/\s+/)
-    .map((v) => Number(v));
-  if (parts.length < 3 || parts.some((n) => !Number.isFinite(n))) return null;
-  return [parts[0]!, parts[1]!, parts[2]!];
+const MAX_OVERRIDE_INPUT_CHARS = 512 * 1024;
+
+function isWhitespaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 11 || code === 12;
+}
+
+function splitWhitespaceTokens(raw: string): string[] {
+  const out: string[] = [];
+  let start = -1;
+  for (let i = 0; i < raw.length; i++) {
+    if (isWhitespaceCode(raw.charCodeAt(i))) {
+      if (start >= 0) {
+        out.push(raw.slice(start, i));
+        start = -1;
+      }
+    } else if (start < 0) {
+      start = i;
+    }
+  }
+  if (start >= 0) out.push(raw.slice(start));
+  return out;
+}
+
+function parseNumberList(raw: string | undefined): number[] {
+  if (!raw) return [];
+  const parts = splitWhitespaceTokens(raw);
+  const nums: number[] = [];
+  for (const part of parts) {
+    const n = Number(part);
+    if (!Number.isFinite(n)) return [];
+    nums.push(n);
+  }
+  return nums;
+}
+
+function parseNumberTuple(raw: string | undefined, count: number): number[] | null {
+  const nums = parseNumberList(raw);
+  if (nums.length < count) return null;
+  return nums.slice(0, count);
+}
+
+interface ScannerToken {
+  kind: "ident" | "number" | "punct";
+  text: string;
+}
+
+function isDigitCode(c: number): boolean {
+  return c >= 48 && c <= 57;
+}
+
+function isIdentStartCode(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+}
+
+function isIdentPartCode(c: number): boolean {
+  return isIdentStartCode(c) || isDigitCode(c);
+}
+
+function scanModelTokens(source: string, out: ScannerToken[]): void {
+  const n = source.length;
+  let i = 0;
+  while (i < n) {
+    const c = source.charCodeAt(i);
+    if (isWhitespaceCode(c)) {
+      i++;
+      continue;
+    }
+    // Line comment //
+    if (c === 47 && i + 1 < n && source.charCodeAt(i + 1) === 47) {
+      i += 2;
+      while (i < n && source.charCodeAt(i) !== 10 && source.charCodeAt(i) !== 13) i++;
+      continue;
+    }
+    // Block comment /* ... */
+    if (c === 47 && i + 1 < n && source.charCodeAt(i + 1) === 42) {
+      i += 2;
+      while (i + 1 < n && !(source.charCodeAt(i) === 42 && source.charCodeAt(i + 1) === 47)) i++;
+      i = i + 1 < n ? i + 2 : n;
+      continue;
+    }
+    // Double-quoted string literal "..."
+    if (c === 34) {
+      i++;
+      while (i < n) {
+        const sc = source.charCodeAt(i);
+        if (sc === 92) {
+          i += 2;
+          continue;
+        }
+        if (sc === 34) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    // Single-quoted Modelica identifier '...'
+    if (c === 39) {
+      const start = i + 1;
+      i++;
+      while (i < n) {
+        const sc = source.charCodeAt(i);
+        if (sc === 92) {
+          i += 2;
+          continue;
+        }
+        if (sc === 39) {
+          const text = source.slice(start, i);
+          if (text.length > 0) out.push({ kind: "ident", text });
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    // Identifier
+    if (isIdentStartCode(c)) {
+      const start = i;
+      i++;
+      while (i < n && isIdentPartCode(source.charCodeAt(i))) i++;
+      out.push({ kind: "ident", text: source.slice(start, i) });
+      continue;
+    }
+    // Number (digits or .digits, with optional fraction and optional scientific exponent)
+    if (isDigitCode(c) || (c === 46 && i + 1 < n && isDigitCode(source.charCodeAt(i + 1)))) {
+      const start = i;
+      while (i < n && isDigitCode(source.charCodeAt(i))) i++;
+      if (i < n && source.charCodeAt(i) === 46 && i + 1 < n && isDigitCode(source.charCodeAt(i + 1))) {
+        i++;
+        while (i < n && isDigitCode(source.charCodeAt(i))) i++;
+      } else if (c === 46) {
+        // Leading dot already checked above
+      }
+      if (i < n && (source.charCodeAt(i) === 101 || source.charCodeAt(i) === 69)) {
+        let expIdx = i + 1;
+        if (expIdx < n && (source.charCodeAt(expIdx) === 43 || source.charCodeAt(expIdx) === 45)) {
+          expIdx++;
+        }
+        if (expIdx < n && isDigitCode(source.charCodeAt(expIdx))) {
+          i = expIdx + 1;
+          while (i < n && isDigitCode(source.charCodeAt(i))) i++;
+        }
+      }
+      out.push({ kind: "number", text: source.slice(start, i) });
+      continue;
+    }
+    // Punctuation / operator
+    out.push({ kind: "punct", text: source[i]! });
+    i++;
+  }
+}
+
+function collectLeafTokensFromCst(root: SyntaxNode, source: string | undefined): ScannerToken[] {
+  const out: ScannerToken[] = [];
+  const stack: SyntaxNode[] = [root];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (!isNodeHealthy(cur)) continue;
+    const typeLower = cur.type.toLowerCase();
+    if (typeLower.includes("comment") || typeLower.includes("string")) continue;
+    const children = getNodeChildrenSafe(cur);
+    if (children.length === 0) {
+      const leafText = source ? source.slice(nodeStartOffset(cur), nodeEndOffset(cur)) : cur.text;
+      if (leafText) scanModelTokens(leafText, out);
+      continue;
+    }
+    for (let i = children.length - 1; i >= 0; i--) {
+      const ch = children[i];
+      if (ch && isNodeHealthy(ch)) stack.push(ch);
+    }
+  }
+  return out;
+}
+
+function extractNumericAssignments(source: string | undefined, cstRoot?: SyntaxNode | null): Map<string, number> {
+  const tokens: ScannerToken[] = [];
+  if (cstRoot && isNodeHealthy(cstRoot)) {
+    tokens.push(...collectLeafTokensFromCst(cstRoot, source));
+  } else if (source) {
+    scanModelTokens(source, tokens);
+  }
+
+  const assignments = new Map<string, number>();
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!;
+    if (tok.kind !== "ident") continue;
+
+    let j = i + 1;
+    if (tokens[j]?.text === ":") {
+      j++;
+      // Skip SysML type annotation path (e.g., `: Real`, `: ScalarValues::Real`) until `=`
+      let guard = 0;
+      while (j < tokens.length && guard < 16) {
+        const t = tokens[j]!.text;
+        if (t === "=") break;
+        if (t === ";" || t === "{" || t === "}" || t === "(" || t === ")") {
+          j = tokens.length;
+          break;
+        }
+        j++;
+        guard++;
+      }
+    }
+
+    if (j >= tokens.length || tokens[j]!.text !== "=") continue;
+
+    let k = j + 1;
+    let sign = 1;
+    if (tokens[k]?.text === "+" || tokens[k]?.text === "-") {
+      if (tokens[k]!.text === "-") sign = -1;
+      k++;
+    }
+    const numTok = tokens[k];
+    if (numTok && numTok.kind === "number") {
+      const val = sign * Number(numTok.text);
+      if (Number.isFinite(val)) {
+        assignments.set(tok.text, val);
+      }
+    }
+  }
+  return assignments;
+}
+
+function findEnclosingBodyName(elNode: SyntaxNode, source: string): string | null {
+  let cur = elNode.parent;
+  while (cur) {
+    if (isNodeHealthy(cur)) {
+      const tag = CstXmlAdapter.getTagName(cur, source);
+      if (tag && tag.toLowerCase() === "body") {
+        return CstXmlAdapter.getAttribute(cur, "name", source)?.value ?? null;
+      }
+    }
+    cur = cur.parent;
+  }
+  return null;
+}
+
+function openMjcfCstSession(mjcfXml: string): CstDocumentSession {
+  return new CstDocumentSession({
+    uri: "file:///arm6dof.xml",
+    text: mjcfXml,
+    parser: getXmlWasmParser() as unknown as CstIncrementalParser | null,
+    xmlFallback: true,
+  });
 }
 
 /**
  * Parses live user edits in `arm6dof.xml`, `actuator_plant.mo`, and `safety.sysml`
+ * using the CST XML parser/adapter and a comment/string-aware token scanner (zero regex)
  * so MuJoCo training, CROWN/STL verification, Modelica grading, and 3D overlays
- * reflect edited keep-out bounds and requirement thresholds in real time.
+ * reflect edited keep-out bounds, capsules, actuator parameters, and requirement thresholds.
  */
 export function parseArm6DofOverridesFromFiles(files: {
   mjcfXml?: string | undefined;
   actuatorModelica?: string | undefined;
   safetySysml?: string | undefined;
+  modelicaCstRoot?: SyntaxNode | null | undefined;
+  sysmlCstRoot?: SyntaxNode | null | undefined;
 }): Arm6DofFileOverrides {
-  const mjcfXml = files.mjcfXml?.trim() ? files.mjcfXml : ARM6DOF_MJCF_XML;
+  const warnings: string[] = [];
+
+  let mjcfXml: string;
+  if (files.mjcfXml && files.mjcfXml.length > MAX_OVERRIDE_INPUT_CHARS) {
+    warnings.push(
+      `mjcfXml exceeds ${MAX_OVERRIDE_INPUT_CHARS} character limit (${files.mjcfXml.length} chars); falling back to default ARM6DOF_MJCF_XML.`,
+    );
+    mjcfXml = ARM6DOF_MJCF_XML;
+  } else {
+    mjcfXml = files.mjcfXml?.trim() ? files.mjcfXml : ARM6DOF_MJCF_XML;
+  }
+
   let goalPos: [number, number, number] = [...ARM6DOF_GOAL_POS];
   let keepOutMin: [number, number, number] = [...ARM6DOF_KEEPOUT_MIN];
   let keepOutMax: [number, number, number] = [...ARM6DOF_KEEPOUT_MAX];
   let keepOutCenter: [number, number, number] = [...ARM6DOF_KEEPOUT_CENTER];
+  let ctrlRange: [number, number] = [-2.4, 2.4];
+  const capsules: Arm6DofLinkCapsule[] = [];
 
-  const targetMatch =
-    mjcfXml.match(/<site[^>]*name=["']ee_target["'][^>]*>/i) ?? mjcfXml.match(/<site[^>]*ee_target[^>]*>/i);
-  if (targetMatch) {
-    const posMatch = targetMatch[0]!.match(/\bpos=["']([^"']+)["']/i);
-    const parsedGoal = parseNumberTriple(posMatch?.[1]);
-    if (parsedGoal) {
-      goalPos = parsedGoal;
-    }
-  }
+  const session = openMjcfCstSession(mjcfXml);
 
-  const geomMatch =
-    mjcfXml.match(/<geom[^>]*name=["']keepout_obstacle["'][^>]*>/i) ??
-    mjcfXml.match(/<geom[^>]*keepout_obstacle[^>]*>/i);
-  if (geomMatch) {
-    const tag = geomMatch[0]!;
-    const posMatch = tag.match(/\bpos=["']([^"']+)["']/i);
-    const sizeMatch = tag.match(/\bsize=["']([^"']+)["']/i);
-    const c = parseNumberTriple(posMatch?.[1]);
-    const s = parseNumberTriple(sizeMatch?.[1]);
-    if (c && s) {
-      keepOutCenter = c;
-      keepOutMin = [c[0] - Math.abs(s[0]), c[1] - Math.abs(s[1]), c[2] - Math.abs(s[2])];
-      keepOutMax = [c[0] + Math.abs(s[0]), c[1] + Math.abs(s[1]), c[2] + Math.abs(s[2])];
+  try {
+    const root = session.rootNode;
+    const text = session.text;
+
+    const targetSite = CstXmlAdapter.findElementByAttr(root, text, "name", "ee_target", "site");
+    if (!targetSite) {
+      warnings.push('MJCF missing <site name="ee_target">; using default goalPos.');
+    } else {
+      const posAttr = CstXmlAdapter.getAttribute(targetSite, "pos", text);
+      const parsedGoal = parseNumberTuple(posAttr?.value, 3);
+      if (!parsedGoal) {
+        warnings.push(
+          "MJCF <site name=\"ee_target\"> has missing or malformed 'pos' attribute; using default goalPos.",
+        );
+      } else {
+        goalPos = [parsedGoal[0]!, parsedGoal[1]!, parsedGoal[2]!];
+      }
     }
+
+    const keepOutGeom = CstXmlAdapter.findElementByAttr(root, text, "name", "keepout_obstacle", "geom");
+    if (!keepOutGeom) {
+      warnings.push('MJCF missing <geom name="keepout_obstacle">; using default keep-out bounds.');
+    } else {
+      const typeAttr = CstXmlAdapter.getAttribute(keepOutGeom, "type", text);
+      if (typeAttr && typeAttr.value.trim().toLowerCase() !== "box") {
+        warnings.push(
+          `MJCF <geom name="keepout_obstacle"> has type="${typeAttr.value}" (expected "box"); treating pos/size as axis-aligned box.`,
+        );
+      }
+      const quatAttr = CstXmlAdapter.getAttribute(keepOutGeom, "quat", text);
+      const eulerAttr = CstXmlAdapter.getAttribute(keepOutGeom, "euler", text);
+      if (quatAttr || eulerAttr) {
+        const rotName = quatAttr ? "quat" : "euler";
+        warnings.push(
+          `MJCF <geom name="keepout_obstacle"> specifies rotation '${rotName}', which is ignored by axis-aligned keep-out bounds.`,
+        );
+      }
+      const posAttr = CstXmlAdapter.getAttribute(keepOutGeom, "pos", text);
+      const sizeAttr = CstXmlAdapter.getAttribute(keepOutGeom, "size", text);
+      const c = parseNumberTuple(posAttr?.value, 3);
+      const s = parseNumberTuple(sizeAttr?.value, 3);
+      if (!c || !s) {
+        warnings.push(
+          "MJCF <geom name=\"keepout_obstacle\"> has missing or malformed 'pos'/'size'; using default keep-out bounds.",
+        );
+      } else {
+        keepOutCenter = [c[0]!, c[1]!, c[2]!];
+        keepOutMin = [c[0]! - Math.abs(s[0]!), c[1]! - Math.abs(s[1]!), c[2]! - Math.abs(s[2]!)];
+        keepOutMax = [c[0]! + Math.abs(s[0]!), c[1]! + Math.abs(s[1]!), c[2]! + Math.abs(s[2]!)];
+      }
+    }
+
+    // Extract default <position ctrlrange="lo hi">
+    const defaultEls = CstXmlAdapter.findElements(root, text, (_el, tag) => tag.toLowerCase() === "default");
+    let parsedCtrlRange: [number, number] | null = null;
+    for (const defEl of defaultEls) {
+      const posEls = CstXmlAdapter.findElements(defEl, text, (_el, tag) => tag.toLowerCase() === "position");
+      for (const posEl of posEls) {
+        const rangeVal = parseNumberTuple(CstXmlAdapter.getAttribute(posEl, "ctrlrange", text)?.value, 2);
+        if (rangeVal && rangeVal[0]! < rangeVal[1]!) {
+          parsedCtrlRange = [rangeVal[0]!, rangeVal[1]!];
+          break;
+        }
+      }
+      if (parsedCtrlRange) break;
+    }
+    if (!parsedCtrlRange) {
+      const allPosEls = CstXmlAdapter.findElements(root, text, (_el, tag) => tag.toLowerCase() === "position");
+      for (const posEl of allPosEls) {
+        const rangeVal = parseNumberTuple(CstXmlAdapter.getAttribute(posEl, "ctrlrange", text)?.value, 2);
+        if (rangeVal && rangeVal[0]! < rangeVal[1]!) {
+          parsedCtrlRange = [rangeVal[0]!, rangeVal[1]!];
+          break;
+        }
+      }
+    }
+    if (parsedCtrlRange) {
+      ctrlRange = parsedCtrlRange;
+    }
+
+    // Extract capsule geoms
+    const capsuleEls = CstXmlAdapter.findElements(root, text, (elNode, tagName) => {
+      if (tagName.toLowerCase() !== "geom") return false;
+      const t = CstXmlAdapter.getAttribute(elNode, "type", text);
+      return t?.value.trim().toLowerCase() === "capsule";
+    });
+    for (let idx = 0; idx < capsuleEls.length; idx++) {
+      const capEl = capsuleEls[idx]!;
+      const capName = CstXmlAdapter.getAttribute(capEl, "name", text)?.value ?? `capsule_${idx}`;
+      const bodyName = findEnclosingBodyName(capEl, text) ?? `body_${idx}`;
+      const sizeList = parseNumberList(CstXmlAdapter.getAttribute(capEl, "size", text)?.value);
+      const fromTo = parseNumberTuple(CstXmlAdapter.getAttribute(capEl, "fromto", text)?.value, 6);
+      const radius = sizeList[0];
+      if (radius === undefined || !(radius >= 0)) {
+        warnings.push(`Capsule geom '${capName}' has missing or invalid 'size' radius.`);
+        continue;
+      }
+      if (fromTo) {
+        capsules.push({
+          name: capName,
+          bodyName,
+          from: [fromTo[0]!, fromTo[1]!, fromTo[2]!],
+          to: [fromTo[3]!, fromTo[4]!, fromTo[5]!],
+          radius,
+        });
+      } else if (sizeList.length >= 2) {
+        const pos = parseNumberTuple(CstXmlAdapter.getAttribute(capEl, "pos", text)?.value, 3) ?? [0, 0, 0];
+        const halfLen = Math.abs(sizeList[1]!);
+        capsules.push({
+          name: capName,
+          bodyName,
+          from: [pos[0]!, pos[1]!, pos[2]! - halfLen],
+          to: [pos[0]!, pos[1]!, pos[2]! + halfLen],
+          radius,
+        });
+      } else {
+        warnings.push(`Capsule geom '${capName}' has missing or malformed 'fromto' attribute.`);
+      }
+    }
+  } finally {
+    session.dispose();
   }
 
   let minClearanceM = ARM6DOF_MIN_CLEARANCE_M;
-  let maxTorqueNm = 45.0;
+  let maxTorqueNm = DEFAULT_ARM6DOF_ACTUATOR_THERMAL_PARAMS.tauMax;
   let maxWindingTempC = 115.0;
+  const thermalParams: Arm6DofActuatorThermalParams = { ...DEFAULT_ARM6DOF_ACTUATOR_THERMAL_PARAMS };
 
-  if (files.actuatorModelica) {
-    const tauMatch = files.actuatorModelica.match(/\btau_max\s*=\s*([0-9.]+)/);
-    const tempMatch = files.actuatorModelica.match(/\b(?:T_winding_max|T_max)\s*=\s*([0-9.]+)/);
-    if (tauMatch) {
-      const v = Number(tauMatch[1]);
-      if (Number.isFinite(v) && v > 0) maxTorqueNm = v;
+  const hasModelica = Boolean(files.actuatorModelica?.trim()) || Boolean(files.modelicaCstRoot);
+  if (files.actuatorModelica && files.actuatorModelica.length > MAX_OVERRIDE_INPUT_CHARS) {
+    warnings.push(
+      `actuatorModelica exceeds ${MAX_OVERRIDE_INPUT_CHARS} character limit (${files.actuatorModelica.length} chars); ignoring Modelica overrides.`,
+    );
+  } else if (hasModelica) {
+    const moAssign = extractNumericAssignments(files.actuatorModelica, files.modelicaCstRoot);
+    const missingMo: string[] = [];
+
+    const tauVal = moAssign.get("tau_max");
+    if (tauVal !== undefined && tauVal > 0) {
+      maxTorqueNm = tauVal;
+      thermalParams.tauMax = tauVal;
+    } else {
+      missingMo.push("tau_max");
     }
-    if (tempMatch) {
-      const v = Number(tempMatch[1]);
-      if (Number.isFinite(v) && v > 0) maxWindingTempC = v;
+
+    const tempVal = moAssign.get("T_winding_max") ?? moAssign.get("T_max");
+    if (tempVal !== undefined && tempVal > 0) {
+      maxWindingTempC = tempVal;
+    } else {
+      missingMo.push("T_winding_max");
+    }
+
+    const ktVal = moAssign.get("K_t");
+    if (ktVal !== undefined && ktVal > 0) {
+      thermalParams.K_t = ktVal;
+    } else {
+      missingMo.push("K_t");
+    }
+
+    const rPhaseVal = moAssign.get("R_phase");
+    if (rPhaseVal !== undefined && rPhaseVal >= 0) {
+      thermalParams.R_phase = rPhaseVal;
+    } else {
+      missingMo.push("R_phase");
+    }
+
+    const cThVal = moAssign.get("C_th");
+    if (cThVal !== undefined && cThVal > 0) {
+      thermalParams.C_th = cThVal;
+    } else {
+      missingMo.push("C_th");
+    }
+
+    const rThVal = moAssign.get("R_th");
+    if (rThVal !== undefined && rThVal > 0) {
+      thermalParams.R_th = rThVal;
+    } else {
+      missingMo.push("R_th");
+    }
+
+    const tAmbVal = moAssign.get("T_amb");
+    if (tAmbVal !== undefined && Number.isFinite(tAmbVal)) {
+      thermalParams.T_amb = tAmbVal;
+    } else {
+      missingMo.push("T_amb");
+    }
+
+    if (missingMo.length > 0) {
+      warnings.push(`actuatorModelica omitted expected parameter(s): ${missingMo.join(", ")}.`);
     }
   }
 
-  if (files.safetySysml) {
-    const clrMatch =
-      files.safetySysml.match(/minRequiredClearance\s*(?::\s*Real\s*)?=\s*([0-9.]+)/) ??
-      files.safetySysml.match(/minKeepOutClearanceM\s*(?::\s*Real\s*)?=\s*([0-9.]+)/);
-    const sysmlTauMatch =
-      files.safetySysml.match(/maxAllowedTorque\s*(?::\s*Real\s*)?=\s*([0-9.]+)/) ??
-      files.safetySysml.match(/peakJointTorqueNm\s*(?::\s*Real\s*)?=\s*([0-9.]+)/);
-    const sysmlTempMatch =
-      files.safetySysml.match(/maxAllowedTempC\s*(?::\s*Real\s*)?=\s*([0-9.]+)/) ??
-      files.safetySysml.match(/maxWindingTempC\s*(?::\s*Real\s*)?=\s*([0-9.]+)/);
-    if (clrMatch) {
-      const v = Number(clrMatch[1]);
-      if (Number.isFinite(v) && v >= 0) minClearanceM = v;
+  const hasSysml = Boolean(files.safetySysml?.trim()) || Boolean(files.sysmlCstRoot);
+  if (files.safetySysml && files.safetySysml.length > MAX_OVERRIDE_INPUT_CHARS) {
+    warnings.push(
+      `safetySysml exceeds ${MAX_OVERRIDE_INPUT_CHARS} character limit (${files.safetySysml.length} chars); ignoring SysML overrides.`,
+    );
+  } else if (hasSysml) {
+    const sysmlAssign = extractNumericAssignments(files.safetySysml, files.sysmlCstRoot);
+    const missingSysml: string[] = [];
+
+    const clrVal = sysmlAssign.get("minRequiredClearance") ?? sysmlAssign.get("minKeepOutClearanceM");
+    if (clrVal !== undefined && clrVal >= 0) {
+      minClearanceM = clrVal;
+    } else {
+      missingSysml.push("minRequiredClearance");
     }
-    if (sysmlTauMatch) {
-      const v = Number(sysmlTauMatch[1]);
-      if (Number.isFinite(v) && v > 0) maxTorqueNm = Math.min(maxTorqueNm, v);
+
+    const tauVal = sysmlAssign.get("maxAllowedTorque") ?? sysmlAssign.get("peakJointTorqueNm");
+    if (tauVal !== undefined && tauVal > 0) {
+      maxTorqueNm = Math.min(maxTorqueNm, tauVal);
+    } else {
+      missingSysml.push("maxAllowedTorque");
     }
-    if (sysmlTempMatch) {
-      const v = Number(sysmlTempMatch[1]);
-      if (Number.isFinite(v) && v > 0) maxWindingTempC = Math.min(maxWindingTempC, v);
+
+    const tempVal = sysmlAssign.get("maxAllowedTempC") ?? sysmlAssign.get("maxWindingTempC");
+    if (tempVal !== undefined && tempVal > 0) {
+      maxWindingTempC = Math.min(maxWindingTempC, tempVal);
+    } else {
+      missingSysml.push("maxAllowedTempC");
+    }
+
+    if (missingSysml.length > 0) {
+      warnings.push(`safetySysml omitted expected attribute(s): ${missingSysml.join(", ")}.`);
     }
   }
 
@@ -593,7 +1370,63 @@ export function parseArm6DofOverridesFromFiles(files: {
       maxTorqueNm,
       maxWindingTempC,
     },
+    warnings,
+    capsules: capsules.length > 0 ? capsules : [...DEFAULT_ARM6DOF_LINK_CAPSULES],
+    ctrlRange,
+    thermalParams,
   };
+}
+
+/**
+ * Updates `<geom name="keepout_obstacle" pos="..."/>` in an MJCF XML string using the
+ * byte-preserving CST transaction unparser (`CstDocumentSession` + `CstTransaction` + `CstXmlAdapter`).
+ */
+export function updateArm6DofKeepOutPosInMjcf(
+  mjcfXml: string,
+  pos: readonly [number, number, number],
+): { text: string; updated: boolean; warnings: string[] } {
+  const warnings: string[] = [];
+  if (mjcfXml.length > MAX_OVERRIDE_INPUT_CHARS) {
+    warnings.push(`mjcfXml exceeds ${MAX_OVERRIDE_INPUT_CHARS} character limit.`);
+    return { text: mjcfXml, updated: false, warnings };
+  }
+  if (!Number.isFinite(pos[0]) || !Number.isFinite(pos[1]) || !Number.isFinite(pos[2])) {
+    warnings.push("Target keep-out position contains non-finite coordinates.");
+    return { text: mjcfXml, updated: false, warnings };
+  }
+
+  const session = openMjcfCstSession(mjcfXml);
+
+  try {
+    const keepOutEl = CstXmlAdapter.findElementByAttr(
+      session.rootNode,
+      session.text,
+      "name",
+      "keepout_obstacle",
+      "geom",
+    );
+    if (!keepOutEl) {
+      warnings.push('Could not locate <geom name="keepout_obstacle"> in MJCF XML.');
+      return { text: mjcfXml, updated: false, warnings };
+    }
+    const tx = new CstTransaction(session);
+    const posStr = `${pos[0]} ${pos[1]} ${pos[2]}`;
+    const ok = CstXmlAdapter.setAttribute(tx, keepOutEl, "pos", posStr);
+    const res = tx.commit();
+    if (!ok || res.skipped.length > 0) {
+      for (const s of res.skipped) {
+        warnings.push(s.reason);
+      }
+      return { text: mjcfXml, updated: false, warnings };
+    }
+    return {
+      text: res.applyToString(),
+      updated: res.byteEdits.length > 0,
+      warnings,
+    };
+  } finally {
+    session.dispose();
+  }
 }
 
 /**

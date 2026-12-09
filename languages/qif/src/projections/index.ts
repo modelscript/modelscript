@@ -148,6 +148,8 @@ export function qifToModelica(doc: QifDocument): string {
   return lines.join("\n");
 }
 
+export * from "./ump-qif-bridge.js";
+
 function formatReal(val: number): string {
   if (!Number.isFinite(val)) return "0.0";
   return Number.isInteger(val) ? `${val}.0` : String(val);

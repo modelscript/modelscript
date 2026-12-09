@@ -264,6 +264,10 @@ export abstract class LibraryDatabaseBillingJobsFacade extends LibraryDatabaseRe
     return this.backups.listPublicDbSnapshots();
   }
 
+  listPublicDbZipSnapshots(): PublicDbSnapshotEntry[] {
+    return this.backups.listPublicDbZipSnapshots();
+  }
+
   resolvePublicDbSnapshotPath(fileName: string): string | null {
     return this.backups.resolvePublicDbSnapshotPath(fileName);
   }

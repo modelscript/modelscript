@@ -309,6 +309,15 @@ export class SqliteMigrationRunner {
       "0017_btx_derivations_and_quotas",
       "0018_rlvr_hub_tables",
       "0019_credit_org_id",
+      "0002_unpublished_version_tombstones",
+      "0003_manufacturing_capabilities",
+      "0004_encyclopedia_qa_clustering",
+      "0005_spaces_production_and_ai",
+      "0006_space_meta_git_repo",
+      "0007_remove_stored_secrets",
+      "0008_remove_remaining_db_secrets",
+      "0009_open_commons_no_private_content",
+      "0010_open_commons_analytics",
     ]);
     const hasConsolidatedBaseline =
       allMigrations.length >= 1 &&
@@ -360,7 +369,16 @@ export class SqliteMigrationRunner {
           '0016_living_recipes_and_rbac_roles',
           '0017_btx_derivations_and_quotas',
           '0018_rlvr_hub_tables',
-          '0019_credit_org_id'
+          '0019_credit_org_id',
+          '0002_unpublished_version_tombstones',
+          '0003_manufacturing_capabilities',
+          '0004_encyclopedia_qa_clustering',
+          '0005_spaces_production_and_ai',
+          '0006_space_meta_git_repo',
+          '0007_remove_stored_secrets',
+          '0008_remove_remaining_db_secrets',
+          '0009_open_commons_no_private_content',
+          '0010_open_commons_analytics'
         ) LIMIT 1`,
       )
       .get();

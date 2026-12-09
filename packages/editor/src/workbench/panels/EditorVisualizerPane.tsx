@@ -2259,114 +2259,125 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                 }
               }}
             >
-              {activeLangInfo.id === "psse" && onPsseDiagramOptionsChange && (
-                <div
-                  data-testid="psse-sld-tool-pill"
-                  onClick={(e) => e.stopPropagation()}
-                  style={{
-                    position: "absolute",
-                    top: isFloatingLayout ? floatingTopInset : 14,
-                    left: "50%",
-                    transform: "translateX(-50%)",
-                    zIndex: 25,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "4px 10px",
-                    borderRadius: 999,
-                    backgroundColor: "var(--ms-surface-glass, rgba(255, 255, 255, 0.9))",
-                    backdropFilter: "blur(12px)",
-                    WebkitBackdropFilter: "blur(12px)",
-                    border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))",
-                    boxShadow: "0 4px 16px rgba(15, 23, 42, 0.12)",
-                    fontSize: 11,
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onPsseDiagramOptionsChange((prev) => ({
-                        ...prev,
-                        layoutMode: prev.layoutMode === "geographic" ? "auto" : "geographic",
-                      }))
-                    }
-                    style={{
-                      height: 24,
-                      padding: "0 8px",
-                      borderRadius: 999,
-                      border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))",
-                      backgroundColor:
-                        psseDiagramOptions?.layoutMode === "geographic"
-                          ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.18))"
-                          : "transparent",
-                      color: "var(--ms-text-1, var(--color-fg-default))",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {psseDiagramOptions?.layoutMode === "geographic" ? "Geo Lat/Lon" : "Auto Layout"}
-                  </button>
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                      color: "var(--ms-text-2, var(--color-fg-muted))",
-                    }}
-                  >
-                    Focus Bus
-                    <input
-                      type="number"
-                      placeholder="All"
-                      value={psseDiagramOptions?.focusBus ?? ""}
-                      onChange={(e) => {
-                        const raw = e.target.value.trim();
-                        onPsseDiagramOptionsChange((prev) => ({
-                          ...prev,
-                          focusBus: raw === "" ? undefined : Number(raw),
-                        }));
-                      }}
+              {activeLangInfo.id === "psse" &&
+                onPsseDiagramOptionsChange &&
+                (() => {
+                  const activePsseLayoutMode =
+                    psseDiagramOptions?.layoutMode ??
+                    ((diagramData as { metadata?: Record<string, unknown> } | null | undefined)?.metadata?.[
+                      "layoutMode"
+                    ] as "auto" | "geographic" | undefined) ??
+                    "auto";
+                  return (
+                    <div
+                      data-testid="psse-sld-tool-pill"
+                      onClick={(e) => e.stopPropagation()}
                       style={{
-                        width: 56,
-                        height: 22,
-                        padding: "0 6px",
-                        borderRadius: 6,
+                        position: "absolute",
+                        bottom: 14,
+                        left: "50%",
+                        transform: "translateX(-50%)",
+                        zIndex: 25,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        backgroundColor: "var(--ms-surface-glass, rgba(255, 255, 255, 0.9))",
+                        backdropFilter: "blur(12px)",
+                        WebkitBackdropFilter: "blur(12px)",
                         border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))",
-                        backgroundColor: "transparent",
-                        color: "var(--ms-text-1, var(--color-fg-default))",
-                        fontFamily: "monospace",
+                        boxShadow: "0 4px 16px rgba(15, 23, 42, 0.12)",
                         fontSize: 11,
                       }}
-                    />
-                  </label>
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                      color: "var(--ms-text-2, var(--color-fg-muted))",
-                    }}
-                  >
-                    k-Hop
-                    <PrimerSelectMenu
-                      ariaLabel="k-Hop"
-                      value={String(psseDiagramOptions?.kHops ?? 2)}
-                      onChange={(v) =>
-                        onPsseDiagramOptionsChange((prev) => ({
-                          ...prev,
-                          kHops: Number(v),
-                        }))
-                      }
-                      options={[
-                        { value: "1", label: "1" },
-                        { value: "2", label: "2" },
-                        { value: "3", label: "3" },
-                        { value: "4", label: "4" },
-                      ]}
-                    />
-                  </label>
-                </div>
-              )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPsseDiagramOptionsChange((prev) => ({
+                            ...prev,
+                            layoutMode:
+                              (prev.layoutMode ?? activePsseLayoutMode) === "geographic" ? "auto" : "geographic",
+                          }))
+                        }
+                        style={{
+                          height: 24,
+                          padding: "0 8px",
+                          borderRadius: 999,
+                          border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))",
+                          backgroundColor:
+                            activePsseLayoutMode === "geographic"
+                              ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.18))"
+                              : "transparent",
+                          color: "var(--ms-text-1, var(--color-fg-default))",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {activePsseLayoutMode === "geographic" ? "Geo Lat/Lon" : "Auto Layout"}
+                      </button>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          color: "var(--ms-text-2, var(--color-fg-muted))",
+                        }}
+                      >
+                        Focus Bus
+                        <input
+                          type="number"
+                          placeholder="All"
+                          value={psseDiagramOptions?.focusBus ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            onPsseDiagramOptionsChange((prev) => ({
+                              ...prev,
+                              focusBus: raw === "" ? undefined : Number(raw),
+                            }));
+                          }}
+                          style={{
+                            width: 56,
+                            height: 22,
+                            padding: "0 6px",
+                            borderRadius: 6,
+                            border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))",
+                            backgroundColor: "transparent",
+                            color: "var(--ms-text-1, var(--color-fg-default))",
+                            fontFamily: "monospace",
+                            fontSize: 11,
+                          }}
+                        />
+                      </label>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          color: "var(--ms-text-2, var(--color-fg-muted))",
+                        }}
+                      >
+                        k-Hop
+                        <PrimerSelectMenu
+                          ariaLabel="k-Hop"
+                          value={String(psseDiagramOptions?.kHops ?? 2)}
+                          onChange={(v) =>
+                            onPsseDiagramOptionsChange((prev) => ({
+                              ...prev,
+                              kHops: Number(v),
+                            }))
+                          }
+                          options={[
+                            { value: "1", label: "1" },
+                            { value: "2", label: "2" },
+                            { value: "3", label: "3" },
+                            { value: "4", label: "4" },
+                          ]}
+                        />
+                      </label>
+                    </div>
+                  );
+                })()}
               <Suspense fallback={null}>
                 <DiagramEditor
                   ref={effectiveDiagramRef}

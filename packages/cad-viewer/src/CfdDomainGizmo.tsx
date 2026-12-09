@@ -84,7 +84,12 @@ const FlowArrow3D: React.FC<{
   color: string;
 }> = ({ position, direction, length, color }) => {
   const { quaternion, shaftLen, headLen, shaftRadius, headRadius } = useMemo(() => {
-    const dir = new THREE.Vector3(direction[0], direction[1], direction[2]).normalize();
+    const dir = new THREE.Vector3(direction[0], direction[1], direction[2]);
+    if (dir.lengthSq() > 1e-12) {
+      dir.normalize();
+    } else {
+      dir.set(0, 1, 0);
+    }
     const quat = new THREE.Quaternion().setFromUnitVectors(UP_AXIS, dir);
     const sLen = length * 0.68;
     const hLen = length * 0.32;

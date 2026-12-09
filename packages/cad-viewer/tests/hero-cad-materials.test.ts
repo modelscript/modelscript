@@ -5,6 +5,8 @@ import { describe, it } from "node:test";
 import * as THREE from "three";
 import {
   ensureGeometryBrushedUvs,
+  isPsseComponent,
+  resolvePsseGridMaterial,
   resolveSiliconStudioPalette,
   synthesizeStudioSoftboxHdrTexture,
 } from "../src/HeroCadMaterials";
@@ -165,5 +167,29 @@ describe("@modelscript/cad-viewer HeroCadMaterials", () => {
     assert.ok(minLum < 0.25, `Expected negative-fill luminance < 0.25, got ${minLum}`);
 
     tex.dispose();
+  });
+
+  it("identifies psse:// grid components and resolves emissive/translucent materials", () => {
+    assert.equal(isPsseComponent({ name: "GridTerrain", cad: { uri: "psse://grid3d" } }), true);
+    assert.equal(isPsseComponent({ name: "Bracket", cad: { uri: "modelica://Bracket" } }), false);
+
+    const terrainMat = resolvePsseGridMaterial("GridTerrain", "terrain", [1, 1, 1, 0.96], true);
+    assert.equal(terrainMat.color, "#ffffff");
+    assert.equal(terrainMat.isOverlay, true);
+    assert.equal(terrainMat.doubleSide, true);
+
+    const lineMat = resolvePsseGridMaterial("Line_101_102_1", "catenary", [0.9, 0.22, 0.21, 1], true);
+    assert.ok(lineMat.emissiveIntensity >= 0.5, "Energized lines should glow in dark mode");
+    assert.equal(lineMat.opacity, 1.0);
+
+    const voltMat = resolvePsseGridMaterial("Voltage_101_HUB", "cylinder", [0.06, 0.73, 0.51, 1], true);
+    assert.ok(voltMat.opacity < 0.8, "Voltage gauge columns should be translucent");
+    assert.equal(voltMat.isOverlay, true);
+
+    const towerMat = resolvePsseGridMaterial("Tower_101_102_1", "lattice_tower", [0.96, 0.98, 1, 1], true);
+    assert.equal(towerMat.color, "#ffffff");
+    assert.ok(towerMat.metalness >= 0.5, "Lattice towers should use metallic galvanized PBR shading");
+    assert.ok(towerMat.roughness > 0.2 && towerMat.roughness < 0.6);
+    assert.equal(towerMat.opacity, 1.0);
   });
 });

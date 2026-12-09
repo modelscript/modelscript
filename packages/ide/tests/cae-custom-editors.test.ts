@@ -39,6 +39,8 @@ Cantilever beam under tip load
 *STATIC
 *BOUNDARY
 FIXED, 1, 3, 0.0
+2, 2, 3, 0.0
+3, 3, 3, 0.0
 *CLOAD
 TIP, 3, {{ -1000.0 * 5.0 }}
 *END STEP

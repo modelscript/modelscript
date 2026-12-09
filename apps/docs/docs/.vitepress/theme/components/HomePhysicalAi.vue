@@ -21,7 +21,7 @@ const lifecycleSteps = [
   { step: "01", label: "Requirements", formats: "SysML v2 · ReqIF · OSCAL" },
   { step: "02", label: "Multiphysics", formats: "Modelica · PSS/E · SPICE" },
   { step: "03", label: "Hardware & CAD", formats: "STEP · KiCad · GDSII" },
-  { step: "04", label: "Physical AI", formats: `${METRICS.theoryOracles} Oracles · RLVR · Datasets` },
+  { step: "04", label: "Physical AI", formats: `${METRICS.engineeringTheoryOracles} Oracles · RLVR · Datasets` },
 ] as const;
 
 const pillars: PillarCard[] = [
@@ -29,43 +29,58 @@ const pillars: PillarCard[] = [
     step: "01",
     badge: `${METRICS.cleanroomStdlibs} Clean-Room Libraries`,
     title: "Portable WASM Execution Without Vendor Dongles",
-    body: `Parse, verify, and simulate across ${METRICS.engineeringLanguages} engineering formats—including 366 clean-room IEEE/WECC PSS/E-compatible models, PSCAD-compatible EMT, 90 Simulink-compatible blocks, 69 Aspen-compatible unit ops, and Modelica (MSL 4.0 / 4.1)—inside one zero-I/O WebAssembly arena across browsers and 10k RL workers.`,
+    body: `Run legacy engineering models anywhere—in browsers, CI runners, or parallel RL workers—without vendor licenses or Windows DLLs. Compile and simulate across ${METRICS.engineeringLanguages} formats, including ${METRICS.psseModels} clean-room IEEE/WECC PSS/E-compatible models, PSCAD-compatible EMT, ${METRICS.simulinkBlocks} Simulink-compatible blocks, ${METRICS.aspenUnitOps} Aspen-compatible unit ops, and Modelica (MSL 4.0 / 4.1), inside one zero-I/O WebAssembly arena.`,
     icon: "box",
     href: "/guide/cleanroom-standard-libraries",
     cta: `Explore ${METRICS.cleanroomStdlibs} clean-room libraries`,
-    chips: ["0.16 ms incremental GLR", "Zero FFI copy", "8.2×–22.9× faster rollouts"],
+    chips: ["0.16 ms incremental GLR", "Zero FFI copy", "8–23× faster flatten+simulate vs OMC"],
     accent: "emerald",
   },
   {
     step: "02",
-    badge: `TGG + ${METRICS.theoryOracles} Theory Oracles`,
-    title: "Un-Hackable Cross-Format RLVR Rewards",
-    body: `64-bit Merkle CSTs and Triple Graph Grammars bind SysML v2, STEP, URDF, Modelica, PSS/E, and C, while Nelson-Oppen + CDCL(T) across ${METRICS.theoryOracles} specialized oracles and Relational Zonotopes catch cross-file and uncertainty-corner reward hacks.`,
+    badge: `TGG + ${METRICS.engineeringTheoryOracles} Theory Oracles`,
+    title: "Hack-Resistant Cross-Format RLVR Rewards",
+    body: `Score AI-generated hardware edits against the whole system instead of one isolated file or nominal point. 64-bit Merkle CSTs and Triple Graph Grammars bind SysML v2, STEP, URDF, Modelica, PSS/E, and C, while Nelson-Oppen + CDCL(T) across ${METRICS.engineeringTheoryOracles} specialized oracles and Relational Zonotopes catch cross-file and uncertainty-corner reward hacks.`,
     icon: "shield",
     href: "/architecture/theory-coordinator",
-    cta: `Inspect the ${METRICS.theoryOracles} theory oracles`,
-    chips: ["Merkle O(log N) CSTs", "Bidirectional TGGs", "Zonotope & Octagon proofs"],
+    cta: `Inspect the ${METRICS.engineeringTheoryOracles} theory oracles`,
+    chips: [
+      "Merkle O(log N) CSTs",
+      "Bidirectional TGGs",
+      "Zonotope & Octagon proofs",
+      `${METRICS.engineeringTheoryOracles} Theory Oracles`,
+    ],
     accent: "indigo",
   },
   {
     step: "03",
     badge: "Pre-Train & Post-Train",
-    title: "4-Gate Certified Datasets & Engineering SLMs",
-    body: "The dataset compiler (msx ml-dataset compile) checks multi-domain repositories through GLR syntax, SI/QUDV units, SMT feasibility, and DAE balance gates—producing decontaminated Relational Zonotope shards with MLCommons Croissant nutrition labels.",
+    title: "4-Gate Checked Datasets & Engineering SLMs",
+    body: "Turn multi-domain engineering repositories into decontaminated pre-train and post-train shards without building custom validation pipelines. The ModelScript server dataset compiler runs 4-gate checks for GLR syntax, SI/QUDV units, SMT feasibility, and DAE balance, producing Relational Zonotope shards with an MLCommons Croissant export adapter.",
     icon: "database",
     href: "/guide/rlvr-and-slm",
     cta: "Read the RLVR & Dataset guide",
-    chips: ["4-gate formal certs", "Croissant JSON-LD", "veRL · TRL · GRPO · WebGPU"],
+    chips: ["4-gate checks", "Croissant export adapter", "veRL · TRL · GRPO · WebGPU"],
     accent: "cyan",
   },
 ];
+
+function launchArm6DofDemo(): void {
+  window.dispatchEvent(new CustomEvent("modelscript:launch-arm6dof-demo"));
+  const target = document.querySelector<HTMLElement>("#polyglot-sandbox, .home-sandbox-stage, .sandbox-section");
+  if (!target) return;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const navHeight = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--vp-nav-height"), 10) || 64;
+  const top = target.getBoundingClientRect().top + window.scrollY - navHeight - 16;
+  window.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
+}
 </script>
 
 <template>
   <section class="ms-section home-pai" aria-labelledby="home-pai-title">
     <div class="ms-container">
       <header class="ms-section-head pai-head">
-        <span class="ms-eyebrow">Democratizing Digital Engineering &amp; Trustworthy Physical AI</span>
+        <span class="ms-eyebrow">Physical AI</span>
         <h2 id="home-pai-title" class="ms-h2">
           One toolchain and verifier for digital engineering and trustworthy Physical AI
         </h2>
@@ -74,6 +89,12 @@ const pillars: PillarCard[] = [
           deterministic training loop to multi-domain hardware—serving both open university research labs and air-gapped
           corporate or government enclaves.
         </p>
+        <div class="pai-head-actions">
+          <button type="button" class="ms-btn ms-btn-lg ms-btn-brand" @click="launchArm6DofDemo">
+            <MsIcon name="play" :size="15" />
+            <span>Launch Live 6-DOF Robot Demo</span>
+          </button>
+        </div>
       </header>
 
       <ol class="pai-lifecycle" aria-label="From requirements to hardware and Physical AI">
@@ -125,7 +146,7 @@ const pillars: PillarCard[] = [
             GRPO runs.
           </p>
           <div class="pai-track-actions">
-            <a class="ms-btn ms-btn-brand" href="/guide/rlvr-and-slm">
+            <a class="ms-btn ms-btn-ghost" href="/guide/rlvr-and-slm">
               Start with RLVR &amp; Datasets
               <MsIcon name="arrowRight" :size="14" />
             </a>
@@ -150,12 +171,12 @@ const pillars: PillarCard[] = [
           <p class="pai-track-body">
             Turn decades of locked <code>.mo</code>, <code>.raw</code>, <code>.pscx</code>, <code>.step</code>,
             <code>.slx</code>, and <code>.inp</code> vaults into a <strong>sovereign Physical AI factory</strong> inside
-            your ITAR, EAR, FERC CEII, or NERC CIP enclave. Run <code>msx ml-dataset compile</code> and 100k-worker
-            Slurm <code>msx rlvr-serve</code> sweeps with offline Ed25519 licensing, zero internet egress, and signed
-            OSCAL/SARIF dossiers.
+            your ITAR, EAR, FERC CEII, or NERC CIP enclave. Run the ModelScript server dataset compiler and
+            Slurm-dispatched <code>msx rlvr-serve</code> sweeps with offline Ed25519 licensing, zero internet egress,
+            and signed OSCAL dossiers and SARIF reports.
           </p>
           <div class="pai-track-actions">
-            <a class="ms-btn ms-btn-brand" href="/guide/air-gapped-appliance">
+            <a class="ms-btn ms-btn-ghost" href="/guide/air-gapped-appliance">
               Air-Gapped Appliance
               <MsIcon name="arrowRight" :size="14" />
             </a>
@@ -172,6 +193,12 @@ const pillars: PillarCard[] = [
 <style scoped>
 .pai-head {
   margin-bottom: 24px;
+}
+
+.pai-head-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
 }
 
 .pai-lifecycle {
@@ -219,7 +246,7 @@ const pillars: PillarCard[] = [
 
 .pai-stage-formats {
   font-family: var(--vp-font-family-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--vp-c-text-2);
 }
 
@@ -308,7 +335,7 @@ const pillars: PillarCard[] = [
   padding: 2px 8px;
   border-radius: 6px;
   font-family: var(--vp-font-family-mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--vp-c-text-2);
   background: color-mix(in srgb, var(--vp-c-bg-elv) 85%, transparent);
   border: 1px solid var(--vp-c-divider);
@@ -410,12 +437,22 @@ const pillars: PillarCard[] = [
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .pai-stage:nth-child(even) .pai-stage-arrow {
+    display: none;
+  }
+
   .pai-pillars {
     grid-template-columns: 1fr;
   }
 
   .pai-tracks {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 960px) {
+  .pai-pillars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

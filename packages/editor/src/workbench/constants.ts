@@ -2697,12 +2697,53 @@ BREAKPOINT {
     ext: "apt",
     extensions: [".apt"],
     family: "plaintext",
-    defaultCode:
-      "PARTNO / POCKET_MILL_01\nMACHIN / MILL, 1\nUNITS / MM\nCUTTER / 10.0\nSPINDL / 3500, CLW\nFEDRAT / 400.0\nFROM / 0.0, 0.0, 50.0\nGOTO / 20.0, 20.0, 5.0\nGOTO / 20.0, 20.0, -5.0\nGOTO / 80.0, 20.0, -5.0\nGOTO / 80.0, 60.0, -5.0\nGOTO / 20.0, 60.0, -5.0\nGOTO / 20.0, 20.0, -5.0\nRAPID\nGOTO / 0.0, 0.0, 50.0\nFINI",
+    defaultCode: `PARTNO/SENSOR_HOUSING_MULTIPASS
+MACHIN/MILL, 1
+UNITS/MM
+$$ Roughing pass with 12mm endmill
+CUTTER/12.0
+SPINDL/4200, CLW
+FEDRAT/650.0
+FROM/0.0, 0.0, 35.0
+RAPID
+GOTO/12.0, 12.0, 10.0
+GOTO/12.0, 12.0, -5.0
+GOTO/88.0, 12.0, -5.0
+GOTO/88.0, 68.0, -5.0
+GOTO/12.0, 68.0, -5.0
+GOTO/12.0, 12.0, -5.0
+GOTO/24.0, 24.0, -5.0
+GOTO/76.0, 24.0, -5.0
+GOTO/76.0, 56.0, -5.0
+GOTO/24.0, 56.0, -5.0
+GOTO/24.0, 24.0, -5.0
+GODLTA/0.0, 0.0, -4.5
+GOTO/76.0, 24.0, -9.5
+GOTO/76.0, 56.0, -9.5
+GOTO/24.0, 56.0, -9.5
+GOTO/24.0, 24.0, -9.5
+GOTO/36.0, 40.0, -9.5
+GOTO/64.0, 40.0, -9.5
+RAPID
+GOTO/64.0, 40.0, 20.0
+$$ Bullnose finishing contour pass
+CUTTER/6.0, 0.5
+SPINDL/7800, CLW
+FEDRAT/480.0
+RAPID
+GOTO/8.0, 8.0, 10.0
+GOTO/8.0, 8.0, -6.0
+GOTO/92.0, 8.0, -6.0
+GOTO/92.0, 72.0, -6.0
+GOTO/8.0, 72.0, -6.0
+GOTO/8.0, 8.0, -6.0
+RAPID
+GOTO/0.0, 0.0, 35.0
+FINI`,
     supportsDiagram: false,
-    supportsSimulation: false,
-    supports3d: false,
-    defaultView: "inspector",
+    supportsSimulation: true,
+    supports3d: true,
+    defaultView: "3d",
   },
   {
     id: "arinc429",
@@ -3015,14 +3056,117 @@ BREAKPOINT {
     name: "G-code",
     tier: "beta",
     ext: "nc",
-    extensions: [".nc"],
+    extensions: [".gcode", ".nc", ".cnc", ".tap"],
     family: "plaintext",
-    defaultCode:
-      "%\nO1001 (RECTANGULAR PROFILE)\nG21 G90 G17\nT01 M06\nS3000 M03\nG00 X0.0 Y0.0 Z10.0\nG01 Z-2.0 F120.0\nG01 X60.0 Y0.0 F300.0\nG01 X60.0 Y40.0\nG01 X0.0 Y40.0\nG01 X0.0 Y0.0\nG00 Z10.0\nM05\nM30\n%",
+    defaultCode: `%
+O2026 (3-AXIS SENSOR BRACKET VMC)
+(STOCK 146 96 28)
+G21 G90 G17 G40 G49 G80
+
+(OP: T1 Face Mill Top)
+T01 M06
+(TOOL D=50 TYPE=FACE)
+S3200 M03
+G00 X-85.0 Y-32.0 Z15.0
+G00 Z2.0
+G01 Z-1.5 F450.0
+G01 X85.0 F1200.0
+G00 Y0.0
+G01 X-85.0
+G00 Y32.0
+G01 X85.0
+G00 Z15.0
+
+(OP: T2 Rough Pocket & Island)
+M05
+T02 M06
+(TOOL D=12 TYPE=FLAT)
+S6800 M03
+G00 X-42.0 Y-20.0 Z12.0
+G01 Z-5.5 F280.0
+G01 X42.0 Y-20.0 F820.0
+G03 X48.0 Y-14.0 I0.0 J6.0
+G01 X48.0 Y14.0
+G03 X42.0 Y20.0 I-6.0 J0.0
+G01 X-42.0 Y20.0
+G03 X-48.0 Y14.0 I0.0 J-6.0
+G01 X-48.0 Y-14.0
+G03 X-42.0 Y-20.0 I6.0 J0.0
+G01 X-36.0 Y-12.0
+G01 X36.0 Y-12.0
+G01 X36.0 Y12.0
+G01 X-36.0 Y12.0
+G01 X-36.0 Y-12.0
+G01 X-20.0 Y-4.0
+G01 X-20.0 Y0.0
+G02 X20.0 Y0.0 I20.0 J0.0
+G02 X-20.0 Y0.0 I-20.0 J0.0
+G00 Z5.0
+G00 X-42.0 Y-20.0
+G01 Z-10.5 F240.0
+G01 X42.0 Y-20.0 F760.0
+G03 X48.0 Y-14.0 I0.0 J6.0
+G01 X48.0 Y14.0
+G03 X42.0 Y20.0 I-6.0 J0.0
+G01 X-42.0 Y20.0
+G03 X-48.0 Y14.0 I0.0 J-6.0
+G01 X-48.0 Y-14.0
+G03 X-42.0 Y-20.0 I6.0 J0.0
+G01 X-36.0 Y-12.0
+G01 X-22.0 Y-12.0
+G01 X-22.0 Y12.0
+G01 X-36.0 Y12.0
+G01 X-36.0 Y-12.0
+G00 Z5.0
+G00 X22.0 Y-12.0
+G01 Z-10.5 F240.0
+G01 X36.0 Y-12.0 F760.0
+G01 X36.0 Y12.0
+G01 X22.0 Y12.0
+G01 X22.0 Y-12.0
+G00 Z15.0
+
+(OP: T3 Finish Contour & Boss)
+M05
+T03 M06
+(TOOL D=6 TYPE=FLAT)
+S9600 M03
+G00 X-45.0 Y-23.0 Z12.0
+G01 Z-11.0 F260.0
+G01 X45.0 Y-23.0 F640.0
+G03 X51.0 Y-17.0 I0.0 J6.0
+G01 X51.0 Y17.0
+G03 X45.0 Y23.0 I-6.0 J0.0
+G01 X-45.0 Y23.0
+G03 X-51.0 Y17.0 I0.0 J-6.0
+G01 X-51.0 Y-17.0
+G03 X-45.0 Y-23.0 I6.0 J0.0
+G00 Z5.0
+G00 X-16.0 Y0.0
+G01 Z-11.0 F220.0
+G02 X16.0 Y0.0 I16.0 J0.0 F520.0
+G02 X-16.0 Y0.0 I-16.0 J0.0
+G00 Z15.0
+
+(OP: T4 Drill 4-Hole Bolt Pattern)
+M05
+T04 M06
+(TOOL D=6 TYPE=DRILL)
+S4500 M03
+G00 X-60.0 Y-35.0 Z15.0
+G81 X-60.0 Y-35.0 Z-22.0 R2.0 F240.0
+X60.0 Y-35.0 Z-22.0
+X60.0 Y35.0 Z-22.0
+X-60.0 Y35.0 Z-22.0
+G80
+G00 Z25.0
+M05
+M30
+%`,
     supportsDiagram: false,
-    supportsSimulation: false,
-    supports3d: false,
-    defaultView: "inspector",
+    supportsSimulation: true,
+    supports3d: true,
+    defaultView: "3d",
   },
   {
     id: "gdsii",
@@ -4191,12 +4335,61 @@ MDF4_HEADER version="4.11"
     ext: "drl",
     extensions: [".drl", ".xln", ".exc"],
     family: "plaintext",
-    defaultCode:
-      "; Excellon NC Drill File\nM48\nINCH,TZ\nFMAT,2\nT01C0.015\nT02C0.035\n%\nG90\nG05\nT01\nX01250Y02500\nX01750Y02500\nT02\nX00500Y00500\nM30\n",
+    defaultCode: `; Excellon NC Drill - Controller Carrier PCB
+M48
+INCH,TZ
+FMAT,2
+T01C0.020
+T02C0.039
+T03C0.063
+T04C0.126
+%
+G90
+G05
+; T01 Signal & Ground Via Stitching Array
+T01
+X06000Y06000
+X09000Y06000
+X12000Y06000
+X15000Y06000
+X15000Y09000
+X12000Y09000
+X09000Y09000
+X06000Y09000
+; T02 Dual-Row 2x6 Pin Header
+T02
+X10000Y14000
+X11000Y14000
+X12000Y14000
+X13000Y14000
+X14000Y14000
+X15000Y14000
+X15000Y15000
+X14000Y15000
+X13000Y15000
+X12000Y15000
+X11000Y15000
+X10000Y15000
+; T03 Stitched Connector Slot & Power Lugs
+T03
+X21000Y08000
+X21600Y08000
+X22200Y08000
+X22800Y08000
+X21000Y14000
+X22800Y14000
+; T04 M3 Corner Mounting Holes
+T04
+X03000Y03000
+X25000Y03000
+X25000Y18000
+X03000Y18000
+M30
+`,
     supportsDiagram: false,
-    supportsSimulation: false,
-    supports3d: false,
-    defaultView: "inspector",
+    supportsSimulation: true,
+    supports3d: true,
+    defaultView: "3d",
   },
   {
     id: "fasta",
@@ -4261,11 +4454,25 @@ MDF4_HEADER version="4.11"
     ext: "hpgl",
     extensions: [".hpgl", ".plt", ".hpg"],
     family: "plaintext",
-    defaultCode: "IN;SP1;\nPU0,0;\nPD1000,0,1000,1000,0,1000,0,0;\nPU500,500;\nCI250;\nSP0;PG;\n",
+    defaultCode: `IN;PA;SP1;
+PU200,200;
+PD3800,200,4000,400,4000,2600,3800,2800,200,2800,0,2600,0,400,200,200;
+SP2;
+PU1200,1500;
+PD2000,2300,2800,1500,2000,700,1200,1500;
+PU1500,1500;
+PD2000,2000,2500,1500,2000,1000,1500,1500;
+PU450,550;PD900,550,900,2450,450,2450,450,550;
+PU3100,550;PD3550,550,3550,2450,3100,2450,3100,550;
+SP3;
+PU1750,1300;PD1750,1700,1900,1500,2050,1700,2050,1300;
+PU2150,1300;PD2350,1300,2350,1500,2150,1500,2150,1700,2350,1700;
+PU0,0;SP0;PG;
+`,
     supportsDiagram: false,
-    supportsSimulation: false,
-    supports3d: false,
-    defaultView: "inspector",
+    supportsSimulation: true,
+    supports3d: true,
+    defaultView: "3d",
   },
   {
     id: "idl",
@@ -4966,7 +5173,7 @@ const CAD_3D_CAPABLE_SLUGS = new Set([
   "usgs-dem",
 ]);
 
-const PREFER_CURATED_DEFAULTS = new Set<string>(["kicad", "atopile", "gerber"]);
+const PREFER_CURATED_DEFAULTS = new Set<string>(["kicad", "atopile", "gerber", "gcode", "apt", "excellon", "hpgl"]);
 
 export const ALL_EDITOR_LANGUAGES: readonly EditorLanguageInfo[] = BASE_EDITOR_LANGUAGES.map((lang) => {
   const gen = PREFER_CURATED_DEFAULTS.has(lang.id) ? undefined : GENERATED_LANGUAGE_DEFAULTS[lang.id];

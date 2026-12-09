@@ -379,8 +379,12 @@ if (stageToDist) {
   const mjWasm = path.join(publicMujocoDir, "mujoco.wasm");
   if (fs.existsSync(mjJs) && fs.existsSync(mjWasm)) {
     fs.mkdirSync(distMujocoDir, { recursive: true });
-    fs.copyFileSync(mjJs, path.join(distMujocoDir, "mujoco.js"));
-    fs.copyFileSync(mjWasm, path.join(distMujocoDir, "mujoco.wasm"));
+    for (const fileName of ["mujoco.js", "mujoco.wasm", "LICENSE", "NOTICE", "manifest.json"]) {
+      const srcFile = path.join(publicMujocoDir, fileName);
+      if (fs.existsSync(srcFile)) {
+        fs.copyFileSync(srcFile, path.join(distMujocoDir, fileName));
+      }
+    }
     console.log(`[stage-lsp-assets] Staged MuJoCo WASM assets in ${path.relative(repoRoot, distMujocoDir)}`);
   }
 }

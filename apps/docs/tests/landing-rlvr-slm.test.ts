@@ -87,7 +87,12 @@ describe("@modelscript/docs landing page RLVR Arena & Train SLM E2E", () => {
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true, executablePath });
+      browser = await chromium.launch({
+        headless: true,
+        executablePath,
+        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+        timeout: 30_000,
+      });
       const page = await browser.newPage({ viewport: { width: 1360, height: 920 } });
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
@@ -227,6 +232,7 @@ describe("@modelscript/docs landing page RLVR Arena & Train SLM E2E", () => {
       assert.deepStrictEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join(" | ")}`);
     } finally {
       if (browser) await browser.close();
+      server.closeAllConnections?.();
       server.close();
     }
   });

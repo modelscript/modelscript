@@ -74,6 +74,31 @@ export const CanDbcErrorCode = {
     message: (utilizationPct: number, baudrate: number) =>
       `Estimated CAN bus utilization is ${utilizationPct.toFixed(1)}% at ${baudrate} bps (exceeds 80% threshold).`,
   },
+  SIGNAL_BIT_WIDTH_OVERFLOW: {
+    code: "M9611",
+    rule: "signal-bit-width-overflow",
+    severity: "error" as const,
+    message: (
+      sigName: string,
+      msgName: string,
+      minVal: number,
+      maxVal: number,
+      bitLength: number,
+      signedLabel: string,
+      rawMin: string,
+      rawMax: string,
+      bitMin: number,
+      bitMax: number,
+    ) =>
+      `Signal '${sigName}' in message '${msgName}' physical range [${minVal}|${maxVal}] requires raw [${rawMin}, ${rawMax}], exceeding ${bitLength}-bit ${signedLabel} range [${bitMin}, ${bitMax}].`,
+  },
+  MISSING_E2E_PROTECTION: {
+    code: "M9612",
+    rule: "missing-e2e-protection",
+    severity: "error" as const,
+    message: (msgName: string, safetyTag: string, missingSignals: string) =>
+      `Safety-critical message '${msgName}' (${safetyTag}) is missing E2E protection signal(s): ${missingSignals}.`,
+  },
 } as const;
 
 export type CanDbcErrorCodeKey = keyof typeof CanDbcErrorCode;

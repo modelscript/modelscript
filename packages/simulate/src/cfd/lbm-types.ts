@@ -8,11 +8,26 @@ export enum LbmCellType {
   PressureOutlet = 4,
 }
 
+export type LbmDomainBoundaryMode = "no-slip" | "free-slip" | "periodic";
+
+export interface LbmBoundaryConfig {
+  /** Boundary mode on X domain faces when cells are Fluid (default: "free-slip"). */
+  x?: LbmDomainBoundaryMode | undefined;
+  /** Boundary mode on Y domain faces when cells are Fluid (default: "free-slip"). */
+  y?: LbmDomainBoundaryMode | undefined;
+  /** Boundary mode on Z domain faces when cells are Fluid (default: "free-slip"). */
+  z?: LbmDomainBoundaryMode | undefined;
+}
+
 export interface LbmThermalConfig {
   /** Enable double-distribution D3Q7 thermal energy transport. */
   enabled: boolean;
   /** Prandtl number Pr = nu / alpha (default: 0.71 for air). */
   prandtl?: number | undefined;
+  /** Specific heat capacity cp in J/(kg*K) (default: 1005.0 for air). */
+  specificHeatCp?: number | undefined;
+  /** Alias for specificHeatCp in J/(kg*K) (default: 1005.0 for air). */
+  cp?: number | undefined;
   /** Freestream / ambient inlet temperature in Kelvin (default: 288.15 K). */
   ambientTempK?: number | undefined;
   /** Prescribed solid obstacle wall temperature in Kelvin (isothermal BC). */
@@ -69,6 +84,25 @@ export interface LbmGridConfig {
   curvedBoundary?: boolean | undefined;
   /** Sub-grid distance fractions delta in (0, 1) to obstacle boundary along each discrete velocity direction (nx * ny * nz * 19). */
   deltaWall?: Float32Array | undefined;
+  /** Domain boundary behavior for Fluid cells at domain faces when solidWalls flags are false (default: "free-slip"). */
+  boundaryMode?: LbmDomainBoundaryMode | LbmBoundaryConfig | undefined;
+  /** Strict stability gating: throws if Ma_lat >= 0.2 or tau <= 0.5005 (default: false: throws only on tau <= 0.5005, warns on Ma_lat >= 0.2). */
+  strictStability?: boolean | undefined;
+  /** Whether to throw an Error on NaN/Inf/rho <= 0 divergence (default: true). When false, sets diverged=true on LbmStepResult. */
+  throwOnDivergence?: boolean | undefined;
+  /** Set by cfg-loader when tau was clamped to stability bounds. */
+  tauClamped?: boolean | undefined;
+  /** Target physical Reynolds number requested by input configuration (recorded by cfg-loader). */
+  targetRe?: number | undefined;
+  /** Effective physical Reynolds number after any tau clamping (recorded by cfg-loader). */
+  effectiveRe?: number | undefined;
+}
+
+export interface LbmStepOptions {
+  /** Early-stopping steady-state convergence tolerance on L2 relative velocity change. */
+  convergenceTol?: number | undefined;
+  /** Step interval at which convergence residual is checked (default: 50). */
+  checkInterval?: number | undefined;
 }
 
 export interface LbmStepResult {
@@ -84,4 +118,22 @@ export interface LbmStepResult {
   meanWallTemperatureK?: number | undefined;
   /** Mean wall shear stress magnitude in Pascals across wall-adjacent cells (when turbulenceModel === 'wmles'). */
   meanWallShearPa?: number | undefined;
+  /** Minimum dimensionless wall distance y+ across wall-adjacent cells (when turbulenceModel === 'wmles'). */
+  minYPlus?: number | undefined;
+  /** Maximum dimensionless wall distance y+ across wall-adjacent cells (when turbulenceModel === 'wmles'). */
+  maxYPlus?: number | undefined;
+  /** Mean dimensionless wall distance y+ across wall-adjacent cells (when turbulenceModel === 'wmles'). */
+  meanYPlus?: number | undefined;
+  /** True when steady-state convergence tolerance was reached during stepped execution. */
+  converged?: boolean | undefined;
+  /** Final L2 relative velocity change residual ||u^n - u^{n-k}||_2 / max(||u^n||_2, 1e-12). */
+  finalResidual?: number | undefined;
+  /** Actual number of LBM timesteps executed (may be < requested numSteps if converged early). */
+  stepsExecuted?: number | undefined;
+  /** True when NaN/Inf or non-positive density divergence was detected during stepping. */
+  diverged?: boolean | undefined;
+  /** Human-readable reason when diverged is true. */
+  divergenceReason?: string | undefined;
+  /** Optional stability warnings emitted during stepping (e.g. high lattice Mach number). */
+  stabilityWarnings?: string[] | undefined;
 }

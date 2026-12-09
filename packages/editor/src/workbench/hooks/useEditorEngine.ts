@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { type AmplSolveResultData } from "@modelscript/ampl/ui/AmplOptimizationResults";
-import { type CadDynamicProperty, type GdtOverlayPayload } from "@modelscript/cad";
+import {
+  type CadDynamicProperty,
+  type GdtOverlayPayload,
+  parseMachiningSource,
+  simulateMachiningTelemetry,
+} from "@modelscript/cad";
 import { type CadComponent, type CalloutPin3D, type CameraTour } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import type { extractCadComponents as ExtractCadComponentsFn } from "@modelscript/cad-viewer/parse-cad-annotations";
@@ -31,10 +36,12 @@ import {
   attachScadKinematicController,
   extractExperimentFromCode,
   hasModelicaClassDeclaration,
+  isMillingDialect,
 } from "./engine-helpers";
 import {
   buildBinaryStlBuffer,
   buildGlbDataUri,
+  buildGlbObjectUrl,
   buildVtkXmlBuffer,
   extractStepFilename,
   isStepSource,
@@ -46,6 +53,7 @@ export { extractTrackedFramesFromCadComponents };
 export {
   buildBinaryStlBuffer,
   buildGlbDataUri,
+  buildGlbObjectUrl,
   buildVtkXmlBuffer,
   extractExperimentFromCode,
   extractStepFilename,
@@ -372,6 +380,45 @@ export function useEditorEngine({
   const [vtkBuffer, setVtkBuffer] = useState<Uint8Array | null>(null);
   const animationControllerRef = useRef<AnimationController | null>(null);
   const lastSimTrajectoryRef = useRef<{ t: number[]; y: number[][]; states: string[] } | null>(null);
+  const activeCadBlobUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const nextUrls = new Set<string>();
+    for (const comp of cadComponents) {
+      const uri = comp.cad?.uri;
+      if (typeof uri === "string" && uri.startsWith("blob:")) {
+        nextUrls.add(uri);
+      }
+    }
+    const prevUrls = activeCadBlobUrlsRef.current;
+    if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      for (const oldUrl of prevUrls) {
+        if (!nextUrls.has(oldUrl)) {
+          try {
+            URL.revokeObjectURL(oldUrl);
+          } catch {
+            // Ignore revoke errors
+          }
+        }
+      }
+    }
+    activeCadBlobUrlsRef.current = nextUrls;
+  }, [cadComponents]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        for (const url of activeCadBlobUrlsRef.current) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            // Ignore revoke errors
+          }
+        }
+      }
+      activeCadBlobUrlsRef.current.clear();
+    };
+  }, []);
 
   useEffect(() => {
     const nextKey = `${dialect}\0${documentUri}`;
@@ -1927,8 +1974,46 @@ export function useEditorEngine({
         return;
       }
 
-      const overrideObj = Object.fromEntries(parameterOverrides);
       const liveCode = editor?.getValue() ?? editorValue ?? content;
+      if (isMillingDialect(dialect ?? "", liveCode)) {
+        const program = parseMachiningSource(liveCode, dialect);
+        const points = simulateMachiningTelemetry(program);
+        const rows: Record<string, number>[] = points.map((pt) => ({
+          time: pt.time,
+          x_mm: pt.x_mm,
+          y_mm: pt.y_mm,
+          z_mm: pt.z_mm,
+          feedrate_mm_min: pt.feedrate_mm_min,
+          spindle_rpm: pt.spindle_rpm,
+          mrr_cm3_min: pt.mrr_cm3_min,
+          cutting_power_kW: pt.cutting_power_kW,
+          removed_volume_pct: pt.removed_volume_pct,
+        }));
+        if (runId !== simRunIdRef.current) return;
+        setLocalSimulationData(rows);
+        setSimulationVariables([
+          "x_mm",
+          "y_mm",
+          "z_mm",
+          "feedrate_mm_min",
+          "spindle_rpm",
+          "mrr_cm3_min",
+          "cutting_power_kW",
+          "removed_volume_pct",
+        ]);
+        setSelectedSimulationVariables(["z_mm", "mrr_cm3_min", "cutting_power_kW", "removed_volume_pct"]);
+        setSimulationStatus({ status: "completed" });
+        if (shouldRevealResultsView()) {
+          setShowResultsView(true);
+          if (isNarrow) {
+            setTreeVisible(false);
+            setView(viewDiagramEnum);
+          }
+        }
+        return;
+      }
+
+      const overrideObj = Object.fromEntries(parameterOverrides);
       const isModelicaFamily = !dialect || dialect === "modelica" || dialect === "modelscript";
       const extractedPrimary = isModelicaFamily
         ? await getPrimaryClassName(documentUri, liveCode).catch(() => null)

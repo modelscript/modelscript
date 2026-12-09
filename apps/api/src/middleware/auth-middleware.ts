@@ -332,7 +332,7 @@ export function tryEnterpriseProxyAuth(req: Request): boolean {
 export function tryLocalDevAutoAuth(req: Request): boolean {
   if (
     !isPublicDbModeEnabled() ||
-    process.env["DEPLOYMENT_PRESET"] !== "local" ||
+    process.env["DEV_AUTO_AUTH"] !== "true" ||
     process.env["NODE_ENV"] === "production" ||
     process.env["NODE_ENV"] === "test"
   ) {

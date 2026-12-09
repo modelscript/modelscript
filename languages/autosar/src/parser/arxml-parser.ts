@@ -455,10 +455,25 @@ function parseArPackage(elem: XmlElement, lineStarts: number[], model: AutosarMo
   const shortName = parseShortName(elem);
   const elements: AutosarPackage["elements"] = new Map();
   const subPackages = new Map<string, AutosarPackage>();
+  const seenChildShortNames = new Map<string, SourceRange | undefined>();
+  const duplicateShortNames: NonNullable<AutosarPackage["duplicateShortNames"]> = [];
 
   const elementsContainer = elem.children.find((c) => c.name === "ELEMENTS");
   if (elementsContainer) {
     for (const child of elementsContainer.children) {
+      const childName = getChildText(child, "SHORT-NAME");
+      const childRange = elementRange(child, lineStarts);
+      if (childName) {
+        if (seenChildShortNames.has(childName)) {
+          duplicateShortNames.push({
+            shortName: childName,
+            range: childRange,
+            prevRange: seenChildShortNames.get(childName),
+          });
+        } else {
+          seenChildShortNames.set(childName, childRange);
+        }
+      }
       if (
         child.name === "APPLICATION-SW-COMPONENT-TYPE" ||
         child.name === "SENSOR-ACTUATOR-SW-COMPONENT-TYPE" ||
@@ -517,6 +532,7 @@ function parseArPackage(elem: XmlElement, lineStarts: number[], model: AutosarMo
     shortName,
     elements,
     subPackages,
+    ...(duplicateShortNames.length > 0 ? { duplicateShortNames } : {}),
     range: elementRange(elem, lineStarts),
   };
 }

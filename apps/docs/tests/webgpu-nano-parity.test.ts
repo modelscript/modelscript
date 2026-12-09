@@ -481,6 +481,7 @@ describe("Real Hardware WebGPU GpuResidentNanoTrainer Parity & Throughput", () =
         `Expected batched WebGPU loss to decrease (${bench.losses[0]} -> ${bench.losses[4]})`,
       );
     } finally {
+      server.closeAllConnections?.();
       server.close();
       fs.rmSync(cacheHarnessDir, { recursive: true, force: true });
     }

@@ -99,7 +99,8 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "Security, Compliance & Integrations",
     rows: [
-      { feature: "Private package registries & multi-org RBAC", values: ["—", "Yes"] },
+      { feature: "Private repositories & package registries", values: ["Yes", "Yes"] },
+      { feature: "Multi-org RBAC & real-time multi-user co-editing", values: ["—", "Yes"] },
       { feature: "SAML 2.0 / OIDC single sign-on", values: ["—", "Yes"] },
       { feature: "Audit logs, approvals & compliance documentation", values: ["—", "Yes"] },
       { feature: "HIL, AUTOSAR, PLC codegen & PLM/CAE bridges", values: ["—", "Yes"] },

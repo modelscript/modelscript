@@ -8,6 +8,7 @@ export const CAPTURED_3D_THUMB_SLUGS = [
   "kicad",
   "modelica",
   "opensim",
+  "psse",
   "qif",
   "step",
   "three-mf",

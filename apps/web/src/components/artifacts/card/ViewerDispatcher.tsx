@@ -131,6 +131,11 @@ export function getViewerExpectedHeight(
     case "cfd-animation":
     case "gcode":
     case "cam-result":
+    case "step-nc":
+    case "stepnc":
+    case "apt":
+    case "excellon":
+    case "hpgl":
     case "owl":
     case "owl2":
       return "450px";
@@ -452,20 +457,38 @@ export const ViewerDispatcher: React.FC<ViewerDispatcherProps> = ({
         );
       case "gcode":
       case "cam-result":
+      case "step-nc":
+      case "stepnc":
+      case "apt":
+      case "excellon":
+      case "hpgl": {
+        const gcodeTitleMap: Record<string, string> = {
+          "step-nc": "STEP-NC Milling Simulator",
+          stepnc: "STEP-NC Milling Simulator",
+          apt: "APT Milling Simulator",
+          excellon: "Excellon Drill Simulator",
+          hpgl: "HPGL Plotter Simulator",
+        };
+        const viewerTitle = gcodeTitleMap[normalizedViewType] ?? "GCode Viewer";
+        const gcodeViewConfig = {
+          ...viewConfig,
+          format: viewConfig?.format ?? normalizedViewType,
+        };
         return (
           <LazyHeavyViewer
             artifactId={artifactId}
             thumbnailUrl={resolvedThumbnailUrl}
             thumbnailUrlLight={resolvedThumbnailUrlLight}
             thumbnailUrlDark={resolvedThumbnailUrlDark}
-            title="GCode Viewer"
+            title={viewerTitle}
             placeholderType="gcode"
             height={expectedHeight}
             isFullScreen={isFullScreen}
           >
-            <GCodeViewer artifactId={artifactId} viewConfig={viewConfig} isFullScreen={isFullScreen} />
+            <GCodeViewer artifactId={artifactId} viewConfig={gcodeViewConfig} isFullScreen={isFullScreen} />
           </LazyHeavyViewer>
         );
+      }
       case "aas-package":
       case "cyber-physical-system":
       case "hardware-project":

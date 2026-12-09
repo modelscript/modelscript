@@ -56,44 +56,15 @@ export function verifyEnterpriseCollabSession(): EnterpriseEntitlementCheck {
 
 /**
  * Verifies whether setting repository or package visibility to `private` or `internal`
- * is entitled under the active Enterprise Edition license (`saml_oidc_sso`).
+ * is entitled. Private and organization-internal repositories are permitted in both
+ * Community Edition (self-hosted internal use) and Enterprise Edition.
  */
 export function verifyPrivateVisibilityEntitlement(): EnterpriseEntitlementCheck {
-  const editionEnv = (process.env["MSX_EDITION"] || "").toLowerCase().trim();
-  if (editionEnv === "ce" || editionEnv === "community") {
-    return {
-      allowed: false,
-      statusCode: 501,
-      code: "EE_EDITION_REQUIRED",
-      reason:
-        "Private and organization-internal repositories require ModelScript Enterprise Edition (MSX_EDITION=ee). Community Edition repositories must be public under AGPL-3.0-or-later.",
-    };
-  }
-
-  const license = resolveActiveEnterpriseLicense();
-  if (!license.valid) {
-    return {
-      allowed: false,
-      statusCode: license.mode === "unlicensed" ? 402 : 403,
-      code: license.mode === "unlicensed" ? "EE_LICENSE_REQUIRED" : "EE_LICENSE_INVALID",
-      reason:
-        license.reason ??
-        "Private repository visibility requires a valid ModelScript Enterprise Edition license (MSX_LICENSE_KEY).",
-    };
-  }
-
-  if (license.mode === "licensed" && license.claims && !license.claims.features.includes("saml_oidc_sso")) {
-    return {
-      allowed: false,
-      statusCode: 403,
-      code: "EE_FEATURE_NOT_ENTITLED",
-      reason: `Active Enterprise license for '${license.claims.org}' does not include the 'saml_oidc_sso' entitlement required for private repository visibility.`,
-    };
-  }
-
   return {
     allowed: true,
     statusCode: 200,
+    code: "COMMUNITY_PRIVATE_ALLOWED",
+    reason: "Private and organization-internal repositories are permitted in Community and Enterprise editions.",
   };
 }
 

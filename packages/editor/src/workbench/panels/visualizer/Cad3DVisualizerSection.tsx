@@ -39,6 +39,7 @@ import Spinner from "../../../internal/Spinner";
 import { CadPartIcon } from "../../ComponentList";
 import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 import type { DiagramDataProp } from "../../Diagram";
+import { isMillingDialect } from "../../hooks/engine-helpers";
 import { selectVisibleEnsembleTubes } from "../../util/ensemble-helpers";
 import type { DiagramNode, EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
 import { EditorView } from "../types";
@@ -48,8 +49,13 @@ import { UniversalVrAuthoringOverlay } from "./UniversalVrAuthoringOverlay";
 import { UrdfJointSlidersOverlay } from "./UrdfJointSlidersOverlay";
 import { UsdTimelineOverlay } from "./UsdTimelineOverlay";
 
+export { isMillingDialect };
+
 const CadViewerPanel = React.lazy(() => import("@modelscript/cad-viewer").then((m) => ({ default: m.CadViewer })));
 const EngineeringRotundaPanel = React.lazy(() => import("@modelscript/rotunda/EngineeringRotunda"));
+const WorkbenchMillingViewport = React.lazy(() =>
+  import("./WorkbenchMillingViewport").then((m) => ({ default: m.WorkbenchMillingViewport })),
+);
 
 interface VrRotundaErrorBoundaryProps {
   onExitVr: () => void;
@@ -585,139 +591,150 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               </div>
             }
           >
-            <CadViewerPanel
-              components={effective3dComponents}
-              isLoading={Boolean(isCadLoading)}
-              selectedName={selectedComponent}
-              onSelect={(name) => {
-                setSelectedComponent(name || null);
-              }}
-              dark={colorMode === "dark"}
-              animationController={externalAnimationController ?? animationControllerRef.current}
-              availableVariables={simulationVariables}
-              onSaveBindings={hasCadVariableBindings ? handleSaveCadBindings : undefined}
-              enableDirectEditing={Boolean(effectiveDirectEditing)}
-              onCommitGizmoDelta={handleCommitCadGizmoDelta}
-              onCommitDimensionDelta={effectiveDirectEditing ? handleCommitCadDimensionDelta : undefined}
-              onCommitFaceTag={effectiveDirectEditing ? handleCommitCadFaceTag : undefined}
-              onCommitAssemblyJoint={effectiveDirectEditing ? handleCommitCadAssemblyJoint : undefined}
-              onCommitPushPull={effectiveDirectEditing ? handleCommitCadPushPull : undefined}
-              onCommitEdgeBlend={effectiveDirectEditing ? handleCommitCadEdgeBlend : undefined}
-              onCommitShell={effectiveDirectEditing ? handleCommitCadShell : undefined}
-              onCommitDeleteFace={effectiveDirectEditing ? handleCommitCadDeleteFace : undefined}
-              onPromoteStepToMsx={effectiveDirectEditing ? handlePromoteStepToMsx : undefined}
-              onCommitSketch={effectiveDirectEditing ? handleCommitCadSketch : undefined}
-              onCommitPattern={effectiveDirectEditing ? handleCommitCadPattern : undefined}
-              onToggleSuppressFeature={effectiveDirectEditing ? handleToggleSuppressCadFeature : undefined}
-              onEditFeature={
-                effectiveDirectEditing
-                  ? (handleEditCadFeature ??
-                    ((featureId) => {
-                      const hit = mappedFeatureTimeline?.find((f) => f.id === featureId);
-                      if (hit) onRevealLine?.(hit.line, hit.name);
-                    }))
-                  : undefined
-              }
-              cadParameters={effectiveDirectEditing ? cadParameters : undefined}
-              onUpdateParameter={effectiveDirectEditing ? handleUpdateCadParameter : undefined}
-              onCommitMate={effectiveDirectEditing ? handleCommitCadMate : undefined}
-              onCommitHole={effectiveDirectEditing ? handleCommitCadHole : undefined}
-              onCommitMirror={effectiveDirectEditing ? handleCommitCadMirror : undefined}
-              onCommitDraft={effectiveDirectEditing ? handleCommitCadDraft : undefined}
-              featureTimeline={effectiveDirectEditing ? mappedFeatureTimeline : undefined}
-              rollbackIndex={cadRollbackIndex}
-              onChangeRollbackIndex={setCadRollbackIndex}
-              onSyncMassToModelica={
-                effectiveDirectEditing
-                  ? (snippet) => {
-                      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-                        void navigator.clipboard.writeText(snippet).catch(() => {});
-                      }
-                    }
-                  : undefined
-              }
-              isStepDocument={Boolean(activeFileName && /\.(step|stp)$/i.test(activeFileName))}
-              sourceCode={editorValue}
-              activeFileName={activeFileName}
-              vtkBuffer={vtkBuffer ?? undefined}
-              gdtOverlay={gdtOverlay}
-              caeSourceCode={
-                /\.(inp|bdf|dat|fem|su2|cfg|foam)$/i.test(activeFileName || "") || vtkBuffer
-                  ? editorValue
-                  : (createdCaeStudySource ?? undefined)
-              }
-              caeTreePortalTarget={caeTreePortalTarget}
-              onCreateCaeStudy={(study) => {
-                if (cadComponents.length > 0) {
-                  setCompanionCadComponents(cadComponents);
+            {isMillingDialect(dialect, editorValue) ? (
+              <WorkbenchMillingViewport
+                source={editorValue}
+                dialect={dialect}
+                colorMode={colorMode}
+                editor={editorRef.current ?? editor}
+                onRevealLine={isSplitView(view) ? onRevealLine : undefined}
+                fitInsets={cadFitInsets}
+              />
+            ) : (
+              <CadViewerPanel
+                components={effective3dComponents}
+                isLoading={Boolean(isCadLoading)}
+                selectedName={selectedComponent}
+                onSelect={(name) => {
+                  setSelectedComponent(name || null);
+                }}
+                dark={colorMode === "dark"}
+                animationController={externalAnimationController ?? animationControllerRef.current}
+                availableVariables={simulationVariables}
+                onSaveBindings={hasCadVariableBindings ? handleSaveCadBindings : undefined}
+                enableDirectEditing={Boolean(effectiveDirectEditing)}
+                onCommitGizmoDelta={handleCommitCadGizmoDelta}
+                onCommitDimensionDelta={effectiveDirectEditing ? handleCommitCadDimensionDelta : undefined}
+                onCommitFaceTag={effectiveDirectEditing ? handleCommitCadFaceTag : undefined}
+                onCommitAssemblyJoint={effectiveDirectEditing ? handleCommitCadAssemblyJoint : undefined}
+                onCommitPushPull={effectiveDirectEditing ? handleCommitCadPushPull : undefined}
+                onCommitEdgeBlend={effectiveDirectEditing ? handleCommitCadEdgeBlend : undefined}
+                onCommitShell={effectiveDirectEditing ? handleCommitCadShell : undefined}
+                onCommitDeleteFace={effectiveDirectEditing ? handleCommitCadDeleteFace : undefined}
+                onPromoteStepToMsx={effectiveDirectEditing ? handlePromoteStepToMsx : undefined}
+                onCommitSketch={effectiveDirectEditing ? handleCommitCadSketch : undefined}
+                onCommitPattern={effectiveDirectEditing ? handleCommitCadPattern : undefined}
+                onToggleSuppressFeature={effectiveDirectEditing ? handleToggleSuppressCadFeature : undefined}
+                onEditFeature={
+                  effectiveDirectEditing
+                    ? (handleEditCadFeature ??
+                      ((featureId) => {
+                        const hit = mappedFeatureTimeline?.find((f) => f.id === featureId);
+                        if (hit) onRevealLine?.(hit.line, hit.name);
+                      }))
+                    : undefined
                 }
-                setCreatedCaeStudySource(study.content);
-                if (onUpdateProjectFile) {
-                  onUpdateProjectFile(study.fileName, study.content);
-                  onSelectProjectFile?.(study.fileName);
-                } else {
+                cadParameters={effectiveDirectEditing ? cadParameters : undefined}
+                onUpdateParameter={effectiveDirectEditing ? handleUpdateCadParameter : undefined}
+                onCommitMate={effectiveDirectEditing ? handleCommitCadMate : undefined}
+                onCommitHole={effectiveDirectEditing ? handleCommitCadHole : undefined}
+                onCommitMirror={effectiveDirectEditing ? handleCommitCadMirror : undefined}
+                onCommitDraft={effectiveDirectEditing ? handleCommitCadDraft : undefined}
+                featureTimeline={effectiveDirectEditing ? mappedFeatureTimeline : undefined}
+                rollbackIndex={cadRollbackIndex}
+                onChangeRollbackIndex={setCadRollbackIndex}
+                onSyncMassToModelica={
+                  effectiveDirectEditing
+                    ? (snippet) => {
+                        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                          void navigator.clipboard.writeText(snippet).catch(() => {});
+                        }
+                      }
+                    : undefined
+                }
+                isStepDocument={Boolean(activeFileName && /\.(step|stp)$/i.test(activeFileName))}
+                sourceCode={editorValue}
+                activeFileName={activeFileName}
+                vtkBuffer={vtkBuffer ?? undefined}
+                gdtOverlay={gdtOverlay}
+                caeSourceCode={
+                  /\.(inp|bdf|dat|fem|su2|cfg|foam)$/i.test(activeFileName || "") || vtkBuffer
+                    ? editorValue
+                    : (createdCaeStudySource ?? undefined)
+                }
+                caeTreePortalTarget={caeTreePortalTarget}
+                onCreateCaeStudy={(study) => {
+                  if (cadComponents.length > 0) {
+                    setCompanionCadComponents(cadComponents);
+                  }
+                  setCreatedCaeStudySource(study.content);
+                  if (onUpdateProjectFile) {
+                    onUpdateProjectFile(study.fileName, study.content);
+                    onSelectProjectFile?.(study.fileName);
+                  } else {
+                    const targetEditor = editorRef.current ?? editor;
+                    if (targetEditor) {
+                      targetEditor.setValue(study.content);
+                    }
+                  }
+                }}
+                onTriggerHpcRun={onOpenCloudModal}
+                onRevealLine={onRevealLine}
+                onInsertCaeSnippet={(snippet) => {
                   const targetEditor = editorRef.current ?? editor;
                   if (targetEditor) {
-                    targetEditor.setValue(study.content);
+                    const nextCode = `${targetEditor.getValue().trimEnd()}\n${snippet.trimStart()}`;
+                    targetEditor.setValue(nextCode);
                   }
+                }}
+                onOpenVrRotunda={
+                  embed || hideCenterFloatingToolbar || isModelScriptEditorRoute ? undefined : openVrRotunda
                 }
-              }}
-              onTriggerHpcRun={onOpenCloudModal}
-              onRevealLine={onRevealLine}
-              onInsertCaeSnippet={(snippet) => {
-                const targetEditor = editorRef.current ?? editor;
-                if (targetEditor) {
-                  const nextCode = `${targetEditor.getValue().trimEnd()}\n${snippet.trimStart()}`;
-                  targetEditor.setValue(nextCode);
-                }
-              }}
-              onOpenVrRotunda={
-                embed || hideCenterFloatingToolbar || isModelScriptEditorRoute ? undefined : openVrRotunda
-              }
-              fitInsets={cadFitInsets}
-              partOverrides={cadPartOverrides}
-              onPartOverridesChange={onCadPartOverridesChange}
-              cameraSyncGroup={cameraSyncGroup}
-              showZonotopeOverlay={showHypergraphOverlay}
-              zonotopeWorkbenchState={zonotopeWorkbenchState}
-              hypergraphRecord={hypergraphRecord}
-              onSelectZonotopeGroup={onSelectZonotopeGroup}
-              onAddZonotopeOverride={onAddZonotopeOverride}
-              onAddZonotopeConstraint={onAddZonotopeConstraint}
-              zonotopeViolatingComponents={zonotopeViolatingComponents}
-              onChangeCadToleranceFraction={onChangeCadToleranceFraction}
-              cameraTour={cadCameraTour}
-              calloutPins={effective3dCallouts}
-              onTourPlayingChange={setIs3dTourPlaying}
-              scadSource={scadSource}
-              onScadParamChange={onScadParamChange}
-              onScadExport={onScadExport}
-              onScadReset={onScadReset}
-              ensembleTubes={visibleEnsembleTubes}
-              ensembleTubeColorMode={ensembleTubeColorMode}
-              ghostPoseSamples={ghostPoseSamples ?? ensembleResult?.ghostPoseSamples}
-              ensembleStates={ensembleResult?.states}
-              showEnsembleTubes={showEnsembleTubes}
-              showGhostPoses={showGhostPoses || Boolean(ghostPoseSamples && ghostPoseSamples.length > 0)}
-              onSelectEnsembleTime={onSelectEnsembleTime}
-              verificationOverlay={verificationOverlay}
-              hideRequirementVerdictCard={Boolean(embed)}
-              renderPartIcon={(comp, { dark }) => (
-                <CadPartIcon
-                  partName={comp.name}
-                  displayName={formatCadPartDisplayName(comp.name)}
-                  nodes={
-                    diagramData && "nodes" in diagramData && Array.isArray(diagramData.nodes)
-                      ? (diagramData.nodes as DiagramNode[])
-                      : null
-                  }
-                  language={dialect}
-                  uri={activeFileName}
-                  darkMode={dark}
-                  size={16}
-                />
-              )}
-            />
+                fitInsets={cadFitInsets}
+                partOverrides={cadPartOverrides}
+                onPartOverridesChange={onCadPartOverridesChange}
+                cameraSyncGroup={cameraSyncGroup}
+                showZonotopeOverlay={showHypergraphOverlay}
+                zonotopeWorkbenchState={zonotopeWorkbenchState}
+                hypergraphRecord={hypergraphRecord}
+                onSelectZonotopeGroup={onSelectZonotopeGroup}
+                onAddZonotopeOverride={onAddZonotopeOverride}
+                onAddZonotopeConstraint={onAddZonotopeConstraint}
+                zonotopeViolatingComponents={zonotopeViolatingComponents}
+                onChangeCadToleranceFraction={onChangeCadToleranceFraction}
+                cameraTour={cadCameraTour}
+                calloutPins={effective3dCallouts}
+                onTourPlayingChange={setIs3dTourPlaying}
+                scadSource={scadSource}
+                onScadParamChange={onScadParamChange}
+                onScadExport={onScadExport}
+                onScadReset={onScadReset}
+                ensembleTubes={visibleEnsembleTubes}
+                ensembleTubeColorMode={ensembleTubeColorMode}
+                ghostPoseSamples={ghostPoseSamples ?? ensembleResult?.ghostPoseSamples}
+                ensembleStates={ensembleResult?.states}
+                showEnsembleTubes={showEnsembleTubes}
+                showGhostPoses={showGhostPoses || Boolean(ghostPoseSamples && ghostPoseSamples.length > 0)}
+                onSelectEnsembleTime={onSelectEnsembleTime}
+                verificationOverlay={verificationOverlay}
+                hideRequirementVerdictCard={Boolean(embed)}
+                renderPartIcon={(comp, { dark }) => (
+                  <CadPartIcon
+                    partName={comp.name}
+                    displayName={formatCadPartDisplayName(comp.name)}
+                    nodes={
+                      diagramData && "nodes" in diagramData && Array.isArray(diagramData.nodes)
+                        ? (diagramData.nodes as DiagramNode[])
+                        : null
+                    }
+                    language={dialect}
+                    uri={activeFileName}
+                    darkMode={dark}
+                    size={16}
+                  />
+                )}
+              />
+            )}
           </Suspense>
           {ensembleResult &&
             ((ensembleResult.tubes3D && ensembleResult.tubes3D.length > 0) ||

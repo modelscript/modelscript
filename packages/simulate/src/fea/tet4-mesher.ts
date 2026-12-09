@@ -47,6 +47,8 @@ export interface VoxelMeshOptions {
         predicate: (x: number, y: number, z: number, isBoundary: boolean) => boolean;
       }[]
     | undefined;
+  /** When true, project exterior voxel boundary vertices onto the closest point on input surface triangles. */
+  snapToSurface?: boolean | undefined;
 }
 
 export interface SurfaceMeshOptions {
@@ -65,6 +67,8 @@ export interface SurfaceMeshOptions {
         predicate: (x: number, y: number, z: number, isBoundary: boolean) => boolean;
       }[]
     | undefined;
+  /** When true, project exterior voxel boundary vertices onto the closest point on input surface triangles. */
+  snapToSurface?: boolean | undefined;
 }
 
 /**
@@ -542,8 +546,9 @@ export class Tet4Mesher {
    * Discretizes and tetrahedralizes an arbitrary closed watertight surface mesh
    * into a conformal volumetric Tet4/Tet10 mesh with zero external dependencies.
    */
-  public static createFromSurfaceMesh(opts: SurfaceMeshOptions): Tet4Mesh {
+  public static createFromSurfaceMesh(opts: SurfaceMeshOptions, extraOpts?: { snapToSurface?: boolean }): Tet4Mesh {
     const { vertices, indices } = opts;
+    const snapToSurface = opts.snapToSurface ?? extraOpts?.snapToSurface ?? false;
     const numVerts = vertices.length / 3;
     const numTriangles = indices.length / 3;
 
@@ -588,20 +593,55 @@ export class Tet4Mesher {
     const ny = Math.ceil((extentY + 2 * dx) / dx);
     const nz = Math.ceil((extentZ + 2 * dx) / dx);
 
-    const vertsF32 = vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
-    const idxU32 = indices instanceof Uint32Array ? indices : new Uint32Array(indices);
-    const wasmVox = wasmVoxelizeSurface(vertsF32, idxU32, nx, ny, nz, ox, oy, oz, dx);
-    if (wasmVox) {
-      return Tet4Mesher.createFromVoxelGrid({
-        grid: wasmVox.grid,
+    const finalizeVoxelGrid = (voxelGrid: Uint8Array): Tet4Mesh => {
+      const linearMesh = Tet4Mesher.createFromVoxelGrid({
+        grid: voxelGrid,
         nx,
         ny,
         nz,
         dx,
         origin: [ox, oy, oz],
-        order: opts.order,
+        order: snapToSurface ? "linear" : opts.order,
         tagRules: opts.tagRules,
       });
+
+      if (!snapToSurface) {
+        return linearMesh;
+      }
+
+      const boundaryMask = Tet4Mesher.snapBoundaryVerticesToSurface(linearMesh, vertices, indices);
+
+      if (opts.tagRules && opts.tagRules.length > 0) {
+        linearMesh.boundaryNodes.clear();
+        for (let n = 0; n < linearMesh.numNodes; n++) {
+          const x = linearMesh.nodeCoords[n * 3 + 0]!;
+          const y = linearMesh.nodeCoords[n * 3 + 1]!;
+          const z = linearMesh.nodeCoords[n * 3 + 2]!;
+          const isBoundary = boundaryMask[n] === 1;
+          for (const rule of opts.tagRules) {
+            if (rule.predicate(x, y, z, isBoundary)) {
+              let list = linearMesh.boundaryNodes.get(rule.name);
+              if (!list) {
+                list = [];
+                linearMesh.boundaryNodes.set(rule.name, list);
+              }
+              list.push(n);
+            }
+          }
+        }
+      }
+
+      if (opts.order === "quadratic") {
+        return Tet4Mesher.convertToQuadratic(linearMesh);
+      }
+      return linearMesh;
+    };
+
+    const vertsF32 = vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
+    const idxU32 = indices instanceof Uint32Array ? indices : new Uint32Array(indices);
+    const wasmVox = wasmVoxelizeSurface(vertsF32, idxU32, nx, ny, nz, ox, oy, oz, dx);
+    if (wasmVox) {
+      return finalizeVoxelGrid(wasmVox.grid);
     }
 
     const grid = new Uint8Array(nx * ny * nz);
@@ -722,15 +762,281 @@ export class Tet4Mesher {
       }
     }
 
-    return Tet4Mesher.createFromVoxelGrid({
-      grid,
-      nx,
-      ny,
-      nz,
-      dx,
-      origin: [ox, oy, oz],
-      order: opts.order,
-      tagRules: opts.tagRules,
-    });
+    return finalizeVoxelGrid(grid);
+  }
+
+  /**
+   * Projects exterior boundary vertices of a linear Tet4 voxel mesh onto the closest point on the
+   * input surface triangles, validating detJ > 1e-18 on all incident tetrahedra and rejecting/reverting
+   * any move that would invert or overly degenerate an incident element.
+   */
+  private static snapBoundaryVerticesToSurface(
+    mesh: Tet4Mesh,
+    vertices: Float32Array | number[],
+    indices: Uint32Array | number[],
+  ): Uint8Array {
+    const { nodeCoords, elements, numNodes, numElements } = mesh;
+    const isBoundary = new Uint8Array(numNodes);
+    const nodeToTets: number[][] = Array.from({ length: numNodes }, () => []);
+    const faceCounts = new Map<string, number>();
+    const faceNodes = new Map<string, [number, number, number]>();
+
+    const recordFace = (a: number, b: number, c: number) => {
+      let x = a,
+        y = b,
+        z = c;
+      if (x > y) {
+        const t = x;
+        x = y;
+        y = t;
+      }
+      if (y > z) {
+        const t = y;
+        y = z;
+        z = t;
+      }
+      if (x > y) {
+        const t = x;
+        x = y;
+        y = t;
+      }
+      const key = `${x}_${y}_${z}`;
+      const prev = faceCounts.get(key);
+      if (prev === undefined) {
+        faceCounts.set(key, 1);
+        faceNodes.set(key, [x, y, z]);
+      } else {
+        faceCounts.set(key, prev + 1);
+      }
+    };
+
+    for (let e = 0; e < numElements; e++) {
+      const n0 = elements[e * 4 + 0]!;
+      const n1 = elements[e * 4 + 1]!;
+      const n2 = elements[e * 4 + 2]!;
+      const n3 = elements[e * 4 + 3]!;
+      nodeToTets[n0]!.push(e);
+      nodeToTets[n1]!.push(e);
+      nodeToTets[n2]!.push(e);
+      nodeToTets[n3]!.push(e);
+      recordFace(n0, n1, n2);
+      recordFace(n0, n1, n3);
+      recordFace(n0, n2, n3);
+      recordFace(n1, n2, n3);
+    }
+
+    for (const [key, count] of faceCounts.entries()) {
+      if (count === 1) {
+        const [a, b, c] = faceNodes.get(key)!;
+        isBoundary[a] = 1;
+        isBoundary[b] = 1;
+        isBoundary[c] = 1;
+      }
+    }
+
+    const numTriangles = indices.length / 3;
+    const triBounds = new Float64Array(numTriangles * 6);
+    for (let t = 0; t < numTriangles; t++) {
+      const i0 = indices[t * 3 + 0]!;
+      const i1 = indices[t * 3 + 1]!;
+      const i2 = indices[t * 3 + 2]!;
+      const x0 = vertices[i0 * 3 + 0]!,
+        y0 = vertices[i0 * 3 + 1]!,
+        z0 = vertices[i0 * 3 + 2]!;
+      const x1 = vertices[i1 * 3 + 0]!,
+        y1 = vertices[i1 * 3 + 1]!,
+        z1 = vertices[i1 * 3 + 2]!;
+      const x2 = vertices[i2 * 3 + 0]!,
+        y2 = vertices[i2 * 3 + 1]!,
+        z2 = vertices[i2 * 3 + 2]!;
+      triBounds[t * 6 + 0] = Math.min(x0, x1, x2);
+      triBounds[t * 6 + 1] = Math.min(y0, y1, y2);
+      triBounds[t * 6 + 2] = Math.min(z0, z1, z2);
+      triBounds[t * 6 + 3] = Math.max(x0, x1, x2);
+      triBounds[t * 6 + 4] = Math.max(y0, y1, y2);
+      triBounds[t * 6 + 5] = Math.max(z0, z1, z2);
+    }
+
+    const computeTetDetJ = (e: number): number => {
+      const n0 = elements[e * 4 + 0]!;
+      const n1 = elements[e * 4 + 1]!;
+      const n2 = elements[e * 4 + 2]!;
+      const n3 = elements[e * 4 + 3]!;
+      const x0 = nodeCoords[n0 * 3 + 0]!,
+        y0 = nodeCoords[n0 * 3 + 1]!,
+        z0 = nodeCoords[n0 * 3 + 2]!;
+      const x21 = nodeCoords[n1 * 3 + 0]! - x0,
+        y21 = nodeCoords[n1 * 3 + 1]! - y0,
+        z21 = nodeCoords[n1 * 3 + 2]! - z0;
+      const x31 = nodeCoords[n2 * 3 + 0]! - x0,
+        y31 = nodeCoords[n2 * 3 + 1]! - y0,
+        z31 = nodeCoords[n2 * 3 + 2]! - z0;
+      const x41 = nodeCoords[n3 * 3 + 0]! - x0,
+        y41 = nodeCoords[n3 * 3 + 1]! - y0,
+        z41 = nodeCoords[n3 * 3 + 2]! - z0;
+      return x21 * (y31 * z41 - y41 * z31) - y21 * (x31 * z41 - x41 * z31) + z21 * (x31 * y41 - x41 * y31);
+    };
+
+    const closestOnTriangle = (
+      px: number,
+      py: number,
+      pz: number,
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      cx: number,
+      cy: number,
+      cz: number,
+    ): [number, number, number] => {
+      const abx = bx - ax,
+        aby = by - ay,
+        abz = bz - az;
+      const acx = cx - ax,
+        acy = cy - ay,
+        acz = cz - az;
+      const apx = px - ax,
+        apy = py - ay,
+        apz = pz - az;
+
+      const d1 = abx * apx + aby * apy + abz * apz;
+      const d2 = acx * apx + acy * apy + acz * apz;
+      if (d1 <= 0.0 && d2 <= 0.0) return [ax, ay, az];
+
+      const bpx = px - bx,
+        bpy = py - by,
+        bpz = pz - bz;
+      const d3 = abx * bpx + aby * bpy + abz * bpz;
+      const d4 = acx * bpx + acy * bpy + acz * bpz;
+      if (d3 >= 0.0 && d4 <= d3) return [bx, by, bz];
+
+      const vc = d1 * d4 - d3 * d2;
+      if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
+        const v = d1 / (d1 - d3);
+        return [ax + v * abx, ay + v * aby, az + v * abz];
+      }
+
+      const cpx = px - cx,
+        cpy = py - cy,
+        cpz = pz - cz;
+      const d5 = abx * cpx + aby * cpy + abz * cpz;
+      const d6 = acx * cpx + acy * cpy + acz * cpz;
+      if (d6 >= 0.0 && d5 <= d6) return [cx, cy, cz];
+
+      const vb = d5 * d2 - d1 * d6;
+      if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
+        const w = d2 / (d2 - d6);
+        return [ax + w * acx, ay + w * acy, az + w * acz];
+      }
+
+      const va = d3 * d6 - d5 * d4;
+      if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0) {
+        const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+        return [bx + w * (cx - bx), by + w * (cy - by), bz + w * (cz - bz)];
+      }
+
+      const denom = 1.0 / (va + vb + vc);
+      const v = vb * denom;
+      const w = vc * denom;
+      return [ax + abx * v + acx * w, ay + aby * v + acy * w, az + abz * v + acz * w];
+    };
+
+    const dampFactors = [1.0, 0.75, 0.5, 0.25];
+    for (let v = 0; v < numNodes; v++) {
+      if (isBoundary[v] !== 1) continue;
+      const incident = nodeToTets[v]!;
+      if (incident.length === 0) continue;
+
+      const origX = nodeCoords[v * 3 + 0]!;
+      const origY = nodeCoords[v * 3 + 1]!;
+      const origZ = nodeCoords[v * 3 + 2]!;
+
+      let bestDistSq = Infinity;
+      let targetX = origX;
+      let targetY = origY;
+      let targetZ = origZ;
+
+      for (let t = 0; t < numTriangles; t++) {
+        const minTx = triBounds[t * 6 + 0]!;
+        const minTy = triBounds[t * 6 + 1]!;
+        const minTz = triBounds[t * 6 + 2]!;
+        const maxTx = triBounds[t * 6 + 3]!;
+        const maxTy = triBounds[t * 6 + 4]!;
+        const maxTz = triBounds[t * 6 + 5]!;
+
+        const gx = origX < minTx ? minTx - origX : origX > maxTx ? origX - maxTx : 0.0;
+        const gy = origY < minTy ? minTy - origY : origY > maxTy ? origY - maxTy : 0.0;
+        const gz = origZ < minTz ? minTz - origZ : origZ > maxTz ? origZ - maxTz : 0.0;
+        if (gx * gx + gy * gy + gz * gz >= bestDistSq) continue;
+
+        const i0 = indices[t * 3 + 0]!;
+        const i1 = indices[t * 3 + 1]!;
+        const i2 = indices[t * 3 + 2]!;
+        const [cx, cy, cz] = closestOnTriangle(
+          origX,
+          origY,
+          origZ,
+          vertices[i0 * 3 + 0]!,
+          vertices[i0 * 3 + 1]!,
+          vertices[i0 * 3 + 2]!,
+          vertices[i1 * 3 + 0]!,
+          vertices[i1 * 3 + 1]!,
+          vertices[i1 * 3 + 2]!,
+          vertices[i2 * 3 + 0]!,
+          vertices[i2 * 3 + 1]!,
+          vertices[i2 * 3 + 2]!,
+        );
+        const dx = cx - origX;
+        const dy = cy - origY;
+        const dz = cz - origZ;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          targetX = cx;
+          targetY = cy;
+          targetZ = cz;
+        }
+      }
+
+      if (bestDistSq <= 1e-24) continue;
+
+      let minInitialDetJ = Infinity;
+      for (let k = 0; k < incident.length; k++) {
+        const d = computeTetDetJ(incident[k]!);
+        if (d < minInitialDetJ) minInitialDetJ = d;
+      }
+      const minAllowedDetJ = Math.max(1e-18, 0.05 * minInitialDetJ);
+
+      let accepted = false;
+      for (let aIdx = 0; aIdx < dampFactors.length; aIdx++) {
+        const alpha = dampFactors[aIdx]!;
+        nodeCoords[v * 3 + 0] = origX + alpha * (targetX - origX);
+        nodeCoords[v * 3 + 1] = origY + alpha * (targetY - origY);
+        nodeCoords[v * 3 + 2] = origZ + alpha * (targetZ - origZ);
+
+        let valid = true;
+        for (let k = 0; k < incident.length; k++) {
+          const detJ = computeTetDetJ(incident[k]!);
+          if (!Number.isFinite(detJ) || detJ <= minAllowedDetJ) {
+            valid = false;
+            break;
+          }
+        }
+        if (valid) {
+          accepted = true;
+          break;
+        }
+      }
+
+      if (!accepted) {
+        nodeCoords[v * 3 + 0] = origX;
+        nodeCoords[v * 3 + 1] = origY;
+        nodeCoords[v * 3 + 2] = origZ;
+      }
+    }
+
+    return isBoundary;
   }
 }

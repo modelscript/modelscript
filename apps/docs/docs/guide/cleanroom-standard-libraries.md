@@ -45,15 +45,15 @@ Every cleanroom standard library follows a uniform, browser- and Node.js-isomorp
 
 ### Process, Oil & Gas, Subsurface & Nuclear (7)
 
-| Language  | Package                        | Cleanroom Coverage                                                                                                                                        |
-| --------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `aspen`   | `@modelscript/aspen-std-lib`   | 69 clean-room Aspen-compatible unit operations (`Flash2`, `RadFrac`, `HeatX`, `Compr`, `RCSTR`, etc.), Peng-Robinson/SRK/NRTL, NIST pure components       |
-| `gproms`  | `@modelscript/gproms-std-lib`  | 22 clean-room gPROMS/PML-compatible dynamic reactors, separators, heat exchangers, valves, and PID controllers                                            |
-| `olga`    | `@modelscript/olga-std-lib`    | 20 clean-room OLGA-compatible multiphase pipeline modules (Zuber-Findlay drift-flux, Beggs-Brill, Taitel-Dukler, Perkins choke, PVT)                      |
-| `lps`     | `@modelscript/lps-std-lib`     | 22 clean-room PipelineStudio-compatible gas/liquid pipeline models (Weymouth, Darcy-Weisbach, Joukowsky surge, AGA-8, GERG-2008, Peng-Robinson)           |
-| `eclipse` | `@modelscript/eclipse-std-lib` | 20 clean-room ECLIPSE-compatible black-oil/compositional reservoir physics models (Peaceman PI, Corey/Stone I-II, Fetkovich aquifers, PVT/EOS)            |
-| `relap5`  | `@modelscript/relap5-std-lib`  | 25 clean-room RELAP5-compatible thermal-hydraulic & nuclear models (6-group point kinetics, ANS-79 decay heat, Dittus-Boelter/Chen/Zuber CHF, IAPWS-IF97) |
-| `tough`   | `@modelscript/tough-std-lib`   | 22 EOS & porous-media models (`EOS1`–`EOS9`, `ECO2N`, Van Genuchten `IRP7`/`ICP7`, Corey `IRP3`)                                                          |
+| Language  | Package                        | Cleanroom Coverage                                                                                                                                                               |
+| --------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aspen`   | `@modelscript/aspen-std-lib`   | 35 clean-room Aspen-compatible unit operations (`Flash2`, `RadFrac`, `HeatX`, `Compr`, `RCSTR`, etc.), 12 property methods (Peng-Robinson/SRK/NRTL), and 60 NIST pure components |
+| `gproms`  | `@modelscript/gproms-std-lib`  | 22 clean-room gPROMS/PML-compatible dynamic reactors, separators, heat exchangers, valves, and PID controllers                                                                   |
+| `olga`    | `@modelscript/olga-std-lib`    | 20 clean-room OLGA-compatible multiphase pipeline modules (Zuber-Findlay drift-flux, Beggs-Brill, Taitel-Dukler, Perkins choke, PVT)                                             |
+| `lps`     | `@modelscript/lps-std-lib`     | 22 clean-room PipelineStudio-compatible gas/liquid pipeline models (Weymouth, Darcy-Weisbach, Joukowsky surge, AGA-8, GERG-2008, Peng-Robinson)                                  |
+| `eclipse` | `@modelscript/eclipse-std-lib` | 20 clean-room ECLIPSE-compatible black-oil/compositional reservoir physics models (Peaceman PI, Corey/Stone I-II, Fetkovich aquifers, PVT/EOS)                                   |
+| `relap5`  | `@modelscript/relap5-std-lib`  | 25 clean-room RELAP5-compatible thermal-hydraulic & nuclear models (6-group point kinetics, ANS-79 decay heat, Dittus-Boelter/Chen/Zuber CHF, IAPWS-IF97)                        |
+| `tough`   | `@modelscript/tough-std-lib`   | 22 EOS & porous-media models (`EOS1`–`EOS9`, `ECO2N`, Van Genuchten `IRP7`/`ICP7`, Corey `IRP3`)                                                                                 |
 
 ### Pharmacometrics & Hybrid Ecosystems (6)
 

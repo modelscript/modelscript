@@ -68,7 +68,7 @@ interface ParserEntryRecord {
 }
 
 export class ParserService {
-  private static readonly MAX_LOADED_PARSERS_BROWSER = 12;
+  private static readonly MAX_LOADED_PARSERS_BROWSER = 6;
   private maxCachedLanguages = ParserService.MAX_LOADED_PARSERS_BROWSER;
   private parserEntries = new Map<string, ParserEntryRecord>();
   private parserLru: string[] = [];
@@ -130,15 +130,15 @@ export class ParserService {
     this.parserLru.push(norm);
   }
 
-  private evictUnusedParsersIfNeeded(): void {
+  private evictUnusedParsersIfNeeded(forceInNode = false): void {
     if (!this.lazyLoadParsers) return;
     const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
-    if (isNode) return;
+    if (isNode && !forceInNode) return;
     const maxLoaded = this.maxCachedLanguages;
     if (this.parserLru.length <= maxLoaded) return;
 
     const activeLangs = new Set<string>();
-    for (const doc of this.documents.all()) {
+    for (const doc of this.documents?.all?.() ?? []) {
       const resolved = this.resolveNormalizedLanguageId(doc.languageId || doc.uri);
       activeLangs.add(resolved);
       if (resolved === "sysml" || resolved === "sysml2") {
@@ -147,6 +147,27 @@ export class ParserService {
       }
     }
 
+    const clearPluginHandles = (langId: string): void => {
+      const plugin = globalLanguageRegistry.getPluginById(langId);
+      if (!plugin) return;
+      const pDesc = Object.getOwnPropertyDescriptor(plugin, "parser");
+      if (!pDesc || pDesc.writable || typeof pDesc.set === "function") {
+        try {
+          plugin.parser = null;
+        } catch {
+          // Plugin object may be frozen or expose read-only parser property.
+        }
+      }
+      const fDesc = Object.getOwnPropertyDescriptor(plugin, "facade");
+      if (!fDesc || fDesc.writable || typeof fDesc.set === "function") {
+        try {
+          plugin.facade = null;
+        } catch {
+          // Plugin object may be frozen or expose read-only facade property.
+        }
+      }
+    };
+
     for (let i = 0; i < this.parserLru.length && this.parserLru.length > maxLoaded;) {
       const candidate = this.parserLru[i]!;
       if (activeLangs.has(candidate)) {
@@ -154,21 +175,26 @@ export class ParserService {
         continue;
       }
       this.parserLru.splice(i, 1);
+      const evictedEntry = this.parserEntries.get(candidate);
+      registerPreloadedWasmParser(candidate, null, null);
+      if (
+        evictedEntry?.parser &&
+        typeof this.workspaceManager?.unifiedWorkspace?.unregisterParserInstance === "function"
+      ) {
+        this.workspaceManager.unifiedWorkspace.unregisterParserInstance(evictedEntry.parser);
+      }
       this.parserEntries.delete(candidate);
       this.loadingParserPromises.delete(candidate);
-      const plugin = globalLanguageRegistry.getPluginById(candidate);
-      if (plugin) {
-        try {
-          plugin.parser = null;
-          plugin.facade = null;
-        } catch {
-          // Plugin object may be frozen or expose read-only parser/facade properties.
-        }
-      }
+      clearPluginHandles(candidate);
       if (candidate === "sysml2" || candidate === "sysml") {
         const alt = candidate === "sysml2" ? "sysml" : "sysml2";
+        registerPreloadedWasmParser(alt, null, null);
         this.parserEntries.delete(alt);
         this.loadingParserPromises.delete(alt);
+        clearPluginHandles(alt);
+      }
+      if (candidate !== "modelica") {
+        this.workspaceManager?.evictInactiveLanguageContext?.(candidate);
       }
     }
   }

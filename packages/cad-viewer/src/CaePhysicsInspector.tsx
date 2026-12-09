@@ -306,6 +306,7 @@ export function serializePhysicsToDeckDirectives(dialect: "cfd" | "fea", config:
 
     const lines: string[] = [
       "% --- CFD 2030 Physics Configuration ---",
+      "% UNIT_SYSTEM= SI (m, kg, s, Pa, N, K)",
       `SOLVER= ${solverMap[c.solverFamily]}`,
       `KIND_TURB_MODEL= ${turbMap[c.turbulenceModel]}`,
     ];
@@ -346,15 +347,16 @@ export function serializePhysicsToDeckDirectives(dialect: "cfd" | "fea", config:
   };
   const lines: string[] = [
     "** --- High-Fidelity FEA Physics Configuration ---",
+    "** *UNIT SYSTEM, SI (m, kg, s, Pa, N, K)",
     `** ELEMENT_ORDER=${f.elementOrder.toUpperCase()}, KINEMATICS=${f.kinematics.toUpperCase()}, PRECONDITIONER=${precondMap[f.preconditioner]}`,
   ];
 
   if (f.materialModel === "isotropic") {
     lines.push(`*MATERIAL, NAME=${f.materialName || "IsotropicMat"}`);
     lines.push("*ELASTIC");
-    lines.push(`${f.youngsModulusMpa}, ${f.poissonsRatio}`);
+    lines.push(`${(f.youngsModulusMpa * 1e6).toExponential(4)}, ${f.poissonsRatio}`);
     lines.push("*DENSITY");
-    lines.push(`${(f.densityKgM3 * 1e-12).toExponential(3)}`);
+    lines.push(`${f.densityKgM3}`);
   } else if (f.materialModel === "cfrp-laminate") {
     const clt = computeCfrpLaminateSummary(
       f.plyAnglesDeg,
@@ -374,20 +376,20 @@ export function serializePhysicsToDeckDirectives(dialect: "cfd" | "fea", config:
     lines.push(`*MATERIAL, NAME=${f.materialName || "CFRP_Laminate"}`);
     lines.push("*ELASTIC, TYPE=ENGINEERING CONSTANTS");
     lines.push(
-      `${f.cfrpE1Mpa}, ${f.cfrpE2Mpa}, ${f.cfrpE2Mpa}, ${f.cfrpNu12}, ${f.cfrpNu12}, 0.42, ${f.cfrpG12Mpa}, ${f.cfrpG12Mpa}`,
+      `${(f.cfrpE1Mpa * 1e6).toExponential(4)}, ${(f.cfrpE2Mpa * 1e6).toExponential(4)}, ${(f.cfrpE2Mpa * 1e6).toExponential(4)}, ${f.cfrpNu12}, ${f.cfrpNu12}, 0.42, ${(f.cfrpG12Mpa * 1e6).toExponential(4)}, ${(f.cfrpG12Mpa * 1e6).toExponential(4)}`,
     );
-    lines.push(`${Math.round(f.cfrpG12Mpa * 0.72)}`);
+    lines.push(`${(f.cfrpG12Mpa * 0.72 * 1e6).toExponential(4)}`);
     lines.push("*DENSITY");
-    lines.push(`${(f.densityKgM3 * 1e-12).toExponential(3)}`);
+    lines.push(`${f.densityKgM3}`);
   } else {
     lines.push(`*MATERIAL, NAME=${f.materialName || "J2_Alloy"}`);
     lines.push("*ELASTIC");
-    lines.push(`${f.youngsModulusMpa}, ${f.poissonsRatio}`);
+    lines.push(`${(f.youngsModulusMpa * 1e6).toExponential(4)}, ${f.poissonsRatio}`);
     lines.push("*PLASTIC");
-    lines.push(`${f.yieldStressMpa}, 0.0`);
-    lines.push(`${f.yieldStressMpa + f.hardeningModulusMpa * 0.1}, 0.1`);
+    lines.push(`${(f.yieldStressMpa * 1e6).toExponential(4)}, 0.0`);
+    lines.push(`${((f.yieldStressMpa + f.hardeningModulusMpa * 0.1) * 1e6).toExponential(4)}, 0.1`);
     lines.push("*DENSITY");
-    lines.push(`${(f.densityKgM3 * 1e-12).toExponential(3)}`);
+    lines.push(`${f.densityKgM3}`);
   }
 
   const nlgeom = f.kinematics === "corotational" ? ", NLGEOM" : "";
@@ -403,6 +405,81 @@ export function serializePhysicsToDeckDirectives(dialect: "cfd" | "fea", config:
 
   return `\n${lines.join("\n")}\n`;
 }
+
+interface ValidatedNumberInputProps {
+  value: number;
+  onCommit: (next: number) => void;
+  validate: (n: number) => string | null;
+  step?: string | undefined;
+  style: React.CSSProperties;
+  ariaLabel?: string | undefined;
+}
+
+function ValidatedNumberInput({ value, onCommit, validate, step, style, ariaLabel }: ValidatedNumberInputProps) {
+  const [draft, setDraft] = useState<string>(() => String(value));
+  const [focused, setFocused] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(value));
+      setErrorMsg(null);
+    }
+  }, [value, focused]);
+
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    const trimmed = raw.trim();
+    if (trimmed === "" || trimmed === "-" || trimmed === "." || trimmed === "-.") {
+      setErrorMsg("Enter a valid number");
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setErrorMsg("Enter a finite number");
+      return;
+    }
+    const err = validate(parsed);
+    if (err) {
+      setErrorMsg(err);
+      return;
+    }
+    setErrorMsg(null);
+    onCommit(parsed);
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      <input
+        type="number"
+        step={step}
+        aria-label={ariaLabel}
+        aria-invalid={errorMsg !== null}
+        style={{
+          ...style,
+          borderColor: errorMsg ? "#ef4444" : style.borderColor,
+        }}
+        value={draft}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => handleChange(e.target.value)}
+      />
+      {errorMsg && (
+        <span role="alert" style={{ fontSize: 9.5, color: "#ef4444", lineHeight: 1.2 }}>
+          {errorMsg}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const validatePositive = (label: string) => (n: number) => (n > 0 ? null : `${label} must be > 0`);
+const validateNonNeg = (label: string) => (n: number) => (n >= 0 ? null : `${label} must be >= 0`);
+const validatePoisson = (n: number) => (n > -1 && n < 0.5 ? null : "Require -1 < ν < 0.5");
+const validateTempK = (n: number) => (n > 0 ? null : "Require T > 0 K");
+const validatePositiveInt = (label: string) => (n: number) =>
+  Number.isInteger(n) && n >= 1 ? null : `${label} must be integer ≥ 1`;
+const validateFinite = (n: number) => (Number.isFinite(n) ? null : "Must be finite");
 
 export function CaePhysicsInspector({
   dialect,
@@ -443,11 +520,13 @@ export function CaePhysicsInspector({
   const [cfdBcKind, setCfdBcKind] = useState<CaeCfdBcKind>("inlet");
   const [cfdBcTarget, setCfdBcTarget] = useState<string>(pickedFaceSet || "INLET");
   const [cfdBcValue, setCfdBcValue] = useState<string>("30.0");
+  const [cfdBcError, setCfdBcError] = useState<string | null>(null);
 
   const [feaBcKind, setFeaBcKind] = useState<CaeFeaBcKind>("fixed_support");
   const [feaBcTarget, setFeaBcTarget] = useState<string>(pickedFaceSet || "FIX_NODES");
   const [feaBcValue, setFeaBcValue] = useState<string>("-1000.0");
   const [feaBcAxis, setFeaBcAxis] = useState<"1" | "2" | "3">("2");
+  const [feaBcError, setFeaBcError] = useState<string | null>(null);
   const [newPlyAngle, setNewPlyAngle] = useState<string>("45");
 
   useEffect(() => {
@@ -560,7 +639,22 @@ export function CaePhysicsInspector({
 
   const emitCfdBcSnippet = () => {
     const marker = cfdBcTarget.trim() || "WALL";
-    const val = cfdBcValue.trim() || "0.0";
+    const needsNumeric = cfdBcKind !== "symmetry" && cfdBcKind !== "wall";
+    const parsed = Number(cfdBcValue.trim());
+    if (needsNumeric && (cfdBcValue.trim() === "" || !Number.isFinite(parsed))) {
+      setCfdBcError("Enter a finite numeric value.");
+      return;
+    }
+    if (cfdBcKind === "isothermal" && parsed <= 0) {
+      setCfdBcError("Temperature must be > 0 K.");
+      return;
+    }
+    if (cfdBcKind === "outlet" && parsed <= 0) {
+      setCfdBcError("Outlet static pressure must be > 0 Pa.");
+      return;
+    }
+    setCfdBcError(null);
+    const val = cfdBcValue.trim();
     let snippet = "";
     switch (cfdBcKind) {
       case "inlet":
@@ -590,23 +684,34 @@ export function CaePhysicsInspector({
 
   const emitFeaBcSnippet = () => {
     const set = feaBcTarget.trim() || "FIX_NODES";
-    const val = feaBcValue.trim() || "0.0";
+    const parsed = Number(feaBcValue.trim());
+    if (feaBcKind !== "fixed_support" && (feaBcValue.trim() === "" || !Number.isFinite(parsed))) {
+      setFeaBcError("Enter a finite numeric value.");
+      return;
+    }
+    if (feaBcKind === "thermal_bc" && parsed <= 0) {
+      setFeaBcError("Temperature must be > 0 K.");
+      return;
+    }
+    setFeaBcError(null);
     let snippet = "";
     switch (feaBcKind) {
       case "fixed_support":
         snippet = `\n*BOUNDARY\n${set}, 1, 3, 0.0\n`;
         break;
       case "prescribed_displacement":
-        snippet = `\n*BOUNDARY\n${set}, ${feaBcAxis}, ${feaBcAxis}, ${val}\n`;
+        // Convert UI mm input to SI meters
+        snippet = `\n*BOUNDARY\n${set}, ${feaBcAxis}, ${feaBcAxis}, ${(parsed * 1e-3).toPrecision(6)}\n`;
         break;
       case "force_load":
-        snippet = `\n*CLOAD\n${set}, ${feaBcAxis}, ${val}\n`;
+        snippet = `\n*CLOAD\n${set}, ${feaBcAxis}, ${parsed}\n`;
         break;
       case "pressure_load":
-        snippet = `\n*DSLOAD\n${set}, P, ${val}\n`;
+        // Convert UI MPa input to SI Pascals
+        snippet = `\n*DSLOAD\n${set}, P, ${(parsed * 1e6).toExponential(4)}\n`;
         break;
       case "thermal_bc":
-        snippet = `\n*BOUNDARY\n${set}, 11, 11, ${val}\n`;
+        snippet = `\n*BOUNDARY\n${set}, 11, 11, ${parsed}\n`;
         break;
     }
     onInsertSnippet?.("boundaryConditions", snippet);
@@ -831,42 +936,46 @@ export function CaePhysicsInspector({
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5, marginTop: 2 }}>
                 <label style={labelStyle}>
                   <span>Prandtl (Pr)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Prandtl"
                     step="0.01"
                     style={inputStyle}
                     value={cfg.cfd.prandtl}
-                    onChange={(e) => updateCfd({ prandtl: Number(e.target.value) || 0.71 })}
+                    validate={validatePositive("Pr")}
+                    onCommit={(v) => updateCfd({ prandtl: v })}
                   />
                 </label>
                 <label style={labelStyle}>
                   <span>Ambient (K)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Ambient Temperature (K)"
                     step="1"
                     style={inputStyle}
                     value={cfg.cfd.ambientTempK}
-                    onChange={(e) => updateCfd({ ambientTempK: Number(e.target.value) || 293.15 })}
+                    validate={validateTempK}
+                    onCommit={(v) => updateCfd({ ambientTempK: v })}
                   />
                 </label>
                 <label style={labelStyle}>
                   <span>Wall Temp (K)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Wall Temperature (K)"
                     step="1"
                     style={inputStyle}
                     value={cfg.cfd.wallTempK}
-                    onChange={(e) => updateCfd({ wallTempK: Number(e.target.value) || 300 })}
+                    validate={validateTempK}
+                    onCommit={(v) => updateCfd({ wallTempK: v })}
                   />
                 </label>
                 <label style={labelStyle}>
                   <span>Heat Flux (W)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Heat Flux (W)"
                     step="10"
                     style={inputStyle}
                     value={cfg.cfd.heatFluxW}
-                    onChange={(e) => updateCfd({ heatFluxW: Number(e.target.value) || 0 })}
+                    validate={validateFinite}
+                    onCommit={(v) => updateCfd({ heatFluxW: v })}
                   />
                 </label>
               </div>
@@ -888,11 +997,29 @@ export function CaePhysicsInspector({
                     <option style={optionStyle} value="hllc">
                       HLLC
                     </option>
-                    <option style={optionStyle} value="roe">
-                      Roe
+                    <option
+                      style={optionStyle}
+                      value="roe"
+                      disabled={cfg.cfd.solverFamily === "dg-nodal"}
+                      title={
+                        cfg.cfd.solverFamily === "dg-nodal"
+                          ? "Roe flux is supported in Compressible FVM only; Nodal DG uses HLLC or Rusanov"
+                          : undefined
+                      }
+                    >
+                      {cfg.cfd.solverFamily === "dg-nodal" ? "Roe (FVM only)" : "Roe"}
                     </option>
-                    <option style={optionStyle} value="rusanov">
-                      Rusanov
+                    <option
+                      style={optionStyle}
+                      value="rusanov"
+                      disabled={cfg.cfd.solverFamily === "fvm-compressible"}
+                      title={
+                        cfg.cfd.solverFamily === "fvm-compressible"
+                          ? "Rusanov flux is supported in Nodal DG only; Compressible FVM uses HLLC or Roe"
+                          : undefined
+                      }
+                    >
+                      {cfg.cfd.solverFamily === "fvm-compressible" ? "Rusanov (Nodal DG only)" : "Rusanov"}
                     </option>
                   </select>
                 </label>
@@ -915,6 +1042,14 @@ export function CaePhysicsInspector({
                   </select>
                 </label>
               </div>
+              {((cfg.cfd.solverFamily === "fvm-compressible" && cfg.cfd.fluxScheme === "rusanov") ||
+                (cfg.cfd.solverFamily === "dg-nodal" && cfg.cfd.fluxScheme === "roe")) && (
+                <div role="alert" style={{ fontSize: 10, color: "#f59e0b", lineHeight: 1.3 }}>
+                  {cfg.cfd.solverFamily === "fvm-compressible"
+                    ? "Rusanov is unsupported by Compressible FVM; select HLLC or Roe before running."
+                    : "Roe is unsupported by Nodal DG; select HLLC or Rusanov before running."}
+                </div>
+              )}
 
               <label
                 style={{
@@ -969,42 +1104,46 @@ export function CaePhysicsInspector({
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
               <label style={labelStyle}>
                 <span>U∞ (m/s)</span>
-                <input
-                  type="number"
+                <ValidatedNumberInput
+                  ariaLabel="Freestream Velocity (m/s)"
                   step="1"
                   style={inputStyle}
                   value={cfg.cfd.uInf}
-                  onChange={(e) => updateCfd({ uInf: Number(e.target.value) || 1 })}
+                  validate={validatePositive("U∞")}
+                  onCommit={(v) => updateCfd({ uInf: v })}
                 />
               </label>
               <label style={labelStyle}>
                 <span>L (m)</span>
-                <input
-                  type="number"
+                <ValidatedNumberInput
+                  ariaLabel="Characteristic Length (m)"
                   step="0.1"
                   style={inputStyle}
                   value={cfg.cfd.charLength}
-                  onChange={(e) => updateCfd({ charLength: Number(e.target.value) || 0.1 })}
+                  validate={validatePositive("L")}
+                  onCommit={(v) => updateCfd({ charLength: v })}
                 />
               </label>
               <label style={labelStyle}>
                 <span>ν (m²/s)</span>
-                <input
-                  type="number"
+                <ValidatedNumberInput
+                  ariaLabel="Kinematic Viscosity (m²/s)"
                   step="1e-6"
                   style={inputStyle}
                   value={cfg.cfd.kinematicViscosity}
-                  onChange={(e) => updateCfd({ kinematicViscosity: Number(e.target.value) || 1.5e-5 })}
+                  validate={validatePositive("ν")}
+                  onCommit={(v) => updateCfd({ kinematicViscosity: v })}
                 />
               </label>
               <label style={labelStyle}>
                 <span>Target y⁺</span>
-                <input
-                  type="number"
+                <ValidatedNumberInput
+                  ariaLabel="Target y+"
                   step="0.5"
                   style={inputStyle}
                   value={cfg.cfd.targetYPlus}
-                  onChange={(e) => updateCfd({ targetYPlus: Number(e.target.value) || 1 })}
+                  validate={validatePositive("y⁺")}
+                  onCommit={(v) => updateCfd({ targetYPlus: v })}
                 />
               </label>
             </div>
@@ -1083,11 +1222,22 @@ export function CaePhysicsInspector({
                 <span>{cfdBcValueLabel[cfdBcKind]}</span>
                 <input
                   type="text"
-                  style={inputStyle}
+                  style={{
+                    ...inputStyle,
+                    borderColor: cfdBcError ? "#ef4444" : border,
+                  }}
                   value={cfdBcValue}
-                  onChange={(e) => setCfdBcValue(e.target.value)}
+                  onChange={(e) => {
+                    setCfdBcValue(e.target.value);
+                    setCfdBcError(null);
+                  }}
                 />
               </label>
+            )}
+            {cfdBcError && (
+              <div role="alert" style={{ fontSize: 10, color: "#ef4444" }}>
+                {cfdBcError}
+              </div>
             )}
             <div style={{ display: "flex", gap: 5 }}>
               <button type="button" style={{ ...primaryBtnStyle, flex: 1 }} onClick={emitCfdBcSnippet}>
@@ -1162,44 +1312,60 @@ export function CaePhysicsInspector({
                 <select
                   style={selectStyle}
                   value={cfg.fea.preconditioner}
+                  title="Browser-local FEA executes Jacobi PCG; SA-AMG and Mixed f32/f64 AMG apply to Cloud/HPC."
                   onChange={(e) => updateFea({ preconditioner: e.target.value as CaeFeaPreconditioner })}
                 >
                   <option style={optionStyle} value="jacobi-pcg">
-                    Jacobi PCG
+                    Jacobi PCG (Local + Cloud)
                   </option>
                   <option style={optionStyle} value="sa-amg">
-                    SA-AMG
+                    SA-AMG (Cloud/HPC; local uses Jacobi)
                   </option>
                   <option style={optionStyle} value="mixed-f32-f64-amg">
-                    Mixed f32/f64 AMG
+                    Mixed f32/f64 AMG (Cloud/HPC; local uses Jacobi)
                   </option>
                 </select>
               </label>
             </div>
+            {cfg.fea.preconditioner !== "jacobi-pcg" && (
+              <div style={{ fontSize: 10, color: textMuted, lineHeight: 1.3 }}>
+                Note: Browser-local FEA runs Jacobi PCG; SA-AMG / Mixed f32/f64 AMG directives apply on Cloud/HPC.
+              </div>
+            )}
 
             {cfg.fea.analysisType === "transient-newmark" && (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
-                <label style={labelStyle}>
-                  <span>Time Step dt (s)</span>
-                  <input
-                    type="number"
-                    step="0.0005"
-                    style={inputStyle}
-                    value={cfg.fea.newmarkDt}
-                    onChange={(e) => updateFea({ newmarkDt: Number(e.target.value) || 0.001 })}
-                  />
-                </label>
-                <label style={labelStyle}>
-                  <span>Steps</span>
-                  <input
-                    type="number"
-                    step="10"
-                    style={inputStyle}
-                    value={cfg.fea.newmarkSteps}
-                    onChange={(e) => updateFea({ newmarkSteps: Math.max(1, Number(e.target.value) || 100) })}
-                  />
-                </label>
-              </div>
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
+                  <label style={labelStyle}>
+                    <span>Time Step dt (s)</span>
+                    <ValidatedNumberInput
+                      ariaLabel="Time Step dt (s)"
+                      step="0.0005"
+                      style={inputStyle}
+                      value={cfg.fea.newmarkDt}
+                      validate={validatePositive("dt")}
+                      onCommit={(v) => updateFea({ newmarkDt: v })}
+                    />
+                  </label>
+                  <label style={labelStyle}>
+                    <span>Steps (local cap 16)</span>
+                    <ValidatedNumberInput
+                      ariaLabel="Newmark Steps"
+                      step="1"
+                      style={inputStyle}
+                      value={cfg.fea.newmarkSteps}
+                      validate={validatePositiveInt("Steps")}
+                      onCommit={(v) => updateFea({ newmarkSteps: v })}
+                    />
+                  </label>
+                </div>
+                {cfg.fea.newmarkSteps > 16 && (
+                  <div style={{ fontSize: 10, color: "#f59e0b", lineHeight: 1.3 }}>
+                    Browser-local Newmark runs are capped at 16 steps (full {cfg.fea.newmarkSteps} steps exported to
+                    .inp / HPC).
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -1220,8 +1386,13 @@ export function CaePhysicsInspector({
                   <option style={optionStyle} value="cfrp-laminate">
                     Orthotropic CFRP Laminate
                   </option>
-                  <option style={optionStyle} value="j2-plasticity">
-                    J2 Elastoplasticity
+                  <option
+                    style={optionStyle}
+                    value="j2-plasticity"
+                    disabled
+                    title="J2 Elastoplasticity (*PLASTIC) is unsupported in the browser-local elasticity solver; use Cloud CalculiX"
+                  >
+                    J2 Elastoplasticity (Cloud CalculiX only)
                   </option>
                 </select>
               </label>
@@ -1235,35 +1406,44 @@ export function CaePhysicsInspector({
                 />
               </label>
             </div>
+            {cfg.fea.materialModel === "j2-plasticity" && (
+              <div role="alert" style={{ fontSize: 10, color: "#ef4444", lineHeight: 1.3 }}>
+                *PLASTIC is unsupported in the browser-local elasticity solver and will fail closed; choose Isotropic
+                Elastic or CFRP Laminate locally, or dispatch to Cloud CalculiX.
+              </div>
+            )}
 
             {cfg.fea.materialModel === "isotropic" && (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
                 <label style={labelStyle}>
                   <span>E (MPa)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Young's Modulus (MPa)"
                     style={inputStyle}
                     value={cfg.fea.youngsModulusMpa}
-                    onChange={(e) => updateFea({ youngsModulusMpa: Number(e.target.value) || 68900 })}
+                    validate={validatePositive("E")}
+                    onCommit={(v) => updateFea({ youngsModulusMpa: v })}
                   />
                 </label>
                 <label style={labelStyle}>
                   <span>ν</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Poisson's Ratio"
                     step="0.01"
                     style={inputStyle}
                     value={cfg.fea.poissonsRatio}
-                    onChange={(e) => updateFea({ poissonsRatio: Number(e.target.value) || 0.33 })}
+                    validate={validatePoisson}
+                    onCommit={(v) => updateFea({ poissonsRatio: v })}
                   />
                 </label>
                 <label style={labelStyle}>
                   <span>ρ (kg/m³)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Density (kg/m³)"
                     style={inputStyle}
                     value={cfg.fea.densityKgM3}
-                    onChange={(e) => updateFea({ densityKgM3: Number(e.target.value) || 2700 })}
+                    validate={validatePositive("ρ")}
+                    onCommit={(v) => updateFea({ densityKgM3: v })}
                   />
                 </label>
               </div>
@@ -1274,47 +1454,52 @@ export function CaePhysicsInspector({
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
                   <label style={labelStyle}>
                     <span>E₁ (MPa)</span>
-                    <input
-                      type="number"
+                    <ValidatedNumberInput
+                      ariaLabel="CFRP E1 (MPa)"
                       style={inputStyle}
                       value={cfg.fea.cfrpE1Mpa}
-                      onChange={(e) => updateFea({ cfrpE1Mpa: Number(e.target.value) || 161000 })}
+                      validate={validatePositive("E₁")}
+                      onCommit={(v) => updateFea({ cfrpE1Mpa: v })}
                     />
                   </label>
                   <label style={labelStyle}>
                     <span>E₂ (MPa)</span>
-                    <input
-                      type="number"
+                    <ValidatedNumberInput
+                      ariaLabel="CFRP E2 (MPa)"
                       style={inputStyle}
                       value={cfg.fea.cfrpE2Mpa}
-                      onChange={(e) => updateFea({ cfrpE2Mpa: Number(e.target.value) || 11380 })}
+                      validate={validatePositive("E₂")}
+                      onCommit={(v) => updateFea({ cfrpE2Mpa: v })}
                     />
                   </label>
                   <label style={labelStyle}>
                     <span>G₁₂ (MPa)</span>
-                    <input
-                      type="number"
+                    <ValidatedNumberInput
+                      ariaLabel="CFRP G12 (MPa)"
                       style={inputStyle}
                       value={cfg.fea.cfrpG12Mpa}
-                      onChange={(e) => updateFea({ cfrpG12Mpa: Number(e.target.value) || 5170 })}
+                      validate={validatePositive("G₁₂")}
+                      onCommit={(v) => updateFea({ cfrpG12Mpa: v })}
                     />
                   </label>
                   <label style={labelStyle}>
                     <span>ν₁₂ / t_ply (mm)</span>
                     <div style={{ display: "flex", gap: 3 }}>
-                      <input
-                        type="number"
+                      <ValidatedNumberInput
+                        ariaLabel="CFRP Poisson's Ratio nu12"
                         step="0.01"
                         style={inputStyle}
                         value={cfg.fea.cfrpNu12}
-                        onChange={(e) => updateFea({ cfrpNu12: Number(e.target.value) || 0.32 })}
+                        validate={validatePoisson}
+                        onCommit={(v) => updateFea({ cfrpNu12: v })}
                       />
-                      <input
-                        type="number"
+                      <ValidatedNumberInput
+                        ariaLabel="Ply Thickness (mm)"
                         step="0.025"
                         style={inputStyle}
                         value={cfg.fea.plyThicknessMm}
-                        onChange={(e) => updateFea({ plyThicknessMm: Number(e.target.value) || 0.125 })}
+                        validate={validatePositive("t_ply")}
+                        onCommit={(v) => updateFea({ plyThicknessMm: v })}
                       />
                     </div>
                   </label>
@@ -1425,39 +1610,43 @@ export function CaePhysicsInspector({
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
                 <label style={labelStyle}>
                   <span>E (MPa)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="J2 Young's Modulus (MPa)"
                     style={inputStyle}
                     value={cfg.fea.youngsModulusMpa}
-                    onChange={(e) => updateFea({ youngsModulusMpa: Number(e.target.value) || 113800 })}
+                    validate={validatePositive("E")}
+                    onCommit={(v) => updateFea({ youngsModulusMpa: v })}
                   />
                 </label>
                 <label style={labelStyle}>
                   <span>ν</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="J2 Poisson's Ratio"
                     step="0.01"
                     style={inputStyle}
                     value={cfg.fea.poissonsRatio}
-                    onChange={(e) => updateFea({ poissonsRatio: Number(e.target.value) || 0.34 })}
+                    validate={validatePoisson}
+                    onCommit={(v) => updateFea({ poissonsRatio: v })}
                   />
                 </label>
                 <label style={labelStyle}>
                   <span>Yield σy (MPa)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Yield Stress (MPa)"
                     style={inputStyle}
                     value={cfg.fea.yieldStressMpa}
-                    onChange={(e) => updateFea({ yieldStressMpa: Number(e.target.value) || 880 })}
+                    validate={validatePositive("σy")}
+                    onCommit={(v) => updateFea({ yieldStressMpa: v })}
                   />
                 </label>
                 <label style={labelStyle}>
                   <span>Hardening H (MPa)</span>
-                  <input
-                    type="number"
+                  <ValidatedNumberInput
+                    ariaLabel="Hardening Modulus (MPa)"
                     style={inputStyle}
                     value={cfg.fea.hardeningModulusMpa}
-                    onChange={(e) => updateFea({ hardeningModulusMpa: Number(e.target.value) || 2500 })}
+                    validate={validateNonNeg("H")}
+                    onCommit={(v) => updateFea({ hardeningModulusMpa: v })}
                   />
                 </label>
               </div>
@@ -1473,7 +1662,10 @@ export function CaePhysicsInspector({
                 <select
                   style={selectStyle}
                   value={feaBcKind}
-                  onChange={(e) => setFeaBcKind(e.target.value as CaeFeaBcKind)}
+                  onChange={(e) => {
+                    setFeaBcKind(e.target.value as CaeFeaBcKind);
+                    setFeaBcError(null);
+                  }}
                 >
                   <option style={optionStyle} value="fixed_support">
                     Fixed Support
@@ -1509,9 +1701,15 @@ export function CaePhysicsInspector({
                   <span>{feaBcValueLabel[feaBcKind]}</span>
                   <input
                     type="text"
-                    style={inputStyle}
+                    style={{
+                      ...inputStyle,
+                      borderColor: feaBcError ? "#ef4444" : border,
+                    }}
                     value={feaBcValue}
-                    onChange={(e) => setFeaBcValue(e.target.value)}
+                    onChange={(e) => {
+                      setFeaBcValue(e.target.value);
+                      setFeaBcError(null);
+                    }}
                   />
                 </label>
                 {(feaBcKind === "force_load" || feaBcKind === "prescribed_displacement") && (
@@ -1534,6 +1732,11 @@ export function CaePhysicsInspector({
                     </select>
                   </label>
                 )}
+              </div>
+            )}
+            {feaBcError && (
+              <div role="alert" style={{ fontSize: 10, color: "#ef4444" }}>
+                {feaBcError}
               </div>
             )}
 

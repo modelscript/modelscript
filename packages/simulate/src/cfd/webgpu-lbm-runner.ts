@@ -14,8 +14,37 @@ import {
   D3Q7_WEIGHTS as TW,
   D3Q19_WEIGHTS as W,
 } from "./cfd-arena.js";
-import { type LbmGridConfig, type LbmStepResult, LbmCellType } from "./lbm-types.js";
+import {
+  type LbmDomainBoundaryMode,
+  type LbmGridConfig,
+  type LbmStepOptions,
+  type LbmStepResult,
+  LbmCellType,
+} from "./lbm-types.js";
 import { LBM_D3Q19_WGSL, LBM_THERMAL_D3Q7_WGSL } from "./shaders/lbm-d3q19.wgsl.js";
+
+const REFL_X = new Int32Array([0, 2, 1, 3, 4, 5, 6, 10, 9, 8, 7, 14, 13, 12, 11, 15, 16, 17, 18]);
+const REFL_Y = new Int32Array([0, 1, 2, 4, 3, 5, 6, 9, 10, 7, 8, 11, 12, 13, 14, 18, 17, 16, 15]);
+const REFL_Z = new Int32Array([0, 1, 2, 3, 4, 6, 5, 7, 8, 9, 10, 13, 14, 11, 12, 17, 18, 15, 16]);
+
+function resolveBoundaryCode(mode?: LbmDomainBoundaryMode): number {
+  if (mode === "periodic") return 1;
+  if (mode === "no-slip") return 2;
+  return 0; // "free-slip" default when boundary cells are Fluid
+}
+
+function resolveAxisBoundaryModes(boundaryMode: LbmGridConfig["boundaryMode"]): [number, number, number] {
+  if (!boundaryMode) return [0, 0, 0];
+  if (typeof boundaryMode === "string") {
+    const code = resolveBoundaryCode(boundaryMode);
+    return [code, code, code];
+  }
+  return [
+    resolveBoundaryCode(boundaryMode.x),
+    resolveBoundaryCode(boundaryMode.y),
+    resolveBoundaryCode(boundaryMode.z),
+  ];
+}
 
 /**
  * Solves Spalding's universal algebraic law-of-the-wall:
@@ -68,6 +97,12 @@ export class WebGPULbmRunner {
   public vx: Float32Array;
   public vy: Float32Array;
   public vz: Float32Array;
+  public readonly yPlusField: Float32Array | undefined;
+
+  // Scratch buffers for steady-state convergence monitoring
+  private prevVx: Float32Array | undefined;
+  private prevVy: Float32Array | undefined;
+  private prevVz: Float32Array | undefined;
 
   // Moving wall boundary velocity for 2-way dynamic aeroelastic FSI
   public movingWallVelocity: [number, number, number] = [0, 0, 0];
@@ -95,6 +130,7 @@ export class WebGPULbmRunner {
   private gpuThermalBindGroup0: GPUBindGroup | null = null;
   private gpuThermalBindGroup1: GPUBindGroup | null = null;
   private gpuInitialized: boolean = false;
+  private hasWarnedMaLat: boolean = false;
 
   public setMovingWallVelocity(vel: [number, number, number]): void {
     this.movingWallVelocity = [vel[0], vel[1], vel[2]];
@@ -111,6 +147,9 @@ export class WebGPULbmRunner {
     this.vx = this.arena.vx;
     this.vy = this.arena.vy;
     this.vz = this.arena.vz;
+    if (config.turbulenceModel === "wmles") {
+      this.yPlusField = new Float32Array(this.totalCells);
+    }
   }
 
   /**
@@ -151,8 +190,8 @@ export class WebGPULbmRunner {
       const q = 19;
       const fBytes = n * q * 4;
 
-      // 1. Uniform buffer (24 * 4 = 96 bytes, 16-byte aligned)
-      const uniformBufferSize = 96;
+      // 1. Uniform buffer (32 * 4 = 128 bytes, 16-byte aligned)
+      const uniformBufferSize = 128;
       this.gpuUniformBuffer = device.createBuffer({
         label: "LBM Uniforms",
         size: uniformBufferSize,
@@ -209,6 +248,16 @@ export class WebGPULbmRunner {
         usage: 0x0080 | 0x0004 | 0x0008, // STORAGE | COPY_SRC | COPY_DST
       });
 
+      // 7. Temperature storage buffer (always bound for Boussinesq buoyancy binding 7)
+      this.gpuTempBuffer = device.createBuffer({
+        label: "LBM Temperature Field",
+        size: Math.max(n * 4, 64),
+        usage: 0x0080 | 0x0004 | 0x0008, // STORAGE | COPY_SRC | COPY_DST
+      });
+      if (this.arena.temperature) {
+        device.queue.writeBuffer(this.gpuTempBuffer, 0, this.arena.temperature as Float32Array<ArrayBuffer>);
+      }
+
       // Create BindGroups for ping-pong swapping
       const layout = this.gpuPipeline.getBindGroupLayout(0);
       this.gpuBindGroup0 = device.createBindGroup({
@@ -221,6 +270,7 @@ export class WebGPULbmRunner {
           { binding: 4, resource: { buffer: this.gpuMacroBuffer } },
           { binding: 5, resource: { buffer: this.gpuDragOutputBuffer } },
           { binding: 6, resource: { buffer: this.gpuDeltaWallBuffer } },
+          { binding: 7, resource: { buffer: this.gpuTempBuffer } },
         ],
       });
 
@@ -234,10 +284,11 @@ export class WebGPULbmRunner {
           { binding: 4, resource: { buffer: this.gpuMacroBuffer } },
           { binding: 5, resource: { buffer: this.gpuDragOutputBuffer } },
           { binding: 6, resource: { buffer: this.gpuDeltaWallBuffer } },
+          { binding: 7, resource: { buffer: this.gpuTempBuffer } },
         ],
       });
 
-      // 7. Optional Double-Distribution D3Q7 Thermal Compute Pipeline
+      // 8. Optional Double-Distribution D3Q7 Thermal Compute Pipeline
       if (this.config.thermal?.enabled) {
         const thermalShaderModule = device.createShaderModule({
           label: "LBM Thermal D3Q7 Compute Shader",
@@ -250,10 +301,10 @@ export class WebGPULbmRunner {
           compute: { module: thermalShaderModule, entryPoint: "cs_lbm_thermal_step" },
         });
 
-        // ThermalUniforms: 12 * 4 = 48 bytes (16-byte aligned)
+        // ThermalUniforms: 16 * 4 = 64 bytes (16-byte aligned)
         this.gpuThermalUniformBuffer = device.createBuffer({
           label: "LBM Thermal Uniforms",
-          size: 48,
+          size: 64,
           usage: 0x0040 | 0x0008, // UNIFORM | COPY_DST
         });
 
@@ -276,15 +327,6 @@ export class WebGPULbmRunner {
           device.queue.writeBuffer(this.gpuGPongBuffer, 0, this.arena.g1 as Float32Array<ArrayBuffer>);
         } else if (this.arena.g0) {
           device.queue.writeBuffer(this.gpuGPongBuffer, 0, this.arena.g0 as Float32Array<ArrayBuffer>);
-        }
-
-        this.gpuTempBuffer = device.createBuffer({
-          label: "LBM Temperature Field",
-          size: n * 4,
-          usage: 0x0080 | 0x0004 | 0x0008, // STORAGE | COPY_SRC | COPY_DST
-        });
-        if (this.arena.temperature) {
-          device.queue.writeBuffer(this.gpuTempBuffer, 0, this.arena.temperature as Float32Array<ArrayBuffer>);
         }
 
         const thermalLayout = this.gpuThermalPipeline.getBindGroupLayout(0);
@@ -321,6 +363,29 @@ export class WebGPULbmRunner {
     }
   }
 
+  private validateStability(uInletX: number, uInletY: number, uInletZ: number): string[] {
+    const warnings: string[] = [];
+    const { tau, strictStability } = this.config;
+    if (!Number.isFinite(tau) || tau <= 0.5005) {
+      throw new Error(
+        `LBM stability gating rejected tau=${tau}: relaxation time must be > 0.5005 to prevent BGK instability.`,
+      );
+    }
+    const maLat = Math.hypot(uInletX, uInletY, uInletZ) * Math.sqrt(3.0);
+    if (!Number.isFinite(maLat) || maLat >= 0.2) {
+      const msg = `LBM lattice Mach number Ma_lat=${maLat.toFixed(4)} >= 0.2 compressibility/stability limit.`;
+      if (strictStability) {
+        throw new Error(`LBM stability gating rejected configuration: ${msg}`);
+      }
+      warnings.push(msg);
+      if (!this.hasWarnedMaLat) {
+        this.hasWarnedMaLat = true;
+        console.warn(`[WebGPULbmRunner] ${msg}`);
+      }
+    }
+    return warnings;
+  }
+
   /**
    * Dispatches GPU compute passes for WebGPU execution.
    */
@@ -334,6 +399,7 @@ export class WebGPULbmRunner {
 
     const { nx, ny, nz, dx, dt, tau, density } = this.config;
     const inletV = this.config.inletVelocity ?? [1.0, 0, 0];
+    this.validateStability(inletV[0] * (dt / dx), inletV[1] * (dt / dx), inletV[2] * (dt / dx));
     const cs = this.config.smagorinskyConstant ?? 0.14;
     const turbModel = this.config.turbulenceModel ?? "laminar";
     const useLES = turbModel === "smagorinsky_les" || turbModel === "dynamic_smagorinsky" || turbModel === "wmles";
@@ -341,10 +407,16 @@ export class WebGPULbmRunner {
     const useRegularized = this.config.collisionOperator === "regularized";
     const kappa = this.config.wallModel?.kappa ?? 0.41;
     const lawOfWallB = this.config.wallModel?.lawOfWallB ?? 5.2;
+    const [bcX, bcY, bcZ] = resolveAxisBoundaryModes(this.config.boundaryMode);
+    const thermalCfg = this.config.thermal;
+    const tAmbient = thermalCfg?.ambientTempK ?? 288.15;
+    const buoyBeta = thermalCfg?.enabled ? (thermalCfg.thermalExpansionBeta ?? 0) : 0;
+    const gravity = thermalCfg?.gravity ?? [0, -9.81, 0];
+    const buoyScaleFactor = buoyBeta !== 0 ? (-buoyBeta * (dt * dt)) / dx : 0;
     const device = this.gpuDevice!;
 
-    // Update uniform buffer (24 * 4 = 96 bytes, 16-byte aligned)
-    const uniformData = new ArrayBuffer(96);
+    // Update uniform buffer (32 * 4 = 128 bytes, 16-byte aligned)
+    const uniformData = new ArrayBuffer(128);
     const uViewU32 = new Uint32Array(uniformData);
     const uViewF32 = new Float32Array(uniformData);
 
@@ -371,11 +443,18 @@ export class WebGPULbmRunner {
     uViewU32[20] = useWMLES ? 1 : 0;
     uViewF32[21] = kappa;
     uViewF32[22] = lawOfWallB;
-    uViewU32[23] = 0;
+    uViewF32[23] = tAmbient;
+    uViewF32[24] = gravity[0] * buoyScaleFactor;
+    uViewF32[25] = gravity[1] * buoyScaleFactor;
+    uViewF32[26] = gravity[2] * buoyScaleFactor;
+    uViewU32[27] = buoyBeta !== 0 ? 1 : 0;
+    uViewU32[28] = bcX;
+    uViewU32[29] = bcY;
+    uViewU32[30] = bcZ;
+    uViewU32[31] = 0;
 
     device.queue.writeBuffer(this.gpuUniformBuffer!, 0, uniformData);
 
-    const thermalCfg = this.config.thermal;
     const useThermalGpu =
       thermalCfg?.enabled === true &&
       this.gpuThermalPipeline !== null &&
@@ -385,18 +464,18 @@ export class WebGPULbmRunner {
 
     if (useThermalGpu && thermalCfg) {
       const prandtl = Math.max(0.05, thermalCfg.prandtl ?? 0.71);
+      const cp = Math.max(1e-3, thermalCfg.specificHeatCp ?? thermalCfg.cp ?? 1005.0);
       const tauT = Math.max(0.51, 0.5 + ((4.0 / 3.0) * Math.max(1e-4, tau - 0.5)) / prandtl);
       const omegaT = 1.0 / tauT;
-      const tAmbient = thermalCfg.ambientTempK ?? 288.15;
       const hasWallTemp = thermalCfg.wallTempK !== undefined;
       const tWall = thermalCfg.wallTempK ?? tAmbient;
       const nuPhys = (1.0 / 3.0) * Math.max(1e-4, tau - 0.5) * ((dx * dx) / dt);
       const heatFluxDeltaT =
         !hasWallTemp && thermalCfg.heatFluxW !== undefined
-          ? (thermalCfg.heatFluxW * dx) / Math.max(1e-3, density * 1005.0 * (nuPhys / prandtl))
+          ? (thermalCfg.heatFluxW * dx) / Math.max(1e-3, density * cp * (nuPhys / prandtl))
           : 0.0;
 
-      const thermalUniformData = new ArrayBuffer(48);
+      const thermalUniformData = new ArrayBuffer(64);
       const tViewU32 = new Uint32Array(thermalUniformData);
       const tViewF32 = new Float32Array(thermalUniformData);
       tViewU32[0] = nx;
@@ -410,7 +489,11 @@ export class WebGPULbmRunner {
       tViewF32[8] = tWall;
       tViewF32[9] = heatFluxDeltaT;
       tViewU32[10] = !hasWallTemp && thermalCfg.heatFluxW !== undefined ? 1 : 0;
-      tViewU32[11] = 0;
+      tViewU32[11] = bcX;
+      tViewU32[12] = bcY;
+      tViewU32[13] = bcZ;
+      tViewU32[14] = 0;
+      tViewU32[15] = 0;
 
       device.queue.writeBuffer(this.gpuThermalUniformBuffer!, 0, thermalUniformData);
     }
@@ -550,6 +633,40 @@ export class WebGPULbmRunner {
             CsSq: number,
             useCurved: number,
           ) => void;
+          lbm_d3q19_step_f32_ext?: (
+            nx: number,
+            ny: number,
+            nz: number,
+            cellTypesPtr: number,
+            isCellTypesU32: number,
+            srcPtr: number,
+            dstPtr: number,
+            rhoPtr: number,
+            vxPtr: number,
+            vyPtr: number,
+            vzPtr: number,
+            deltaWallPtr: number,
+            forceOutPtr: number,
+            dt: number,
+            dx: number,
+            omega0: number,
+            tau: number,
+            uInletX: number,
+            uInletY: number,
+            uInletZ: number,
+            useLES: number,
+            CsSq: number,
+            useCurved: number,
+            bcX: number,
+            bcY: number,
+            bcZ: number,
+            useBuoyancy: number,
+            tempPtr: number,
+            ambientTempK: number,
+            buoyScaleX: number,
+            buoyScaleY: number,
+            buoyScaleZ: number,
+          ) => void;
         };
         capTotalCells: number;
         owner: WebGPULbmRunner | null;
@@ -562,6 +679,7 @@ export class WebGPULbmRunner {
         vzPtr: number;
         deltaWallPtr: number;
         forceOutPtr: number;
+        tempPtr: number;
       }
     | undefined;
 
@@ -575,6 +693,8 @@ export class WebGPULbmRunner {
           __unpin?: ((ptr: number) => void) | undefined;
           lbm_d3q19_step_f32?:
             NonNullable<typeof WebGPULbmRunner.wasmLbmBuffers>["wasm"]["lbm_d3q19_step_f32"] | undefined;
+          lbm_d3q19_step_f32_ext?:
+            NonNullable<typeof WebGPULbmRunner.wasmLbmBuffers>["wasm"]["lbm_d3q19_step_f32_ext"] | undefined;
         }
       | null
       | undefined;
@@ -599,6 +719,7 @@ export class WebGPULbmRunner {
         validWasm.__unpin(prev.vzPtr);
         validWasm.__unpin(prev.deltaWallPtr);
         validWasm.__unpin(prev.forceOutPtr);
+        validWasm.__unpin(prev.tempPtr);
       }
 
       const capTotalCells = prev && prev.wasm === validWasm ? Math.max(prev.capTotalCells, totalCells) : totalCells;
@@ -621,6 +742,7 @@ export class WebGPULbmRunner {
         vzPtr: alloc(capTotalCells * 4),
         deltaWallPtr: alloc(19 * capTotalCells * 4),
         forceOutPtr: alloc(3 * 8),
+        tempPtr: alloc(capTotalCells * 4),
       };
     }
 
@@ -638,6 +760,9 @@ export class WebGPULbmRunner {
       if (this.arena.deltaWall) {
         new Float32Array(memBuf, bufs.deltaWallPtr, 19 * totalCells).set(this.arena.deltaWall);
       }
+      if (this.arena.temperature) {
+        new Float32Array(memBuf, bufs.tempPtr, totalCells).set(this.arena.temperature);
+      }
 
       new Float32Array(memBuf, bufs.f0Ptr, 19 * totalCells).set(this.arena.f0);
       const f1 = this.arena.f1 ?? this.arena.f0;
@@ -653,12 +778,38 @@ export class WebGPULbmRunner {
     return bufs;
   }
 
+  private computeVelocityChangeL2(prevVx: Float32Array, prevVy: Float32Array, prevVz: Float32Array): number {
+    let diffSq = 0.0;
+    let normSq = 0.0;
+    for (let i = 0; i < this.totalCells; i++) {
+      const cType = this.cellTypes[i];
+      if (cType === LbmCellType.ObstacleSolid || cType === LbmCellType.ChannelWall) {
+        continue;
+      }
+      const vxi = this.vx[i]!;
+      const vyi = this.vy[i]!;
+      const vzi = this.vz[i]!;
+      const dvx = vxi - prevVx[i]!;
+      const dvy = vyi - prevVy[i]!;
+      const dvz = vzi - prevVz[i]!;
+      diffSq += dvx * dvx + dvy * dvy + dvz * dvz;
+      normSq += vxi * vxi + vyi * vyi + vzi * vzi;
+    }
+    return Math.sqrt(diffSq) / Math.max(Math.sqrt(normSq), 1e-12);
+  }
+
   /**
-   * Steps the LBM simulation forward by numSteps iterations.
+   * Steps the LBM simulation forward by numSteps iterations (or until steady-state convergence if options.convergenceTol is set).
    * Performs collision, streaming, Bouzidi curved boundary interpolation, and momentum-exchange force integration.
    */
-  public step(numSteps: number = 1): LbmStepResult {
+  public step(numSteps: number = 1, options?: LbmStepOptions): LbmStepResult {
     const { nx, ny, nz, dx, dt, tau, density } = this.config;
+    const inletV = this.config.inletVelocity ?? [1.0, 0, 0];
+    const uInletX = inletV[0] * (dt / dx);
+    const uInletY = inletV[1] * (dt / dx);
+    const uInletZ = inletV[2] * (dt / dx);
+    const stabilityWarnings = this.validateStability(uInletX, uInletY, uInletZ);
+
     const omega0 = 1.0 / tau;
     const turbModel = this.config.turbulenceModel ?? "laminar";
     const useLES = turbModel === "smagorinsky_les" || turbModel === "dynamic_smagorinsky" || turbModel === "wmles";
@@ -668,6 +819,15 @@ export class WebGPULbmRunner {
     const thermalCfg = this.config.thermal;
     const useThermal =
       thermalCfg?.enabled === true && this.arena.g0 !== undefined && this.arena.temperature !== undefined;
+    const tAmbient = thermalCfg?.ambientTempK ?? 288.15;
+    const buoyBeta = useThermal ? (thermalCfg?.thermalExpansionBeta ?? 0) : 0;
+    const useBuoyancy = useThermal && buoyBeta !== 0;
+    const gravity = thermalCfg?.gravity ?? [0, -9.81, 0];
+    const buoyScaleFactor = useBuoyancy ? (-buoyBeta * (dt * dt)) / dx : 0.0;
+    const buoyScaleX = gravity[0] * buoyScaleFactor;
+    const buoyScaleY = gravity[1] * buoyScaleFactor;
+    const buoyScaleZ = gravity[2] * buoyScaleFactor;
+
     const Cs = this.config.smagorinskyConstant ?? 0.14;
     const CsSq = Cs * Cs;
     const kappa = this.config.wallModel?.kappa ?? 0.41;
@@ -675,11 +835,8 @@ export class WebGPULbmRunner {
     const nuPhys = (1.0 / 3.0) * Math.max(1e-4, tau - 0.5) * ((dx * dx) / dt);
     const deltaWall = this.arena.deltaWall;
     const useCurved = this.config.curvedBoundary !== false && deltaWall !== undefined;
-
-    const inletV = this.config.inletVelocity ?? [1.0, 0, 0];
-    const uInletX = inletV[0] * (dt / dx);
-    const uInletY = inletV[1] * (dt / dx);
-    const uInletZ = inletV[2] * (dt / dx);
+    const [bcX, bcY, bcZ] = resolveAxisBoundaryModes(this.config.boundaryMode);
+    const hasCustomBoundaryMode = bcX !== 0 || bcY !== 0 || bcZ !== 0;
 
     let dragLatX = 0.0;
     let dragLatY = 0.0;
@@ -691,497 +848,707 @@ export class WebGPULbmRunner {
 
     const hasAdvancedPhysics = useDynamicLes || useWmles || useRegularized || useThermal;
 
-    const bufs = this.ensureWasmBuffers();
-    if (
-      !hasAdvancedPhysics &&
-      bufs &&
-      typeof bufs.wasm.lbm_d3q19_step_f32 === "function" &&
-      numSteps > 0 &&
-      this.movingWallVelocity[0] === 0 &&
-      this.movingWallVelocity[1] === 0 &&
-      this.movingWallVelocity[2] === 0
-    ) {
-      const isU32 = this.cellTypes instanceof Uint32Array ? 1 : 0;
-      const dWallPtr = useCurved ? bufs.deltaWallPtr : 0;
-      const memBuf = bufs.wasm.memory.buffer;
-      const forceView = new Float64Array(memBuf, bufs.forceOutPtr, 3);
-
-      for (let s = 0; s < numSteps; s++) {
-        const srcPtr = this.currentPing ? bufs.f0Ptr : bufs.f1Ptr;
-        const dstPtr = this.currentPing ? bufs.f1Ptr : bufs.f0Ptr;
-
-        bufs.wasm.lbm_d3q19_step_f32(
-          nx,
-          ny,
-          nz,
-          bufs.cellTypesPtr,
-          isU32,
-          srcPtr,
-          dstPtr,
-          bufs.rhoPtr,
-          bufs.vxPtr,
-          bufs.vyPtr,
-          bufs.vzPtr,
-          dWallPtr,
-          bufs.forceOutPtr,
-          dt,
-          dx,
-          omega0,
-          tau,
-          uInletX,
-          uInletY,
-          uInletZ,
-          useLES ? 1 : 0,
-          CsSq,
-          useCurved ? 1 : 0,
+    const executeChunk = (stepsToRun: number): void => {
+      const bufs = this.ensureWasmBuffers();
+      const canUseWasmExt = bufs && typeof bufs.wasm.lbm_d3q19_step_f32_ext === "function";
+      const canUseWasmBase = bufs && typeof bufs.wasm.lbm_d3q19_step_f32 === "function";
+      if (
+        !hasAdvancedPhysics &&
+        bufs &&
+        (canUseWasmExt || (!hasCustomBoundaryMode && canUseWasmBase)) &&
+        stepsToRun > 0 &&
+        this.movingWallVelocity[0] === 0 &&
+        this.movingWallVelocity[1] === 0 &&
+        this.movingWallVelocity[2] === 0
+      ) {
+        const isU32 = this.cellTypes instanceof Uint32Array ? 1 : 0;
+        const dWallPtr = useCurved ? bufs.deltaWallPtr : 0;
+        const memBuf = bufs.wasm.memory.buffer;
+        const forceView = new Float64Array(memBuf, bufs.forceOutPtr, 3);
+        new Float32Array(memBuf, this.currentPing ? bufs.f0Ptr : bufs.f1Ptr, totalCells * 19).set(
+          this.currentPing ? f0 : f1,
         );
 
-        dragLatX = forceView[0]!;
-        dragLatY = forceView[1]!;
-        dragLatZ = forceView[2]!;
-        this.currentPing = !this.currentPing;
-      }
+        for (let s = 0; s < stepsToRun; s++) {
+          const srcPtr = this.currentPing ? bufs.f0Ptr : bufs.f1Ptr;
+          const dstPtr = this.currentPing ? bufs.f1Ptr : bufs.f0Ptr;
 
-      this.rho.set(new Float32Array(memBuf, bufs.rhoPtr, totalCells));
-      this.vx.set(new Float32Array(memBuf, bufs.vxPtr, totalCells));
-      this.vy.set(new Float32Array(memBuf, bufs.vyPtr, totalCells));
-      this.vz.set(new Float32Array(memBuf, bufs.vzPtr, totalCells));
-      f0.set(new Float32Array(memBuf, bufs.f0Ptr, totalCells * 19));
-      if (f1 !== f0) {
-        f1.set(new Float32Array(memBuf, bufs.f1Ptr, totalCells * 19));
-      }
-    } else {
-      const feqs = new Float64Array(19);
-      const fPost = new Float64Array(19);
-
-      for (let step = 0; step < numSteps; step++) {
-        const src = this.currentPing ? f0 : f1;
-        const dst = this.currentPing ? f1 : f0;
-
-        dragLatX = 0.0;
-        dragLatY = 0.0;
-        dragLatZ = 0.0;
-
-        // Pass 1: Local macroscopic moment recovery & BGK / Smagorinsky LES collision (in-place in src)
-        for (let z = 0; z < nz; z++) {
-          for (let y = 0; y < ny; y++) {
-            for (let x = 0; x < nx; x++) {
-              const cellIdx = x + y * nx + z * nx * ny;
-              const cType = this.cellTypes[cellIdx];
-
-              if (cType === LbmCellType.ObstacleSolid || cType === LbmCellType.ChannelWall) {
-                continue;
-              }
-
-              // 1. Macroscopic variables: rho and u (vectorized unrolled accumulation)
-              const f0 = src[0 * totalCells + cellIdx]!;
-              const f1 = src[1 * totalCells + cellIdx]!;
-              const f2 = src[2 * totalCells + cellIdx]!;
-              const f3 = src[3 * totalCells + cellIdx]!;
-              const f4 = src[4 * totalCells + cellIdx]!;
-              const f5 = src[5 * totalCells + cellIdx]!;
-              const f6 = src[6 * totalCells + cellIdx]!;
-              const f7 = src[7 * totalCells + cellIdx]!;
-              const f8 = src[8 * totalCells + cellIdx]!;
-              const f9 = src[9 * totalCells + cellIdx]!;
-              const f10 = src[10 * totalCells + cellIdx]!;
-              const f11 = src[11 * totalCells + cellIdx]!;
-              const f12 = src[12 * totalCells + cellIdx]!;
-              const f13 = src[13 * totalCells + cellIdx]!;
-              const f14 = src[14 * totalCells + cellIdx]!;
-              const f15 = src[15 * totalCells + cellIdx]!;
-              const f16 = src[16 * totalCells + cellIdx]!;
-              const f17 = src[17 * totalCells + cellIdx]!;
-              const f18 = src[18 * totalCells + cellIdx]!;
-
-              let rho =
-                f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8 + f9 + f10 + f11 + f12 + f13 + f14 + f15 + f16 + f17 + f18;
-              let jx = f1 - f2 + (f7 - f8 + f9 - f10) + (f11 - f12 + f13 - f14);
-              let jy = f3 - f4 + (f7 + f8 - f9 - f10) + (f15 - f16 + f17 - f18);
-              let jz = f5 - f6 + (f11 + f12 - f13 - f14) + (f15 + f16 - f17 - f18);
-
-              // Prescribe velocity inlet or constant-pressure outlet
-              if (cType === LbmCellType.VelocityInlet) {
-                jx = rho * uInletX;
-                jy = rho * uInletY;
-                jz = rho * uInletZ;
-              } else if (cType === LbmCellType.PressureOutlet) {
-                rho = 1.0;
-              }
-
-              const invRho = 1.0 / Math.max(1e-6, rho);
-              const ux = jx * invRho;
-              const uy = jy * invRho;
-              const uz = jz * invRho;
-
-              this.rho[cellIdx] = rho;
-              this.vx[cellIdx] = ux * (dx / dt);
-              this.vy[cellIdx] = uy * (dx / dt);
-              this.vz[cellIdx] = uz * (dx / dt);
-
-              const uSq = ux * ux + uy * uy + uz * uz;
-              const oneMinus15uSq = 1.0 - 1.5 * uSq;
-
-              // 2. Vectorized Equilibrium Distribution
-              feqs[0] = (1.0 / 3.0) * rho * oneMinus15uSq;
-
-              const rhoOver18 = (1.0 / 18.0) * rho;
-              const qx = 4.5 * ux * ux,
-                cx3 = 3.0 * ux;
-              const qy = 4.5 * uy * uy,
-                cy3 = 3.0 * uy;
-              const qz = 4.5 * uz * uz,
-                cz3 = 3.0 * uz;
-              feqs[1] = rhoOver18 * (oneMinus15uSq + qx + cx3);
-              feqs[2] = rhoOver18 * (oneMinus15uSq + qx - cx3);
-              feqs[3] = rhoOver18 * (oneMinus15uSq + qy + cy3);
-              feqs[4] = rhoOver18 * (oneMinus15uSq + qy - cy3);
-              feqs[5] = rhoOver18 * (oneMinus15uSq + qz + cz3);
-              feqs[6] = rhoOver18 * (oneMinus15uSq + qz - cz3);
-
-              const rhoOver36 = (1.0 / 36.0) * rho;
-              const u_xy_p = ux + uy,
-                u_xy_m = ux - uy;
-              const u_xz_p = ux + uz,
-                u_xz_m = ux - uz;
-              const u_yz_p = uy + uz,
-                u_yz_m = uy - uz;
-
-              feqs[7] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xy_p * u_xy_p + 3.0 * u_xy_p);
-              feqs[8] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xy_m * u_xy_m - 3.0 * u_xy_m);
-              feqs[9] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xy_m * u_xy_m + 3.0 * u_xy_m);
-              feqs[10] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xy_p * u_xy_p - 3.0 * u_xy_p);
-
-              feqs[11] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xz_p * u_xz_p + 3.0 * u_xz_p);
-              feqs[12] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xz_m * u_xz_m - 3.0 * u_xz_m);
-              feqs[13] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xz_m * u_xz_m + 3.0 * u_xz_m);
-              feqs[14] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xz_p * u_xz_p - 3.0 * u_xz_p);
-
-              feqs[15] = rhoOver36 * (oneMinus15uSq + 4.5 * u_yz_p * u_yz_p + 3.0 * u_yz_p);
-              feqs[16] = rhoOver36 * (oneMinus15uSq + 4.5 * u_yz_m * u_yz_m - 3.0 * u_yz_m);
-              feqs[17] = rhoOver36 * (oneMinus15uSq + 4.5 * u_yz_m * u_yz_m + 3.0 * u_yz_m);
-              feqs[18] = rhoOver36 * (oneMinus15uSq + 4.5 * u_yz_p * u_yz_p - 3.0 * u_yz_p);
-
-              let omegaLoc = omega0;
-              let piXX = 0.0,
-                piYY = 0.0,
-                piZZ = 0.0,
-                piXY = 0.0,
-                piZX = 0.0,
-                piYZ = 0.0;
-
-              if (useLES || useRegularized) {
-                const fneq1 = f1 - feqs[1]!;
-                const fneq2 = f2 - feqs[2]!;
-                const fneq3 = f3 - feqs[3]!;
-                const fneq4 = f4 - feqs[4]!;
-                const fneq5 = f5 - feqs[5]!;
-                const fneq6 = f6 - feqs[6]!;
-                const fneq7 = f7 - feqs[7]!;
-                const fneq8 = f8 - feqs[8]!;
-                const fneq9 = f9 - feqs[9]!;
-                const fneq10 = f10 - feqs[10]!;
-                const fneq11 = f11 - feqs[11]!;
-                const fneq12 = f12 - feqs[12]!;
-                const fneq13 = f13 - feqs[13]!;
-                const fneq14 = f14 - feqs[14]!;
-                const fneq15 = f15 - feqs[15]!;
-                const fneq16 = f16 - feqs[16]!;
-                const fneq17 = f17 - feqs[17]!;
-                const fneq18 = f18 - feqs[18]!;
-
-                piXX = fneq1 + fneq2 + (fneq7 + fneq8 + fneq9 + fneq10) + (fneq11 + fneq12 + fneq13 + fneq14);
-                piYY = fneq3 + fneq4 + (fneq7 + fneq8 + fneq9 + fneq10) + (fneq15 + fneq16 + fneq17 + fneq18);
-                piZZ = fneq5 + fneq6 + (fneq11 + fneq12 + fneq13 + fneq14) + (fneq15 + fneq16 + fneq17 + fneq18);
-                piXY = fneq7 - fneq8 - fneq9 + fneq10;
-                piZX = fneq11 - fneq12 - fneq13 + fneq14;
-                piYZ = fneq15 - fneq16 - fneq17 + fneq18;
-
-                if (useLES) {
-                  const piMag = Math.sqrt(
-                    2 * (piXX * piXX + piYY * piYY + piZZ * piZZ + 2 * (piXY * piXY + piYZ * piYZ + piZX * piZX)),
-                  );
-                  let effCsSq = CsSq;
-
-                  // Check wall proximity for dynamic wall damping or WMLES Spalding shear model
-                  let isWallAdjacent = false;
-                  let minWallDelta = 0.5;
-                  if (useDynamicLes || useWmles) {
-                    for (let d = 1; d <= 6; d++) {
-                      const wx = x + CX[d]!;
-                      const wy = y + CY[d]!;
-                      const wz = z + CZ[d]!;
-                      if (wx >= 0 && wx < nx && wy >= 0 && wy < ny && wz >= 0 && wz < nz) {
-                        const wt = this.cellTypes[wx + wy * nx + wz * nx * ny];
-                        if (wt === LbmCellType.ObstacleSolid || wt === LbmCellType.ChannelWall) {
-                          isWallAdjacent = true;
-                          if (deltaWall) {
-                            const dw = deltaWall[d * totalCells + cellIdx]!;
-                            if (dw < minWallDelta) minWallDelta = dw;
-                          }
-                        }
-                      }
-                    }
-                  }
-
-                  let deltaTauWall = 0.0;
-                  if (useWmles && isWallAdjacent) {
-                    const uMagPhys = Math.hypot(this.vx[cellIdx]!, this.vy[cellIdx]!, this.vz[cellIdx]!);
-                    const yWallPhys = Math.max(0.1, minWallDelta) * dx;
-                    const uTau = solveSpaldingUtau(uMagPhys, yWallPhys, nuPhys, kappa, lawOfWallB);
-                    const tauW = density * uTau * uTau;
-                    if (this.arena.wallShearStress) {
-                      this.arena.wallShearStress[cellIdx] = tauW;
-                    }
-                    // Equivalent turbulent wall viscosity nu_t,w = max(0, u_tau^2 / (U / y_w) - nu)
-                    const nuWallEff = uMagPhys > 1e-6 ? (uTau * uTau * yWallPhys) / uMagPhys : nuPhys;
-                    const nuTurbWall = Math.max(0.0, nuWallEff - nuPhys);
-                    deltaTauWall = 3.0 * nuTurbWall * (dt / (dx * dx));
-                  } else if (useDynamicLes && isWallAdjacent) {
-                    // Van Driest near-wall damping reduces Cs near solid boundaries
-                    effCsSq = CsSq * 0.25;
-                  }
-
-                  const tau0 = tau;
-                  const deltaTauSgs =
-                    0.5 * (Math.sqrt(tau0 * tau0 + 18.0 * Math.SQRT2 * effCsSq * (piMag / Math.max(1e-6, rho))) - tau0);
-                  omegaLoc = 1.0 / (tau0 + Math.max(deltaTauSgs, deltaTauWall));
-                }
-              }
-
-              // Store post-collision distributions in src
-              if (useRegularized) {
-                // 2nd-order Hermite Regularized collision: f_post = f_eq + (1 - omega) * f_neq^(1)
-                // f_neq^(1)_i = (w_i / (2 c_s^4)) * Q_i:Pi^(1) = 4.5 * w_i * ((c_i c_i - (1/3)I) : Pi^(1))
-                const tracePi = piXX + piYY + piZZ;
-                const oneMinusOmega = 1.0 - omegaLoc;
-                for (let i = 0; i < 19; i++) {
-                  const cxi = CX[i]!;
-                  const cyi = CY[i]!;
-                  const czi = CZ[i]!;
-                  const qPi =
-                    (cxi * cxi - 1.0 / 3.0) * piXX +
-                    (cyi * cyi - 1.0 / 3.0) * piYY +
-                    (czi * czi - 1.0 / 3.0) * piZZ +
-                    2.0 * (cxi * cyi * piXY + cyi * czi * piYZ + czi * cxi * piZX) -
-                    0.0 * tracePi;
-                  const f1Reg = 4.5 * W[i]! * qPi;
-                  src[i * totalCells + cellIdx] = feqs[i]! + oneMinusOmega * f1Reg;
-                }
-              } else {
-                src[0 * totalCells + cellIdx] = f0 - omegaLoc * (f0 - feqs[0]!);
-                src[1 * totalCells + cellIdx] = f1 - omegaLoc * (f1 - feqs[1]!);
-                src[2 * totalCells + cellIdx] = f2 - omegaLoc * (f2 - feqs[2]!);
-                src[3 * totalCells + cellIdx] = f3 - omegaLoc * (f3 - feqs[3]!);
-                src[4 * totalCells + cellIdx] = f4 - omegaLoc * (f4 - feqs[4]!);
-                src[5 * totalCells + cellIdx] = f5 - omegaLoc * (f5 - feqs[5]!);
-                src[6 * totalCells + cellIdx] = f6 - omegaLoc * (f6 - feqs[6]!);
-                src[7 * totalCells + cellIdx] = f7 - omegaLoc * (f7 - feqs[7]!);
-                src[8 * totalCells + cellIdx] = f8 - omegaLoc * (f8 - feqs[8]!);
-                src[9 * totalCells + cellIdx] = f9 - omegaLoc * (f9 - feqs[9]!);
-                src[10 * totalCells + cellIdx] = f10 - omegaLoc * (f10 - feqs[10]!);
-                src[11 * totalCells + cellIdx] = f11 - omegaLoc * (f11 - feqs[11]!);
-                src[12 * totalCells + cellIdx] = f12 - omegaLoc * (f12 - feqs[12]!);
-                src[13 * totalCells + cellIdx] = f13 - omegaLoc * (f13 - feqs[13]!);
-                src[14 * totalCells + cellIdx] = f14 - omegaLoc * (f14 - feqs[14]!);
-                src[15 * totalCells + cellIdx] = f15 - omegaLoc * (f15 - feqs[15]!);
-                src[16 * totalCells + cellIdx] = f16 - omegaLoc * (f16 - feqs[16]!);
-                src[17 * totalCells + cellIdx] = f17 - omegaLoc * (f17 - feqs[17]!);
-                src[18 * totalCells + cellIdx] = f18 - omegaLoc * (f18 - feqs[18]!);
-              }
-            }
+          if (canUseWasmExt) {
+            bufs.wasm.lbm_d3q19_step_f32_ext!(
+              nx,
+              ny,
+              nz,
+              bufs.cellTypesPtr,
+              isU32,
+              srcPtr,
+              dstPtr,
+              bufs.rhoPtr,
+              bufs.vxPtr,
+              bufs.vyPtr,
+              bufs.vzPtr,
+              dWallPtr,
+              bufs.forceOutPtr,
+              dt,
+              dx,
+              omega0,
+              tau,
+              uInletX,
+              uInletY,
+              uInletZ,
+              useLES ? 1 : 0,
+              CsSq,
+              useCurved ? 1 : 0,
+              bcX,
+              bcY,
+              bcZ,
+              0,
+              0,
+              tAmbient,
+              0.0,
+              0.0,
+              0.0,
+            );
+          } else {
+            bufs.wasm.lbm_d3q19_step_f32(
+              nx,
+              ny,
+              nz,
+              bufs.cellTypesPtr,
+              isU32,
+              srcPtr,
+              dstPtr,
+              bufs.rhoPtr,
+              bufs.vxPtr,
+              bufs.vyPtr,
+              bufs.vzPtr,
+              dWallPtr,
+              bufs.forceOutPtr,
+              dt,
+              dx,
+              omega0,
+              tau,
+              uInletX,
+              uInletY,
+              uInletZ,
+              useLES ? 1 : 0,
+              CsSq,
+              useCurved ? 1 : 0,
+            );
           }
+
+          dragLatX = forceView[0]!;
+          dragLatY = forceView[1]!;
+          dragLatZ = forceView[2]!;
+          this.currentPing = !this.currentPing;
         }
 
-        // Pass 2: Streaming, Bouzidi curved wall interpolation (using genuine post-collision src), and momentum exchange
-        for (let z = 0; z < nz; z++) {
-          for (let y = 0; y < ny; y++) {
-            for (let x = 0; x < nx; x++) {
-              const cellIdx = x + y * nx + z * nx * ny;
-              const cType = this.cellTypes[cellIdx];
-
-              if (cType === LbmCellType.ObstacleSolid || cType === LbmCellType.ChannelWall) {
-                continue;
-              }
-
-              const rho = this.rho[cellIdx]!;
-              const ux = this.vx[cellIdx]! * (dt / dx);
-              const uy = this.vy[cellIdx]! * (dt / dx);
-              const uz = this.vz[cellIdx]! * (dt / dx);
-              const uSq = ux * ux + uy * uy + uz * uz;
-
-              for (let i = 0; i < 19; i++) {
-                fPost[i] = src[i * totalCells + cellIdx]!;
-              }
-
-              for (let i = 0; i < 19; i++) {
-                const nxCoord = x + CX[i]!;
-                const nyCoord = y + CY[i]!;
-                const nzCoord = z + CZ[i]!;
-
-                // Handle domain boundary wrap or bounce (or open outlet equilibrium)
-                if (nxCoord < 0 || nxCoord >= nx || nyCoord < 0 || nyCoord >= ny || nzCoord < 0 || nzCoord >= nz) {
-                  const oppI = OPP[i]!;
-                  if (nxCoord >= nx && cType === LbmCellType.PressureOutlet) {
-                    const cuOpp = CX[oppI]! * ux + CY[oppI]! * uy + CZ[oppI]! * uz;
-                    dst[oppI * totalCells + cellIdx] =
-                      W[oppI]! * rho * (1.0 + 3.0 * cuOpp + 4.5 * cuOpp * cuOpp - 1.5 * uSq);
-                  } else if (nxCoord < 0 && cType === LbmCellType.VelocityInlet) {
-                    const uInSq = uInletX * uInletX + uInletY * uInletY + uInletZ * uInletZ;
-                    const cuOpp = CX[oppI]! * uInletX + CY[oppI]! * uInletY + CZ[oppI]! * uInletZ;
-                    dst[oppI * totalCells + cellIdx] =
-                      W[oppI]! * 1.0 * (1.0 + 3.0 * cuOpp + 4.5 * cuOpp * cuOpp - 1.5 * uInSq);
-                  } else {
-                    dst[oppI * totalCells + cellIdx] = fPost[i]!;
-                  }
-                  continue;
-                }
-
-                const targetIdx = nxCoord + nyCoord * nx + nzCoord * nx * ny;
-                const targetType = this.cellTypes[targetIdx];
-
-                if (targetType === LbmCellType.ObstacleSolid || targetType === LbmCellType.ChannelWall) {
-                  let fRefl = fPost[i]!;
-
-                  // Bouzidi curved boundary interpolation using post-collision distributions from Pass 1
-                  if (useCurved && targetType === LbmCellType.ObstacleSolid && deltaWall) {
-                    const delta = deltaWall[i * totalCells + cellIdx]!;
-                    if (delta < 0.5) {
-                      const bx = x - CX[i]!;
-                      const by = y - CY[i]!;
-                      const bz = z - CZ[i]!;
-                      if (bx >= 0 && bx < nx && by >= 0 && by < ny && bz >= 0 && bz < nz) {
-                        const bIdx = bx + by * nx + bz * nx * ny;
-                        if (
-                          this.cellTypes[bIdx] !== LbmCellType.ObstacleSolid &&
-                          this.cellTypes[bIdx] !== LbmCellType.ChannelWall
-                        ) {
-                          const fBPost = src[i * totalCells + bIdx]!;
-                          fRefl = 2 * delta * fPost[i]! + (1 - 2 * delta) * fBPost;
-                        } else {
-                          fRefl = fPost[i]!;
-                        }
-                      } else {
-                        fRefl = fPost[i]!;
-                      }
-                    } else {
-                      const oppI = OPP[i]!;
-                      fRefl = (1 / (2 * delta)) * fPost[i]! + ((2 * delta - 1) / (2 * delta)) * fPost[oppI]!;
-                    }
-                  }
-
-                  // Moving wall momentum injection: deltaF = 6 * W[i] * rho * (c_i . u_wall_lattice)
-                  if (
-                    targetType === LbmCellType.ObstacleSolid &&
-                    (this.movingWallVelocity[0] !== 0 ||
-                      this.movingWallVelocity[1] !== 0 ||
-                      this.movingWallVelocity[2] !== 0)
-                  ) {
-                    const uwx = this.movingWallVelocity[0] * (dt / dx);
-                    const uwy = this.movingWallVelocity[1] * (dt / dx);
-                    const uwz = this.movingWallVelocity[2] * (dt / dx);
-                    const cuW = CX[i]! * uwx + CY[i]! * uwy + CZ[i]! * uwz;
-                    const deltaF = 6.0 * W[i]! * rho * cuW;
-                    fRefl -= deltaF;
-                  }
-
-                  dst[OPP[i]! * totalCells + cellIdx] = fRefl;
-
-                  // Momentum exchange integration for aerodynamic drag on obstacle
-                  if (targetType === LbmCellType.ObstacleSolid) {
-                    const dP = fPost[i]! + fRefl;
-                    dragLatX += dP * CX[i]!;
-                    dragLatY += dP * CY[i]!;
-                    dragLatZ += dP * CZ[i]!;
-                  }
-                } else {
-                  // Stream into neighbor fluid cell
-                  dst[i * totalCells + targetIdx] = fPost[i]!;
-                }
-              }
-            }
-          }
+        this.rho.set(new Float32Array(memBuf, bufs.rhoPtr, totalCells));
+        this.vx.set(new Float32Array(memBuf, bufs.vxPtr, totalCells));
+        this.vy.set(new Float32Array(memBuf, bufs.vyPtr, totalCells));
+        this.vz.set(new Float32Array(memBuf, bufs.vzPtr, totalCells));
+        f0.set(new Float32Array(memBuf, bufs.f0Ptr, totalCells * 19));
+        if (f1 !== f0) {
+          f1.set(new Float32Array(memBuf, bufs.f1Ptr, totalCells * 19));
         }
+      } else {
+        const feqs = new Float64Array(19);
+        const fPost = new Float64Array(19);
 
-        // Pass 3: Double-distribution D3Q7 Thermal Advection-Diffusion (when thermal.enabled)
-        if (useThermal && thermalCfg && this.arena.g0 && this.arena.temperature) {
-          const g0 = this.arena.g0;
-          const g1 = this.arena.g1 ?? g0;
-          const gSrc = this.currentPing ? g0 : g1;
-          const gDst = this.currentPing ? g1 : g0;
-          const tempArr = this.arena.temperature;
-          const prandtl = Math.max(0.05, thermalCfg.prandtl ?? 0.71);
-          const tauT = Math.max(0.51, 0.5 + ((4.0 / 3.0) * Math.max(1e-4, tau - 0.5)) / prandtl);
-          const omegaT = 1.0 / tauT;
-          const tAmbient = thermalCfg.ambientTempK ?? 288.15;
-          const hasWallTemp = thermalCfg.wallTempK !== undefined;
-          const tWall = thermalCfg.wallTempK ?? tAmbient;
-          // Approximate thermal conductivity k = rho * cp * alpha; heatFluxDeltaT = q'' * dx / k
-          const heatFluxDeltaT =
-            !hasWallTemp && thermalCfg.heatFluxW !== undefined
-              ? (thermalCfg.heatFluxW * dx) / Math.max(1e-3, density * 1005.0 * (nuPhys / prandtl))
-              : 0.0;
+        for (let step = 0; step < stepsToRun; step++) {
+          const src = this.currentPing ? f0 : f1;
+          const dst = this.currentPing ? f1 : f0;
 
+          dragLatX = 0.0;
+          dragLatY = 0.0;
+          dragLatZ = 0.0;
+
+          // Pass 1: Local macroscopic moment recovery & BGK / Smagorinsky LES collision (in-place in src)
           for (let z = 0; z < nz; z++) {
             for (let y = 0; y < ny; y++) {
               for (let x = 0; x < nx; x++) {
                 const cellIdx = x + y * nx + z * nx * ny;
                 const cType = this.cellTypes[cellIdx];
+
                 if (cType === LbmCellType.ObstacleSolid || cType === LbmCellType.ChannelWall) {
-                  tempArr[cellIdx] = tWall;
                   continue;
                 }
 
-                const ux = this.vx[cellIdx]! * (dt / dx);
-                const uy = this.vy[cellIdx]! * (dt / dx);
-                const uz = this.vz[cellIdx]! * (dt / dx);
+                // 1. Macroscopic variables: rho and u (canonical D3Q19 indexing)
+                const f0 = src[0 * totalCells + cellIdx]!;
+                const f1 = src[1 * totalCells + cellIdx]!;
+                const f2 = src[2 * totalCells + cellIdx]!;
+                const f3 = src[3 * totalCells + cellIdx]!;
+                const f4 = src[4 * totalCells + cellIdx]!;
+                const f5 = src[5 * totalCells + cellIdx]!;
+                const f6 = src[6 * totalCells + cellIdx]!;
+                const f7 = src[7 * totalCells + cellIdx]!;
+                const f8 = src[8 * totalCells + cellIdx]!;
+                const f9 = src[9 * totalCells + cellIdx]!;
+                const f10 = src[10 * totalCells + cellIdx]!;
+                const f11 = src[11 * totalCells + cellIdx]!;
+                const f12 = src[12 * totalCells + cellIdx]!;
+                const f13 = src[13 * totalCells + cellIdx]!;
+                const f14 = src[14 * totalCells + cellIdx]!;
+                const f15 = src[15 * totalCells + cellIdx]!;
+                const f16 = src[16 * totalCells + cellIdx]!;
+                const f17 = src[17 * totalCells + cellIdx]!;
+                const f18 = src[18 * totalCells + cellIdx]!;
 
-                let T = 0.0;
-                const gIn = [0, 0, 0, 0, 0, 0, 0];
-                for (let q = 0; q < 7; q++) {
-                  const sx = x - TCX[q]!;
-                  const sy = y - TCY[q]!;
-                  const sz = z - TCZ[q]!;
-                  let pulled = 0.0;
-                  if (sx < 0 || sx >= nx || sy < 0 || sy >= ny || sz < 0 || sz >= nz) {
-                    pulled = TW[q]! * tAmbient;
-                  } else {
-                    const upIdx = sx + sy * nx + sz * nx * ny;
-                    const upType = this.cellTypes[upIdx];
-                    if (upType === LbmCellType.ObstacleSolid) {
-                      const oppQ = TOPP[q]!;
-                      if (hasWallTemp) {
-                        pulled = 2.0 * TW[q]! * tWall - gSrc[oppQ * totalCells + cellIdx]!;
-                      } else {
-                        pulled = gSrc[oppQ * totalCells + cellIdx]! + TW[q]! * heatFluxDeltaT;
-                      }
-                    } else if (upType === LbmCellType.ChannelWall) {
-                      pulled = gSrc[TOPP[q]! * totalCells + cellIdx]!;
-                    } else {
-                      pulled = gSrc[q * totalCells + upIdx]!;
-                    }
-                  }
-                  gIn[q] = pulled;
-                  T += pulled;
-                }
+                let rho =
+                  f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8 + f9 + f10 + f11 + f12 + f13 + f14 + f15 + f16 + f17 + f18;
+                let jx = f1 - f2 + (f7 - f8 + f9 - f10) + (f11 - f12 + f13 - f14);
+                let jy = f3 - f4 + (f7 - f8 - f9 + f10) + (f15 - f16 + f17 - f18);
+                let jz = f5 - f6 + (f11 - f12 - f13 + f14) + (f15 - f16 - f17 + f18);
 
+                let fxForce = 0.0;
+                let fyForce = 0.0;
+                let fzForce = 0.0;
+
+                // Prescribe Zou-He velocity inlet or constant-pressure outlet
                 if (cType === LbmCellType.VelocityInlet) {
-                  T = tAmbient;
+                  const aheadType = x + 1 < nx ? this.cellTypes[cellIdx + 1] : LbmCellType.Fluid;
+                  if (aheadType === LbmCellType.ObstacleSolid || aheadType === LbmCellType.ChannelWall) {
+                    rho = 1.0;
+                  } else {
+                    const rho0 = f0 + f3 + f4 + f5 + f6 + f15 + f16 + f17 + f18;
+                    const rhoM = f2 + f8 + f10 + f12 + f14;
+                    rho = (rho0 + 2.0 * rhoM) / Math.max(0.1, 1.0 - uInletX);
+                  }
+                  jx = rho * uInletX;
+                  jy = rho * uInletY;
+                  jz = rho * uInletZ;
+                } else {
+                  if (cType === LbmCellType.PressureOutlet) {
+                    rho = 1.0;
+                  }
+                  if (useBuoyancy && this.arena.temperature) {
+                    const dT = this.arena.temperature[cellIdx]! - tAmbient;
+                    fxForce = rho * buoyScaleX * dT;
+                    fyForce = rho * buoyScaleY * dT;
+                    fzForce = rho * buoyScaleZ * dT;
+                    jx += 0.5 * fxForce;
+                    jy += 0.5 * fyForce;
+                    jz += 0.5 * fzForce;
+                  }
                 }
-                tempArr[cellIdx] = T;
 
-                for (let q = 0; q < 7; q++) {
-                  const cu = TCX[q]! * ux + TCY[q]! * uy + TCZ[q]! * uz;
-                  const geq = TW[q]! * T * (1.0 + 4.0 * cu);
-                  gDst[q * totalCells + cellIdx] = gIn[q]! - omegaT * (gIn[q]! - geq);
+                const invRho = rho > 1e-12 ? 1.0 / rho : 1e12;
+                const ux = jx * invRho;
+                const uy = jy * invRho;
+                const uz = jz * invRho;
+
+                this.rho[cellIdx] = rho;
+                this.vx[cellIdx] = ux * (dx / dt);
+                this.vy[cellIdx] = uy * (dx / dt);
+                this.vz[cellIdx] = uz * (dx / dt);
+
+                const uSq = ux * ux + uy * uy + uz * uz;
+                const oneMinus15uSq = 1.0 - 1.5 * uSq;
+
+                // 2. Vectorized Equilibrium Distribution (canonical D3Q19 indexing)
+                feqs[0] = (1.0 / 3.0) * rho * oneMinus15uSq;
+
+                const rhoOver18 = (1.0 / 18.0) * rho;
+                const qx = 4.5 * ux * ux,
+                  cx3 = 3.0 * ux;
+                const qy = 4.5 * uy * uy,
+                  cy3 = 3.0 * uy;
+                const qz = 4.5 * uz * uz,
+                  cz3 = 3.0 * uz;
+                feqs[1] = rhoOver18 * (oneMinus15uSq + qx + cx3);
+                feqs[2] = rhoOver18 * (oneMinus15uSq + qx - cx3);
+                feqs[3] = rhoOver18 * (oneMinus15uSq + qy + cy3);
+                feqs[4] = rhoOver18 * (oneMinus15uSq + qy - cy3);
+                feqs[5] = rhoOver18 * (oneMinus15uSq + qz + cz3);
+                feqs[6] = rhoOver18 * (oneMinus15uSq + qz - cz3);
+
+                const rhoOver36 = (1.0 / 36.0) * rho;
+                const u_xy_p = ux + uy,
+                  u_xy_m = ux - uy;
+                const u_xz_p = ux + uz,
+                  u_xz_m = ux - uz;
+                const u_yz_p = uy + uz,
+                  u_yz_m = uy - uz;
+
+                // 7:(1,1,0), 8:(-1,-1,0), 9:(1,-1,0), 10:(-1,1,0)
+                feqs[7] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xy_p * u_xy_p + 3.0 * u_xy_p);
+                feqs[8] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xy_p * u_xy_p - 3.0 * u_xy_p);
+                feqs[9] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xy_m * u_xy_m + 3.0 * u_xy_m);
+                feqs[10] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xy_m * u_xy_m - 3.0 * u_xy_m);
+
+                // 11:(1,0,1), 12:(-1,0,-1), 13:(1,0,-1), 14:(-1,0,1)
+                feqs[11] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xz_p * u_xz_p + 3.0 * u_xz_p);
+                feqs[12] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xz_p * u_xz_p - 3.0 * u_xz_p);
+                feqs[13] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xz_m * u_xz_m + 3.0 * u_xz_m);
+                feqs[14] = rhoOver36 * (oneMinus15uSq + 4.5 * u_xz_m * u_xz_m - 3.0 * u_xz_m);
+
+                // 15:(0,1,1), 16:(0,-1,-1), 17:(0,1,-1), 18:(0,-1,1)
+                feqs[15] = rhoOver36 * (oneMinus15uSq + 4.5 * u_yz_p * u_yz_p + 3.0 * u_yz_p);
+                feqs[16] = rhoOver36 * (oneMinus15uSq + 4.5 * u_yz_p * u_yz_p - 3.0 * u_yz_p);
+                feqs[17] = rhoOver36 * (oneMinus15uSq + 4.5 * u_yz_m * u_yz_m + 3.0 * u_yz_m);
+                feqs[18] = rhoOver36 * (oneMinus15uSq + 4.5 * u_yz_m * u_yz_m - 3.0 * u_yz_m);
+
+                let omegaLoc = omega0;
+                let piXX = 0.0,
+                  piYY = 0.0,
+                  piZZ = 0.0,
+                  piXY = 0.0,
+                  piZX = 0.0,
+                  piYZ = 0.0;
+
+                if (useLES || useRegularized) {
+                  const fneq1 = f1 - feqs[1]!;
+                  const fneq2 = f2 - feqs[2]!;
+                  const fneq3 = f3 - feqs[3]!;
+                  const fneq4 = f4 - feqs[4]!;
+                  const fneq5 = f5 - feqs[5]!;
+                  const fneq6 = f6 - feqs[6]!;
+                  const fneq7 = f7 - feqs[7]!;
+                  const fneq8 = f8 - feqs[8]!;
+                  const fneq9 = f9 - feqs[9]!;
+                  const fneq10 = f10 - feqs[10]!;
+                  const fneq11 = f11 - feqs[11]!;
+                  const fneq12 = f12 - feqs[12]!;
+                  const fneq13 = f13 - feqs[13]!;
+                  const fneq14 = f14 - feqs[14]!;
+                  const fneq15 = f15 - feqs[15]!;
+                  const fneq16 = f16 - feqs[16]!;
+                  const fneq17 = f17 - feqs[17]!;
+                  const fneq18 = f18 - feqs[18]!;
+
+                  piXX = fneq1 + fneq2 + (fneq7 + fneq8 + fneq9 + fneq10) + (fneq11 + fneq12 + fneq13 + fneq14);
+                  piYY = fneq3 + fneq4 + (fneq7 + fneq8 + fneq9 + fneq10) + (fneq15 + fneq16 + fneq17 + fneq18);
+                  piZZ = fneq5 + fneq6 + (fneq11 + fneq12 + fneq13 + fneq14) + (fneq15 + fneq16 + fneq17 + fneq18);
+                  piXY = fneq7 + fneq8 - fneq9 - fneq10;
+                  piZX = fneq11 + fneq12 - fneq13 - fneq14;
+                  piYZ = fneq15 + fneq16 - fneq17 - fneq18;
+
+                  if (useLES) {
+                    const piMag = Math.sqrt(
+                      2 * (piXX * piXX + piYY * piYY + piZZ * piZZ + 2 * (piXY * piXY + piYZ * piYZ + piZX * piZX)),
+                    );
+                    let effCsSq = CsSq;
+
+                    // Check wall proximity for dynamic wall damping or WMLES Spalding shear model
+                    let isWallAdjacent = false;
+                    let minWallDelta = 0.5;
+                    if (useDynamicLes || useWmles) {
+                      for (let d = 1; d <= 6; d++) {
+                        const wx = x + CX[d]!;
+                        const wy = y + CY[d]!;
+                        const wz = z + CZ[d]!;
+                        if (wx >= 0 && wx < nx && wy >= 0 && wy < ny && wz >= 0 && wz < nz) {
+                          const wt = this.cellTypes[wx + wy * nx + wz * nx * ny];
+                          if (wt === LbmCellType.ObstacleSolid || wt === LbmCellType.ChannelWall) {
+                            isWallAdjacent = true;
+                            if (deltaWall) {
+                              const dw = deltaWall[d * totalCells + cellIdx]!;
+                              if (dw < minWallDelta) minWallDelta = dw;
+                            }
+                          }
+                        }
+                      }
+                    }
+
+                    let deltaTauWall = 0.0;
+                    if (useWmles && isWallAdjacent) {
+                      const uMagPhys = Math.hypot(this.vx[cellIdx]!, this.vy[cellIdx]!, this.vz[cellIdx]!);
+                      const yWallPhys = Math.max(0.1, minWallDelta) * dx;
+                      const uTau = solveSpaldingUtau(uMagPhys, yWallPhys, nuPhys, kappa, lawOfWallB);
+                      const tauW = density * uTau * uTau;
+                      if (this.arena.wallShearStress) {
+                        this.arena.wallShearStress[cellIdx] = tauW;
+                      }
+                      if (this.yPlusField) {
+                        this.yPlusField[cellIdx] = (uTau * yWallPhys) / Math.max(nuPhys, 1e-12);
+                      }
+                      // Equivalent turbulent wall viscosity nu_t,w = max(0, u_tau^2 / (U / y_w) - nu)
+                      const nuWallEff = uMagPhys > 1e-6 ? (uTau * uTau * yWallPhys) / uMagPhys : nuPhys;
+                      const nuTurbWall = Math.max(0.0, nuWallEff - nuPhys);
+                      deltaTauWall = 3.0 * nuTurbWall * (dt / (dx * dx));
+                    } else if (useDynamicLes && isWallAdjacent) {
+                      // Van Driest near-wall damping reduces Cs near solid boundaries
+                      effCsSq = CsSq * 0.25;
+                    }
+
+                    const tau0 = tau;
+                    const deltaTauSgs =
+                      0.5 *
+                      (Math.sqrt(tau0 * tau0 + 18.0 * Math.SQRT2 * effCsSq * (piMag / Math.max(1e-6, rho))) - tau0);
+                    omegaLoc = 1.0 / (tau0 + Math.max(deltaTauSgs, deltaTauWall));
+                  }
+                }
+
+                const hasCellForce = useBuoyancy && cType !== LbmCellType.VelocityInlet;
+                const forceCoeff = 1.0 - 0.5 * omegaLoc;
+
+                // Store post-collision distributions in src
+                if (useRegularized) {
+                  const oneMinusOmega = 1.0 - omegaLoc;
+                  for (let i = 0; i < 19; i++) {
+                    const cxi = CX[i]!;
+                    const cyi = CY[i]!;
+                    const czi = CZ[i]!;
+                    const qPi =
+                      (cxi * cxi - 1.0 / 3.0) * piXX +
+                      (cyi * cyi - 1.0 / 3.0) * piYY +
+                      (czi * czi - 1.0 / 3.0) * piZZ +
+                      2.0 * (cxi * cyi * piXY + cyi * czi * piYZ + czi * cxi * piZX);
+                    const f1Reg = 4.5 * W[i]! * qPi;
+                    let fPostVal = feqs[i]! + oneMinusOmega * f1Reg;
+                    if (hasCellForce) {
+                      const cu = cxi * ux + cyi * uy + czi * uz;
+                      const si =
+                        W[i]! *
+                        ((3.0 * (cxi - ux) + 9.0 * cu * cxi) * fxForce +
+                          (3.0 * (cyi - uy) + 9.0 * cu * cyi) * fyForce +
+                          (3.0 * (czi - uz) + 9.0 * cu * czi) * fzForce);
+                      fPostVal += forceCoeff * si;
+                    }
+                    src[i * totalCells + cellIdx] = fPostVal;
+                  }
+                } else {
+                  const fVals = [f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18];
+                  for (let i = 0; i < 19; i++) {
+                    const fi = fVals[i]!;
+                    let fPostVal = fi - omegaLoc * (fi - feqs[i]!);
+                    if (hasCellForce) {
+                      const cxi = CX[i]!;
+                      const cyi = CY[i]!;
+                      const czi = CZ[i]!;
+                      const cu = cxi * ux + cyi * uy + czi * uz;
+                      const si =
+                        W[i]! *
+                        ((3.0 * (cxi - ux) + 9.0 * cu * cxi) * fxForce +
+                          (3.0 * (cyi - uy) + 9.0 * cu * cyi) * fyForce +
+                          (3.0 * (czi - uz) + 9.0 * cu * czi) * fzForce);
+                      fPostVal += forceCoeff * si;
+                    }
+                    src[i * totalCells + cellIdx] = fPostVal;
+                  }
                 }
               }
             }
           }
-        }
 
-        this.currentPing = !this.currentPing;
+          // Pass 2: Streaming, Bouzidi curved wall interpolation (using genuine post-collision src), and momentum exchange
+          for (let z = 0; z < nz; z++) {
+            for (let y = 0; y < ny; y++) {
+              for (let x = 0; x < nx; x++) {
+                const cellIdx = x + y * nx + z * nx * ny;
+                const cType = this.cellTypes[cellIdx];
+
+                if (cType === LbmCellType.ObstacleSolid || cType === LbmCellType.ChannelWall) {
+                  continue;
+                }
+
+                const rho = this.rho[cellIdx]!;
+                const ux = this.vx[cellIdx]! * (dt / dx);
+                const uy = this.vy[cellIdx]! * (dt / dx);
+                const uz = this.vz[cellIdx]! * (dt / dx);
+                const uSq = ux * ux + uy * uy + uz * uz;
+
+                for (let i = 0; i < 19; i++) {
+                  fPost[i] = src[i * totalCells + cellIdx]!;
+                }
+
+                for (let i = 0; i < 19; i++) {
+                  const nxCoord = x + CX[i]!;
+                  const nyCoord = y + CY[i]!;
+                  const nzCoord = z + CZ[i]!;
+
+                  // Handle domain boundary wrap, specular free-slip, no-slip, inlet, or outlet
+                  if (nxCoord < 0 || nxCoord >= nx || nyCoord < 0 || nyCoord >= ny || nzCoord < 0 || nzCoord >= nz) {
+                    const oppI = OPP[i]!;
+                    if (nxCoord >= nx && cType === LbmCellType.PressureOutlet) {
+                      const cuOpp = CX[oppI]! * ux + CY[oppI]! * uy + CZ[oppI]! * uz;
+                      dst[oppI * totalCells + cellIdx] =
+                        W[oppI]! * rho * (1.0 + 3.0 * cuOpp + 4.5 * cuOpp * cuOpp - 1.5 * uSq);
+                    } else if (nxCoord < 0 && cType === LbmCellType.VelocityInlet) {
+                      const uInSq = uInletX * uInletX + uInletY * uInletY + uInletZ * uInletZ;
+                      const cuOpp = CX[oppI]! * uInletX + CY[oppI]! * uInletY + CZ[oppI]! * uInletZ;
+                      dst[oppI * totalCells + cellIdx] =
+                        W[oppI]! * rho * (1.0 + 3.0 * cuOpp + 4.5 * cuOpp * cuOpp - 1.5 * uInSq);
+                    } else {
+                      let tx = nxCoord;
+                      let ty = nyCoord;
+                      let tz = nzCoord;
+                      let outDir = i;
+                      let isNoSlip = false;
+
+                      if (tx < 0 || tx >= nx) {
+                        if (bcX === 1) {
+                          tx = tx < 0 ? tx + nx : tx - nx;
+                        } else if (bcX === 2) {
+                          isNoSlip = true;
+                        } else {
+                          tx = x;
+                          outDir = REFL_X[outDir]!;
+                        }
+                      }
+                      if (!isNoSlip && (ty < 0 || ty >= ny)) {
+                        if (bcY === 1) {
+                          ty = ty < 0 ? ty + ny : ty - ny;
+                        } else if (bcY === 2) {
+                          isNoSlip = true;
+                        } else {
+                          ty = y;
+                          outDir = REFL_Y[outDir]!;
+                        }
+                      }
+                      if (!isNoSlip && (tz < 0 || tz >= nz)) {
+                        if (bcZ === 1) {
+                          tz = tz < 0 ? tz + nz : tz - nz;
+                        } else if (bcZ === 2) {
+                          isNoSlip = true;
+                        } else {
+                          tz = z;
+                          outDir = REFL_Z[outDir]!;
+                        }
+                      }
+
+                      if (isNoSlip) {
+                        dst[oppI * totalCells + cellIdx] = fPost[i]!;
+                      } else {
+                        const tIdx = tx + ty * nx + tz * nx * ny;
+                        const tType = this.cellTypes[tIdx];
+                        if (tType === LbmCellType.ObstacleSolid || tType === LbmCellType.ChannelWall) {
+                          let fRefl = fPost[i]!;
+                          if (
+                            tType === LbmCellType.ObstacleSolid &&
+                            (this.movingWallVelocity[0] !== 0 ||
+                              this.movingWallVelocity[1] !== 0 ||
+                              this.movingWallVelocity[2] !== 0)
+                          ) {
+                            const uwx = this.movingWallVelocity[0] * (dt / dx);
+                            const uwy = this.movingWallVelocity[1] * (dt / dx);
+                            const uwz = this.movingWallVelocity[2] * (dt / dx);
+                            const cuW = CX[i]! * uwx + CY[i]! * uwy + CZ[i]! * uwz;
+                            fRefl -= 6.0 * W[i]! * rho * cuW;
+                          }
+                          dst[oppI * totalCells + cellIdx] = fRefl;
+                          if (tType === LbmCellType.ObstacleSolid) {
+                            const dP = fPost[i]! + fRefl;
+                            dragLatX += dP * CX[i]!;
+                            dragLatY += dP * CY[i]!;
+                            dragLatZ += dP * CZ[i]!;
+                          }
+                        } else {
+                          dst[outDir * totalCells + tIdx] = fPost[i]!;
+                        }
+                      }
+                    }
+                    continue;
+                  }
+
+                  const targetIdx = nxCoord + nyCoord * nx + nzCoord * nx * ny;
+                  const targetType = this.cellTypes[targetIdx];
+
+                  if (targetType === LbmCellType.ObstacleSolid || targetType === LbmCellType.ChannelWall) {
+                    let fRefl = fPost[i]!;
+
+                    // Bouzidi curved boundary interpolation using post-collision distributions from Pass 1
+                    if (useCurved && targetType === LbmCellType.ObstacleSolid && deltaWall) {
+                      const delta = deltaWall[i * totalCells + cellIdx]!;
+                      if (delta < 0.5) {
+                        const bx = x - CX[i]!;
+                        const by = y - CY[i]!;
+                        const bz = z - CZ[i]!;
+                        if (bx >= 0 && bx < nx && by >= 0 && by < ny && bz >= 0 && bz < nz) {
+                          const bIdx = bx + by * nx + bz * nx * ny;
+                          if (
+                            this.cellTypes[bIdx] !== LbmCellType.ObstacleSolid &&
+                            this.cellTypes[bIdx] !== LbmCellType.ChannelWall
+                          ) {
+                            const fBPost = src[i * totalCells + bIdx]!;
+                            fRefl = 2 * delta * fPost[i]! + (1 - 2 * delta) * fBPost;
+                          } else {
+                            fRefl = fPost[i]!;
+                          }
+                        } else {
+                          fRefl = fPost[i]!;
+                        }
+                      } else {
+                        const oppI = OPP[i]!;
+                        fRefl = (1 / (2 * delta)) * fPost[i]! + ((2 * delta - 1) / (2 * delta)) * fPost[oppI]!;
+                      }
+                    }
+
+                    // Moving wall momentum injection: deltaF = 6 * W[i] * rho * (c_i . u_wall_lattice)
+                    if (
+                      targetType === LbmCellType.ObstacleSolid &&
+                      (this.movingWallVelocity[0] !== 0 ||
+                        this.movingWallVelocity[1] !== 0 ||
+                        this.movingWallVelocity[2] !== 0)
+                    ) {
+                      const uwx = this.movingWallVelocity[0] * (dt / dx);
+                      const uwy = this.movingWallVelocity[1] * (dt / dx);
+                      const uwz = this.movingWallVelocity[2] * (dt / dx);
+                      const cuW = CX[i]! * uwx + CY[i]! * uwy + CZ[i]! * uwz;
+                      const deltaF = 6.0 * W[i]! * rho * cuW;
+                      fRefl -= deltaF;
+                    }
+
+                    dst[OPP[i]! * totalCells + cellIdx] = fRefl;
+
+                    // Momentum exchange integration for aerodynamic drag on obstacle
+                    if (targetType === LbmCellType.ObstacleSolid) {
+                      const dP = fPost[i]! + fRefl;
+                      dragLatX += dP * CX[i]!;
+                      dragLatY += dP * CY[i]!;
+                      dragLatZ += dP * CZ[i]!;
+                    }
+                  } else {
+                    // Stream into neighbor fluid cell
+                    dst[i * totalCells + targetIdx] = fPost[i]!;
+                  }
+                }
+              }
+            }
+          }
+
+          // Pass 3: Double-distribution D3Q7 Thermal Advection-Diffusion (when thermal.enabled)
+          if (useThermal && thermalCfg && this.arena.g0 && this.arena.temperature) {
+            const g0 = this.arena.g0;
+            const g1 = this.arena.g1 ?? g0;
+            const gSrc = this.currentPing ? g0 : g1;
+            const gDst = this.currentPing ? g1 : g0;
+            const tempArr = this.arena.temperature;
+            const prandtl = Math.max(0.05, thermalCfg.prandtl ?? 0.71);
+            const cp = Math.max(1e-3, thermalCfg.specificHeatCp ?? thermalCfg.cp ?? 1005.0);
+            const tauT = Math.max(0.51, 0.5 + ((4.0 / 3.0) * Math.max(1e-4, tau - 0.5)) / prandtl);
+            const omegaT = 1.0 / tauT;
+            const hasWallTemp = thermalCfg.wallTempK !== undefined;
+            const tWall = thermalCfg.wallTempK ?? tAmbient;
+            // Thermal conductivity k = rho * cp * alpha; heatFluxDeltaT = q'' * dx / k
+            const heatFluxDeltaT =
+              !hasWallTemp && thermalCfg.heatFluxW !== undefined
+                ? (thermalCfg.heatFluxW * dx) / Math.max(1e-3, density * cp * (nuPhys / prandtl))
+                : 0.0;
+
+            for (let z = 0; z < nz; z++) {
+              for (let y = 0; y < ny; y++) {
+                for (let x = 0; x < nx; x++) {
+                  const cellIdx = x + y * nx + z * nx * ny;
+                  const cType = this.cellTypes[cellIdx];
+                  if (cType === LbmCellType.ObstacleSolid || cType === LbmCellType.ChannelWall) {
+                    tempArr[cellIdx] = tWall;
+                    continue;
+                  }
+
+                  const ux = this.vx[cellIdx]! * (dt / dx);
+                  const uy = this.vy[cellIdx]! * (dt / dx);
+                  const uz = this.vz[cellIdx]! * (dt / dx);
+
+                  let T = 0.0;
+                  const gIn = [0, 0, 0, 0, 0, 0, 0];
+                  for (let q = 0; q < 7; q++) {
+                    const sx = x - TCX[q]!;
+                    const sy = y - TCY[q]!;
+                    const sz = z - TCZ[q]!;
+                    let pulled = 0.0;
+                    if (sx >= nx && cType === LbmCellType.PressureOutlet) {
+                      // Zero-gradient thermal boundary at PressureOutlet: match upstream (x - 1) incoming flux
+                      const upX = x > 0 ? x - 1 : 0;
+                      const upIdx = upX + y * nx + z * nx * ny;
+                      const upType = this.cellTypes[upIdx];
+                      pulled =
+                        upType !== LbmCellType.ObstacleSolid && upType !== LbmCellType.ChannelWall
+                          ? gSrc[q * totalCells + upIdx]!
+                          : gSrc[q * totalCells + cellIdx]!;
+                    } else if (sx < 0 && cType === LbmCellType.VelocityInlet) {
+                      pulled = TW[q]! * tAmbient;
+                    } else if (sx < 0 || sx >= nx || sy < 0 || sy >= ny || sz < 0 || sz >= nz) {
+                      const wx = (sx < 0 || sx >= nx) && bcX === 1 ? (sx < 0 ? sx + nx : sx - nx) : sx;
+                      const wy = (sy < 0 || sy >= ny) && bcY === 1 ? (sy < 0 ? sy + ny : sy - ny) : sy;
+                      const wz = (sz < 0 || sz >= nz) && bcZ === 1 ? (sz < 0 ? sz + nz : sz - nz) : sz;
+                      if (wx >= 0 && wx < nx && wy >= 0 && wy < ny && wz >= 0 && wz < nz) {
+                        const upIdx = wx + wy * nx + wz * nx * ny;
+                        const upType = this.cellTypes[upIdx];
+                        if (upType === LbmCellType.ObstacleSolid || upType === LbmCellType.ChannelWall) {
+                          pulled = gSrc[TOPP[q]! * totalCells + cellIdx]!;
+                        } else {
+                          pulled = gSrc[q * totalCells + upIdx]!;
+                        }
+                      } else {
+                        pulled = gSrc[TOPP[q]! * totalCells + cellIdx]!;
+                      }
+                    } else {
+                      const upIdx = sx + sy * nx + sz * nx * ny;
+                      const upType = this.cellTypes[upIdx];
+                      if (upType === LbmCellType.ObstacleSolid) {
+                        const oppQ = TOPP[q]!;
+                        if (hasWallTemp) {
+                          pulled = 2.0 * TW[q]! * tWall - gSrc[oppQ * totalCells + cellIdx]!;
+                        } else {
+                          pulled = gSrc[oppQ * totalCells + cellIdx]! + TW[q]! * heatFluxDeltaT;
+                        }
+                      } else if (upType === LbmCellType.ChannelWall) {
+                        pulled = gSrc[TOPP[q]! * totalCells + cellIdx]!;
+                      } else {
+                        pulled = gSrc[q * totalCells + upIdx]!;
+                      }
+                    }
+                    gIn[q] = pulled;
+                    T += pulled;
+                  }
+
+                  if (cType === LbmCellType.VelocityInlet) {
+                    T = tAmbient;
+                  }
+                  tempArr[cellIdx] = T;
+
+                  for (let q = 0; q < 7; q++) {
+                    const cu = TCX[q]! * ux + TCY[q]! * uy + TCZ[q]! * uz;
+                    const geq = TW[q]! * T * (1.0 + 4.0 * cu);
+                    gDst[q * totalCells + cellIdx] = gIn[q]! - omegaT * (gIn[q]! - geq);
+                  }
+                }
+              }
+            }
+          }
+
+          this.currentPing = !this.currentPing;
+        }
       }
+    };
+
+    const convergenceTol = options?.convergenceTol;
+    let converged: boolean | undefined;
+    let finalResidual: number | undefined;
+    let stepsExecuted: number | undefined;
+
+    if (convergenceTol !== undefined) {
+      const checkInterval = Math.max(1, Math.floor(options?.checkInterval ?? 50));
+      if (!this.prevVx || this.prevVx.length !== totalCells) {
+        this.prevVx = new Float32Array(totalCells);
+        this.prevVy = new Float32Array(totalCells);
+        this.prevVz = new Float32Array(totalCells);
+      }
+      const prevVx = this.prevVx;
+      const prevVy = this.prevVy!;
+      const prevVz = this.prevVz!;
+      stepsExecuted = 0;
+      converged = false;
+
+      while (stepsExecuted < numSteps) {
+        prevVx.set(this.vx);
+        prevVy.set(this.vy);
+        prevVz.set(this.vz);
+        const chunk = Math.min(checkInterval, numSteps - stepsExecuted);
+        executeChunk(chunk);
+        stepsExecuted += chunk;
+        finalResidual = this.computeVelocityChangeL2(prevVx, prevVy, prevVz);
+        if (!Number.isFinite(finalResidual)) {
+          break;
+        }
+        if (finalResidual < convergenceTol) {
+          converged = true;
+          break;
+        }
+      }
+    } else {
+      executeChunk(numSteps);
     }
 
     // If numSteps === 0 (e.g. called after stepGpu macro readback), evaluate momentum exchange across obstacle links
@@ -1240,14 +1607,60 @@ export class WebGPULbmRunner {
     const fy = dragLatY * forceScale;
     const fz = dragLatZ * forceScale;
 
-    // Max velocity
+    // Divergence detection (NaN / Inf / rho <= 0) and max velocity
     let maxVel = 0.0;
+    let diverged = false;
+    let divergenceReason: string | undefined;
+
+    if (!Number.isFinite(fx) || !Number.isFinite(fy) || !Number.isFinite(fz)) {
+      diverged = true;
+      divergenceReason = `Non-finite aerodynamic force [${fx}, ${fy}, ${fz}]`;
+    }
+
     for (let i = 0; i < this.totalCells; i++) {
-      const vMag = Math.hypot(this.vx[i]!, this.vy[i]!, this.vz[i]!);
+      const cType = this.cellTypes[i];
+      if (cType === LbmCellType.ObstacleSolid || cType === LbmCellType.ChannelWall) {
+        continue;
+      }
+      const r = this.rho[i]!;
+      const vxVal = this.vx[i]!;
+      const vyVal = this.vy[i]!;
+      const vzVal = this.vz[i]!;
+      if (
+        !Number.isFinite(r) ||
+        r <= 0.0 ||
+        !Number.isFinite(vxVal) ||
+        !Number.isFinite(vyVal) ||
+        !Number.isFinite(vzVal)
+      ) {
+        if (!diverged) {
+          diverged = true;
+          divergenceReason = `Cell ${i} diverged (rho=${r}, v=[${vxVal}, ${vyVal}, ${vzVal}])`;
+        }
+        continue;
+      }
+      const vMag = Math.hypot(vxVal, vyVal, vzVal);
       if (vMag > maxVel) maxVel = vMag;
     }
 
-    // Cross-sectional inlet-to-outlet pressure drop
+    if (diverged) {
+      if (this.config.throwOnDivergence !== false) {
+        throw new Error(`LBM simulation diverged: ${divergenceReason}`);
+      }
+      return {
+        aerodynamicForceN: [fx, fy, fz],
+        maxVelocity: Number.NaN,
+        pressureDropPa: Number.NaN,
+        diverged: true,
+        divergenceReason,
+        ...(converged !== undefined ? { converged } : {}),
+        ...(finalResidual !== undefined ? { finalResidual } : {}),
+        ...(stepsExecuted !== undefined ? { stepsExecuted } : {}),
+        ...(stabilityWarnings.length > 0 ? { stabilityWarnings } : {}),
+      };
+    }
+
+    // Cross-sectional inlet-to-outlet pressure drop: dP = (avgInletRho - avgOutletRho) * cs^2 * density * (dx/dt)^2
     let inletRhoSum = 0.0;
     let inletCount = 0;
     let outletRhoSum = 0.0;
@@ -1274,13 +1687,7 @@ export class WebGPULbmRunner {
 
     const csSq = 1.0 / 3.0;
     const pressScale = csSq * density * Math.pow(dx / dt, 2);
-    const channelArea = Math.max(1e-12, ny * dx * (nz * dx));
-    const inVxPhys = inletV[0];
-    const inMagPhys = Math.hypot(inletV[0], inletV[1], inletV[2]);
-    const pDrop =
-      inMagPhys > 0
-        ? fx / channelArea + 0.5 * density * inVxPhys * inMagPhys
-        : (avgInletRho - avgOutletRho) * pressScale;
+    const pDrop = (avgInletRho - avgOutletRho) * pressScale;
 
     let meanWallTemperatureK: number | undefined;
     if (useThermal && this.arena.temperature) {
@@ -1322,12 +1729,43 @@ export class WebGPULbmRunner {
       if (sCount > 0) meanWallShearPa = sSum / sCount;
     }
 
+    let minYPlus: number | undefined;
+    let maxYPlus: number | undefined;
+    let meanYPlus: number | undefined;
+    if (useWmles && this.yPlusField) {
+      let ySum = 0.0;
+      let yMin = Number.POSITIVE_INFINITY;
+      let yMax = 0.0;
+      let yCount = 0;
+      for (let i = 0; i < totalCells; i++) {
+        const yp = this.yPlusField[i]!;
+        if (yp > 0) {
+          ySum += yp;
+          if (yp < yMin) yMin = yp;
+          if (yp > yMax) yMax = yp;
+          yCount++;
+        }
+      }
+      if (yCount > 0) {
+        minYPlus = yMin;
+        maxYPlus = yMax;
+        meanYPlus = ySum / yCount;
+      }
+    }
+
     return {
       aerodynamicForceN: [fx, fy, fz],
       maxVelocity: maxVel,
       pressureDropPa: pDrop,
       ...(meanWallTemperatureK !== undefined ? { meanWallTemperatureK } : {}),
       ...(meanWallShearPa !== undefined ? { meanWallShearPa } : {}),
+      ...(minYPlus !== undefined ? { minYPlus } : {}),
+      ...(maxYPlus !== undefined ? { maxYPlus } : {}),
+      ...(meanYPlus !== undefined ? { meanYPlus } : {}),
+      ...(converged !== undefined ? { converged } : {}),
+      ...(finalResidual !== undefined ? { finalResidual } : {}),
+      ...(stepsExecuted !== undefined ? { stepsExecuted } : {}),
+      ...(stabilityWarnings.length > 0 ? { stabilityWarnings } : {}),
     };
   }
 

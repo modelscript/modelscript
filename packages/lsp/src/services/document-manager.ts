@@ -193,10 +193,59 @@ export interface LazyTreeInputEntry {
   positionIndexText?: string | undefined;
 }
 
-/** Map subclass for lazily parsed library trees. */
+/** Default maximum number of lazily parsed library tree entries retained in `LazyTreeMap`. */
+export const DEFAULT_MAX_LAZY_LIB_TREES = 64;
+
+/** Map subclass for lazily parsed library trees with bounded LRU eviction. */
 export class LazyTreeMap extends Map<string, LazyTreeEntry> {
+  private readonly maxEntries: number;
+
+  constructor(maxEntries: number = DEFAULT_MAX_LAZY_LIB_TREES) {
+    super();
+    this.maxEntries = Number.isFinite(maxEntries) ? Math.max(0, Math.floor(maxEntries)) : DEFAULT_MAX_LAZY_LIB_TREES;
+  }
+
+  override get(key: string): LazyTreeEntry | undefined {
+    const entry = super.get(key);
+    if (entry !== undefined) {
+      super.delete(key);
+      super.set(key, entry);
+    }
+    return entry;
+  }
+
   override set(key: string, value: LazyTreeInputEntry): this {
-    return super.set(key, { ...value, tree: normalizeStoredTree(value.tree, value.text) });
+    const normalized: LazyTreeEntry = { ...value, tree: normalizeStoredTree(value.tree, value.text) };
+    if (super.has(key)) {
+      super.delete(key);
+    }
+    super.set(key, normalized);
+    this.evictIfNeeded();
+    return this;
+  }
+
+  private evictIfNeeded(): void {
+    while (super.size > this.maxEntries) {
+      const oldest = super.keys().next();
+      if (oldest.done) break;
+      const victimUri = oldest.value;
+      const victimEntry = super.get(victimUri);
+      super.delete(victimUri);
+      this.disposeEvictedTree(victimUri, victimEntry);
+    }
+  }
+
+  private disposeEvictedTree(victimUri: string, victimEntry: LazyTreeEntry | undefined): void {
+    const victimTree = victimEntry?.tree as CachedCstTree | null | undefined;
+    if (!victimTree) return;
+    // Skip disposal if another alias URI in the map still points to the same tree object.
+    for (const remaining of super.values()) {
+      if (remaining.tree === victimTree) {
+        return;
+      }
+    }
+    victimTree.facade?.removeDocument?.(victimUri);
+    victimTree.delete?.();
   }
 }
 

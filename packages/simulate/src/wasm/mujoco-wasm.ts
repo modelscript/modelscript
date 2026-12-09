@@ -171,6 +171,8 @@ export interface MujocoWasmModule {
 
 let registeredWasmLoader: (() => Promise<MujocoWasmModule>) | null = null;
 let cachedMujocoPromise: Promise<MujocoWasmModule | null> | null = null;
+let nextGeomFallbackId = 0;
+let nextMujocoSessionId = 1;
 
 export function registerMujocoWasmLoader(loader: (() => Promise<MujocoWasmModule>) | null): void {
   registeredWasmLoader = loader;
@@ -277,6 +279,8 @@ export interface MujocoRolloutConfig {
         qvel: number[];
         jointNames: string[];
         bodyPoses: MujocoBodyPose[];
+        backendUsed?: "wasm" | "analytic";
+        hasPositionActuators?: boolean;
       }) => number[])
     | undefined;
   onnxPolicy?: MujocoOnnxPolicySpec | undefined;
@@ -305,6 +309,7 @@ export interface MujocoStepOutput {
 
 export interface MujocoRolloutResult extends ArenaSimulationResult {
   backendUsed: "wasm" | "analytic";
+  fallbackReason?: string | undefined;
   bodyNames: string[];
   jointNames: string[];
   /** Per-timestep poses: bodyPoses[timeIdx][bodyIdx] */
@@ -363,6 +368,7 @@ interface ParsedJoint {
   kp: number;
   kd: number;
   gear: number;
+  forceRange?: [number, number] | undefined;
   bodyIndex: number;
 }
 
@@ -422,7 +428,9 @@ function parseMjcfForAnalytic(xml: string, anchor?: SpaceAnchorManifest): Parsed
   let defaultKp = 20;
   let defaultKd = 2;
   let defaultDamping = 0.5;
+  let defaultArmature = 0.01;
   let defaultFriction = 0.9;
+  let defaultForceRange: [number, number] | undefined;
   const jointDefRe = /<joint\b([^>]*)>/gi;
   const defBlockMatch = /<default\b[^>]*>([\s\S]*?)<\/default>/i.exec(xml);
   if (defBlockMatch) {
@@ -430,6 +438,7 @@ function parseMjcfForAnalytic(xml: string, anchor?: SpaceAnchorManifest): Parsed
     const jMatch = jointDefRe.exec(defInner);
     if (jMatch) {
       defaultDamping = Number.parseFloat(getAttr(jMatch[1]!, "damping") ?? "") || defaultDamping;
+      defaultArmature = Number.parseFloat(getAttr(jMatch[1]!, "armature") ?? "") || defaultArmature;
     }
     const gMatch = /<geom\b([^>]*)>/i.exec(defInner);
     if (gMatch) {
@@ -440,11 +449,21 @@ function parseMjcfForAnalytic(xml: string, anchor?: SpaceAnchorManifest): Parsed
     if (pMatch) {
       defaultKp = Number.parseFloat(getAttr(pMatch[1]!, "kp") ?? "") || defaultKp;
       defaultKd = Number.parseFloat(getAttr(pMatch[1]!, "kv") ?? getAttr(pMatch[1]!, "kd") ?? "") || defaultKd;
+      const frAttr = getAttr(pMatch[1]!, "forcerange");
+      if (frAttr) {
+        const fr = parseNums(frAttr, [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]);
+        if (Number.isFinite(fr[0]) && Number.isFinite(fr[1]) && fr[0]! < fr[1]!) {
+          defaultForceRange = [fr[0]!, fr[1]!];
+        }
+      }
     }
   }
 
   // Extract actuator config
-  const actuatorMap = new Map<string, { name: string; gear: number; kp?: number; kd?: number }>();
+  const actuatorMap = new Map<
+    string,
+    { name: string; gear: number; kp?: number; kd?: number; forceRange?: [number, number] }
+  >();
   const actuatorNames: string[] = [];
   let hasPositionActuators = false;
   const actBlock = /<actuator\b[^>]*>([\s\S]*?)<\/actuator>/i.exec(xml);
@@ -462,6 +481,14 @@ function parseMjcfForAnalytic(xml: string, anchor?: SpaceAnchorManifest): Parsed
       const gear = Number.parseFloat(getAttr(attrs, "gear") ?? "1") || 1;
       const kpAttr = getAttr(attrs, "kp");
       const kdAttr = getAttr(attrs, "kv") ?? getAttr(attrs, "kd");
+      const frAttr = getAttr(attrs, "forcerange");
+      let forceRange = defaultForceRange;
+      if (frAttr) {
+        const fr = parseNums(frAttr, [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]);
+        if (Number.isFinite(fr[0]) && Number.isFinite(fr[1]) && fr[0]! < fr[1]!) {
+          forceRange = [fr[0]!, fr[1]!];
+        }
+      }
       actuatorNames.push(name);
       if (joint) {
         actuatorMap.set(joint, {
@@ -469,9 +496,10 @@ function parseMjcfForAnalytic(xml: string, anchor?: SpaceAnchorManifest): Parsed
           gear,
           ...(kpAttr !== undefined ? { kp: Number.parseFloat(kpAttr) } : {}),
           ...(kdAttr !== undefined ? { kd: Number.parseFloat(kdAttr) } : {}),
+          ...(forceRange ? { forceRange } : {}),
         });
       } else if (tag === "motor") {
-        actuatorMap.set(name, { name, gear });
+        actuatorMap.set(name, { name, gear, ...(forceRange ? { forceRange } : {}) });
       }
     }
   }
@@ -546,7 +574,7 @@ function parseMjcfForAnalytic(xml: string, anchor?: SpaceAnchorManifest): Parsed
       const jAxis = parseNums(getAttr(attrs, "axis"), [0, 1, 0]);
       const jRange = parseNums(getAttr(attrs, "range"), [-Math.PI, Math.PI]);
       const damping = Number.parseFloat(getAttr(attrs, "damping") ?? "") || defaultDamping;
-      const armature = Number.parseFloat(getAttr(attrs, "armature") ?? "") || 0.01;
+      const armature = Number.parseFloat(getAttr(attrs, "armature") ?? "") || defaultArmature;
       const act = actuatorMap.get(jName);
       const jIdx = joints.length;
       joints.push({
@@ -560,11 +588,12 @@ function parseMjcfForAnalytic(xml: string, anchor?: SpaceAnchorManifest): Parsed
         kp: act?.kp ?? defaultKp,
         kd: act?.kd ?? defaultKd,
         gear: act?.gear ?? 1.0,
+        forceRange: act?.forceRange ?? defaultForceRange,
         bodyIndex: currentBodyIdx,
       });
       bodies[currentBodyIdx]!.jointIndices.push(jIdx);
     } else if (tag === "geom") {
-      const gName = getAttr(attrs, "name") ?? `geom_${currentBodyIdx}_${Math.random().toString(36).slice(2, 6)}`;
+      const gName = getAttr(attrs, "name") ?? `geom_${currentBodyIdx}_${nextGeomFallbackId++}`;
       const gTypeRaw = (getAttr(attrs, "type") ?? "sphere").toLowerCase();
       const gType: ParsedGeom["type"] =
         gTypeRaw === "plane" || gTypeRaw === "box" || gTypeRaw === "capsule" || gTypeRaw === "cylinder"
@@ -744,6 +773,7 @@ function readCString(names: Uint8Array | Int8Array | undefined, offset: number |
 
 export class MujocoWasmSession {
   readonly backendUsed: "wasm" | "analytic";
+  readonly fallbackReason?: string | undefined;
   readonly jointNames: string[];
   readonly bodyNames: string[];
   readonly actuatorNames: string[];
@@ -792,6 +822,7 @@ export class MujocoWasmSession {
     keepOutZones?: readonly SpaceKeepOutZone[] | undefined;
     dt?: number | undefined;
     backendUsed: "wasm" | "analytic";
+    fallbackReason?: string | undefined;
     wasmMod?: MujocoWasmModule | undefined;
     wasmModel?: MujocoWasmModel | undefined;
     wasmData?: MujocoWasmData | undefined;
@@ -800,6 +831,7 @@ export class MujocoWasmSession {
     this.parsed = opts.parsed;
     this.keepOutZones = opts.keepOutZones;
     this.backendUsed = opts.backendUsed;
+    this.fallbackReason = opts.fallbackReason;
     this.wasmMod = opts.wasmMod;
     this.wasmModel = opts.wasmModel;
     this.wasmData = opts.wasmData;
@@ -886,10 +918,21 @@ export class MujocoWasmSession {
     const keepOutZones = options.spaceAnchor?.anchors.keepOutZones;
 
     const requested = options.backend ?? "auto";
+    let fallbackReason: string | undefined;
     if (requested !== "analytic") {
       let wasmMod: MujocoWasmModule | null = null;
       if (registeredWasmLoader) {
-        wasmMod = await registeredWasmLoader();
+        try {
+          wasmMod = await registeredWasmLoader();
+        } catch (err) {
+          if (requested === "wasm") {
+            throw err;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          fallbackReason = `registeredWasmLoader failed: ${msg}`;
+          console.warn(`[MujocoWasmSession] ${fallbackReason}; falling back to analytic backend.`);
+          wasmMod = null;
+        }
       } else {
         if (!cachedMujocoPromise) {
           cachedMujocoPromise = (async () => {
@@ -911,6 +954,9 @@ export class MujocoWasmSession {
           })();
         }
         wasmMod = await cachedMujocoPromise;
+        if (!wasmMod && requested === "auto") {
+          fallbackReason = "MuJoCo WASM module (mujoco-js) unavailable";
+        }
       }
 
       if (wasmMod) {
@@ -945,7 +991,7 @@ export class MujocoWasmSession {
             mountedPaths.push(full);
           }
         }
-        const modelPath = "/working/model.xml";
+        const modelPath = `/working/model_${nextMujocoSessionId++}.xml`;
         wasmMod.FS.writeFile(modelPath, effectiveXml);
         mountedPaths.push(modelPath);
 
@@ -986,7 +1032,10 @@ export class MujocoWasmSession {
       }
 
       if (requested === "wasm") {
-        throw new Error("MuJoCo WASM backend was explicitly requested, but no mujoco-js module or loader is registered.");
+        throw new Error(
+          fallbackReason ??
+            "MuJoCo WASM backend was explicitly requested, but no mujoco-js module or loader is registered.",
+        );
       }
     }
 
@@ -995,6 +1044,7 @@ export class MujocoWasmSession {
       keepOutZones,
       dt: options.dt,
       backendUsed: "analytic",
+      ...(fallbackReason ? { fallbackReason } : {}),
     });
   }
 
@@ -1367,14 +1417,18 @@ export class MujocoWasmSession {
         const j = this.parsed.joints[jIdx]!;
         const q = this.jPos[jIdx]!;
         const qd = this.jVel[jIdx]!;
-        const u = (ctrl?.[jIdx] ?? 0) * j.gear * this.gearScale;
+        const rawU = (ctrl?.[jIdx] ?? 0) * j.gear * this.gearScale;
+        const u = j.forceRange ? Math.max(j.forceRange[0], Math.min(j.forceRange[1], rawU)) : rawU;
         const damp = j.damping * this.dampingScale;
         const tauJ = u - damp * qd;
         peakTorqueNm = Math.max(peakTorqueNm, Math.abs(tauJ));
 
-        const Ij = Math.max(0.005, j.armature * this.massScale);
-        const qdd = tauJ / Ij;
-        let nextQd = qd + qdd * subDt;
+        const body = this.parsed.bodies[j.bodyIndex];
+        const bodyRotI = body
+          ? Math.max(body.inertia[0], body.inertia[1], body.inertia[2]) + body.mass * 0.025
+          : 0;
+        const Ij = Math.max(0.005, (j.armature + bodyRotI) * this.massScale);
+        let nextQd = (qd + (u / Ij) * subDt) / (1 + (damp / Ij) * subDt);
         let nextQ = q + nextQd * subDt;
         if (nextQ < j.range[0]) {
           nextQ = j.range[0];
@@ -1957,6 +2011,8 @@ export async function runMujocoRollout(config: MujocoRolloutConfig): Promise<Muj
           qvel: snapBefore.qvel,
           jointNames,
           bodyPoses: lastStepOut?.bodyPoses ?? [],
+          backendUsed: session.backendUsed,
+          hasPositionActuators: session.hasPositionActuators,
         });
       } else if (sampledPolicy && config.onnxPolicy) {
         const polSpec = config.onnxPolicy;
@@ -2070,6 +2126,7 @@ export async function runMujocoRollout(config: MujocoRolloutConfig): Promise<Muj
       y,
       states,
       backendUsed: session.backendUsed,
+      ...(session.fallbackReason ? { fallbackReason: session.fallbackReason } : {}),
       bodyNames: session.bodyNames,
       jointNames,
       bodyPoses: bodyPosesHistory,

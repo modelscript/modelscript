@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { brokerSignSnapshotManifest, isBrokerEnabled } from "../../broker/client.js";
+import { isS3StorageEnabled } from "../../feature-flags.js";
 import { allMigrations } from "../../migrations/index.js";
 import { S3StorageDriver } from "../../storage/s3-driver.js";
 import { signSnapshotManifest } from "../../util/commons-identity.js";
@@ -15,6 +16,7 @@ import {
   resolveGeoRegionMinCount,
   resolvePublicDbRetentionCount,
 } from "../../util/public-db-mode.js";
+import { createZipBuffer, type ZipInputEntry } from "../../util/zip-helpers.js";
 import { BaseRepository } from "./base.js";
 
 export interface PublicDbSnapshotEntry {
@@ -202,7 +204,7 @@ export class BackupRepository extends BaseRepository {
       // Ignore sidecar write error
     }
 
-    if (process.env["STORAGE_BACKEND"] === "s3" && process.env["S3_BUCKET"]?.trim()) {
+    if (isS3StorageEnabled() && process.env["STORAGE_BACKEND"] === "s3" && process.env["S3_BUCKET"]?.trim()) {
       for (const entry of [{ backupPath, shaPath }, ...secondaryBackups]) {
         const p = this.#replicateBackupToS3(entry.backupPath, entry.shaPath).finally(() => {
           this.#pendingBackupReplications.delete(p);
@@ -737,7 +739,7 @@ export class BackupRepository extends BaseRepository {
       sha256,
     };
 
-    if (process.env["S3_BUCKET"]?.trim()) {
+    if (isS3StorageEnabled() && process.env["S3_BUCKET"]?.trim()) {
       const p = this.#replicatePublicSnapshotToS3(gzPath, shaPath, sigPath, entry).finally(() => {
         this.#pendingBackupReplications.delete(p);
       });
@@ -750,15 +752,144 @@ export class BackupRepository extends BaseRepository {
 
   async createPublicDbSnapshotAsync(customLabel?: string): Promise<PublicDbSnapshotEntry> {
     const entry = this.createPublicDbSnapshot(customLabel);
-    if (isBrokerEnabled()) {
-      const gzPath = this.resolvePublicDbSnapshotPath(entry.fileName);
-      if (gzPath) {
-        const sigPath = `${gzPath}.sig`;
-        const signedManifest = await brokerSignSnapshotManifest(entry.fileName, entry.sha256, entry.createdAt);
-        fs.writeFileSync(sigPath, JSON.stringify(signedManifest, null, 2) + "\n", "utf8");
-      }
+    const gzPath = this.resolvePublicDbSnapshotPath(entry.fileName);
+    if (gzPath && isBrokerEnabled()) {
+      const sigPath = `${gzPath}.sig`;
+      const signedManifest = await brokerSignSnapshotManifest(entry.fileName, entry.sha256, entry.createdAt);
+      fs.writeFileSync(sigPath, JSON.stringify(signedManifest, null, 2) + "\n", "utf8");
+    }
+
+    // Build full-data .zip archive (modelscript.db + canonical storage blobs + manifest.json)
+    if (gzPath) {
+      await this.#createFullPublicZipFromDbGz(gzPath, entry);
+      this.#prunePublicZipSnapshots(resolvePublicDbRetentionCount());
     }
     return entry;
+  }
+
+  #collectCanonicalStorageFiles(rootDir: string): Array<{ absPath: string; relPath: string }> {
+    const results: Array<{ absPath: string; relPath: string }> = [];
+    if (!fs.existsSync(rootDir)) {
+      return results;
+    }
+    const excludedTopDirs = new Set([".cache", "public-snapshots", "backups", "git-repos"]);
+    const walk = (dir: string, relPrefix: string): void => {
+      for (const dirent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (dirent.name.startsWith(".tmp-")) continue;
+        const rel = relPrefix ? `${relPrefix}/${dirent.name}` : dirent.name;
+        const topSegment = rel.split("/")[0] ?? "";
+        if (excludedTopDirs.has(topSegment)) continue;
+        const abs = path.join(dir, dirent.name);
+        if (dirent.isDirectory()) {
+          walk(abs, rel);
+        } else if (dirent.isFile()) {
+          if (/\.(db|db-wal|db-shm|db-journal)$/i.test(dirent.name)) continue;
+          results.push({ absPath: abs, relPath: rel });
+        }
+      }
+    };
+    walk(rootDir, "");
+    return results;
+  }
+
+  async #createFullPublicZipFromDbGz(gzPath: string, dbEntry: PublicDbSnapshotEntry): Promise<PublicDbSnapshotEntry> {
+    const zipFileName = dbEntry.fileName.replace(/\.db\.gz$/, ".zip");
+    const zipPath = path.join(path.dirname(gzPath), zipFileName);
+    const dbBytes = zlib.gunzipSync(fs.readFileSync(gzPath));
+    const dbSha256 = crypto.createHash("sha256").update(dbBytes).digest("hex");
+
+    const dataDir = path.resolve(process.env["DATA_DIR"]?.trim() || this.facade.dbDir);
+    const storageFiles = this.#collectCanonicalStorageFiles(dataDir);
+    const manifestFiles: Array<{ path: string; sizeBytes: number; sha256: string }> = [
+      { path: "modelscript.db", sizeBytes: dbBytes.length, sha256: dbSha256 },
+    ];
+    const entries: ZipInputEntry[] = [{ name: "modelscript.db", data: dbBytes }];
+
+    for (const file of storageFiles) {
+      const data = fs.readFileSync(file.absPath);
+      const fileSha = crypto.createHash("sha256").update(data).digest("hex");
+      const archivePath = `storage/${file.relPath}`;
+      entries.push({ name: archivePath, data });
+      manifestFiles.push({ path: archivePath, sizeBytes: data.length, sha256: fileSha });
+    }
+
+    const manifest = {
+      version: 1,
+      createdAt: dbEntry.createdAt,
+      dbFile: "modelscript.db",
+      dbSha256,
+      storageFileCount: storageFiles.length,
+      files: manifestFiles,
+    };
+    entries.push({ name: "manifest.json", data: Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8") });
+
+    const zipBuffer = await createZipBuffer(entries);
+    fs.writeFileSync(zipPath, zipBuffer);
+
+    const zipSha256 = crypto.createHash("sha256").update(zipBuffer).digest("hex");
+    fs.writeFileSync(`${zipPath}.sha256`, `${zipSha256}  ${zipFileName}\n`, "utf8");
+
+    const sigPath = `${zipPath}.sig`;
+    if (isBrokerEnabled()) {
+      const signedManifest = await brokerSignSnapshotManifest(zipFileName, zipSha256, dbEntry.createdAt);
+      fs.writeFileSync(sigPath, JSON.stringify(signedManifest, null, 2) + "\n", "utf8");
+    } else {
+      try {
+        const signedManifest = signSnapshotManifest(zipFileName, zipSha256, dbEntry.createdAt);
+        fs.writeFileSync(sigPath, JSON.stringify(signedManifest, null, 2) + "\n", "utf8");
+      } catch {
+        // Ignore sidecar write error
+      }
+    }
+
+    return {
+      fileName: zipFileName,
+      sizeBytes: zipBuffer.length,
+      createdAt: dbEntry.createdAt,
+      sha256: zipSha256,
+    };
+  }
+
+  listPublicDbZipSnapshots(): PublicDbSnapshotEntry[] {
+    const snapshotDir = path.resolve(this.facade.dbDir, "public-snapshots");
+    if (!fs.existsSync(snapshotDir)) {
+      return [];
+    }
+    return fs
+      .readdirSync(snapshotDir)
+      .filter((name) => /^modelscript-public-[a-zA-Z0-9_-]+\.zip$/.test(name))
+      .map((fileName) => {
+        const zipPath = path.join(snapshotDir, fileName);
+        const stats = fs.statSync(zipPath);
+        const sha256 = this.#readOrComputeBackupSha256(zipPath);
+        return {
+          fileName,
+          sizeBytes: stats.size,
+          createdAt: stats.mtime.toISOString(),
+          sha256,
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
+  }
+
+  #prunePublicZipSnapshots(keepCount: number): void {
+    const safeKeep = Math.max(1, Math.min(100, Math.floor(keepCount)));
+    const all = this.listPublicDbZipSnapshots();
+    if (all.length <= safeKeep) return;
+    for (const item of all.slice(safeKeep)) {
+      const zipPath = this.resolvePublicDbSnapshotPath(item.fileName);
+      if (!zipPath) continue;
+      try {
+        fs.unlinkSync(zipPath);
+        for (const sidecarPath of [`${zipPath}.sha256`, `${zipPath}.sig`]) {
+          if (fs.existsSync(sidecarPath)) {
+            fs.unlinkSync(sidecarPath);
+          }
+        }
+      } catch {
+        // Ignore unlink errors during pruning
+      }
+    }
   }
 
   listPublicDbSnapshots(): PublicDbSnapshotEntry[] {
@@ -785,7 +916,7 @@ export class BackupRepository extends BaseRepository {
 
   resolvePublicDbSnapshotPath(fileName: string): string | null {
     const trimmed = fileName.trim();
-    if (!/^modelscript-public-[a-zA-Z0-9_-]+\.db\.gz(\.sha256|\.sig)?$/.test(trimmed)) {
+    if (!/^modelscript-public-[a-zA-Z0-9_-]+\.(db\.gz|zip)(\.sha256|\.sig)?$/.test(trimmed)) {
       return null;
     }
     const snapshotDir = path.resolve(this.facade.dbDir, "public-snapshots");

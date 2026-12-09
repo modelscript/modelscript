@@ -86,11 +86,11 @@ export const EXTENDED_LANGUAGE_EXAMPLES: HeroExample[] = [
   },
   {
     id: "apt-example-1",
-    title: "3-Axis Pocket Milling Path",
+    title: "3-Axis Pocket & Island Milling Path",
     category: "APT",
     lang: "apt",
-    description: "APT (.apt) starter model",
-    code: "PARTNO / POCKET_MILL_01\nMACHIN / MILL, 1\nUNITS / MM\nCUTTER / 10.0\nSPINDL / 3500, CLW\nFEDRAT / 400.0\nFROM / 0.0, 0.0, 50.0\nGOTO / 20.0, 20.0, 5.0\nGOTO / 20.0, 20.0, -5.0\nGOTO / 80.0, 20.0, -5.0\nGOTO / 80.0, 60.0, -5.0\nGOTO / 20.0, 60.0, -5.0\nGOTO / 20.0, 20.0, -5.0\nRAPID\nGOTO / 0.0, 0.0, 50.0\nFINI",
+    description: "APT (.apt) multi-pass 3-axis pocket and circular island starter model",
+    code: "PARTNO / SENSOR_HOUSING_POCKET\nMACHIN / MILL, 1\nUNITS / MM\nCUTTER / 10.0, 1.0\nSPINDL / 8500, CLW\nFEDRAT / 650.0\nFROM / -60.0, -40.0, 25.0\nRAPID\nGOTO / -40.0, -25.0, 5.0\nGOTO / -40.0, -25.0, -5.0\nGOTO / 40.0, -25.0, -5.0\nGOTO / 40.0, 25.0, -5.0\nGOTO / -40.0, 25.0, -5.0\nGOTO / -40.0, -25.0, -5.0\nGOTO / -28.0, -14.0, -5.0\nGOTO / 28.0, -14.0, -5.0\nGOTO / 28.0, 14.0, -5.0\nGOTO / -28.0, 14.0, -5.0\nGOTO / -28.0, -14.0, -5.0\nRAPID\nGOTO / -40.0, -25.0, 5.0\nGOTO / -40.0, -25.0, -10.0\nGOTO / 40.0, -25.0, -10.0\nGOTO / 40.0, 25.0, -10.0\nGOTO / -40.0, 25.0, -10.0\nGOTO / -40.0, -25.0, -10.0\nRAPID\nGOTO / -60.0, -40.0, 25.0\nFINI",
   },
   {
     id: "apt-example-2",
@@ -846,11 +846,443 @@ export const EXTENDED_LANGUAGE_EXAMPLES: HeroExample[] = [
   },
   {
     id: "gcode-example-1",
-    title: "CNC Milling Rectangular Profile (G00/G01)",
+    title: "3-Axis Sensor Bracket VMC (Pocket + Island + Drill)",
     category: "G-code",
     lang: "gcode",
-    description: "G-code (.nc) starter model",
-    code: "%\nO1001 (RECTANGULAR PROFILE)\nG21 G90 G17\nT01 M06\nS3000 M03\nG00 X0.0 Y0.0 Z10.0\nG01 Z-2.0 F120.0\nG01 X60.0 Y0.0 F300.0\nG01 X60.0 Y40.0\nG01 X0.0 Y40.0\nG01 X0.0 Y0.0\nG00 Z10.0\nM05\nM30\n%",
+    description:
+      "Multi-operation 3-axis VMC G-code program with facing, stepped pocket roughing, boss finishing, and G81 drilling",
+    code: `%\nO2026 (3-AXIS SENSOR BRACKET VMC)\n(STOCK 146 96 28)\nG21 G90 G17 G40 G49 G80\n\n(OP: T1 Face Mill Top)\nT01 M06\n(TOOL D=50 TYPE=FACE)\nS3200 M03\nG00 X-85.0 Y-32.0 Z15.0\nG00 Z2.0\nG01 Z-1.5 F450.0\nG01 X85.0 F1200.0\nG00 Y0.0\nG01 X-85.0\nG00 Y32.0\nG01 X85.0\nG00 Z15.0\n\n(OP: T2 Rough Pocket & Island)\nM05\nT02 M06\n(TOOL D=12 TYPE=FLAT)\nS6800 M03\nG00 X-42.0 Y-20.0 Z12.0\nG01 Z-5.5 F280.0\nG01 X42.0 Y-20.0 F820.0\nG03 X48.0 Y-14.0 I0.0 J6.0\nG01 X48.0 Y14.0\nG03 X42.0 Y20.0 I-6.0 J0.0\nG01 X-42.0 Y20.0\nG03 X-48.0 Y14.0 I0.0 J-6.0\nG01 X-48.0 Y-14.0\nG03 X-42.0 Y-20.0 I6.0 J0.0\nG01 X-36.0 Y-12.0\nG01 X36.0 Y-12.0\nG01 X36.0 Y12.0\nG01 X-36.0 Y12.0\nG01 X-36.0 Y-12.0\nG01 X-20.0 Y-4.0\nG01 X-20.0 Y0.0\nG02 X20.0 Y0.0 I20.0 J0.0\nG02 X-20.0 Y0.0 I-20.0 J0.0\nG00 Z5.0\nG00 X-42.0 Y-20.0\nG01 Z-10.5 F240.0\nG01 X42.0 Y-20.0 F760.0\nG03 X48.0 Y-14.0 I0.0 J6.0\nG01 X48.0 Y14.0\nG03 X42.0 Y20.0 I-6.0 J0.0\nG01 X-42.0 Y20.0\nG03 X-48.0 Y14.0 I0.0 J-6.0\nG01 X-48.0 Y-14.0\nG03 X-42.0 Y-20.0 I6.0 J0.0\nG01 X-36.0 Y-12.0\nG01 X-22.0 Y-12.0\nG01 X-22.0 Y12.0\nG01 X-36.0 Y12.0\nG01 X-36.0 Y-12.0\nG00 Z5.0\nG00 X22.0 Y-12.0\nG01 Z-10.5 F240.0\nG01 X36.0 Y-12.0 F760.0\nG01 X36.0 Y12.0\nG01 X22.0 Y12.0\nG01 X22.0 Y-12.0\nG00 Z15.0\n\n(OP: T3 Finish Contour & Boss)\nM05\nT03 M06\n(TOOL D=6 TYPE=FLAT)\nS9600 M03\nG00 X-45.0 Y-23.0 Z12.0\nG01 Z-11.0 F260.0\nG01 X45.0 Y-23.0 F640.0\nG03 X51.0 Y-17.0 I0.0 J6.0\nG01 X51.0 Y17.0\nG03 X45.0 Y23.0 I-6.0 J0.0\nG01 X-45.0 Y23.0\nG03 X-51.0 Y17.0 I0.0 J-6.0\nG01 X-51.0 Y-17.0\nG03 X-45.0 Y-23.0 I6.0 J0.0\nG00 Z5.0\nG00 X-16.0 Y0.0\nG01 Z-11.0 F220.0\nG02 X16.0 Y0.0 I16.0 J0.0 F520.0\nG02 X-16.0 Y0.0 I-16.0 J0.0\nG00 Z15.0\n\n(OP: T4 Drill 4-Hole Bolt Pattern)\nM05\nT04 M06\n(TOOL D=6 TYPE=DRILL)\nS4500 M03\nG00 X-60.0 Y-35.0 Z15.0\nG81 X-60.0 Y-35.0 Z-22.0 R2.0 F240.0\nX60.0 Y-35.0 Z-22.0\nX60.0 Y35.0 Z-22.0\nX-60.0 Y35.0 Z-22.0\nG80\nG00 Z25.0\nM05\nM30\n%`,
+  },
+  {
+    id: "gcode-ump-sensor-bracket-workspace",
+    title: "Sensor Bracket NIST UMP Workspace (G-code + SysML + AMPL + Modelica + OpenDSS)",
+    category: "G-code",
+    lang: "gcode",
+    domain: "Manufacturing & UMP",
+    description:
+      "5-file NIST ASTM E3012 Unit Manufacturing Process (UMP) digital thread coupling 4-tool Sensor Bracket VMC G-code, SysML v2 sustainability requirements, AMPL feed/speed Cost + CO2e optimization, Modelica 3-axis spindle mechatronics, and OpenDSS 480V plant microgrid load modeling.",
+    tags: ["G-code", "ASTM E3012", "NIST UMP", "SysML v2", "AMPL", "Modelica", "OpenDSS", "Digital Thread"],
+    activeFile: "SensorBracket.gcode",
+    fileNames: [
+      "SensorBracket.gcode",
+      "SustainabilityRequirements.sysml",
+      "OptimizeMachining.mod",
+      "SpindleMechatronics.mo",
+      "PlantMicrogrid.dss",
+    ],
+    fileCount: 5,
+    subFormats: ["gcode", "sysml", "mod", "mo", "dss"],
+    code: `%
+O2026 (3-AXIS SENSOR BRACKET VMC - NIST ASTM E3012 UMP)
+(STOCK 146 96 28)
+G21 G90 G17 G40 G49 G80
+
+(OP: T1 Face Mill Top)
+T01 M06
+(TOOL D=50 TYPE=FACE)
+S2000 M03
+G00 X-98.0 Y-32.0 Z15.0
+G00 Z2.0
+G01 Z-1.5 F600.0
+G01 X98.0 F2000.0
+G00 Z5.0
+G00 X98.0 Y0.0
+G01 Z-1.5 F600.0
+G01 X-98.0 F2000.0
+G00 Z5.0
+G00 X-98.0 Y32.0
+G01 Z-1.5 F600.0
+G01 X98.0 F2000.0
+G00 Z15.0
+
+(OP: T2 Rough Pocket & Island)
+M05
+T02 M06
+(TOOL D=12 TYPE=FLAT)
+S6800 M03
+G00 X-42.0 Y-20.0 Z12.0
+G01 Z-5.5 F500.0
+G01 X42.0 Y-20.0 F1600.0
+G03 X48.0 Y-14.0 I0.0 J6.0
+G01 X48.0 Y14.0
+G03 X42.0 Y20.0 I-6.0 J0.0
+G01 X-42.0 Y20.0
+G03 X-48.0 Y14.0 I0.0 J-6.0
+G01 X-48.0 Y-14.0
+G03 X-42.0 Y-20.0 I6.0 J0.0
+G01 X-36.0 Y-12.0
+G01 X36.0 Y-12.0
+G01 X36.0 Y12.0
+G01 X-36.0 Y12.0
+G01 X-36.0 Y-12.0
+G01 X-20.0 Y-4.0
+G01 X-20.0 Y0.0
+G02 X20.0 Y0.0 I20.0 J0.0
+G02 X-20.0 Y0.0 I-20.0 J0.0
+G00 Z5.0
+G00 X-42.0 Y-20.0
+G01 Z-10.5 F500.0
+G01 X42.0 Y-20.0 F1500.0
+G03 X48.0 Y-14.0 I0.0 J6.0
+G01 X48.0 Y14.0
+G03 X42.0 Y20.0 I-6.0 J0.0
+G01 X-42.0 Y20.0
+G03 X-48.0 Y14.0 I0.0 J-6.0
+G01 X-48.0 Y-14.0
+G03 X-42.0 Y-20.0 I6.0 J0.0
+G01 X-36.0 Y-12.0
+G01 X-22.0 Y-12.0
+G01 X-22.0 Y12.0
+G01 X-36.0 Y12.0
+G01 X-36.0 Y-12.0
+G00 Z5.0
+G00 X22.0 Y-12.0
+G01 Z-10.5 F500.0
+G01 X36.0 Y-12.0 F1500.0
+G01 X36.0 Y12.0
+G01 X22.0 Y12.0
+G01 X22.0 Y-12.0
+G00 Z15.0
+
+(OP: T3 Finish Contour & Boss)
+M05
+T03 M06
+(TOOL D=6 TYPE=FLAT)
+S9600 M03
+G00 X-45.0 Y-23.0 Z12.0
+G01 Z-11.0 F450.0
+G01 X45.0 Y-23.0 F1200.0
+G03 X51.0 Y-17.0 I0.0 J6.0
+G01 X51.0 Y17.0
+G03 X45.0 Y23.0 I-6.0 J0.0
+G01 X-45.0 Y23.0
+G03 X-51.0 Y17.0 I0.0 J-6.0
+G01 X-51.0 Y-17.0
+G03 X-45.0 Y-23.0 I6.0 J0.0
+G00 Z5.0
+G00 X-16.0 Y0.0
+G01 Z-11.0 F450.0
+G02 X16.0 Y0.0 I16.0 J0.0 F1000.0
+G02 X-16.0 Y0.0 I-16.0 J0.0
+G00 Z15.0
+
+(OP: T4 Drill 4-Hole Bolt Pattern)
+M05
+T04 M06
+(TOOL D=6 TYPE=DRILL)
+S4500 M03
+G00 X-60.0 Y-35.0 Z15.0
+G81 X-60.0 Y-35.0 Z-22.0 R2.0 F450.0
+X60.0 Y-35.0 Z-22.0
+X60.0 Y35.0 Z-22.0
+X-60.0 Y35.0 Z-22.0
+G80
+G00 Z25.0
+M05
+M30
+%`,
+    files: {
+      "SensorBracket.gcode": `%
+O2026 (3-AXIS SENSOR BRACKET VMC - NIST ASTM E3012 UMP)
+(STOCK 146 96 28)
+G21 G90 G17 G40 G49 G80
+
+(OP: T1 Face Mill Top)
+T01 M06
+(TOOL D=50 TYPE=FACE)
+S2000 M03
+G00 X-98.0 Y-32.0 Z15.0
+G00 Z2.0
+G01 Z-1.5 F600.0
+G01 X98.0 F2000.0
+G00 Z5.0
+G00 X98.0 Y0.0
+G01 Z-1.5 F600.0
+G01 X-98.0 F2000.0
+G00 Z5.0
+G00 X-98.0 Y32.0
+G01 Z-1.5 F600.0
+G01 X98.0 F2000.0
+G00 Z15.0
+
+(OP: T2 Rough Pocket & Island)
+M05
+T02 M06
+(TOOL D=12 TYPE=FLAT)
+S6800 M03
+G00 X-42.0 Y-20.0 Z12.0
+G01 Z-5.5 F500.0
+G01 X42.0 Y-20.0 F1600.0
+G03 X48.0 Y-14.0 I0.0 J6.0
+G01 X48.0 Y14.0
+G03 X42.0 Y20.0 I-6.0 J0.0
+G01 X-42.0 Y20.0
+G03 X-48.0 Y14.0 I0.0 J-6.0
+G01 X-48.0 Y-14.0
+G03 X-42.0 Y-20.0 I6.0 J0.0
+G01 X-36.0 Y-12.0
+G01 X36.0 Y-12.0
+G01 X36.0 Y12.0
+G01 X-36.0 Y12.0
+G01 X-36.0 Y-12.0
+G01 X-20.0 Y-4.0
+G01 X-20.0 Y0.0
+G02 X20.0 Y0.0 I20.0 J0.0
+G02 X-20.0 Y0.0 I-20.0 J0.0
+G00 Z5.0
+G00 X-42.0 Y-20.0
+G01 Z-10.5 F500.0
+G01 X42.0 Y-20.0 F1500.0
+G03 X48.0 Y-14.0 I0.0 J6.0
+G01 X48.0 Y14.0
+G03 X42.0 Y20.0 I-6.0 J0.0
+G01 X-42.0 Y20.0
+G03 X-48.0 Y14.0 I0.0 J-6.0
+G01 X-48.0 Y-14.0
+G03 X-42.0 Y-20.0 I6.0 J0.0
+G01 X-36.0 Y-12.0
+G01 X-22.0 Y-12.0
+G01 X-22.0 Y12.0
+G01 X-36.0 Y12.0
+G01 X-36.0 Y-12.0
+G00 Z5.0
+G00 X22.0 Y-12.0
+G01 Z-10.5 F500.0
+G01 X36.0 Y-12.0 F1500.0
+G01 X36.0 Y12.0
+G01 X22.0 Y12.0
+G01 X22.0 Y-12.0
+G00 Z15.0
+
+(OP: T3 Finish Contour & Boss)
+M05
+T03 M06
+(TOOL D=6 TYPE=FLAT)
+S9600 M03
+G00 X-45.0 Y-23.0 Z12.0
+G01 Z-11.0 F450.0
+G01 X45.0 Y-23.0 F1200.0
+G03 X51.0 Y-17.0 I0.0 J6.0
+G01 X51.0 Y17.0
+G03 X45.0 Y23.0 I-6.0 J0.0
+G01 X-45.0 Y23.0
+G03 X-51.0 Y17.0 I0.0 J-6.0
+G01 X-51.0 Y-17.0
+G03 X-45.0 Y-23.0 I6.0 J0.0
+G00 Z5.0
+G00 X-16.0 Y0.0
+G01 Z-11.0 F450.0
+G02 X16.0 Y0.0 I16.0 J0.0 F1000.0
+G02 X-16.0 Y0.0 I-16.0 J0.0
+G00 Z15.0
+
+(OP: T4 Drill 4-Hole Bolt Pattern)
+M05
+T04 M06
+(TOOL D=6 TYPE=DRILL)
+S4500 M03
+G00 X-60.0 Y-35.0 Z15.0
+G81 X-60.0 Y-35.0 Z-22.0 R2.0 F450.0
+X60.0 Y-35.0 Z-22.0
+X60.0 Y35.0 Z-22.0
+X-60.0 Y35.0 Z-22.0
+G80
+G00 Z25.0
+M05
+M30
+%`,
+      "SustainabilityRequirements.sysml": `package SensorBracketUMP {
+  private import ScalarValues::*;
+
+  part def MachiningUMP {
+    doc /* NIST ASTM E3012-20 Unit Manufacturing Process (UMP) model for 6061-T6 Sensor Bracket VMC. */
+    attribute materialId : String = "6061-T6";
+    attribute stockMassKg : Real = 1.0596;
+    attribute swarfMassKg : Real = 0.1807;
+    attribute finalPartMassKg : Real = 0.8789;
+    attribute energy_kWh : Real = 0.0903;
+    attribute co2_kg : Real = 0.0349;
+    attribute cycle_time_s : Real = 116.07;
+    attribute unit_cost_usd : Real = 26.41;
+  }
+
+  action def FaceAndPocket {
+    doc /* 4-tool VMC sequence: T01 Face Mill -> T02 Rough Pocket & Boss -> T03 Finish Contour -> T04 Drill 4x M6. */
+    in rawStockKg : Real;
+    out finishedPartKg : Real;
+    action faceTop;
+    action roughPocketAndIsland;
+    action finishContourAndBoss;
+    action drillBoltPattern;
+  }
+
+  requirement <'UMP-REQ-01'> EnergyBudgetReq {
+    doc /* Electrical energy per bracket shall not exceed 0.45 kWh. */
+    subject ump : MachiningUMP;
+    require constraint { ump.energy_kWh <= 0.45 }
+  }
+
+  requirement <'UMP-REQ-02'> CarbonBudgetReq {
+    doc /* Scope 2 machining carbon emissions shall not exceed 0.25 kg CO2e. */
+    subject ump : MachiningUMP;
+    require constraint { ump.co2_kg <= 0.25 }
+  }
+
+  requirement <'UMP-REQ-03'> CycleTimeReq {
+    doc /* Total VMC cycle time shall not exceed 120 seconds. */
+    subject ump : MachiningUMP;
+    require constraint { ump.cycle_time_s <= 120 }
+  }
+
+  requirement <'UMP-REQ-04'> UnitCostReq {
+    doc /* Amortized unit manufacturing cost shall not exceed 50 USD. */
+    subject ump : MachiningUMP;
+    require constraint { ump.unit_cost_usd <= 50 }
+  }
+
+  part sensorBracketProcess : MachiningUMP;
+
+  satisfy EnergyBudgetReq by sensorBracketProcess;
+  satisfy CarbonBudgetReq by sensorBracketProcess;
+  satisfy CycleTimeReq by sensorBracketProcess;
+  satisfy UnitCostReq by sensorBracketProcess;
+}`,
+      "OptimizeMachining.mod": `# ASTM E3012-20 NIST UMP Machining Feed & Speed Optimization (AMPL)
+# Optimizes spindle speeds S[op] (RPM) and feedrates F[op] (mm/min) to minimize Cost + CO2e.
+set OPS := {"T1_Face", "T2_Rough", "T3_Finish", "T4_Drill"};
+
+param tool_d {OPS} > 0 :=
+  "T1_Face" 50.0, "T2_Rough" 12.0, "T3_Finish" 6.0, "T4_Drill" 6.0;
+param cut_len_mm {OPS} > 0 :=
+  "T1_Face" 588.0, "T2_Rough" 1420.0, "T3_Finish" 520.0, "T4_Drill" 168.0;
+param mrr_base_kw {OPS} >= 0 :=
+  "T1_Face" 1.15, "T2_Rough" 1.28, "T3_Finish" 0.42, "T4_Drill" 0.58;
+param S_min {OPS} > 0 :=
+  "T1_Face" 1200, "T2_Rough" 4500, "T3_Finish" 6500, "T4_Drill" 2800;
+param S_max {OPS} > 0 :=
+  "T1_Face" 3600, "T2_Rough" 9000, "T3_Finish" 12000, "T4_Drill" 6000;
+param F_min {OPS} > 0 :=
+  "T1_Face" 800.0, "T2_Rough" 700.0, "T3_Finish" 500.0, "T4_Drill" 220.0;
+param F_max {OPS} > 0 :=
+  "T1_Face" 2400.0, "T2_Rough" 2000.0, "T3_Finish" 1600.0, "T4_Drill" 650.0;
+param S_nom {OPS} > 0 :=
+  "T1_Face" 2000, "T2_Rough" 6800, "T3_Finish" 9600, "T4_Drill" 4500;
+param F_nom {OPS} > 0 :=
+  "T1_Face" 2000.0, "T2_Rough" 1550.0, "T3_Finish" 1100.0, "T4_Drill" 450.0;
+
+param machine_rate_usd_s := 85.0 / 3600.0;
+param elec_rate_usd_kwh := 0.16;
+param grid_co2_kg_kwh := 0.386;
+param carbon_weight_usd_kg := 0.085;
+param idle_power_kw := 1.40;
+param spindle_tare_kw := 0.60;
+param tool_cost_usd := 42.0;
+param taylor_c := 420.0;
+param taylor_n := 0.35;
+param pi := 3.141592653589793;
+
+var S {op in OPS} >= S_min[op], <= S_max[op];
+var F {op in OPS} >= F_min[op], <= F_max[op];
+var cut_time_s {op in OPS} >= 1.0;
+var energy_kwh {op in OPS} >= 0.0;
+var co2_kg {op in OPS} >= 0.0;
+var op_cost_usd {op in OPS} >= 0.0;
+
+minimize Total_Cost_And_CO2e:
+  sum {op in OPS} (op_cost_usd[op] + carbon_weight_usd_kg * co2_kg[op]);
+
+subject to Cutting_Time_Def {op in OPS}:
+  cut_time_s[op] * F[op] = 60.0 * cut_len_mm[op];
+
+subject to Energy_Def {op in OPS}:
+  energy_kwh[op] =
+    (idle_power_kw + spindle_tare_kw * (S[op] / S_nom[op])
+      + mrr_base_kw[op] * (F[op] / F_nom[op])) * (cut_time_s[op] / 3600.0);
+
+subject to Carbon_Def {op in OPS}:
+  co2_kg[op] = grid_co2_kg_kwh * energy_kwh[op];
+
+subject to Cost_Def {op in OPS}:
+  op_cost_usd[op] =
+    machine_rate_usd_s * cut_time_s[op]
+    + elec_rate_usd_kwh * energy_kwh[op]
+    + tool_cost_usd * (cut_time_s[op] / 60.0)
+      * ((pi * tool_d[op] * S[op] / 1000.0) / taylor_c) ^ (1.0 / taylor_n);
+
+subject to Cycle_Time_Limit:
+  sum {op in OPS} cut_time_s[op] <= 120.0;
+
+subject to Energy_Limit:
+  sum {op in OPS} energy_kwh[op] <= 0.45;
+
+subject to Carbon_Limit:
+  sum {op in OPS} co2_kg[op] <= 0.25;`,
+      "SpindleMechatronics.mo": `model SpindleMechatronics "3-axis VMC servo drive, spindle power & thermal balance (ASTM E3012 UMP)"
+  parameter Real m_table = 145.0 "X/Y saddle + workpiece moving mass [kg]";
+  parameter Real m_head = 95.0 "Z spindle head mass [kg]";
+  parameter Real eta_servo = 0.88 "3-axis ballscrew/servo efficiency [-]";
+  parameter Real eta_spindle = 0.90 "Spindle VFD + motor efficiency [-]";
+  parameter Real P_idle = 1400.0 "Controller, lube, and coolant pump idle load [W]";
+  parameter Real P_tare = 600.0 "Spindle no-load bearing tare at nominal RPM [W]";
+  parameter Real omega_nom = 628.3185 "Nominal spindle speed [rad/s]";
+  parameter Real C_th = 42000.0 "Spindle housing thermal capacitance [J/K]";
+  parameter Real G_th = 48.0 "Spindle chiller + ambient conductance [W/K]";
+  parameter Real T_amb = 295.15 "Shop-floor ambient temperature [K]";
+  parameter Real grid_co2_kg_kwh = 0.386 "Grid emission factor [kgCO2e/kWh]";
+
+  Real omega_spindle "Spindle angular velocity [rad/s]";
+  Real tau_cut "Kienzle cutting torque load [N.m]";
+  Real v_x "X-axis table feed velocity [m/s]";
+  Real v_y "Y-axis saddle feed velocity [m/s]";
+  Real v_z "Z-axis quill feed velocity [m/s]";
+  Real P_servo "3-axis servo drive electrical power [W]";
+  Real P_spindle "Spindle electrical power [W]";
+  Real P_loss "Spindle + drive thermal dissipation [W]";
+  Real P_total "Total VMC electrical power [W]";
+  Real T_spindle(start = 295.15) "Spindle bearing housing temperature [K]";
+  Real E_kWh(start = 0.0) "Cumulative machining electrical energy [kWh]";
+  Real CO2_kg "Cumulative Scope 2 carbon footprint [kg]";
+equation
+  omega_spindle = if time < 22.0 then 209.44
+                  elseif time < 84.0 then 712.09
+                  elseif time < 105.0 then 1005.31
+                  else 471.24;
+  tau_cut = if time < 22.0 then 3.14
+            elseif time < 84.0 then 1.82
+            elseif time < 105.0 then 0.60
+            else 0.64;
+  v_x = if time < 22.0 then 0.0333 elseif time < 84.0 then 0.025 else 0.018;
+  v_y = if time < 84.0 then 0.015 else 0.012;
+  v_z = if time >= 105.0 then 0.0075 else 0.002;
+
+  P_servo = (320.0 * abs(v_x) + 280.0 * abs(v_y) + (m_head * 9.81 + 180.0) * abs(v_z)
+             + 180.0 * (abs(v_x) + abs(v_y) + abs(v_z)) / 0.05) / eta_servo;
+  P_spindle = (tau_cut * omega_spindle + P_tare * (omega_spindle / omega_nom)) / eta_spindle;
+  P_total = P_idle + P_servo + P_spindle;
+  P_loss = (1.0 - eta_spindle) * P_spindle + 0.35 * P_tare * (omega_spindle / omega_nom) + 0.12 * P_servo;
+
+  C_th * der(T_spindle) = P_loss - G_th * (T_spindle - T_amb);
+  der(E_kWh) = P_total / 3.6e6;
+  CO2_kg = E_kWh * grid_co2_kg_kwh;
+
+  annotation(experiment(StartTime = 0.0, StopTime = 116.1, Interval = 0.1));
+end SpindleMechatronics;`,
+      "PlantMicrogrid.dss": `! ASTM E3012-20 NIST UMP Plant Microgrid & 480V VMC Feeder (OpenDSS)
+Clear
+
+New Circuit.PlantMicrogrid480V basekv=12.47 pu=1.01 phases=3 bus1=UtilitySub
+
+New Transformer.PlantStepDown Phases=3 Windings=2 buses=[UtilitySub, Plant480V] kvs=[12.47, 0.48] kvas=[500, 500] %loadloss=1.1 XHL=4.5
+New Line.ShopFeederBusway bus1=Plant480V bus2=VmcPanel480V phases=3 R1=0.012 X1=0.024 Length=0.05 units=km
+
+New LoadShape.CncMilling_LS npts=6 minterval=0.3333 mult=(0.35, 0.85, 1.00, 0.92, 0.78, 0.40)
+New Load.VMC_SensorBracket bus1=VmcPanel480V phases=3 kv=0.48 kw=4.55 pf=0.92 daily=CncMilling_LS
+New PVSystem.PlantRoofPV bus1=Plant480V phases=3 kv=0.48 kVA=50 Pmpp=45 irradiance=0.85
+
+Set VoltageBases=[12.47, 0.48]
+CalcVoltageBases
+Solve`,
+    },
   },
   {
     id: "gcode-example-2",
@@ -2443,6 +2875,15 @@ export const EXTENDED_LANGUAGE_EXAMPLES: HeroExample[] = [
     lang: "step",
     description: "STEP (.step) starter model",
     code: "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Curved Surfaces'), '2;1');\nFILE_NAME('curved.step', '2026-10-30', ('ModelScript'), ('ModelScript'), '', '', '');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n#1 = CARTESIAN_POINT('Origin', (0.0, 0.0, 0.0));\n#2 = DIRECTION('Z', (0.0, 0.0, 1.0));\n#3 = DIRECTION('X', (1.0, 0.0, 0.0));\n#4 = AXIS2_PLACEMENT_3D('Axis', #1, #2, #3);\n\n#10 = CYLINDRICAL_SURFACE('CylSurf', #4, 5.0);\n#11 = SPHERICAL_SURFACE('SphSurf', #4, 5.0);\n#12 = TOROIDAL_SURFACE('TorSurf', #4, 10.0, 2.0);\n\n#20 = CARTESIAN_POINT('C0', (5.0, 0.0, 0.0));\n#21 = CARTESIAN_POINT('C1', (5.0, 0.0, 12.0));\n#22 = VERTEX_POINT('VC0', #20);\n#23 = VERTEX_POINT('VC1', #21);\n#24 = CIRCLE('BaseCircle', #4, 5.0);\n#25 = EDGE_CURVE('EC0', #22, #22, #24, .T.);\n#26 = EDGE_CURVE('EC1', #23, #23, #24, .T.);\n#27 = ORIENTED_EDGE('OEC0', *, *, #25, .T.);\n#28 = ORIENTED_EDGE('OEC1', *, *, #26, .T.);\n#29 = EDGE_LOOP('CylLoop', (#27, #28));\n#30 = FACE_OUTER_BOUND('CylBound', #29, .T.);\n\n#40 = ADVANCED_FACE('CylFace', (#30), #10, .T.);\n#41 = ADVANCED_FACE('SphFace', (#30), #11, .T.);\n#42 = ADVANCED_FACE('TorFace', (#30), #12, .T.);\n#50 = CLOSED_SHELL('CurvedShell', (#40, #41, #42));\n#60 = MANIFOLD_SOLID_BREP('CurvedSolid', #50);\nENDSEC;\nEND-ISO-10303-21;",
+  },
+  {
+    id: "step-nc-example-1",
+    title: "STEP-NC AP238 3-Axis Pocket Workingsteps",
+    category: "STEP",
+    lang: "step",
+    description:
+      "ISO 10303-238 / ISO 14649 STEP-NC milling workingsteps with stock block, endmill, and pocket trajectory",
+    code: "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('STEP-NC AP238 Sensor Pocket Milling'), '2;1');\nFILE_NAME('sensor_pocket.stpnc', '2026-12-09', ('ModelScript'), ('ModelScript'), '', '', '');\nFILE_SCHEMA(('AP238_DIS_INTEGRATED_CNC_SCHEMA'));\nENDSEC;\nDATA;\n#10 = MILLING_CUTTING_TOOL('EM12_ROUGH', $, 12.0);\n#20 = CARTESIAN_POINT('StockOrigin', (-60.0, -40.0, 0.0));\n#21 = AXIS2_PLACEMENT_3D('StockFrame', #20, $, $);\n#30 = BLOCK('AL6061_STOCK', #21, 120.0, 80.0, 22.0);\n#40 = CARTESIAN_POINT('P0', (-38.0, -20.0, -6.0));\n#41 = CARTESIAN_POINT('P1', (38.0, -20.0, -6.0));\n#42 = CARTESIAN_POINT('P2', (38.0, 20.0, -6.0));\n#43 = CARTESIAN_POINT('P3', (-38.0, 20.0, -6.0));\n#44 = CARTESIAN_POINT('P4', (-38.0, -20.0, -6.0));\n#45 = CARTESIAN_POINT('P5', (-24.0, -10.0, -6.0));\n#46 = CARTESIAN_POINT('P6', (24.0, -10.0, -6.0));\n#47 = CARTESIAN_POINT('P7', (24.0, 10.0, -6.0));\n#48 = CARTESIAN_POINT('P8', (-24.0, 10.0, -6.0));\n#49 = CARTESIAN_POINT('P9', (-24.0, -10.0, -6.0));\n#50 = POLYLINE('PocketPass1', (#40, #41, #42, #43, #44, #45, #46, #47, #48, #49));\n#60 = MACHINING_WORKINGSTEP('WS_Rough_Pocket', $, $, #50, #10);\nENDSEC;\nEND-ISO-10303-21;",
   },
   {
     id: "stl-example-1",

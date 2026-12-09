@@ -5,7 +5,7 @@
  * floating face-tagging popover, and assembly-joint (mate) workflow popovers.
  */
 
-import type React from "react";
+import React from "react";
 import type {
   CommitAssemblyJointPayload,
   CommitFaceTagPayload,
@@ -14,6 +14,145 @@ import type {
   MateDraft,
 } from "./cad-viewer-helpers";
 import type { VtkSlicePlane } from "./VtkRenderer";
+
+// ── Local React ErrorBoundary ────────────────────────────────────────────────
+
+export interface CadErrorBoundaryProps {
+  label?: string | undefined;
+  dark?: boolean | undefined;
+  children: React.ReactNode;
+}
+
+interface CadErrorBoundaryState {
+  error: Error | null;
+}
+
+export class CadErrorBoundary extends React.Component<CadErrorBoundaryProps, CadErrorBoundaryState> {
+  public constructor(props: CadErrorBoundaryProps) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  public static getDerivedStateFromError(error: Error): CadErrorBoundaryState {
+    return { error };
+  }
+
+  public override componentDidCatch(_error: Error, _info: React.ErrorInfo): void {
+    // Error captured in state for local recovery UI
+  }
+
+  public override render(): React.ReactNode {
+    if (this.state.error) {
+      const dark = this.props.dark ?? true;
+      return (
+        <div
+          role="alert"
+          style={{
+            padding: "12px 14px",
+            borderRadius: 10,
+            border: "1px solid rgba(239, 68, 68, 0.45)",
+            background: dark ? "rgba(15, 23, 42, 0.94)" : "rgba(255, 255, 255, 0.96)",
+            color: dark ? "#fca5a5" : "#b91c1c",
+            fontFamily: "system-ui, sans-serif",
+            fontSize: 12,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            pointerEvents: "auto",
+          }}
+        >
+          <strong>{this.props.label ? `${this.props.label} Error` : "Component Error"}</strong>
+          <span style={{ fontSize: 11, color: dark ? "#cbd5e1" : "#334155" }}>{this.state.error.message}</span>
+          <div>
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null })}
+              style={{
+                padding: "3px 8px",
+                borderRadius: 6,
+                border: "1px solid rgba(239, 68, 68, 0.45)",
+                background: "transparent",
+                color: "inherit",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ── CAE Viewport HUD Pill (Deformation Scale, Physical Time t, Field Units) ──
+
+export function CaeViewportHudPill({
+  dark,
+  activeField,
+  activeFieldUnit,
+  deformationScale,
+  isFeaWarpContext,
+  animateDeformation,
+  physicalTimeS,
+  isTransient,
+}: {
+  dark: boolean;
+  activeField?: string | undefined;
+  activeFieldUnit?: string | undefined;
+  deformationScale: number;
+  isFeaWarpContext: boolean;
+  animateDeformation: boolean;
+  physicalTimeS?: number | undefined;
+  isTransient?: boolean | undefined;
+}) {
+  return (
+    <div
+      data-testid="cae-viewport-hud-pill"
+      style={{
+        pointerEvents: "none",
+        display: "inline-flex",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: 8,
+        padding: "4px 10px",
+        borderRadius: 999,
+        background: dark ? "rgba(15, 23, 42, 0.86)" : "rgba(255, 255, 255, 0.92)",
+        border: `1px solid ${dark ? "rgba(56, 189, 248, 0.3)" : "rgba(15, 23, 42, 0.14)"}`,
+        color: dark ? "#e2e8f0" : "#0f172a",
+        fontSize: 11,
+        fontFamily: "var(--ms-font-mono, monospace)",
+        fontVariantNumeric: "tabular-nums",
+        fontWeight: 600,
+        boxShadow: "0 2px 10px rgba(0, 0, 0, 0.2)",
+        backdropFilter: "blur(8px)",
+      }}
+    >
+      {activeField && (
+        <span>
+          Field: {activeField}
+          {activeFieldUnit ? ` (${activeFieldUnit})` : ""}
+        </span>
+      )}
+      {isFeaWarpContext && (
+        <span style={{ color: deformationScale > 0 ? (dark ? "#38bdf8" : "#0e7490") : undefined }}>
+          Warp: {deformationScale}×{animateDeformation && deformationScale > 0 ? " (osc)" : ""}
+        </span>
+      )}
+      <span>
+        t ={" "}
+        {physicalTimeS !== undefined && Number.isFinite(physicalTimeS)
+          ? `${physicalTimeS.toFixed(4)} s`
+          : isTransient
+            ? "0.0000 s"
+            : "steady/static"}
+      </span>
+    </div>
+  );
+}
 
 // ── Empty State ──────────────────────────────────────────────────────────────
 
@@ -269,6 +408,8 @@ export interface CaeQuickActionBarProps {
   onTogglePlayTimesteps: () => void;
   onChangeActiveVtkFrame: (frame: number) => void;
   onTriggerHpcRun?: (() => void) | undefined;
+  /** Number of completed DoE sweep runs available for POD surrogate training */
+  completedSweepCount?: number | undefined;
   /** Stretch to fill a uniform-width floating rail with translucent glass styling */
   fullWidth?: boolean | undefined;
 }
@@ -325,6 +466,7 @@ export function CaeQuickActionBar({
   onTogglePlayTimesteps,
   onChangeActiveVtkFrame,
   onTriggerHpcRun,
+  completedSweepCount,
   fullWidth = false,
 }: CaeQuickActionBarProps) {
   return (
@@ -381,7 +523,21 @@ export function CaeQuickActionBar({
         </button>
       )}
       {enableExperimentalCaePanels && (
-        <button type="button" onClick={onOpenSurrogateTrain} style={compactActionBtnStyle}>
+        <button
+          type="button"
+          onClick={onOpenSurrogateTrain}
+          disabled={completedSweepCount !== undefined && completedSweepCount < 3}
+          title={
+            completedSweepCount !== undefined && completedSweepCount < 3
+              ? `Requires ≥ 3 completed DoE sweep runs with field snapshots (currently ${completedSweepCount})`
+              : "Train POD-Galerkin Reduced-Order Surrogate from completed sweep snapshots"
+          }
+          style={{
+            ...compactActionBtnStyle,
+            opacity: completedSweepCount !== undefined && completedSweepCount < 3 ? 0.5 : 1,
+            cursor: completedSweepCount !== undefined && completedSweepCount < 3 ? "not-allowed" : "pointer",
+          }}
+        >
           POD ROM
         </button>
       )}

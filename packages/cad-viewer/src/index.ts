@@ -136,6 +136,7 @@ export type {
   SketchToolId,
 } from "./CadViewer";
 export * from "./cae-local-runner";
+export * from "./cae-provenance";
 export {
   CaePhysicsInspector,
   computeCfrpLaminateSummary,
@@ -156,6 +157,7 @@ export {
   buildCaeSimulationModel,
   type CaeGeometryEntry,
   type CaeNodeStatus,
+  type CaeProvenanceManifest,
   type CaeSimulationModel,
   type CaeSimulationRunEntry,
   type CaeSimulationTreeProps,
@@ -353,6 +355,17 @@ export {
   type SweepSolverKind,
 } from "./SweepConfigDrawer";
 export {
+  SysmlSpatialClashOverlay,
+  computeSysmlSpatialClashesFromComponents,
+  type SysmlCadComponentLike,
+  type SysmlEnvelopeBreach,
+  type SysmlPartClash,
+  type SysmlSensorFovSpec,
+  type SysmlSpatialClashItem,
+  type SysmlSpatialClashOverlayProps,
+  type SysmlSpatialClashReport,
+} from "./SysmlSpatialClashOverlay";
+export {
   drawBarArrayWidget,
   drawHorizonWidget,
   drawSegmentedBarWidget,
@@ -369,6 +382,7 @@ export {
   getColormapLutTexture,
   samplePolylinePose,
   sampleVtkCutLine,
+  vtkBufferToAsciiXml,
   type MetallicCaeMaterialOptions,
   type MetallicCaeUniforms,
   type VtkProbePoint,
@@ -376,6 +390,7 @@ export {
   type VtkShadingMode,
   type VtkSlicePlane,
 } from "./VtkRenderer";
+export { parseVtu, type VtuField, type VtuParseResult } from "./vtu-parser";
 export {
   createProgressiveCadRenderer,
   createR3fProgressiveGlFactory,

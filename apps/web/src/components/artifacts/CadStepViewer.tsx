@@ -22,7 +22,7 @@ import {
 import Box from "@modelscript/editor/internal/Box";
 import Spinner from "@modelscript/editor/internal/Spinner";
 import { getCadComponents } from "@modelscript/editor/workbench/util/lsp-bridge";
-import { tessellateStepWithOcct } from "@modelscript/step";
+import { isStepNcContent, tessellateStepWithOcct } from "@modelscript/step";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import { ContactShadows, Html, useProgress } from "@react-three/drei";
@@ -45,6 +45,8 @@ import SafeOrbitControls from "./SafeOrbitControls";
 import type { SpatialPin } from "./spatial-pin";
 import ViewportCameraControls, { type CameraPreset, type ClipAxis, type RenderMode } from "./ViewportCameraControls";
 import { XrSceneBridge, XrViewportOverlay } from "./XrViewportOverlay";
+
+const GCodeViewer = React.lazy(() => import("./GCodeViewer"));
 
 export interface CadStepViewConfig {
   id?: string | number | undefined;
@@ -672,6 +674,7 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
   }, [effectiveVerificationOverlay]);
 
   const [viewTab, setViewTab] = useState<StepViewTab>("3d");
+  const [simulateMilling, setSimulateMilling] = useState<boolean>(false);
   const [stepSource, setStepSource] = useState<string>(
     () =>
       viewConfig?.code ||
@@ -816,6 +819,16 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
   }, [viewTab, stepUrl, stepSource, viewConfig]);
 
   const effectiveStepSource = stepSource;
+
+  const isStepNc = useMemo(() => {
+    if (!effectiveStepSource.trim()) return false;
+    return (
+      isStepNcContent(effectiveStepSource) ||
+      /\b(?:MACHINING_WORKINGSTEP|MILLING_CUTTING_TOOL|AP238|ISO-14649|CUTTER_LOCATION_TRAJECTORY)\b/i.test(
+        effectiveStepSource,
+      )
+    );
+  }, [effectiveStepSource]);
 
   const { theme } = useTheme();
   const isDark = theme === "dark";
@@ -1162,7 +1175,7 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
   return (
     <Box
       width="100%"
-      height={isFullScreen ? "100%" : "450px"}
+      height={isFullScreen ? "100%" : simulateMilling && isStepNc ? "494px" : "450px"}
       borderRadius="0"
       overflow="hidden"
       position="relative"
@@ -1239,6 +1252,16 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
         </Box>
 
         <Box display="flex" alignItems="center" gap={2}>
+          {isStepNc && (
+            <Button
+              size="small"
+              variant={simulateMilling ? "primary" : "default"}
+              onClick={() => setSimulateMilling((prev) => !prev)}
+              aria-pressed={simulateMilling}
+            >
+              {simulateMilling ? "Back to 3D CAD" : "Simulate Milling"}
+            </Button>
+          )}
           <div
             role="tablist"
             aria-label="CAD Viewer Mode"
@@ -1256,14 +1279,17 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
               { id: "diagram" as const, label: isScadDialect ? "CSG Entities" : "2D EXPRESS" },
               { id: "code" as const, label: "Source" },
             ].map((tab) => {
-              const active = viewTab === tab.id;
+              const active = !simulateMilling && viewTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setViewTab(tab.id)}
+                  onClick={() => {
+                    setSimulateMilling(false);
+                    setViewTab(tab.id);
+                  }}
                   style={{
                     background: active ? "rgba(56, 189, 248, 0.2)" : "transparent",
                     color: active ? "#38bdf8" : "var(--color-fg-muted, #8b949e)",
@@ -1286,508 +1312,531 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
 
       {/* Main Content Area */}
       <Box flex={1} position="relative" overflow="hidden" display="flex" flexDirection="column">
-        {viewTab === "3d" && (
-          <Box flex={1} position="relative" width="100%" height="100%" style={{ background: "transparent" }}>
-            {error ? (
+        {simulateMilling && isStepNc ? (
+          <Suspense
+            fallback={
+              <Box flex={1} display="flex" justifyContent="center" alignItems="center" height="100%">
+                <Spinner size="medium" />
+                <Text style={{ marginLeft: "12px" }}>Loading Milling Simulator...</Text>
+              </Box>
+            }
+          >
+            <GCodeViewer viewConfig={{ data: effectiveStepSource, format: "step-nc" }} isFullScreen={isFullScreen} />
+          </Suspense>
+        ) : (
+          <>
+            {viewTab === "3d" && (
+              <Box flex={1} position="relative" width="100%" height="100%" style={{ background: "transparent" }}>
+                {error ? (
+                  <Box
+                    p={4}
+                    height="100%"
+                    display="flex"
+                    flexDirection="column"
+                    justifyContent="center"
+                    alignItems="center"
+                    gap={3}
+                    backgroundColor="var(--color-danger-subtle)"
+                  >
+                    <Text style={{ color: "var(--color-danger-fg)", fontWeight: 500 }}>{error}</Text>
+                    <Box display="flex" gap={2}>
+                      {isStepNc && (
+                        <Button size="small" variant="primary" onClick={() => setSimulateMilling(true)}>
+                          Simulate Milling
+                        </Button>
+                      )}
+                      <Button size="small" onClick={() => setViewTab("diagram")}>
+                        Switch to 2D EXPRESS Diagram
+                      </Button>
+                      <Button size="small" onClick={() => setViewTab("code")}>
+                        View STEP Source
+                      </Button>
+                    </Box>
+                  </Box>
+                ) : !geometries ? (
+                  <Box
+                    p={4}
+                    display="flex"
+                    justifyContent="center"
+                    alignItems="center"
+                    height="100%"
+                    style={{ background: "transparent" }}
+                  >
+                    <Spinner size="medium" />
+                    <Text style={{ marginLeft: "12px" }}>Parsing CAD model...</Text>
+                  </Box>
+                ) : (
+                  <>
+                    <ViewportCameraControls
+                      onPresetSelect={(preset) => setPresetTrigger({ preset, timestamp: Date.now() })}
+                      renderMode={renderMode}
+                      onRenderModeChange={handleRenderModeChange}
+                      clipAxis={clipAxis}
+                      onClipAxisChange={(axis) => {
+                        setClipAxis(axis);
+                        if (axis === "none") setAutoSweep(false);
+                      }}
+                      clipOffset={clipOffset}
+                      onClipOffsetChange={(val) => {
+                        setAutoSweep(false);
+                        setClipOffset(val);
+                      }}
+                      autoSweep={autoSweep}
+                      onToggleAutoSweep={() => setAutoSweep((s) => !s)}
+                      showGdt={showGdt}
+                      onToggleGdt={gdtOverlay ? () => setShowGdt((s) => !s) : undefined}
+                      gdtCount={gdtOverlay?.callouts.length ?? 0}
+                      isPinMode={isPinMode}
+                      onTogglePinMode={() => setIsPinMode(!isPinMode)}
+                    />
+
+                    {probedPoint && (
+                      <Box
+                        position="absolute"
+                        top={12}
+                        right={12}
+                        zIndex={10}
+                        px={2}
+                        py={1}
+                        borderRadius="8px"
+                        bg="rgba(15, 23, 42, 0.85)"
+                        border="1px solid rgba(56, 189, 248, 0.35)"
+                        display="flex"
+                        alignItems="center"
+                        gap={2}
+                        style={{ fontFamily: "var(--font-mono, monospace)", fontSize: "11px", color: "#e2e8f0" }}
+                      >
+                        <span style={{ color: "#38bdf8", fontWeight: 700 }}>{probedPoint.partName}</span>
+                        <span>
+                          ({probedPoint.position[0].toFixed(2)}, {probedPoint.position[1].toFixed(2)},{" "}
+                          {probedPoint.position[2].toFixed(2)})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setProbedPoint(null)}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            color: "#94a3b8",
+                            cursor: "pointer",
+                            padding: "0 2px",
+                            fontSize: "11px",
+                          }}
+                          aria-label="Clear surface probe"
+                        >
+                          ✕
+                        </button>
+                      </Box>
+                    )}
+
+                    <Canvas
+                      shadows
+                      gl={{ preserveDrawingBuffer: true, localClippingEnabled: true, stencil: true, antialias: true }}
+                      camera={{ position: [0, 0, 50], fov: 50 }}
+                    >
+                      <AutoThumbnailCapture
+                        artifactId={artifactId}
+                        hasThumbnail={Boolean(viewConfig?.thumbnailUrl || viewConfig?.thumbnail_url)}
+                      />
+                      <XrSceneBridge>
+                        <HeroStudioEnvironment dark={isDark} />
+                        <ContactShadows
+                          position={[0, -14, 0]}
+                          opacity={isDark ? 0.34 : 0.24}
+                          scale={56}
+                          blur={2.4}
+                          far={28}
+                        />
+                        <AutoSweepDriver enabled={autoSweep && clipAxis !== "none"} onSweepOffset={setClipOffset} />
+                        <Suspense fallback={<Loader />}>
+                          <group
+                            scale={[assemblyScale, assemblyScale, assemblyScale]}
+                            position={
+                              assemblyCenter
+                                ? [
+                                    -assemblyCenter.x * assemblyScale,
+                                    -assemblyCenter.y * assemblyScale,
+                                    -assemblyCenter.z * assemblyScale,
+                                  ]
+                                : [0, 0, 0]
+                            }
+                          >
+                            {meshItems.map(({ geo, idx, offset, compName, colorRgba }) => {
+                              const inferredSubId =
+                                inferSubsystemsFromPartNames([{ name: compName }])[0]?.id ?? "general";
+                              const pres = resolvePartPresentation(inferredSubId, assemblyVisibility, {
+                                isDefaultGhostable: inferredSubId === "shell" || inferredSubId === "mantle",
+                                ghostNonIsolated: true,
+                              });
+                              if (!pres.visible) return null;
+                              const effectiveRenderMode: RenderMode =
+                                pres.ghosted && renderMode === "shaded" ? "xray" : renderMode;
+                              const isDefective = boundaryDefectPins.some(
+                                (pin) =>
+                                  pin.contractId === `watertight_${compName}` ||
+                                  pin.label.includes(compName) ||
+                                  (boundaryDefectPins.length > 0 && meshItems.length === 1),
+                              );
+                              return (
+                                <StepMeshItem
+                                  key={idx}
+                                  geo={geo}
+                                  offset={offset}
+                                  compName={compName}
+                                  colorRgba={colorRgba}
+                                  renderMode={effectiveRenderMode}
+                                  solidPlane={solidPlane}
+                                  wirePlane={wirePlane}
+                                  activeClippingPlanes={activeClippingPlanes}
+                                  dark={isDark}
+                                  isDefective={isDefective}
+                                  onMeshClick={(e) => {
+                                    e.stopPropagation();
+                                    if (measureMode) {
+                                      const pt: CadMeasurePoint = [e.point.x, e.point.y, e.point.z];
+                                      setMeasurePoints((prev) => (prev.length >= 3 ? [pt] : [...prev, pt]));
+                                      return;
+                                    }
+                                    const invScale = assemblyScale > 1e-9 ? 1 / assemblyScale : 1;
+                                    const cadPos: [number, number, number] = [
+                                      e.point.x * invScale - offset[0] + (assemblyCenter?.x ?? 0),
+                                      e.point.y * invScale - offset[1] + (assemblyCenter?.y ?? 0),
+                                      e.point.z * invScale - offset[2] + (assemblyCenter?.z ?? 0),
+                                    ];
+                                    setProbedPoint({
+                                      position: cadPos,
+                                      worldPosition: [e.point.x, e.point.y, e.point.z],
+                                      partName: compName,
+                                    });
+                                    if (isPinMode && onPinCreated) {
+                                      onPinCreated({
+                                        worldPosition: cadPos,
+                                        cameraPosition: [e.camera.position.x, e.camera.position.y, e.camera.position.z],
+                                        cameraTarget: cadPos,
+                                        fieldName: compName,
+                                        scalarValue: idx + 1,
+                                      });
+                                      setIsPinMode(false);
+                                    }
+                                  }}
+                                />
+                              );
+                            })}
+                            {showGdt && gdtOverlay && (
+                              <Gdt3dOverlay
+                                payload={gdtOverlay}
+                                lift={assemblyScale > 1e-9 ? 2.6 / assemblyScale : 2.6}
+                                dark={isDark}
+                                onSelectCallout={() => setViewTab("code")}
+                              />
+                            )}
+                            {boundaryDefectPins.map((pin) => (
+                              <group key={pin.id} position={pin.position}>
+                                <mesh>
+                                  <sphereGeometry args={[0.5, 16, 16]} />
+                                  <meshBasicMaterial color={pin.severity === "error" ? "#ef4444" : "#f97316"} />
+                                </mesh>
+                                <Html distanceFactor={22} center>
+                                  <div
+                                    style={{
+                                      background: "rgba(15, 23, 42, 0.95)",
+                                      border: `1px solid ${pin.severity === "error" ? "#ef4444" : "#f97316"}`,
+                                      borderRadius: "6px",
+                                      padding: "3px 8px",
+                                      whiteSpace: "nowrap",
+                                      fontSize: "11px",
+                                      fontWeight: 600,
+                                      color: "#f8fafc",
+                                      boxShadow: "0 4px 12px rgba(0,0,0,0.6)",
+                                      pointerEvents: "none",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: "4px",
+                                    }}
+                                  >
+                                    <span>⚠️</span>
+                                    <span>{pin.label}</span>
+                                  </div>
+                                </Html>
+                              </group>
+                            ))}
+                          </group>
+                          {renderMode === "section" && solidPlane && (
+                            <StencilSectionCapQuad plane={solidPlane} center={[0, 0, 0]} size={48} dark={isDark} />
+                          )}
+                          {probedPoint?.worldPosition && (
+                            <mesh position={probedPoint.worldPosition}>
+                              <sphereGeometry args={[0.38, 16, 16]} />
+                              <meshBasicMaterial color="#38bdf8" />
+                            </mesh>
+                          )}
+                          <CameraController controlsRef={controlsRef} presetTrigger={presetTrigger} />
+                        </Suspense>
+                        <SafeOrbitControls
+                          controlsRef={controlsRef}
+                          isFullScreen={isFullScreen}
+                          autoRotate={autoTurntable || assemblyVisibility.autoTurntable}
+                        />
+                        <StudioSsaoPass enabled={enableSsao} />
+                        <CadMeasureOverlay
+                          points={measurePoints}
+                          mode={measurePoints.length >= 3 ? "angle" : "distance"}
+                          unitScale={assemblyScale > 1e-9 ? 1 / assemblyScale : 1}
+                          unitLabel="mm"
+                          dark={isDark}
+                          onClear={() => setMeasurePoints([])}
+                        />
+                      </XrSceneBridge>
+                    </Canvas>
+                    <XrViewportOverlay position="bottom-right" />
+
+                    {showSubsystems && meshItems.length > 0 && (
+                      <div style={{ position: "absolute", top: 52, right: 12, zIndex: 18 }}>
+                        <AssemblyInspectorPanel
+                          subsystems={inferSubsystemsFromPartNames(meshItems.map((m) => ({ name: m.compName })))}
+                          visibility={assemblyVisibility}
+                          dark={isDark}
+                          onChangeVisibility={(next) => {
+                            setAssemblyVisibility(next);
+                            setAutoTurntable(next.autoTurntable);
+                            if (Math.abs(next.explodeFactor * 2 - explosionFactor) > 0.01) {
+                              setExplosionFactor(next.explodeFactor * 2);
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    <Box
+                      position="absolute"
+                      bottom={16}
+                      left="50%"
+                      style={{ transform: "translateX(-50%)" }}
+                      display="flex"
+                      alignItems="center"
+                      bg="var(--color-canvas-overlay)"
+                      p={2}
+                      borderRadius="8px"
+                      boxShadow="var(--color-shadow-medium)"
+                      gap={2}
+                    >
+                      <Text style={{ fontSize: "12px", fontWeight: "bold" }}>Explode</Text>
+                      <input
+                        type="range"
+                        aria-label="Assembly explode factor"
+                        min="0"
+                        max="2"
+                        step="0.01"
+                        value={explosionFactor}
+                        onChange={(e) => setExplosionFactor(parseFloat(e.target.value))}
+                        style={{ width: "130px" }}
+                      />
+                      <Button
+                        size="small"
+                        variant={autoTurntable ? "primary" : "default"}
+                        onClick={() => {
+                          const next = !autoTurntable;
+                          setAutoTurntable(next);
+                          setAssemblyVisibility((v) => ({ ...v, autoTurntable: next }));
+                        }}
+                      >
+                        Turntable
+                      </Button>
+                      <Button
+                        size="small"
+                        variant={enableSsao ? "primary" : "default"}
+                        onClick={() => setEnableSsao((s) => !s)}
+                      >
+                        SSAO
+                      </Button>
+                      <Button
+                        size="small"
+                        variant={measureMode ? "primary" : "default"}
+                        onClick={() => setMeasureMode((m) => !m)}
+                      >
+                        Measure
+                      </Button>
+                      {meshItems.length > 1 && (
+                        <Button
+                          size="small"
+                          variant={showSubsystems ? "primary" : "default"}
+                          onClick={() => setShowSubsystems((s) => !s)}
+                        >
+                          Subsystems
+                        </Button>
+                      )}
+                    </Box>
+                  </>
+                )}
+              </Box>
+            )}
+
+            {viewTab === "diagram" && (
               <Box
-                p={4}
-                height="100%"
+                flex={1}
                 display="flex"
                 flexDirection="column"
-                justifyContent="center"
-                alignItems="center"
+                overflow="auto"
+                p={3}
+                bg="var(--color-canvas-default, #0d1117)"
                 gap={3}
-                backgroundColor="var(--color-danger-subtle)"
               >
-                <Text style={{ color: "var(--color-danger-fg)", fontWeight: 500 }}>{error}</Text>
-                <Box display="flex" gap={2}>
-                  <Button size="small" onClick={() => setViewTab("diagram")}>
-                    Switch to 2D EXPRESS Diagram
-                  </Button>
-                  <Button size="small" onClick={() => setViewTab("code")}>
-                    View STEP Source
-                  </Button>
-                </Box>
-              </Box>
-            ) : !geometries ? (
-              <Box
-                p={4}
-                display="flex"
-                justifyContent="center"
-                alignItems="center"
-                height="100%"
-                style={{ background: "transparent" }}
-              >
-                <Spinner size="medium" />
-                <Text style={{ marginLeft: "12px" }}>Parsing CAD model...</Text>
-              </Box>
-            ) : (
-              <>
-                <ViewportCameraControls
-                  onPresetSelect={(preset) => setPresetTrigger({ preset, timestamp: Date.now() })}
-                  renderMode={renderMode}
-                  onRenderModeChange={handleRenderModeChange}
-                  clipAxis={clipAxis}
-                  onClipAxisChange={(axis) => {
-                    setClipAxis(axis);
-                    if (axis === "none") setAutoSweep(false);
-                  }}
-                  clipOffset={clipOffset}
-                  onClipOffsetChange={(val) => {
-                    setAutoSweep(false);
-                    setClipOffset(val);
-                  }}
-                  autoSweep={autoSweep}
-                  onToggleAutoSweep={() => setAutoSweep((s) => !s)}
-                  showGdt={showGdt}
-                  onToggleGdt={gdtOverlay ? () => setShowGdt((s) => !s) : undefined}
-                  gdtCount={gdtOverlay?.callouts.length ?? 0}
-                  isPinMode={isPinMode}
-                  onTogglePinMode={() => setIsPinMode(!isPinMode)}
-                />
-
-                {probedPoint && (
-                  <Box
-                    position="absolute"
-                    top={12}
-                    right={12}
-                    zIndex={10}
-                    px={2}
-                    py={1}
-                    borderRadius="8px"
-                    bg="rgba(15, 23, 42, 0.85)"
-                    border="1px solid rgba(56, 189, 248, 0.35)"
-                    display="flex"
-                    alignItems="center"
-                    gap={2}
-                    style={{ fontFamily: "var(--font-mono, monospace)", fontSize: "11px", color: "#e2e8f0" }}
-                  >
-                    <span style={{ color: "#38bdf8", fontWeight: 700 }}>{probedPoint.partName}</span>
-                    <span>
-                      ({probedPoint.position[0].toFixed(2)}, {probedPoint.position[1].toFixed(2)},{" "}
-                      {probedPoint.position[2].toFixed(2)})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setProbedPoint(null)}
-                      style={{
-                        background: "none",
-                        border: "none",
-                        color: "#94a3b8",
-                        cursor: "pointer",
-                        padding: "0 2px",
-                        fontSize: "11px",
-                      }}
-                      aria-label="Clear surface probe"
-                    >
-                      ✕
-                    </button>
-                  </Box>
-                )}
-
-                <Canvas
-                  shadows
-                  gl={{ preserveDrawingBuffer: true, localClippingEnabled: true, stencil: true, antialias: true }}
-                  camera={{ position: [0, 0, 50], fov: 50 }}
-                >
-                  <AutoThumbnailCapture
-                    artifactId={artifactId}
-                    hasThumbnail={Boolean(viewConfig?.thumbnailUrl || viewConfig?.thumbnail_url)}
-                  />
-                  <XrSceneBridge>
-                    <HeroStudioEnvironment dark={isDark} />
-                    <ContactShadows
-                      position={[0, -14, 0]}
-                      opacity={isDark ? 0.34 : 0.24}
-                      scale={56}
-                      blur={2.4}
-                      far={28}
-                    />
-                    <AutoSweepDriver enabled={autoSweep && clipAxis !== "none"} onSweepOffset={setClipOffset} />
-                    <Suspense fallback={<Loader />}>
-                      <group
-                        scale={[assemblyScale, assemblyScale, assemblyScale]}
-                        position={
-                          assemblyCenter
-                            ? [
-                                -assemblyCenter.x * assemblyScale,
-                                -assemblyCenter.y * assemblyScale,
-                                -assemblyCenter.z * assemblyScale,
-                              ]
-                            : [0, 0, 0]
-                        }
+                <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={2}>
+                  <Box display="flex" alignItems="center" flexWrap="wrap" gap={2}>
+                    {CORE_STEP_ENTITY_TYPES.map((entityName) => (
+                      <span
+                        key={entityName}
+                        style={{
+                          fontSize: "10px",
+                          fontFamily: "var(--font-mono, monospace)",
+                          padding: "2px 8px",
+                          borderRadius: "4px",
+                          background: "rgba(56, 189, 248, 0.1)",
+                          color: "#38bdf8",
+                          border: "1px solid rgba(56, 189, 248, 0.25)",
+                        }}
                       >
-                        {meshItems.map(({ geo, idx, offset, compName, colorRgba }) => {
-                          const inferredSubId = inferSubsystemsFromPartNames([{ name: compName }])[0]?.id ?? "general";
-                          const pres = resolvePartPresentation(inferredSubId, assemblyVisibility, {
-                            isDefaultGhostable: inferredSubId === "shell" || inferredSubId === "mantle",
-                            ghostNonIsolated: true,
-                          });
-                          if (!pres.visible) return null;
-                          const effectiveRenderMode: RenderMode =
-                            pres.ghosted && renderMode === "shaded" ? "xray" : renderMode;
-                          const isDefective = boundaryDefectPins.some(
-                            (pin) =>
-                              pin.contractId === `watertight_${compName}` ||
-                              pin.label.includes(compName) ||
-                              (boundaryDefectPins.length > 0 && meshItems.length === 1),
-                          );
-                          return (
-                            <StepMeshItem
-                              key={idx}
-                              geo={geo}
-                              offset={offset}
-                              compName={compName}
-                              colorRgba={colorRgba}
-                              renderMode={effectiveRenderMode}
-                              solidPlane={solidPlane}
-                              wirePlane={wirePlane}
-                              activeClippingPlanes={activeClippingPlanes}
-                              dark={isDark}
-                              isDefective={isDefective}
-                              onMeshClick={(e) => {
-                                e.stopPropagation();
-                                if (measureMode) {
-                                  const pt: CadMeasurePoint = [e.point.x, e.point.y, e.point.z];
-                                  setMeasurePoints((prev) => (prev.length >= 3 ? [pt] : [...prev, pt]));
-                                  return;
-                                }
-                                const invScale = assemblyScale > 1e-9 ? 1 / assemblyScale : 1;
-                                const cadPos: [number, number, number] = [
-                                  e.point.x * invScale - offset[0] + (assemblyCenter?.x ?? 0),
-                                  e.point.y * invScale - offset[1] + (assemblyCenter?.y ?? 0),
-                                  e.point.z * invScale - offset[2] + (assemblyCenter?.z ?? 0),
-                                ];
-                                setProbedPoint({
-                                  position: cadPos,
-                                  worldPosition: [e.point.x, e.point.y, e.point.z],
-                                  partName: compName,
-                                });
-                                if (isPinMode && onPinCreated) {
-                                  onPinCreated({
-                                    worldPosition: cadPos,
-                                    cameraPosition: [e.camera.position.x, e.camera.position.y, e.camera.position.z],
-                                    cameraTarget: cadPos,
-                                    fieldName: compName,
-                                    scalarValue: idx + 1,
-                                  });
-                                  setIsPinMode(false);
-                                }
-                              }}
-                            />
-                          );
-                        })}
-                        {showGdt && gdtOverlay && (
-                          <Gdt3dOverlay
-                            payload={gdtOverlay}
-                            lift={assemblyScale > 1e-9 ? 2.6 / assemblyScale : 2.6}
-                            dark={isDark}
-                            onSelectCallout={() => setViewTab("code")}
-                          />
-                        )}
-                        {boundaryDefectPins.map((pin) => (
-                          <group key={pin.id} position={pin.position}>
-                            <mesh>
-                              <sphereGeometry args={[0.5, 16, 16]} />
-                              <meshBasicMaterial color={pin.severity === "error" ? "#ef4444" : "#f97316"} />
-                            </mesh>
-                            <Html distanceFactor={22} center>
-                              <div
-                                style={{
-                                  background: "rgba(15, 23, 42, 0.95)",
-                                  border: `1px solid ${pin.severity === "error" ? "#ef4444" : "#f97316"}`,
-                                  borderRadius: "6px",
-                                  padding: "3px 8px",
-                                  whiteSpace: "nowrap",
-                                  fontSize: "11px",
-                                  fontWeight: 600,
-                                  color: "#f8fafc",
-                                  boxShadow: "0 4px 12px rgba(0,0,0,0.6)",
-                                  pointerEvents: "none",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: "4px",
-                                }}
-                              >
-                                <span>⚠️</span>
-                                <span>{pin.label}</span>
-                              </div>
-                            </Html>
-                          </group>
-                        ))}
-                      </group>
-                      {renderMode === "section" && solidPlane && (
-                        <StencilSectionCapQuad plane={solidPlane} center={[0, 0, 0]} size={48} dark={isDark} />
-                      )}
-                      {probedPoint?.worldPosition && (
-                        <mesh position={probedPoint.worldPosition}>
-                          <sphereGeometry args={[0.38, 16, 16]} />
-                          <meshBasicMaterial color="#38bdf8" />
-                        </mesh>
-                      )}
-                      <CameraController controlsRef={controlsRef} presetTrigger={presetTrigger} />
-                    </Suspense>
-                    <SafeOrbitControls
-                      controlsRef={controlsRef}
-                      isFullScreen={isFullScreen}
-                      autoRotate={autoTurntable || assemblyVisibility.autoTurntable}
-                    />
-                    <StudioSsaoPass enabled={enableSsao} />
-                    <CadMeasureOverlay
-                      points={measurePoints}
-                      mode={measurePoints.length >= 3 ? "angle" : "distance"}
-                      unitScale={assemblyScale > 1e-9 ? 1 / assemblyScale : 1}
-                      unitLabel="mm"
-                      dark={isDark}
-                      onClear={() => setMeasurePoints([])}
-                    />
-                  </XrSceneBridge>
-                </Canvas>
-                <XrViewportOverlay position="bottom-right" />
-
-                {showSubsystems && meshItems.length > 0 && (
-                  <div style={{ position: "absolute", top: 52, right: 12, zIndex: 18 }}>
-                    <AssemblyInspectorPanel
-                      subsystems={inferSubsystemsFromPartNames(meshItems.map((m) => ({ name: m.compName })))}
-                      visibility={assemblyVisibility}
-                      dark={isDark}
-                      onChangeVisibility={(next) => {
-                        setAssemblyVisibility(next);
-                        setAutoTurntable(next.autoTurntable);
-                        if (Math.abs(next.explodeFactor * 2 - explosionFactor) > 0.01) {
-                          setExplosionFactor(next.explodeFactor * 2);
-                        }
-                      }}
-                    />
-                  </div>
-                )}
-
-                <Box
-                  position="absolute"
-                  bottom={16}
-                  left="50%"
-                  style={{ transform: "translateX(-50%)" }}
-                  display="flex"
-                  alignItems="center"
-                  bg="var(--color-canvas-overlay)"
-                  p={2}
-                  borderRadius="8px"
-                  boxShadow="var(--color-shadow-medium)"
-                  gap={2}
-                >
-                  <Text style={{ fontSize: "12px", fontWeight: "bold" }}>Explode</Text>
-                  <input
-                    type="range"
-                    aria-label="Assembly explode factor"
-                    min="0"
-                    max="2"
-                    step="0.01"
-                    value={explosionFactor}
-                    onChange={(e) => setExplosionFactor(parseFloat(e.target.value))}
-                    style={{ width: "130px" }}
-                  />
-                  <Button
-                    size="small"
-                    variant={autoTurntable ? "primary" : "default"}
-                    onClick={() => {
-                      const next = !autoTurntable;
-                      setAutoTurntable(next);
-                      setAssemblyVisibility((v) => ({ ...v, autoTurntable: next }));
-                    }}
-                  >
-                    Turntable
-                  </Button>
-                  <Button
-                    size="small"
-                    variant={enableSsao ? "primary" : "default"}
-                    onClick={() => setEnableSsao((s) => !s)}
-                  >
-                    SSAO
-                  </Button>
-                  <Button
-                    size="small"
-                    variant={measureMode ? "primary" : "default"}
-                    onClick={() => setMeasureMode((m) => !m)}
-                  >
-                    Measure
-                  </Button>
-                  {meshItems.length > 1 && (
+                        {entityName}: {expressDiagram.entityCounts[entityName] ?? 0}
+                      </span>
+                    ))}
+                  </Box>
+                  {Boolean(viewConfig?.standalone) && (
                     <Button
                       size="small"
-                      variant={showSubsystems ? "primary" : "default"}
-                      onClick={() => setShowSubsystems((s) => !s)}
+                      variant="primary"
+                      leadingVisual={DraftingTriangleIcon}
+                      onClick={handleOpenInModelScriptEditor}
                     >
-                      Subsystems
+                      Open in ModelScript
                     </Button>
                   )}
                 </Box>
-              </>
+
+                {isLoadingSource ? (
+                  <Box flex={1} display="flex" justifyContent="center" alignItems="center" minHeight="240px">
+                    <Spinner size="medium" />
+                    <Text style={{ marginLeft: "12px" }}>Extracting EXPRESS entity graph...</Text>
+                  </Box>
+                ) : (
+                  <Box
+                    flex={1}
+                    display="flex"
+                    justifyContent="center"
+                    alignItems="center"
+                    overflow="auto"
+                    border="1px solid var(--color-border-default, #30363d)"
+                    borderRadius="6px"
+                    bg="var(--color-canvas-default, #090d16)"
+                    p={2}
+                    dangerouslySetInnerHTML={{ __html: expressDiagram.svg }}
+                  />
+                )}
+              </Box>
             )}
-          </Box>
-        )}
 
-        {viewTab === "diagram" && (
-          <Box
-            flex={1}
-            display="flex"
-            flexDirection="column"
-            overflow="auto"
-            p={3}
-            bg="var(--color-canvas-default, #0d1117)"
-            gap={3}
-          >
-            <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={2}>
-              <Box display="flex" alignItems="center" flexWrap="wrap" gap={2}>
-                {CORE_STEP_ENTITY_TYPES.map((entityName) => (
-                  <span
-                    key={entityName}
-                    style={{
-                      fontSize: "10px",
-                      fontFamily: "var(--font-mono, monospace)",
-                      padding: "2px 8px",
-                      borderRadius: "4px",
-                      background: "rgba(56, 189, 248, 0.1)",
-                      color: "#38bdf8",
-                      border: "1px solid rgba(56, 189, 248, 0.25)",
-                    }}
-                  >
-                    {entityName}: {expressDiagram.entityCounts[entityName] ?? 0}
-                  </span>
-                ))}
-              </Box>
-              {Boolean(viewConfig?.standalone) && (
-                <Button
-                  size="small"
-                  variant="primary"
-                  leadingVisual={DraftingTriangleIcon}
-                  onClick={handleOpenInModelScriptEditor}
-                >
-                  Open in ModelScript
-                </Button>
-              )}
-            </Box>
-
-            {isLoadingSource ? (
-              <Box flex={1} display="flex" justifyContent="center" alignItems="center" minHeight="240px">
-                <Spinner size="medium" />
-                <Text style={{ marginLeft: "12px" }}>Extracting EXPRESS entity graph...</Text>
-              </Box>
-            ) : (
+            {viewTab === "code" && (
               <Box
                 flex={1}
                 display="flex"
-                justifyContent="center"
-                alignItems="center"
-                overflow="auto"
-                border="1px solid var(--color-border-default, #30363d)"
-                borderRadius="6px"
-                bg="var(--color-canvas-default, #090d16)"
-                p={2}
-                dangerouslySetInnerHTML={{ __html: expressDiagram.svg }}
-              />
-            )}
-          </Box>
-        )}
-
-        {viewTab === "code" && (
-          <Box
-            flex={1}
-            display="flex"
-            flexDirection="column"
-            overflow="hidden"
-            bg="var(--color-canvas-default, #0d1117)"
-          >
-            <Box
-              px={3}
-              py={2}
-              display="flex"
-              alignItems="center"
-              justifyContent="space-between"
-              borderBottom="1px solid var(--color-border-default, #30363d)"
-              bg="var(--color-canvas-subtle, #161b22)"
-            >
-              <Text
-                style={{
-                  fontSize: "11px",
-                  fontFamily: "var(--font-mono, monospace)",
-                  color: "var(--color-fg-muted, #8b949e)",
-                }}
+                flexDirection="column"
+                overflow="hidden"
+                bg="var(--color-canvas-default, #0d1117)"
               >
-                ISO-10303-21 STEP Physical File · {codeLines.length} lines · {expressDiagram.totalEntities} entities
-              </Text>
-              <Box display="flex" alignItems="center" gap={2}>
-                <Button
-                  size="small"
-                  leadingVisual={copied ? CheckIcon : CopyIcon}
-                  onClick={handleCopySource}
-                  aria-label="Copy STEP source"
+                <Box
+                  px={3}
+                  py={2}
+                  display="flex"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  borderBottom="1px solid var(--color-border-default, #30363d)"
+                  bg="var(--color-canvas-subtle, #161b22)"
                 >
-                  {copied ? "Copied" : "Copy"}
-                </Button>
-                {Boolean(viewConfig?.standalone) && (
-                  <Button
-                    size="small"
-                    variant="primary"
-                    leadingVisual={DraftingTriangleIcon}
-                    onClick={handleOpenInModelScriptEditor}
-                  >
-                    Open in ModelScript
-                  </Button>
-                )}
-              </Box>
-            </Box>
-
-            {isLoadingSource ? (
-              <Box flex={1} display="flex" justifyContent="center" alignItems="center">
-                <Spinner size="medium" />
-                <Text style={{ marginLeft: "12px" }}>Loading ISO-10303-21 STEP source...</Text>
-              </Box>
-            ) : (
-              <Box
-                flex={1}
-                py={2}
-                overflow="auto"
-                style={{
-                  fontFamily: "var(--font-mono, monospace)",
-                  fontSize: "12px",
-                  lineHeight: 1.55,
-                }}
-              >
-                {highlightedCodeLines.map((highlighted, idx) => (
-                  <div key={idx} style={{ display: "flex", padding: "0 14px" }}>
-                    <span
-                      style={{
-                        userSelect: "none",
-                        width: "40px",
-                        minWidth: "40px",
-                        textAlign: "right",
-                        paddingRight: "14px",
-                        color: "var(--color-fg-subtle, #6e7681)",
-                        fontSize: "11px",
-                      }}
-                    >
-                      {idx + 1}
-                    </span>
-                    <span style={{ whiteSpace: "pre", color: "var(--color-fg-default, #e6edf3)" }}>{highlighted}</span>
-                  </div>
-                ))}
-                {truncatedStepLineCount > 0 && (
-                  <div
+                  <Text
                     style={{
-                      padding: "10px 14px 14px 54px",
-                      color: "var(--color-fg-muted, #8b949e)",
                       fontSize: "11px",
-                      fontStyle: "italic",
+                      fontFamily: "var(--font-mono, monospace)",
+                      color: "var(--color-fg-muted, #8b949e)",
                     }}
                   >
-                    Showing first {MAX_HIGHLIGHTED_STEP_LINES.toLocaleString()} of {codeLines.length.toLocaleString()}{" "}
-                    lines ({truncatedStepLineCount.toLocaleString()} lines omitted for performance; use Copy to access
-                    the full STEP source).
-                  </div>
+                    ISO-10303-21 STEP Physical File · {codeLines.length} lines · {expressDiagram.totalEntities} entities
+                  </Text>
+                  <Box display="flex" alignItems="center" gap={2}>
+                    <Button
+                      size="small"
+                      leadingVisual={copied ? CheckIcon : CopyIcon}
+                      onClick={handleCopySource}
+                      aria-label="Copy STEP source"
+                    >
+                      {copied ? "Copied" : "Copy"}
+                    </Button>
+                    {Boolean(viewConfig?.standalone) && (
+                      <Button
+                        size="small"
+                        variant="primary"
+                        leadingVisual={DraftingTriangleIcon}
+                        onClick={handleOpenInModelScriptEditor}
+                      >
+                        Open in ModelScript
+                      </Button>
+                    )}
+                  </Box>
+                </Box>
+
+                {isLoadingSource ? (
+                  <Box flex={1} display="flex" justifyContent="center" alignItems="center">
+                    <Spinner size="medium" />
+                    <Text style={{ marginLeft: "12px" }}>Loading ISO-10303-21 STEP source...</Text>
+                  </Box>
+                ) : (
+                  <Box
+                    flex={1}
+                    py={2}
+                    overflow="auto"
+                    style={{
+                      fontFamily: "var(--font-mono, monospace)",
+                      fontSize: "12px",
+                      lineHeight: 1.55,
+                    }}
+                  >
+                    {highlightedCodeLines.map((highlighted, idx) => (
+                      <div key={idx} style={{ display: "flex", padding: "0 14px" }}>
+                        <span
+                          style={{
+                            userSelect: "none",
+                            width: "40px",
+                            minWidth: "40px",
+                            textAlign: "right",
+                            paddingRight: "14px",
+                            color: "var(--color-fg-subtle, #6e7681)",
+                            fontSize: "11px",
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span style={{ whiteSpace: "pre", color: "var(--color-fg-default, #e6edf3)" }}>
+                          {highlighted}
+                        </span>
+                      </div>
+                    ))}
+                    {truncatedStepLineCount > 0 && (
+                      <div
+                        style={{
+                          padding: "10px 14px 14px 54px",
+                          color: "var(--color-fg-muted, #8b949e)",
+                          fontSize: "11px",
+                          fontStyle: "italic",
+                        }}
+                      >
+                        Showing first {MAX_HIGHLIGHTED_STEP_LINES.toLocaleString()} of{" "}
+                        {codeLines.length.toLocaleString()} lines ({truncatedStepLineCount.toLocaleString()} lines
+                        omitted for performance; use Copy to access the full STEP source).
+                      </div>
+                    )}
+                  </Box>
                 )}
               </Box>
             )}
-          </Box>
+          </>
         )}
       </Box>
     </Box>

@@ -232,6 +232,7 @@ export function runTests(argv = process.argv.slice(2)) {
   const tsxPath = path.resolve(repoRoot, "node_modules", ".bin", "tsx");
   const execArgs = [
     "--test",
+    "--test-force-exit",
     `--test-isolation=${isolation}`,
     ...(testShard ? [`--test-shard=${testShard}`] : []),
     `--test-concurrency=${concurrency}`,

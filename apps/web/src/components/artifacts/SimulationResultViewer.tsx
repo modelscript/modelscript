@@ -33,6 +33,7 @@ import {
   ViewerControlsBar,
   ViewerHeaderBar,
 } from "./simulation-result";
+import type { ScalarMeshNormTransform, ScalarMeshProbeData } from "./simulation-result/components/ScalarMesh";
 import ViewportCameraControls, { type ClipAxis } from "./ViewportCameraControls";
 import { XrSceneBridge, XrViewportOverlay } from "./XrViewportOverlay";
 
@@ -77,7 +78,8 @@ export const SimulationResultViewer: React.FC<SimulationResultViewerProps> = ({
   const [clipAxis, setClipAxis] = useState<ClipAxis>("none");
   const [clipOffset, setClipOffset] = useState<number>(0);
   const [presetTrigger, setPresetTrigger] = useState<{ preset: CameraPreset; timestamp: number } | null>(null);
-  const [probeData, setProbeData] = useState<{ point: [number, number, number]; value: number } | null>(null);
+  const [probeData, setProbeData] = useState<ScalarMeshProbeData | null>(null);
+  const [normTransform, setNormTransform] = useState<ScalarMeshNormTransform>({ center: [0, 0, 0], scale: 1 });
   const orbitControlsRef = useRef<OrbitControlsImpl | null>(null);
 
   const isThumbnail = new URLSearchParams(window.location.search).get("thumbnail") === "true";
@@ -123,18 +125,24 @@ export const SimulationResultViewer: React.FC<SimulationResultViewerProps> = ({
         }
 
         // Center and scale
+        const normCenter: [number, number, number] = [0, 0, 0];
+        let normScale = 1;
         geo.computeBoundingBox();
         if (geo.boundingBox) {
           const center = new THREE.Vector3();
           geo.boundingBox.getCenter(center);
+          normCenter[0] = center.x;
+          normCenter[1] = center.y;
+          normCenter[2] = center.z;
           geo.translate(-center.x, -center.y, -center.z);
         }
         geo.computeBoundingSphere();
         if (geo.boundingSphere && geo.boundingSphere.radius > 0) {
-          const scale = 20 / geo.boundingSphere.radius;
-          geo.scale(scale, scale, scale);
+          normScale = 20 / geo.boundingSphere.radius;
+          geo.scale(normScale, normScale, normScale);
         }
 
+        setNormTransform({ center: normCenter, scale: normScale });
         setVtuData(parsed);
         setGeometry(geo);
 
@@ -262,6 +270,15 @@ export const SimulationResultViewer: React.FC<SimulationResultViewerProps> = ({
   const legendMax = currentField
     ? computeScaledScalar(currentField.range[1], currentField.range[0], currentField.range[1], loadFactor / 100.0)
     : 1;
+  const deformationExaggeration =
+    displacementField && normalizedDisplacementScale > 0 && normTransform.scale > 1e-12
+      ? normalizedDisplacementScale / normTransform.scale
+      : 0;
+  const formatExaggeration = (factor: number) => {
+    if (factor >= 100) return factor.toFixed(0);
+    if (factor >= 10) return factor.toFixed(1);
+    return factor.toFixed(2);
+  };
 
   return (
     <Box
@@ -332,6 +349,7 @@ export const SimulationResultViewer: React.FC<SimulationResultViewerProps> = ({
                   isWireframe={isWireframe}
                   onProbePoint={setProbeData}
                   clipPlane={activeClipPlane}
+                  normTransform={normTransform}
                 />
                 {probeData && (
                   <Html
@@ -353,7 +371,13 @@ export const SimulationResultViewer: React.FC<SimulationResultViewerProps> = ({
                         boxShadow: "0 4px 14px rgba(0, 0, 0, 0.5)",
                       }}
                     >
-                      {activeField}: {probeData.value.toFixed(2)} {fieldUnit || ""}
+                      <div>
+                        {activeField}: {probeData.value.toFixed(2)} {fieldUnit || ""}
+                      </div>
+                      <div style={{ fontSize: "9.5px", fontWeight: 500, color: "#cbd5e1", marginTop: 1 }}>
+                        ({probeData.physicalPoint[0].toFixed(3)}, {probeData.physicalPoint[1].toFixed(3)},{" "}
+                        {probeData.physicalPoint[2].toFixed(3)})
+                      </div>
                     </div>
                   </Html>
                 )}
@@ -368,6 +392,7 @@ export const SimulationResultViewer: React.FC<SimulationResultViewerProps> = ({
                     scale={0.02}
                     animate={animateFlow}
                     downsampleFactor={isThumbnail ? 100 : 1}
+                    clipPlane={activeClipPlane}
                   />
                 )}
               </group>
@@ -378,6 +403,28 @@ export const SimulationResultViewer: React.FC<SimulationResultViewerProps> = ({
         </XrSceneBridge>
       </Canvas>
       {!isThumbnail && <XrViewportOverlay position="top-right" style={{ top: 52, right: 86 }} />}
+      {!isThumbnail && deformationExaggeration > 0 && (
+        <div
+          style={{
+            position: "absolute",
+            bottom: 54,
+            left: 12,
+            zIndex: 6,
+            background: "rgba(15, 23, 42, 0.85)",
+            color: "#a7f3d0",
+            border: "1px solid rgba(16, 185, 129, 0.45)",
+            borderRadius: 6,
+            padding: "2px 8px",
+            fontSize: 10,
+            fontWeight: 600,
+            fontFamily: "var(--font-mono, monospace)",
+            pointerEvents: "none",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Deformation: {formatExaggeration(deformationExaggeration)}× exaggerated
+        </div>
+      )}
 
       {/* Bottom control bar */}
       {!isThumbnail && (

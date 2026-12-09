@@ -82,7 +82,11 @@ describe("@modelscript/docs browser showcase smoke", () => {
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await chromium.launch({
+        headless: true,
+        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+        timeout: 30_000,
+      });
       const page = await browser.newPage();
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => {
@@ -195,6 +199,7 @@ describe("@modelscript/docs browser showcase smoke", () => {
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {
       await browser?.close();
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });

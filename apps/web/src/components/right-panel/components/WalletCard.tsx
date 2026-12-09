@@ -6,6 +6,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../../../api/client";
 import { useCapabilities } from "../../../CapabilitiesContext";
+import { useFeatureFlag } from "../../../FeatureFlagContext";
 import { CardHeader, CardTitle, WalletCard as StyledWalletCard, TopUpButton } from "../styles";
 
 export interface WalletCardProps {
@@ -31,6 +32,7 @@ interface SponsorsQuotaResponse {
 
 export const WalletCard: React.FC<WalletCardProps> = ({ creditBalance }) => {
   const { edition } = useCapabilities();
+  const hasOpenData = useFeatureFlag("public_open_data");
   const isFlagshipEdition = edition === "fe";
   const [sponsorsQuota, setSponsorsQuota] = useState<SponsorsQuotaResponse | null>(null);
 
@@ -149,21 +151,23 @@ export const WalletCard: React.FC<WalletCardProps> = ({ creditBalance }) => {
               ? "Browser WASM free · Sponsor for HPC"
               : `${usage?.activeJobs ?? 0}/${tier.maxConcurrentJobs} jobs${tier.allowGpu ? " · GPU" : ""}`}
           </span>
-          <Link
-            to="/open-data"
-            style={{
-              color: "var(--color-accent-cyan)",
-              textDecoration: "none",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "3px",
-              fontSize: "11px",
-              fontWeight: 600,
-            }}
-          >
-            <span>Open Data</span>
-            <ArrowRightIcon size={10} />
-          </Link>
+          {hasOpenData && (
+            <Link
+              to="/open-data"
+              style={{
+                color: "var(--color-accent-cyan)",
+                textDecoration: "none",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+                fontSize: "11px",
+                fontWeight: 600,
+              }}
+            >
+              <span>Open Data</span>
+              <ArrowRightIcon size={10} />
+            </Link>
+          )}
         </Box>
       </StyledWalletCard>
     );

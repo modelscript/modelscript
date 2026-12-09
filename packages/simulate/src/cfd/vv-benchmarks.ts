@@ -39,58 +39,83 @@ export function runCfdVvSuite(): CfdVvScorecard {
   // ── Case 1: 3D Poiseuille Channel Flow vs Analytical Parabolic Profile ─────
   {
     const t0 = performance.now();
+    const uInlet = 1.0;
     const cfg: LbmGridConfig = {
-      nx: 24,
+      nx: 32,
       ny: 13,
-      nz: 9,
+      nz: 3,
       dx: 0.005,
       dt: 1e-4,
-      tau: 0.7,
+      tau: 0.85,
       density: 1.225,
-      inletVelocity: [4.0, 0.0, 0.0],
+      inletVelocity: [uInlet, 0.0, 0.0],
       collisionOperator: "regularized",
+      boundaryMode: { z: "periodic" },
     };
     const grid = LbmVoxelizer.voxelize(cfg, {
-      solidWalls: { minY: true, maxY: true, minZ: true, maxZ: true },
+      solidWalls: { minY: true, maxY: true, minZ: false, maxZ: false },
     });
+    // Ensure top/bottom channel walls extend cleanly across the inlet plane (y=0, y=ny-1)
+    for (let z = 0; z < cfg.nz; z++) {
+      grid[0 + 0 * cfg.nx + z * cfg.nx * cfg.ny] = 2; // LbmCellType.ChannelWall
+      grid[0 + (cfg.ny - 1) * cfg.nx + z * cfg.nx * cfg.ny] = 2;
+    }
     const runner = new WebGPULbmRunner(cfg, grid);
-    const steps = 25;
+    const steps = 600;
     runner.step(steps);
     const dtMs = performance.now() - t0;
 
-    // Sample streamwise profile at x = nx/2, z = nz/2 across y = 1..ny-2
-    const xMid = Math.floor(cfg.nx / 2);
+    // Sample fully-developed streamwise profile at x = 2*nx/3, z = nz/2 across y = 1..ny-2
+    const xSample = Math.floor((cfg.nx * 2) / 3);
     const zMid = Math.floor(cfg.nz / 2);
     const yFluid = cfg.ny - 2;
+    const uMaxAnalytical = 1.5 * uInlet;
     let uMax = -Infinity;
+    let uSum = 0;
+    let sampleFluxSum = 0;
+    let inletFluxSum = 0;
     const sampled: number[] = [];
     for (let y = 1; y < cfg.ny - 1; y++) {
-      const idx = xMid + y * cfg.nx + zMid * cfg.nx * cfg.ny;
+      const idx = xSample + y * cfg.nx + zMid * cfg.nx * cfg.ny;
+      const inIdx = 0 + y * cfg.nx + zMid * cfg.nx * cfg.ny;
       const u = runner.vx[idx]!;
       sampled.push(u);
+      uSum += u;
+      sampleFluxSum += runner.rho[idx]! * u;
+      inletFluxSum += runner.rho[inIdx]! * runner.vx[inIdx]!;
       if (u > uMax) uMax = u;
     }
 
     let sqErrSum = 0;
     for (let k = 0; k < sampled.length; k++) {
       const yNorm = (k + 0.5) / yFluid; // in (0, 1)
-      const uAnalytical = 4.0 * uMax * yNorm * (1.0 - yNorm);
+      const uAnalytical = 4.0 * uMaxAnalytical * yNorm * (1.0 - yNorm);
       const diff = sampled[k]! - uAnalytical;
       sqErrSum += diff * diff;
     }
-    const rmseNorm = Math.sqrt(sqErrSum / sampled.length) / Math.max(1e-6, Math.abs(uMax));
+    const rmseNorm = Math.sqrt(sqErrSum / sampled.length) / uMaxAnalytical;
+    const uMeanMeasured = uSum / sampled.length;
+    const massFluxRelErr = Math.abs(sampleFluxSum - inletFluxSum) / Math.max(1e-9, Math.abs(inletFluxSum));
+    const bulkVelRelErr = Math.abs(uMeanMeasured - uInlet) / uInlet;
     const mlups = (runner.totalCells * steps) / Math.max(1e-3, dtMs * 1e3);
 
     cases.push({
       id: "VV-01-Poiseuille3D",
       name: "3D Planar Poiseuille Channel Flow",
-      reference: "Analytical Hagen-Poiseuille Solution",
-      passed: rmseNorm < 0.25 && uMax > 1.0,
-      measuredError: Number(rmseNorm.toFixed(4)),
-      threshold: 0.25,
+      reference: "Analytical Hagen-Poiseuille Solution (u_max = 1.5 * U_inlet)",
+      passed: rmseNorm < 0.05 && massFluxRelErr < 0.03 && bulkVelRelErr < 0.05,
+      measuredError: Number(Math.max(rmseNorm, massFluxRelErr).toFixed(4)),
+      threshold: 0.05,
       mlups: Number(mlups.toFixed(3)),
       durationMs: Number(dtMs.toFixed(2)),
-      metrics: { uMaxMps: Number(uMax.toFixed(3)), normalizedRmse: Number(rmseNorm.toFixed(4)) },
+      metrics: {
+        uMaxMps: Number(uMax.toFixed(3)),
+        uMaxAnalyticalMps: Number(uMaxAnalytical.toFixed(3)),
+        uMeanMps: Number(uMeanMeasured.toFixed(3)),
+        massFluxRelErr: Number(massFluxRelErr.toFixed(4)),
+        bulkVelRelErr: Number(bulkVelRelErr.toFixed(4)),
+        analyticalProfileRmse: Number(rmseNorm.toFixed(4)),
+      },
     });
   }
 
@@ -98,41 +123,43 @@ export function runCfdVvSuite(): CfdVvScorecard {
   {
     const t0 = performance.now();
     const cfg: LbmGridConfig = {
-      nx: 32,
-      ny: 16,
-      nz: 12,
+      nx: 48,
+      ny: 24,
+      nz: 8,
       dx: 0.005,
-      dt: 1e-4,
-      tau: 0.52,
+      dt: 5e-5,
+      tau: 0.55,
       density: 1.225,
-      inletVelocity: [6.0, 0.0, 0.0],
+      inletVelocity: [5.0, 0.0, 0.0],
       turbulenceModel: "wmles",
       collisionOperator: "regularized",
       curvedBoundary: true,
+      boundaryMode: { y: "free-slip", z: "periodic" },
     };
     const obstacles = {
       cylinders: [
-        { center: [0.35, 0.5, 0.5] as [number, number, number], radius: 0.15, axis: "z" as const, length: 1.0 },
+        { center: [0.3, 0.5, 0.5] as [number, number, number], radius: 0.1, axis: "z" as const, length: 1.0 },
       ],
+      solidWalls: { minY: false, maxY: false, minZ: false, maxZ: false },
     };
     const grid = LbmVoxelizer.voxelize(cfg, obstacles);
     cfg.deltaWall = LbmVoxelizer.computeWallDistances(cfg, obstacles, grid);
     const runner = new WebGPULbmRunner(cfg, grid);
-    const steps = 30;
+    const steps = 120;
     const res = runner.step(steps);
     const dtMs = performance.now() - t0;
 
     const uInf = cfg.inletVelocity![0];
-    const D = 2 * 0.15 * cfg.ny * cfg.dx;
+    const D = 2 * 0.1 * cfg.ny * cfg.dx;
     const L = cfg.nz * cfg.dx;
-    const cd = (2 * Math.abs(res.aerodynamicForceN[0])) / (cfg.density * uInf * uInf * D * L);
+    const cd = (2 * res.aerodynamicForceN[0]) / (cfg.density * uInf * uInf * D * L);
     const mlups = (runner.totalCells * steps) / Math.max(1e-3, dtMs * 1e3);
-    const stable = Number.isFinite(cd) && cd > 0 && res.maxVelocity < 40.0;
+    const stable = Number.isFinite(cd) && cd >= 0.4 && cd <= 3.0 && res.maxVelocity < 25.0;
 
     cases.push({
       id: "VV-02-Cylinder3D-WMLES",
       name: "3D Cylinder Flow (Regularized WMLES + Bouzidi)",
-      reference: "NASA TMR / High-Re Blunt-Body Stability",
+      reference: "NASA TMR / Circular Cylinder Cross-Flow Cd in [0.4, 3.0]",
       passed: stable,
       measuredError: stable ? 0 : 1,
       threshold: 0,

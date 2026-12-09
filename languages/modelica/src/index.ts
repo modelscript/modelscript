@@ -34,6 +34,7 @@ export { extractModelicaEquations, splitModelicaStatements } from "./utils/sourc
 
 // Domain and Prototype Extensions
 export * from "./extensions/index.js";
+export * from "./projections/index.js";
 
 // Formal Verification & Abstract Interpretation
 export * from "./analysis/static-formal-checks.js";

@@ -12,7 +12,7 @@ import type { CaePhysicsConfig } from "./CaePhysicsInspector";
 import type { CfdRefinementBox } from "./CfdDomainGizmo";
 import type { DigitalThreadHyperedge } from "./DigitalThreadCaePanel";
 import type { ProbeData } from "./ProbeTooltip";
-import type { VtkProbePoint } from "./VtkRenderer";
+import { parseVtkBufferCached, type ParsedVtkDataArray, type VtkProbePoint } from "./VtkRenderer";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -324,11 +324,198 @@ export function mapPhysicsToCfdOptions(cfg: CaePhysicsConfig): CaeCfdStudyOption
       heatFluxW: cfg.cfd.heatFluxW,
       buoyancy: cfg.cfd.thermalBoussinesq,
     },
-    fvmFlux: cfg.cfd.fluxScheme === "roe" ? "roe" : "hllc",
+    fvmFlux:
+      cfg.cfd.solverFamily === "dg-nodal"
+        ? cfg.cfd.fluxScheme === "hllc"
+          ? "hllc"
+          : "rusanov"
+        : cfg.cfd.fluxScheme === "roe"
+          ? "roe"
+          : "hllc",
     fvmLimiter: cfg.cfd.limiter,
     implicitGmres: cfg.cfd.implicitGmres,
     dgOrder: cfg.cfd.dgOrder,
     computeFlowFeatures: true,
+  };
+}
+
+export function getCaeFieldUnit(fieldName?: string): string | undefined {
+  if (!fieldName) return undefined;
+  const n = fieldName.toLowerCase();
+  if (n.includes("stress") || n.includes("mises")) return "MPa";
+  if (n.includes("disp")) return "m";
+  if (n.includes("velocity")) return "m/s";
+  if (n.includes("pressure")) return "Pa";
+  if (n.includes("temp")) return "K";
+  if (n.includes("vort")) return "1/s";
+  if (n.includes("q-crit") || n.includes("q_crit")) return "1/s²";
+  if (n.includes("lambda")) return "1/s²";
+  if (n.includes("quality")) return "AR";
+  if (n.includes("mach") || n.includes("ducros") || n.includes("schlieren")) return "-";
+  return undefined;
+}
+
+export const MAX_CAE_TIMESTEP_FRAMES = 8;
+export const MAX_CAE_TIMESTEP_BYTES = 64 * 1024 * 1024;
+
+export function appendBoundedVtkFrame(prev: Uint8Array[], nextFrame: Uint8Array): Uint8Array[] {
+  const next = [...prev, nextFrame];
+  let totalBytes = 0;
+  for (let i = 0; i < next.length; i++) {
+    totalBytes += next[i]!.byteLength;
+  }
+  while (next.length > 1 && (next.length > MAX_CAE_TIMESTEP_FRAMES || totalBytes > MAX_CAE_TIMESTEP_BYTES)) {
+    const dropped = next.shift()!;
+    totalBytes -= dropped.byteLength;
+  }
+  return next;
+}
+
+export function extractVtkScalarSnapshot(vtkBuffer: Uint8Array, preferredField?: string): Float32Array | null {
+  try {
+    const parsed = parseVtkBufferCached(vtkBuffer);
+    if (!parsed.isValidVtk) return null;
+    const candidates = parsed.pointData.length > 0 ? parsed.pointData : parsed.cellData;
+    if (candidates.length === 0) return null;
+
+    const targetLower = preferredField?.toLowerCase();
+    let chosen: ParsedVtkDataArray | undefined;
+    if (targetLower) {
+      chosen = candidates.find(
+        (a) =>
+          a.name.length > 0 &&
+          (a.name.toLowerCase() === targetLower ||
+            (targetLower.includes("velocity") && a.name.toLowerCase() === "velocity")),
+      );
+    }
+    if (!chosen) {
+      chosen = candidates.find((a) => a.name.length > 0 && a.name !== "connectivity" && a.name !== "offsets");
+    }
+    if (!chosen || chosen.values.length === 0) return null;
+
+    const comps = Math.max(1, chosen.numComponents);
+    const numPts = Math.floor(chosen.values.length / comps);
+    if (numPts === 0) return null;
+    const out = new Float32Array(numPts);
+    if (comps === 3) {
+      for (let i = 0; i < numPts; i++) {
+        const a = chosen.values[i * 3] || 0;
+        const b = chosen.values[i * 3 + 1] || 0;
+        const c = chosen.values[i * 3 + 2] || 0;
+        out[i] = Math.hypot(a, b, c);
+      }
+    } else {
+      for (let i = 0; i < numPts; i++) {
+        out[i] = chosen.values[i * comps] || 0;
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export function applyStudyOptionsToPhysicsConfig(
+  prev: CaePhysicsConfig,
+  result: { dialect: "cfd" | "fea"; studyOptions: Record<string, unknown> },
+): CaePhysicsConfig {
+  const opts = result.studyOptions;
+  const archetype = typeof opts.archetype === "string" ? opts.archetype : undefined;
+  const defaults =
+    opts.templateDefaults && typeof opts.templateDefaults === "object"
+      ? (opts.templateDefaults as Record<string, unknown>)
+      : undefined;
+
+  if (result.dialect === "cfd") {
+    const solverMap: Record<string, CaePhysicsConfig["cfd"]["solverFamily"]> = {
+      cfd_wmles_lbm: "lbm-d3q19",
+      cfd_octree_lbm: "lbm-octree",
+      cfd_compressible_fvm: "fvm-compressible",
+      cfd_nodal_dg: "dg-nodal",
+      cfd_adjoint_opt: "lbm-d3q19",
+      fsi_two_way: "lbm-d3q19",
+    };
+    const turbMap: Record<string, CaePhysicsConfig["cfd"]["turbulenceModel"]> = {
+      cfd_wmles_lbm: "wmles-spalding",
+      cfd_octree_lbm: "wmles-spalding",
+      cfd_compressible_fvm: "ddes",
+      cfd_nodal_dg: "laminar",
+      cfd_adjoint_opt: "wmles-spalding",
+      fsi_two_way: "wmles-spalding",
+    };
+    const nextSolver = (archetype && solverMap[archetype]) || prev.cfd.solverFamily;
+    const nextTurb = (archetype && turbMap[archetype]) || prev.cfd.turbulenceModel;
+    const uVal =
+      typeof defaults?.freestream_velocity === "number" && defaults.freestream_velocity > 0
+        ? defaults.freestream_velocity
+        : prev.cfd.uInf;
+    const dgOrderRaw = defaults?.dg_order;
+    const nextDgOrder: 1 | 2 | 3 =
+      dgOrderRaw === 1 || dgOrderRaw === 2 || dgOrderRaw === 3 ? dgOrderRaw : prev.cfd.dgOrder;
+    const nextFlux: CaePhysicsConfig["cfd"]["fluxScheme"] =
+      nextSolver === "dg-nodal" && prev.cfd.fluxScheme === "roe"
+        ? "rusanov"
+        : nextSolver === "fvm-compressible" && prev.cfd.fluxScheme === "rusanov"
+          ? "hllc"
+          : prev.cfd.fluxScheme;
+
+    let nextFea = prev.fea;
+    if (archetype === "fsi_two_way") {
+      const fsiEl =
+        opts.feaElementOrder === "Tet4" ? "tet4" : opts.feaElementOrder === "Tet10" ? "tet10" : prev.fea.elementOrder;
+      nextFea = {
+        ...prev.fea,
+        elementOrder: fsiEl,
+        materialName: typeof opts.feaMaterialPreset === "string" ? opts.feaMaterialPreset : prev.fea.materialName,
+      };
+    }
+
+    return {
+      ...prev,
+      cfd: {
+        ...prev.cfd,
+        solverFamily: nextSolver,
+        turbulenceModel: nextTurb,
+        uInf: uVal,
+        dgOrder: nextDgOrder,
+        fluxScheme: nextFlux,
+      },
+      fea: nextFea,
+    };
+  }
+
+  const nextOrder: CaePhysicsConfig["fea"]["elementOrder"] =
+    opts.elementOrder === "Tet4" ? "tet4" : opts.elementOrder === "Tet10" ? "tet10" : prev.fea.elementOrder;
+  const nextAnalysis: CaePhysicsConfig["fea"]["analysisType"] =
+    archetype === "fea_transient_dyn" ? "transient-newmark" : "static";
+  const matPreset = typeof opts.materialPreset === "string" ? opts.materialPreset : undefined;
+  const nextMatModel: CaePhysicsConfig["fea"]["materialModel"] =
+    archetype === "fea_composite_cfrp" || matPreset === "CFRP T300/5208" ? "cfrp-laminate" : "isotropic";
+  const youngsPa =
+    typeof opts.youngsModulusPa === "number" && opts.youngsModulusPa > 0
+      ? opts.youngsModulusPa
+      : typeof defaults?.youngs_modulus_pa === "number" && defaults.youngs_modulus_pa > 0
+        ? defaults.youngs_modulus_pa
+        : undefined;
+  const nuVal =
+    typeof opts.poissonsRatio === "number" && opts.poissonsRatio > -1 && opts.poissonsRatio < 0.5
+      ? opts.poissonsRatio
+      : prev.fea.poissonsRatio;
+  const rhoVal = typeof opts.densityKgM3 === "number" && opts.densityKgM3 > 0 ? opts.densityKgM3 : prev.fea.densityKgM3;
+
+  return {
+    ...prev,
+    fea: {
+      ...prev.fea,
+      elementOrder: nextOrder,
+      analysisType: nextAnalysis,
+      kinematics: "corotational",
+      materialModel: nextMatModel,
+      materialName: matPreset ?? prev.fea.materialName,
+      youngsModulusMpa: youngsPa !== undefined ? youngsPa / 1e6 : prev.fea.youngsModulusMpa,
+      poissonsRatio: nuVal,
+      densityKgM3: rhoVal,
+    },
   };
 }
 

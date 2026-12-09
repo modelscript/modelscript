@@ -401,8 +401,9 @@ export function bootstrapWorkersAndSeeding(opts: BootstrapWorkersOptions): Boots
       const publicDbSnapshotWorker = new PeriodicWorker({
         name: "PublicDbSnapshotWorker",
         intervalMs: 60 * 60 * 1000,
-        shouldSkip: () => !database.isOpen(),
-        runImmediately: process.env["MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT"] === "true",
+        shouldSkip: () => !database.isOpen() || !featureFlagService.isEnabled("public_open_data"),
+        runImmediately:
+          process.env["MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT"] === "true" && featureFlagService.isEnabled("public_open_data"),
         task: async () => {
           const intervalHours = resolvePublicDbIntervalHours();
           const snapshots = database.listPublicDbSnapshots();

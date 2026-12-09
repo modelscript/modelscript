@@ -358,6 +358,10 @@ export function ensureDiagramStyles(): void {
     .ms-lod-low tspan {
       display: none !important;
     }
+    .ms-lod-low text.ms-lod-always-visible,
+    .ms-lod-low tspan.ms-lod-always-visible {
+      display: revert !important;
+    }
     .ms-lod-minimal .ms-port {
       display: none !important;
     }

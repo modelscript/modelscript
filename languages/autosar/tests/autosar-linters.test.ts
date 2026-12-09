@@ -444,7 +444,9 @@ describe("AUTOSAR Pre-Flight Automotive Linter (M7401–M7410)", () => {
     const model = parseArxml(arxml);
     const diags = lintAutosarModel(model);
     assert.ok(diags.some((d) => d.code === "M7414"));
-    assert.ok(diags.some((d) => d.message.includes("Variable data prototype 'RequestedTorque' lacks a declared SwAddrMethod")));
+    assert.ok(
+      diags.some((d) => d.message.includes("Variable data prototype 'RequestedTorque' lacks a declared SwAddrMethod")),
+    );
   });
 
   it("M7415: should report incompatible port interface direction violations", () => {
@@ -487,5 +489,220 @@ describe("AUTOSAR Pre-Flight Automotive Linter (M7401–M7410)", () => {
     const diags = lintAutosarModel(model);
     assert.ok(diags.some((d) => d.code === "M7415"));
     assert.ok(diags.some((d) => d.message.includes("Port 'WrongPPort' interface direction violation")));
+  });
+
+  it("should validate a clean EV Torque Vectoring ARXML with zero diagnostics and detect MSI/WCET & duplicate SHORT-NAME faults", () => {
+    const cleanEvArxml = `<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES>
+    <AR-PACKAGE>
+      <SHORT-NAME>ChassisControl</SHORT-NAME>
+      <ELEMENTS>
+        <SENDER-RECEIVER-INTERFACE>
+          <SHORT-NAME>YawRateIf</SHORT-NAME>
+          <DATA-ELEMENTS>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>YawRateRadS</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/Float32</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+          </DATA-ELEMENTS>
+        </SENDER-RECEIVER-INTERFACE>
+        <SENDER-RECEIVER-INTERFACE>
+          <SHORT-NAME>RearTorqueSplitIf</SHORT-NAME>
+          <DATA-ELEMENTS>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>TorqueCmdL</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueNmType</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>TorqueCmdR</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueNmType</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+          </DATA-ELEMENTS>
+        </SENDER-RECEIVER-INTERFACE>
+        <COMPU-METHOD>
+          <SHORT-NAME>CM_TorqueCmd</SHORT-NAME>
+          <COMPU-INTERNAL-TO-PHYS>
+            <COMPU-SCALES>
+              <COMPU-SCALE>
+                <COMPU-RATIONAL-COEFFS>
+                  <COMPU-NUMERATOR>
+                    <V>-500</V>
+                    <V>0.25</V>
+                  </COMPU-NUMERATOR>
+                  <COMPU-DENOMINATOR>
+                    <V>1</V>
+                  </COMPU-DENOMINATOR>
+                </COMPU-RATIONAL-COEFFS>
+              </COMPU-SCALE>
+            </COMPU-SCALES>
+          </COMPU-INTERNAL-TO-PHYS>
+        </COMPU-METHOD>
+        <DATA-CONSTR>
+          <SHORT-NAME>DC_TorqueCmd</SHORT-NAME>
+          <DATA-CONSTR-RULES>
+            <DATA-CONSTR-RULE>
+              <PHYS-CONSTRS>
+                <LOWER-LIMIT>-450</LOWER-LIMIT>
+                <UPPER-LIMIT>450</UPPER-LIMIT>
+              </PHYS-CONSTRS>
+            </DATA-CONSTR-RULE>
+          </DATA-CONSTR-RULES>
+        </DATA-CONSTR>
+        <I-SIGNAL>
+          <SHORT-NAME>ISig_TorqueCmdL</SHORT-NAME>
+          <LENGTH>12</LENGTH>
+        </I-SIGNAL>
+        <SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+          <SHORT-NAME>YawRateSensorSwc</SHORT-NAME>
+          <PORTS>
+            <P-PORT-PROTOTYPE>
+              <SHORT-NAME>YawRateOut</SHORT-NAME>
+              <PROVIDED-INTERFACE-TREF>/ChassisControl/YawRateIf</PROVIDED-INTERFACE-TREF>
+            </P-PORT-PROTOTYPE>
+          </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>YawRateSensor_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_YawSample_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.001</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_Yaw_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_YawSample_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
+        </SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+        <APPLICATION-SW-COMPONENT-TYPE>
+          <SHORT-NAME>TorqueVectoringSwc</SHORT-NAME>
+          <PORTS>
+            <R-PORT-PROTOTYPE>
+              <SHORT-NAME>YawRateIn</SHORT-NAME>
+              <REQUIRED-INTERFACE-TREF>/ChassisControl/YawRateIf</REQUIRED-INTERFACE-TREF>
+            </R-PORT-PROTOTYPE>
+            <P-PORT-PROTOTYPE>
+              <SHORT-NAME>RearTorqueSplitOut</SHORT-NAME>
+              <PROVIDED-INTERFACE-TREF>/ChassisControl/RearTorqueSplitIf</PROVIDED-INTERFACE-TREF>
+            </P-PORT-PROTOTYPE>
+          </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>TorqueVectoring_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_TorqueVectoring_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.002</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_TV_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_TorqueVectoring_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
+        </APPLICATION-SW-COMPONENT-TYPE>
+        <SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+          <SHORT-NAME>DualInverterActuatorSwc</SHORT-NAME>
+          <PORTS>
+            <R-PORT-PROTOTYPE>
+              <SHORT-NAME>RearTorqueSplitIn</SHORT-NAME>
+              <REQUIRED-INTERFACE-TREF>/ChassisControl/RearTorqueSplitIf</REQUIRED-INTERFACE-TREF>
+            </R-PORT-PROTOTYPE>
+          </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>DualInverter_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_InverterCmd_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.001</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_Inv_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_InverterCmd_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
+        </SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+        <COMPOSITION-SW-COMPONENT-TYPE>
+          <SHORT-NAME>EvChassisComposition</SHORT-NAME>
+          <COMPONENTS>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>YawSensor</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/YawRateSensorSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>TvCtrl</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueVectoringSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>DualInverter</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/DualInverterActuatorSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+          </COMPONENTS>
+          <CONNECTORS>
+            <ASSEMBLY-SW-CONNECTOR>
+              <SHORT-NAME>Conn_Yaw</SHORT-NAME>
+              <PROVIDER-IREF>
+                <CONTEXT-COMPONENT-REF>YawSensor</CONTEXT-COMPONENT-REF>
+                <TARGET-P-PORT-REF>YawRateOut</TARGET-P-PORT-REF>
+              </PROVIDER-IREF>
+              <REQUESTER-IREF>
+                <CONTEXT-COMPONENT-REF>TvCtrl</CONTEXT-COMPONENT-REF>
+                <TARGET-R-PORT-REF>YawRateIn</TARGET-R-PORT-REF>
+              </REQUESTER-IREF>
+            </ASSEMBLY-SW-CONNECTOR>
+            <ASSEMBLY-SW-CONNECTOR>
+              <SHORT-NAME>Conn_Torque</SHORT-NAME>
+              <PROVIDER-IREF>
+                <CONTEXT-COMPONENT-REF>TvCtrl</CONTEXT-COMPONENT-REF>
+                <TARGET-P-PORT-REF>RearTorqueSplitOut</TARGET-P-PORT-REF>
+              </PROVIDER-IREF>
+              <REQUESTER-IREF>
+                <CONTEXT-COMPONENT-REF>DualInverter</CONTEXT-COMPONENT-REF>
+                <TARGET-R-PORT-REF>RearTorqueSplitIn</TARGET-R-PORT-REF>
+              </REQUESTER-IREF>
+            </ASSEMBLY-SW-CONNECTOR>
+          </CONNECTORS>
+        </COMPOSITION-SW-COMPONENT-TYPE>
+      </ELEMENTS>
+    </AR-PACKAGE>
+  </AR-PACKAGES>
+</AUTOSAR>`;
+
+    assert.deepEqual(lintAutosarModel(parseArxml(cleanEvArxml)), []);
+
+    const wcetBreach = cleanEvArxml.replace(
+      "<MINIMUM-START-INTERVAL>0.002</MINIMUM-START-INTERVAL>",
+      "<MINIMUM-START-INTERVAL>0.015</MINIMUM-START-INTERVAL>",
+    );
+    const wcetDiags = lintAutosarModel(parseArxml(wcetBreach));
+    assert.ok(wcetDiags.some((d) => d.code === "M7405"));
+
+    const negMsi = cleanEvArxml.replace(
+      "<MINIMUM-START-INTERVAL>0.002</MINIMUM-START-INTERVAL>",
+      "<MINIMUM-START-INTERVAL>-1.0</MINIMUM-START-INTERVAL>",
+    );
+    assert.ok(lintAutosarModel(parseArxml(negMsi)).some((d) => d.code === "M7405"));
+
+    const dupSwc = cleanEvArxml.replace(
+      "</ELEMENTS>",
+      "  <APPLICATION-SW-COMPONENT-TYPE><SHORT-NAME>TorqueVectoringSwc</SHORT-NAME></APPLICATION-SW-COMPONENT-TYPE>\n      </ELEMENTS>",
+    );
+    assert.ok(lintAutosarModel(parseArxml(dupSwc)).some((d) => d.code === "M7404"));
   });
 });

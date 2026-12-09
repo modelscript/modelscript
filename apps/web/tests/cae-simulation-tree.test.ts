@@ -110,7 +110,8 @@ ITER= 500`;
   });
 
   it("generates an in-browser Tet4 mesh and quality metrics via generateLocalTetMesh", () => {
-    const meshRes = generateLocalTetMesh("coarse", [1.0, 0.5, 0.5]);
+    assert.throws(() => generateLocalTetMesh("coarse", [1.0, 0.5, 0.5]), /allowSyntheticBox|no valid surface mesh/i);
+    const meshRes = generateLocalTetMesh("coarse", [1.0, 0.5, 0.5], undefined, { allowSyntheticBox: true });
     assert.ok(meshRes.nodeCount > 0);
     assert.ok(meshRes.elementCount > 0);
     assert.ok(Number.isFinite(meshRes.maxAspectRatio) && meshRes.maxAspectRatio > 0);
@@ -134,7 +135,7 @@ ITER= 500`;
 MACH_NUMBER= 0.1
 REYNOLDS_NUMBER= 100.0`;
 
-    const res = await runLocalCfdStudy(cfg, "run-1", "Run 1", undefined, 8);
+    const res = await runLocalCfdStudy(cfg, "run-1", "Run 1", undefined, { steps: 8, allowSyntheticCylinder: true });
     assert.strictEqual(res.runEntry.status, "finished");
     const vtkText = new TextDecoder().decode(res.vtkBuffer);
     assert.ok(vtkText.includes("<VTKFile"));
@@ -172,7 +173,10 @@ REYNOLDS_NUMBER= 100.0`;
     const cfg = `SOLVER= RANS
 CHT= YES
 MULTIPHASE= VOF`;
-    const res = await runLocalCfdStudy(cfg, "run-cht", "CHT Run", undefined, 8);
+    const res = await runLocalCfdStudy(cfg, "run-cht", "CHT Run", undefined, {
+      steps: 8,
+      allowSyntheticCylinder: true,
+    });
     const vtkText = new TextDecoder().decode(res.vtkBuffer);
     assert.ok(vtkText.includes('Name="Temperature"'));
     assert.ok(!vtkText.includes('Name="Phase Fraction"'), "must not fabricate synthetic Phase Fraction");
@@ -203,8 +207,19 @@ MULTIPHASE= VOF`;
     assert.strictEqual(okReport.ready, true);
     assert.strictEqual(okReport.errorCount, 0);
 
+    const incompleteCfdDeck = buildCaeSimulationModel(`SOLVER= EULER
+MACH_NUMBER= 0.80
+MARKER_EULER= ( airfoil )
+MARKER_FAR= ( farfield )
+ITER= 500`);
+    const incompleteCfdReport = evaluateCaeReadiness(incompleteCfdDeck);
+    assert.strictEqual(incompleteCfdReport.ready, false);
+    assert.ok(incompleteCfdReport.errorCount >= 1, "expected missing fluid properties error");
+
     const cfdDeck = buildCaeSimulationModel(`SOLVER= EULER
 MACH_NUMBER= 0.80
+GAMMA_VALUE= 1.4
+FREESTREAM_DENSITY= 1.225
 MARKER_EULER= ( airfoil )
 MARKER_FAR= ( farfield )
 ITER= 500`);
@@ -215,7 +230,7 @@ ITER= 500`);
   });
 
   it("persists generated Tet4 mesh (with Element Quality) directly into runLocalFeaStudy", async () => {
-    const meshRes = generateLocalTetMesh("coarse", [1.0, 0.5, 0.5]);
+    const meshRes = generateLocalTetMesh("coarse", [1.0, 0.5, 0.5], undefined, { allowSyntheticBox: true });
     const meshVtk = new TextDecoder().decode(meshRes.vtkBuffer);
     assert.ok(meshVtk.includes('Name="Element Quality"'), "expected real Element Quality DataArray in mesh VTK");
     assert.ok(meshRes.nodeCoords.length === meshRes.nodeCount * 3);
@@ -225,6 +240,7 @@ ITER= 500`);
 *ELASTIC
 68900e6, 0.33`;
     const feaRes = await runLocalFeaStudy(deckWithoutMesh, "run-mesh", "Persisted Mesh Run", undefined, {
+      allowSyntheticCantileverBcs: true,
       generatedMesh: {
         nodeCoords: meshRes.nodeCoords,
         elements: meshRes.elements,
@@ -333,7 +349,7 @@ TIME_DISCRE_FLOW= EULER_IMPLICIT
 ITER= 500
 MESH_FILENAME= mesh_NACA0012_transonic.su2`;
 
-    const res = await runLocalCfdStudy(su2, "run-1", "Run 1");
+    const res = await runLocalCfdStudy(su2, "run-1", "Run 1", undefined, { allowSyntheticCylinder: true });
     assert.strictEqual(res.runEntry.status, "finished");
     assert.ok(Number.isFinite(res.maxVelocity) && res.maxVelocity > 0);
     const vtkText = new TextDecoder().decode(res.vtkBuffer);

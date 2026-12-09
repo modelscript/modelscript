@@ -22,6 +22,128 @@ export interface ExtrusionResult {
 }
 
 /**
+ * Compute signed Jacobian determinant 6 * V_signed = (x_b - x_a) . ((x_c - x_a) x (x_d - x_a))
+ * for tetrahedron [a, b, c, d].
+ */
+function signedTetJacobian(coords: Float32Array, a: number, b: number, c: number, d: number): number {
+  const ax = coords[a * 3]!;
+  const ay = coords[a * 3 + 1]!;
+  const az = coords[a * 3 + 2]!;
+
+  const ux = coords[b * 3]! - ax;
+  const uy = coords[b * 3 + 1]! - ay;
+  const uz = coords[b * 3 + 2]! - az;
+
+  const vx = coords[c * 3]! - ax;
+  const vy = coords[c * 3 + 1]! - ay;
+  const vz = coords[c * 3 + 2]! - az;
+
+  const wx = coords[d * 3]! - ax;
+  const wy = coords[d * 3 + 1]! - ay;
+  const wz = coords[d * 3 + 2]! - az;
+
+  const cx = vy * wz - vz * wy;
+  const cy = vz * wx - vx * wz;
+  const cz = vx * wy - vy * wx;
+
+  return ux * cx + uy * cy + uz * cz;
+}
+
+/**
+ * Decompose each triangular prism between layers into 3 conformal tetrahedra
+ * using Dompierre et al. (1999) minimum-vertex-ID diagonal orientation rule,
+ * and validate/orient every tet so det(J) > 0 strictly.
+ */
+function subdividePrismsConformally(
+  nodeCoords: Float32Array,
+  surfaceTriangles: Uint32Array | number[],
+  elements: Uint32Array,
+  numBaseNodes: number,
+  numBaseTriangles: number,
+  numLayers: number,
+): void {
+  let elemPtr = 0;
+
+  const emitOrientedTet = (a: number, b: number, c: number, d: number, layer: number, triIdx: number): void => {
+    let detJ = signedTetJacobian(nodeCoords, a, b, c, d);
+    if (!Number.isFinite(detJ) || Math.abs(detJ) <= 1e-24) {
+      throw new Error(
+        `BoundaryLayerExtruder: degenerate tetrahedron [${a}, ${b}, ${c}, ${d}] at layer ${layer}, triangle ${triIdx} (detJ=${detJ})`,
+      );
+    }
+    if (detJ < 0.0) {
+      // Swap last two vertices to enforce positive orientation det(J) > 0
+      elements[elemPtr++] = a;
+      elements[elemPtr++] = b;
+      elements[elemPtr++] = d;
+      elements[elemPtr++] = c;
+      detJ = -detJ;
+    } else {
+      elements[elemPtr++] = a;
+      elements[elemPtr++] = b;
+      elements[elemPtr++] = c;
+      elements[elemPtr++] = d;
+    }
+    if (!(detJ > 0.0)) {
+      throw new Error(`BoundaryLayerExtruder: failed positive det(J) check for tet at layer ${layer}, tri ${triIdx}`);
+    }
+  };
+
+  for (let layer = 0; layer < numLayers; layer++) {
+    const bottomBase = layer * numBaseNodes;
+    const topBase = (layer + 1) * numBaseNodes;
+
+    for (let t = 0; t < numBaseTriangles; t++) {
+      let i0 = surfaceTriangles[t * 3 + 0]!;
+      let i1 = surfaceTriangles[t * 3 + 1]!;
+      let i2 = surfaceTriangles[t * 3 + 2]!;
+
+      if (i0 === i1 || i1 === i2 || i0 === i2) {
+        throw new Error(
+          `BoundaryLayerExtruder: degenerate base triangle ${t} with repeated vertices (${i0}, ${i1}, ${i2})`,
+        );
+      }
+
+      // Cyclically permute (i0, i1, i2) preserving triangle orientation so i0 is minimum.
+      // Because bottomBase < topBase, n0 = bottomBase + i0 is the global minimum vertex ID of the prism.
+      if (i1 < i0 && i1 < i2) {
+        const tmp = i0;
+        i0 = i1;
+        i1 = i2;
+        i2 = tmp;
+      } else if (i2 < i0 && i2 < i1) {
+        const tmp = i0;
+        i0 = i2;
+        i2 = i1;
+        i1 = tmp;
+      }
+
+      const n0 = bottomBase + i0;
+      const n1 = bottomBase + i1;
+      const n2 = bottomBase + i2;
+
+      const m0 = topBase + i0;
+      const m1 = topBase + i1;
+      const m2 = topBase + i2;
+
+      // Dompierre et al. (1999) minimum-vertex-ID rule:
+      // Every vertical quad {n_u, n_v, m_v, m_u} receives diagonal (n_min(u,v), m_max(u,v)).
+      // Quad (n0, n1) -> (n0, m1), Quad (n0, n2) -> (n0, m2),
+      // Quad (n1, n2) -> (n1, m2) if n1 < n2, else (n2, m1).
+      if (n1 < n2) {
+        emitOrientedTet(n0, n1, n2, m2, layer, t);
+        emitOrientedTet(n0, n1, m2, m1, layer, t);
+        emitOrientedTet(n0, m0, m1, m2, layer, t);
+      } else {
+        emitOrientedTet(n0, n1, n2, m1, layer, t);
+        emitOrientedTet(n0, n2, m2, m1, layer, t);
+        emitOrientedTet(n0, m0, m1, m2, layer, t);
+      }
+    }
+  }
+}
+
+/**
  * High-Performance Boundary Layer Inflation Extruder for Turbulent CFD & High-Stress FEA.
  * Extrudes structured prism layers from boundary triangles and decomposes them into conformal tetrahedra.
  */
@@ -117,11 +239,12 @@ export class BoundaryLayerExtruder {
 
         const outBuf = wasm.memory.buffer;
         nodeCoords.set(new Float32Array(outBuf, nodeCoordsOutPtr, nodeCoords.length));
-        elements.set(new Uint32Array(outBuf, elementsOutPtr, elements.length));
       } finally {
         if (useChunk) wasmAny.atomicChunkFree?.(ptr);
         else if (typeof wasm.__unpin === "function") wasm.__unpin(ptr);
       }
+
+      subdividePrismsConformally(nodeCoords, surfaceTriangles, elements, numBaseNodes, numBaseTriangles, numLayers);
 
       return {
         nodeCoords,
@@ -200,47 +323,9 @@ export class BoundaryLayerExtruder {
       }
     }
 
-    // 3. Decompose each triangular prism between layers into 3 tetrahedra
-    // Prism vertices: bottom [n0, n1, n2], top [m0, m1, m2]
-    let elemPtr = 0;
-
-    for (let layer = 0; layer < numLayers; layer++) {
-      const bottomBase = layer * numBaseNodes;
-      const topBase = (layer + 1) * numBaseNodes;
-
-      for (let t = 0; t < numBaseTriangles; t++) {
-        const i0 = surfaceTriangles[t * 3 + 0]!;
-        const i1 = surfaceTriangles[t * 3 + 1]!;
-        const i2 = surfaceTriangles[t * 3 + 2]!;
-
-        const n0 = bottomBase + i0;
-        const n1 = bottomBase + i1;
-        const n2 = bottomBase + i2;
-
-        const m0 = topBase + i0;
-        const m1 = topBase + i1;
-        const m2 = topBase + i2;
-
-        // Canonical 3-tetrahedron subdivision of a prism:
-        // Tet 1: [n0, n1, n2, m2]
-        elements[elemPtr++] = n0;
-        elements[elemPtr++] = n1;
-        elements[elemPtr++] = n2;
-        elements[elemPtr++] = m2;
-
-        // Tet 2: [n0, n1, m1, m2]
-        elements[elemPtr++] = n0;
-        elements[elemPtr++] = n1;
-        elements[elemPtr++] = m1;
-        elements[elemPtr++] = m2;
-
-        // Tet 3: [n0, m0, m1, m2]
-        elements[elemPtr++] = n0;
-        elements[elemPtr++] = m0;
-        elements[elemPtr++] = m1;
-        elements[elemPtr++] = m2;
-      }
-    }
+    // 3. Decompose each triangular prism between layers into 3 conformal tetrahedra
+    //    using Dompierre et al. (1999) minimum-vertex-ID rule with det(J) > 0 validation.
+    subdividePrismsConformally(nodeCoords, surfaceTriangles, elements, numBaseNodes, numBaseTriangles, numLayers);
 
     return {
       nodeCoords,

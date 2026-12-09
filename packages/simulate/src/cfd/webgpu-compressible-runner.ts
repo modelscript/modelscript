@@ -11,7 +11,12 @@
  */
 
 import type { CompressibleFieldArena } from "./compressible-arena.js";
-import { type BoundaryConditionType, type CompressibleFvmOptions, CompressibleFvmSolver } from "./compressible-fvm.js";
+import {
+  type BoundaryConditionType,
+  CompressibleDivergenceError,
+  type CompressibleFvmOptions,
+  CompressibleFvmSolver,
+} from "./compressible-fvm.js";
 import { extractFlowFeatures, FLOW_FEATURES_WGSL, type FlowFeaturesResult } from "./flow-features.js";
 import { COMPRESSIBLE_FVM_HLLC_WGSL } from "./shaders/compressible-fvm.wgsl.js";
 
@@ -41,7 +46,7 @@ export type FlowFeaturesGpuResult = FlowFeaturesResult & {
 
 function encodeBoundaryCondition(bc: BoundaryConditionType): number {
   if (bc === "periodic") return 1;
-  if (bc === "reflective") return 2;
+  if (bc === "reflective" || bc === "no_slip_wall") return 2;
   return 0; // extrapolation
 }
 
@@ -376,7 +381,35 @@ export class WebGPUCompressibleRunner {
     const rhsLayout = this.rhsPipeline.getBindGroupLayout(0);
     const rk3Layout = this.rk3Pipeline.getBindGroupLayout(0);
 
+    const readbackToArena = async (srcBuf: GPUBuffer): Promise<void> => {
+      const readEncoder = device.createCommandEncoder();
+      readEncoder.copyBufferToBuffer(srcBuf, 0, this.stateReadbackBuffer!, 0, stateBytes);
+      device.queue.submit([readEncoder.finish()]);
+
+      await this.stateReadbackBuffer!.mapAsync(GPU_MAP_READ);
+      const mapped = new Float32Array(this.stateReadbackBuffer!.getMappedRange().slice(0));
+      this.stateReadbackBuffer!.unmap();
+
+      const copyLen = Math.min(stateCount, mapped.length, this.arena.stateBuffer.length);
+      for (let i = 0; i < copyLen; i++) {
+        const val = mapped[i]!;
+        if (!Number.isFinite(val)) {
+          const varIdx = Math.floor(i / totalCells);
+          const cellIdx = i % totalCells;
+          const varNames = ["rho", "rhoU", "rhoV", "rhoW", "rhoE"];
+          throw new CompressibleDivergenceError(
+            cellIdx,
+            varNames[varIdx] ?? `var${varIdx}`,
+            val,
+            "WebGPUCompressibleRunner.stepGpu",
+          );
+        }
+        this.arena.stateBuffer[i] = val;
+      }
+    };
+
     for (let s = 0; s < steps; s++) {
+      // Compute fresh CFL timestep from current synchronized arena state (never reuse stale t=0 dt)
       const dt = this.solver.computeCflTimestep() * cflScale;
       lastDt = dt;
       elapsedTime += dt;
@@ -433,20 +466,9 @@ export class WebGPUCompressibleRunner {
         currBuf = nextBuf;
         nextBuf = tmp;
       }
-    }
 
-    // Read back final conserved state to CPU arena
-    const readEncoder = device.createCommandEncoder();
-    readEncoder.copyBufferToBuffer(currBuf, 0, this.stateReadbackBuffer, 0, stateBytes);
-    device.queue.submit([readEncoder.finish()]);
-
-    await this.stateReadbackBuffer.mapAsync(GPU_MAP_READ);
-    const mapped = new Float32Array(this.stateReadbackBuffer.getMappedRange().slice(0));
-    this.stateReadbackBuffer.unmap();
-
-    const copyLen = Math.min(stateCount, mapped.length, this.arena.stateBuffer.length);
-    for (let i = 0; i < copyLen; i++) {
-      this.arena.stateBuffer[i] = mapped[i]!;
+      // Synchronize GPU state back to CPU arena after each step so subsequent steps refresh dt safely
+      await readbackToArena(currBuf);
     }
 
     return {
@@ -473,6 +495,8 @@ export class WebGPUCompressibleRunner {
       fields.w,
       this.arena.rho,
       ducrosEps,
+      this.arena.dy,
+      this.arena.dz,
     );
   }
 
@@ -569,7 +593,19 @@ export class WebGPUCompressibleRunner {
     this.vorticityReadbackBuffer.unmap();
 
     // Populate complementary fields (velocityGradient, lambda2, divergence, densityGradientMagnitude)
-    const base = extractFlowFeatures(nx, ny, nz, dx, fields.u, fields.v, fields.w, this.arena.rho, ducrosEps);
+    const base = extractFlowFeatures(
+      nx,
+      ny,
+      nz,
+      dx,
+      fields.u,
+      fields.v,
+      fields.w,
+      this.arena.rho,
+      ducrosEps,
+      this.arena.dy,
+      this.arena.dz,
+    );
     const qCriterion = new Float64Array(totalCells);
     const ducrosSensor = new Float64Array(totalCells);
     const vorticityMagnitude = new Float64Array(totalCells);

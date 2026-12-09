@@ -41,6 +41,32 @@ function checkDuplicateShortNames(pkg: AutosarPackage, diags: AutosarDiagnostic[
     }
   }
 
+  if (pkg.duplicateShortNames) {
+    for (const dup of pkg.duplicateShortNames) {
+      diags.push({
+        code: AutosarErrorCode.DUPLICATE_SHORT_NAME.code,
+        rule: AutosarErrorCode.DUPLICATE_SHORT_NAME.rule,
+        severity: AutosarErrorCode.DUPLICATE_SHORT_NAME.severity,
+        message: AutosarErrorCode.DUPLICATE_SHORT_NAME.message(dup.shortName, pkg.shortName),
+        range: dup.range ?? pkg.range ?? DEFAULT_RANGE,
+        elementName: dup.shortName,
+        ...(dup.prevRange
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous SHORT-NAME '${dup.shortName}' declared here.`,
+                  line: dup.prevRange.startLine,
+                  col: dup.prevRange.startColumn,
+                  endLine: dup.prevRange.endLine,
+                  endCol: dup.prevRange.endColumn,
+                },
+              ],
+            }
+          : {}),
+      });
+    }
+  }
+
   for (const sub of pkg.subPackages.values()) {
     checkDuplicateShortNames(sub, diags);
   }
@@ -301,8 +327,22 @@ function checkInternalBehavior(swc: AutosarSwComponent, diags: AutosarDiagnostic
     }
   }
 
-  // M7410: Untriggered runnables
+  // M7410: Untriggered runnables & negative WCET/MSI bounds
   for (const [rName, runnable] of ib.runnables) {
+    if (runnable.executionTimeWcet !== undefined && runnable.executionTimeWcet < 0) {
+      diags.push({
+        code: AutosarErrorCode.WCET_BUDGET_OVERFLOW.code,
+        rule: AutosarErrorCode.WCET_BUDGET_OVERFLOW.rule,
+        severity: AutosarErrorCode.WCET_BUDGET_OVERFLOW.severity,
+        message: AutosarErrorCode.WCET_BUDGET_OVERFLOW.message(
+          runnable.shortName,
+          (runnable.executionTimeWcet * 1000).toFixed(1),
+          "0.0",
+        ),
+        range: runnable.range ?? ib.range ?? DEFAULT_RANGE,
+        elementName: runnable.shortName,
+      });
+    }
     if (!triggeredRunnables.has(rName)) {
       diags.push({
         code: AutosarErrorCode.UNTRIGGERED_RUNNABLE.code,

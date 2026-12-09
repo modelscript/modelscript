@@ -10,7 +10,11 @@ import {
   VarType,
 } from "@modelscript/runtime";
 import type { SnapshotMatrixDataset } from "./cfd-snapshot-collector.js";
-import { computeMultivariateBounds, type MultivariateBounds } from "./multivariate-bounds.js";
+import {
+  computeMultivariateBounds,
+  evaluateMahalanobisDistanceSq,
+  type MultivariateBounds,
+} from "./multivariate-bounds.js";
 
 export interface PodTrainConfig {
   /** Target cumulative kinetic energy fraction to capture (default: 0.99 = 99%). */
@@ -28,6 +32,10 @@ export interface PodSurrogatePrediction {
   scalarOutputs: Record<string, number>;
   /** Reconstructed high-dimensional flow field in R^N. */
   field: Float32Array;
+  /** True when query parameters lie inside both 1D parameterBounds and multivariateBounds ellipsoid. */
+  inDomain: boolean;
+  /** Normalized extrapolation distance (0 when inDomain is true, > 0 when extrapolating). */
+  extrapolationDistance: number;
 }
 
 export interface PodSurrogateData {
@@ -326,14 +334,44 @@ export class CfdPodSurrogate {
 
   /**
    * Fast evaluation (<0.05 ms) predicting reduced latent state, scalar aerodynamic outputs,
-   * and reconstructing the full flow field.
+   * domain/extrapolation status, and reconstructing the full flow field.
    */
   public predict(params: Record<string, number>): PodSurrogatePrediction {
     const P = this.parameterNames.length;
     const paramVec: number[] = [];
+    let boxDistSq = 0.0;
+
     for (let p = 0; p < P; p++) {
-      paramVec.push(params[this.parameterNames[p]!] ?? 0.0);
+      const name = this.parameterNames[p]!;
+      const val = params[name];
+      if (val === undefined || !Number.isFinite(val)) {
+        throw new Error(`CfdPodSurrogate.predict: missing or non-finite required parameter '${name}'`);
+      }
+      paramVec.push(val);
+
+      const bounds = this.parameterBounds?.[name];
+      if (bounds) {
+        const span = Math.max(bounds.max - bounds.min, 1e-12);
+        if (val < bounds.min) {
+          const d = (bounds.min - val) / span;
+          boxDistSq += d * d;
+        } else if (val > bounds.max) {
+          const d = (val - bounds.max) / span;
+          boxDistSq += d * d;
+        }
+      }
     }
+
+    const boxDist = Math.sqrt(boxDistSq);
+    let ellipsoidDist = 0.0;
+    if (this.multivariateBounds && P > 0) {
+      const mahaDistSq = evaluateMahalanobisDistanceSq(this.multivariateBounds, paramVec);
+      if (mahaDistSq > this.multivariateBounds.chi2Threshold) {
+        ellipsoidDist = Math.sqrt(mahaDistSq / Math.max(this.multivariateBounds.chi2Threshold, 1e-12)) - 1.0;
+      }
+    }
+    const extrapolationDistance = Math.max(boxDist, ellipsoidDist);
+    const inDomain = extrapolationDistance === 0.0;
 
     const basis = CfdPodSurrogate.evalPolyBasis(paramVec, this.polyDegree);
     const k = this.numModes;
@@ -367,6 +405,8 @@ export class CfdPodSurrogate {
       latent,
       scalarOutputs,
       field,
+      inDomain,
+      extrapolationDistance,
     };
   }
 
@@ -703,56 +743,52 @@ export class CfdPodSurrogate {
     const V = new Float64Array(n * n);
     for (let i = 0; i < n; i++) V[i * n + i] = 1.0; // identity
 
-    for (let iter = 0; iter < maxIter; iter++) {
+    // Cyclic Jacobi eigenvalue decomposition iterating over full upper-triangular sweeps
+    for (let sweep = 0; sweep < maxIter; sweep++) {
       let maxOff = 0.0;
-      let p = 0,
-        q = 1;
 
-      for (let i = 0; i < n; i++) {
-        for (let j = i + 1; j < n; j++) {
-          const absVal = Math.abs(A[i * n + j]!);
-          if (absVal > maxOff) {
-            maxOff = absVal;
-            p = i;
-            q = j;
+      for (let p = 0; p < n - 1; p++) {
+        for (let q = p + 1; q < n; q++) {
+          const apq = A[p * n + q]!;
+          const absApq = Math.abs(apq);
+          if (absApq > maxOff) maxOff = absApq;
+          if (absApq <= 1e-15) continue;
+
+          const app = A[p * n + p]!;
+          const aqq = A[q * n + q]!;
+
+          const theta = 0.5 * Math.atan2(2.0 * apq, aqq - app);
+          const c = Math.cos(theta);
+          const s = Math.sin(theta);
+
+          // Rotate matrix A
+          for (let i = 0; i < n; i++) {
+            if (i !== p && i !== q) {
+              const aip = A[i * n + p]!;
+              const aiq = A[i * n + q]!;
+              A[i * n + p] = c * aip - s * aiq;
+              A[p * n + i] = A[i * n + p]!;
+              A[i * n + q] = s * aip + c * aiq;
+              A[q * n + i] = A[i * n + q]!;
+            }
+          }
+
+          A[p * n + p] = c * c * app - 2.0 * s * c * apq + s * s * aqq;
+          A[q * n + q] = s * s * app + 2.0 * s * c * apq + c * c * aqq;
+          A[p * n + q] = 0.0;
+          A[q * n + p] = 0.0;
+
+          // Accumulate eigenvectors V
+          for (let i = 0; i < n; i++) {
+            const vip = V[i * n + p]!;
+            const viq = V[i * n + q]!;
+            V[i * n + p] = c * vip - s * viq;
+            V[i * n + q] = s * vip + c * viq;
           }
         }
       }
 
       if (maxOff < 1e-12) break;
-
-      const app = A[p * n + p]!;
-      const aqq = A[q * n + q]!;
-      const apq = A[p * n + q]!;
-
-      const theta = 0.5 * Math.atan2(2.0 * apq, aqq - app);
-      const c = Math.cos(theta);
-      const s = Math.sin(theta);
-
-      // Rotate matrix A
-      for (let i = 0; i < n; i++) {
-        if (i !== p && i !== q) {
-          const aip = A[i * n + p]!;
-          const aiq = A[i * n + q]!;
-          A[i * n + p] = c * aip - s * aiq;
-          A[p * n + i] = A[i * n + p]!;
-          A[i * n + q] = s * aip + c * aiq;
-          A[q * n + i] = A[i * n + q]!;
-        }
-      }
-
-      A[p * n + p] = c * c * app - 2.0 * s * c * apq + s * s * aqq;
-      A[q * n + q] = s * s * app + 2.0 * s * c * apq + c * c * aqq;
-      A[p * n + q] = 0.0;
-      A[q * n + p] = 0.0;
-
-      // Accumulate eigenvectors V
-      for (let i = 0; i < n; i++) {
-        const vip = V[i * n + p]!;
-        const viq = V[i * n + q]!;
-        V[i * n + p] = c * vip - s * viq;
-        V[i * n + q] = s * vip + c * viq;
-      }
     }
 
     const eigenvalues = new Float64Array(n);

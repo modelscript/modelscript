@@ -315,6 +315,121 @@ export function isEcadComponent(comp: {
   return false;
 }
 
+export function isPsseComponent(comp: {
+  name?: string | undefined;
+  shapeType?: string | undefined;
+  cad?: { uri?: string | undefined } | undefined;
+}): boolean {
+  return Boolean(comp.cad?.uri?.startsWith("psse://"));
+}
+
+export interface PsseGridResolvedMaterial {
+  readonly color: string;
+  readonly emissive: string;
+  readonly emissiveIntensity: number;
+  readonly metalness: number;
+  readonly roughness: number;
+  readonly opacity: number;
+  readonly isOverlay: boolean;
+  readonly doubleSide: boolean;
+}
+
+/**
+ * Calibrated PBR + emissive material resolver for 3D PSS/E power-grid digital twins (`psse://`).
+ */
+export function resolvePsseGridMaterial(
+  name: string | undefined,
+  _shapeType: string | undefined,
+  baseRgba: readonly [number, number, number, number],
+  dark: boolean,
+): PsseGridResolvedMaterial {
+  const n = name ?? "";
+  const baseHex = rgbaToHex(baseRgba);
+
+  if (n === "GridTerrain" || n === "GridBasePlate") {
+    return {
+      color: "#ffffff",
+      emissive: dark ? "#0f172a" : "#e2e8f0",
+      emissiveIntensity: dark ? 0.14 : 0.05,
+      metalness: 0.05,
+      roughness: 0.92,
+      opacity: baseRgba[3] ?? 0.96,
+      isOverlay: true,
+      doubleSide: true,
+    };
+  }
+  if (n === "GridBorder" || n === "GridRiver") {
+    return {
+      color: baseHex,
+      emissive: baseHex,
+      emissiveIntensity: dark ? 0.55 : 0.25,
+      metalness: 0.15,
+      roughness: 0.35,
+      opacity: baseRgba[3] ?? 0.85,
+      isOverlay: true,
+      doubleSide: true,
+    };
+  }
+  if (n.startsWith("Line_")) {
+    return {
+      color: baseHex,
+      emissive: baseHex,
+      emissiveIntensity: dark ? 0.65 : 0.3,
+      metalness: 0.35,
+      roughness: 0.26,
+      opacity: 1.0,
+      isOverlay: false,
+      doubleSide: false,
+    };
+  }
+  if (n.startsWith("Voltage_")) {
+    return {
+      color: baseHex,
+      emissive: baseHex,
+      emissiveIntensity: dark ? 0.55 : 0.28,
+      metalness: 0.12,
+      roughness: 0.2,
+      opacity: 0.64,
+      isOverlay: true,
+      doubleSide: false,
+    };
+  }
+  if (n.startsWith("Tower_")) {
+    return {
+      color: "#ffffff",
+      emissive: dark ? "#1e293b" : "#000000",
+      emissiveIntensity: dark ? 0.12 : 0.0,
+      metalness: 0.58,
+      roughness: 0.36,
+      opacity: 1.0,
+      isOverlay: false,
+      doubleSide: false,
+    };
+  }
+  if (n.startsWith("Xfmr_")) {
+    return {
+      color: baseHex,
+      emissive: baseHex,
+      emissiveIntensity: dark ? 0.14 : 0.04,
+      metalness: 0.48,
+      roughness: 0.32,
+      opacity: 1.0,
+      isOverlay: false,
+      doubleSide: false,
+    };
+  }
+  return {
+    color: baseHex,
+    emissive: baseHex,
+    emissiveIntensity: dark ? 0.14 : 0.05,
+    metalness: 0.44,
+    roughness: 0.34,
+    opacity: baseRgba[3] ?? 1.0,
+    isOverlay: false,
+    doubleSide: false,
+  };
+}
+
 export interface EcadResolvedMaterial {
   readonly color: string;
   readonly metalness: number;

@@ -579,4 +579,36 @@ describe("CstEditWorkerCore (Dedicated Lightweight CST Edit Worker)", () => {
       }
     }
   });
+
+  it("evicts unused recordParsers on session close only when > 4 parsers are cached", () => {
+    const core = new CstEditWorkerCore();
+    const mockParser = {} as unknown as CstIncrementalParser;
+
+    for (const lang of ["psse", "spice", "lang3", "lang4", "lang5"]) {
+      core.setLanguageParser(lang, mockParser);
+    }
+
+    // Open two sessions for psse and one for lang5
+    core.handleMessage({ type: "open", uri: "file:///a1.raw", langId: "psse", text: "0, 100\nQ\n", version: 1 });
+    core.handleMessage({ type: "open", uri: "file:///a2.raw", langId: "psse", text: "0, 100\nQ\n", version: 1 });
+    core.handleMessage({ type: "open", uri: "file:///e1.l5", langId: "lang5", text: "x\n", version: 1 });
+
+    // Closing one of two psse sessions keeps psse parser cached because a2.raw is still open
+    core.handleMessage({ type: "close", uri: "file:///a1.raw" });
+    assert.equal(
+      core.hasLanguageParser("psse"),
+      true,
+      "psse parser must stay cached while another psse session is open",
+    );
+
+    // Closing the last psse session evicts psse because recordParsers.size === 5 > 4
+    core.handleMessage({ type: "close", uri: "file:///a2.raw" });
+    assert.equal(core.hasLanguageParser("psse"), false, "unused psse parser should be evicted when > 4 parsers cached");
+
+    // Now only 4 parsers remain cached; closing the last lang5 session keeps lang5 cached
+    core.handleMessage({ type: "close", uri: "file:///e1.l5" });
+    assert.equal(core.hasLanguageParser("lang5"), true, "should retain up to 4 cached record parsers");
+
+    core.dispose();
+  });
 });

@@ -4,8 +4,10 @@ import {
   buildCaeSimulationModel,
   CaePostProcessDrawer,
   CaeSimulationTree,
+  runLocalFeaStudyAsync,
   ScalarColorbarLegend,
   type CaeSimulationRunEntry,
+  type LocalFeaRunResult,
 } from "@modelscript/cad-viewer";
 import Box from "@modelscript/editor/internal/Box";
 import Spinner from "@modelscript/editor/internal/Spinner";
@@ -961,6 +963,9 @@ function build3DDeckGeometries(
   colorBy: FeaColorByMode,
   selectedSetKey: string | null,
   deformed: boolean,
+  stressBounds: readonly [number, number],
+  qualityBounds: readonly [number, number],
+  solvedResult?: LocalFeaRunResult | null,
 ): Built3DDeckScene | null {
   if (parsedDeck.nodes.length === 0) return null;
 
@@ -1075,6 +1080,28 @@ function build3DDeckGeometries(
     }
   }
 
+  const nodeIdxById = new Map<number, number>();
+  parsedDeck.nodes.forEach((n, idx) => nodeIdxById.set(n.id, idx));
+
+  const computeElementStressMpa = (el: ParsedFeaElement): number => {
+    if (solvedResult && solvedResult.nodalVonMisesPa.length === parsedDeck.nodes.length) {
+      let sum = 0;
+      let count = 0;
+      for (const nid of el.nodes) {
+        const idx = nodeIdxById.get(nid);
+        if (idx !== undefined) {
+          const valPa = solvedResult.nodalVonMisesPa[idx];
+          if (valPa !== undefined && Number.isFinite(valPa)) {
+            sum += valPa / 1e6;
+            count++;
+          }
+        }
+      }
+      if (count > 0) return sum / count;
+    }
+    return el.estimatedStressMpa;
+  };
+
   const computeElementColor = (el: ParsedFeaElement): [number, number, number] => {
     const isSelected =
       !selectedSetKey ||
@@ -1083,10 +1110,15 @@ function build3DDeckGeometries(
 
     let base: [number, number, number];
     if (colorBy === "stress") {
-      const t = Math.max(0.08, Math.min(0.96, el.estimatedStressMpa / Math.max(1, parsedDeck.peakStressMpa)));
+      const [sMin, sMax] = stressBounds;
+      const sSpan = Math.max(1e-6, sMax - sMin);
+      const val = computeElementStressMpa(el);
+      const t = Math.max(0, Math.min(1, (val - sMin) / sSpan));
       base = sampleTurboColormap(t);
     } else if (colorBy === "quality") {
-      const t = Math.max(0, Math.min(1, (el.aspectRatio - 1.0) / 3.5));
+      const [qMin, qMax] = qualityBounds;
+      const qSpan = Math.max(1e-6, qMax - qMin);
+      const t = Math.max(0, Math.min(1, (el.aspectRatio - qMin) / qSpan));
       if (t < 0.5) {
         const u = t * 2;
         base = [0.16 + u * 0.8, 0.82 - u * 0.18, 0.55 - u * 0.45];
@@ -1298,14 +1330,14 @@ export const FeaDeckViewer: React.FC<FeaDeckViewerProps> = ({ artifactId, viewCo
   const [showSimTree, setShowSimTree] = useState<boolean>(Boolean(isFullScreen));
   const [selectedTreeId, setSelectedTreeId] = useState<string | null>(null);
   const [postView, setPostView] = useState<{ mode: "convergence" | "log"; runId: string } | null>(null);
-  const [caeRuns, setCaeRuns] = useState<CaeSimulationRunEntry[]>([
-    {
-      id: "run-1",
-      name: "Run 1",
-      status: "finished",
-      fields: ["Von Mises Stress", "Displacement", "Element Quality"],
-    },
-  ]);
+  const [caeRuns, setCaeRuns] = useState<CaeSimulationRunEntry[]>([]);
+  const [solvedRunResult, setSolvedRunResult] = useState<LocalFeaRunResult | null>(null);
+  const [isSolving, setIsSolving] = useState(false);
+  const [jobStatus, setJobStatus] = useState<{
+    state: "idle" | "meshing" | "solving" | "finished" | "error";
+    label: string;
+    progress?: number;
+  }>({ state: "idle", label: "Not Solved" });
 
   const caeModel = useMemo(() => buildCaeSimulationModel(rawText), [rawText]);
 
@@ -1313,6 +1345,13 @@ export const FeaDeckViewer: React.FC<FeaDeckViewerProps> = ({ artifactId, viewCo
   const codeContainerRef = useRef<HTMLDivElement | null>(null);
 
   const title = viewConfig.title || viewConfig.meshName || "FEA Simulation Deck (.inp)";
+
+  useEffect(() => {
+    setSolvedRunResult(null);
+    setCaeRuns([]);
+    setPostView(null);
+    setJobStatus({ state: "idle", label: "Not Solved" });
+  }, [rawText]);
 
   useEffect(() => {
     if (viewConfig.code) {
@@ -1342,11 +1381,44 @@ export const FeaDeckViewer: React.FC<FeaDeckViewerProps> = ({ artifactId, viewCo
   const parsedDeck = useMemo(() => parseCalculixDeckClient(rawText), [rawText]);
   const loadKn = viewConfig.loadKn ?? parsedDeck.loadKn;
 
+  const { stressBounds, qualityBounds } = useMemo(() => {
+    let qMin = Infinity;
+    let qMax = -Infinity;
+    let sMin = Infinity;
+    let sMax = -Infinity;
+    for (const el of parsedDeck.elements) {
+      if (Number.isFinite(el.aspectRatio)) {
+        if (el.aspectRatio < qMin) qMin = el.aspectRatio;
+        if (el.aspectRatio > qMax) qMax = el.aspectRatio;
+      }
+      if (Number.isFinite(el.estimatedStressMpa)) {
+        if (el.estimatedStressMpa < sMin) sMin = el.estimatedStressMpa;
+        if (el.estimatedStressMpa > sMax) sMax = el.estimatedStressMpa;
+      }
+    }
+    const resolvedQ: [number, number] = Number.isFinite(qMin) ? [qMin, Math.max(qMin + 1e-3, qMax)] : [1.0, 1.0];
+    const resolvedS: [number, number] = solvedRunResult
+      ? [solvedRunResult.minStressMpa, Math.max(solvedRunResult.minStressMpa + 1e-3, solvedRunResult.maxStressMpa)]
+      : Number.isFinite(sMin)
+        ? [sMin, Math.max(sMin + 1e-3, sMax)]
+        : [0, parsedDeck.peakStressMpa];
+    return { stressBounds: resolvedS, qualityBounds: resolvedQ };
+  }, [parsedDeck.elements, parsedDeck.peakStressMpa, solvedRunResult]);
+
   const hasDiagramSupport = parsedDeck.nodes.length > 0 || Boolean(viewConfig.svg);
 
   const scene3D = useMemo(
-    () => build3DDeckGeometries(parsedDeck, colorBy, selectedSetKey, deformed),
-    [parsedDeck, colorBy, selectedSetKey, deformed],
+    () =>
+      build3DDeckGeometries(
+        parsedDeck,
+        colorBy,
+        selectedSetKey,
+        deformed,
+        stressBounds,
+        qualityBounds,
+        solvedRunResult,
+      ),
+    [parsedDeck, colorBy, selectedSetKey, deformed, stressBounds, qualityBounds, solvedRunResult],
   );
 
   useEffect(() => {
@@ -1682,6 +1754,30 @@ export const FeaDeckViewer: React.FC<FeaDeckViewerProps> = ({ artifactId, viewCo
               </HudPillButton>
             </TopRightHud>
 
+            {!solvedRunResult && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: 12,
+                  left: showSimTree ? 276 : 64,
+                  zIndex: 11,
+                  background: "rgba(120, 53, 15, 0.88)",
+                  backdropFilter: "blur(8px)",
+                  color: "#fef3c7",
+                  border: "1px solid rgba(245, 158, 11, 0.55)",
+                  borderRadius: 999,
+                  padding: "3px 10px",
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  fontFamily: "var(--font-mono, monospace)",
+                  whiteSpace: "nowrap",
+                  pointerEvents: "none",
+                }}
+              >
+                Analytical Screening Estimate — Not Solved
+              </div>
+            )}
+
             {showSimTree && (
               <div
                 style={{
@@ -1710,7 +1806,7 @@ export const FeaDeckViewer: React.FC<FeaDeckViewerProps> = ({ artifactId, viewCo
                         ? "Element Quality"
                         : undefined
                   }
-                  jobStatus={{ state: "finished", label: "Finished" }}
+                  jobStatus={jobStatus}
                   onSelectItem={(item) => {
                     setSelectedTreeId(item.id);
                     if (item.targetSet) {
@@ -1724,16 +1820,27 @@ export const FeaDeckViewer: React.FC<FeaDeckViewerProps> = ({ artifactId, viewCo
                   onInsertSnippet={(_section, snippet) => {
                     setRawText((prev) => `${prev.trimEnd()}\n${snippet.trimStart()}`);
                   }}
-                  onTriggerRun={() => {
+                  onTriggerRun={async () => {
+                    if (isSolving) return;
                     const nextNum = caeRuns.length + 1;
-                    const newRun: CaeSimulationRunEntry = {
-                      id: `run-${nextNum}`,
-                      name: `Run ${nextNum}`,
-                      status: "finished",
-                      fields: ["Von Mises Stress", "Displacement", "Element Quality"],
-                    };
-                    setCaeRuns((prev) => [...prev, newRun]);
-                    setPostView({ mode: "convergence", runId: newRun.id });
+                    const runId = `run-${nextNum}`;
+                    const runName = `Run ${nextNum}`;
+                    setIsSolving(true);
+                    setJobStatus({ state: "solving", label: "Solving Tet4 FEA...", progress: 0.05 });
+                    try {
+                      const result = await runLocalFeaStudyAsync(rawText, runId, runName, (ev) => {
+                        setJobStatus({ state: ev.state, label: ev.label, progress: ev.progress });
+                      });
+                      setCaeRuns((prev) => [...prev, result.runEntry]);
+                      setSolvedRunResult(result);
+                      setJobStatus({ state: "finished", label: "Solved (Local Tet4 FEA)", progress: 1 });
+                      setPostView({ mode: "convergence", runId: result.runEntry.id });
+                    } catch (err) {
+                      const msg = err instanceof Error ? err.message : String(err);
+                      setJobStatus({ state: "error", label: `Solve failed: ${msg}` });
+                    } finally {
+                      setIsSolving(false);
+                    }
                   }}
                   onSelectField={(field) => {
                     if (field === "Von Mises Stress") {
@@ -1756,10 +1863,10 @@ export const FeaDeckViewer: React.FC<FeaDeckViewerProps> = ({ artifactId, viewCo
                     }
                   }}
                 />
-                {postView && (
+                {postView && (caeRuns.find((r) => r.id === postView.runId) ?? caeRuns[0]) && (
                   <CaePostProcessDrawer
                     mode={postView.mode}
-                    run={caeRuns.find((r) => r.id === postView.runId) ?? caeRuns[0]!}
+                    run={(caeRuns.find((r) => r.id === postView.runId) ?? caeRuns[0])!}
                     dark={isDark}
                     onClose={() => setPostView(null)}
                   />
@@ -1771,14 +1878,30 @@ export const FeaDeckViewer: React.FC<FeaDeckViewerProps> = ({ artifactId, viewCo
               <div style={{ position: "absolute", bottom: 14, right: 14, zIndex: 11 }}>
                 <ScalarColorbarLegend
                   title={
-                    colorBy === "stress" ? (deformed ? "Displacement / σ_vM" : "Von Mises Stress") : "Element Quality"
+                    colorBy === "stress"
+                      ? deformed
+                        ? solvedRunResult
+                          ? "Displacement"
+                          : "Analytical Stress / Deform"
+                        : solvedRunResult
+                          ? "Von Mises Stress"
+                          : "Est. Von Mises Stress"
+                      : "Element Quality"
                   }
-                  unit={colorBy === "stress" ? "MPa" : "AR"}
-                  minLabel={colorBy === "stress" ? "0.0" : "1.0"}
+                  unit={colorBy === "stress" ? (deformed && solvedRunResult ? "mm" : "MPa") : "AR"}
+                  minLabel={
+                    colorBy === "stress"
+                      ? deformed && solvedRunResult
+                        ? "0.00"
+                        : stressBounds[0].toFixed(1)
+                      : qualityBounds[0].toFixed(2)
+                  }
                   maxLabel={
                     colorBy === "stress"
-                      ? (Number(viewConfig.loadKn) > 0 ? Number(viewConfig.loadKn) * 14.5 : 180.0).toFixed(1)
-                      : "5.0"
+                      ? deformed && solvedRunResult
+                        ? solvedRunResult.maxDisplacementMm.toFixed(3)
+                        : stressBounds[1].toFixed(1)
+                      : qualityBounds[1].toFixed(2)
                   }
                   dark={isDark}
                 />

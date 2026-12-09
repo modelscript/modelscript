@@ -72,22 +72,48 @@ function renderCanvas2DFallback(canvas: HTMLCanvasElement, data: Float32Array): 
 
   if (data.length === 0) return;
 
+  const n = data.length;
   ctx2d.strokeStyle = "#22d3ee";
   ctx2d.lineWidth = 2;
   ctx2d.beginPath();
 
-  const n = data.length;
+  let drawingSegment = false;
+  let nanCount = 0;
   for (let i = 0; i < n; i++) {
+    const val = data[i]!;
     const x = (i / Math.max(n - 1, 1)) * w;
-    const normY = Math.max(-1, Math.min(1, (data[i] ?? 0) * 0.1));
+    if (!Number.isFinite(val)) {
+      if (drawingSegment) {
+        ctx2d.stroke();
+        ctx2d.beginPath();
+        drawingSegment = false;
+      }
+      nanCount++;
+      continue;
+    }
+    const normY = Math.max(-1, Math.min(1, val * 0.1));
     const y = h * 0.5 - normY * (h * 0.42);
-    if (i === 0) {
+    if (!drawingSegment) {
       ctx2d.moveTo(x, y);
+      drawingSegment = true;
     } else {
       ctx2d.lineTo(x, y);
     }
   }
-  ctx2d.stroke();
+  if (drawingSegment) {
+    ctx2d.stroke();
+  }
+
+  // Render explicit magenta (#ff00ff) NaN indicators along the midline
+  if (nanCount > 0) {
+    ctx2d.fillStyle = "#ff00ff";
+    for (let i = 0; i < n; i++) {
+      if (!Number.isFinite(data[i]!)) {
+        const x = (i / Math.max(n - 1, 1)) * w;
+        ctx2d.fillRect(Math.max(0, x - 2), h * 0.5 - 6, 4, 12);
+      }
+    }
+  }
 }
 
 export const ZeroCopyWebGPUViewer: React.FC<ZeroCopyWebGPUViewerProps> = ({
@@ -120,13 +146,29 @@ export const ZeroCopyWebGPUViewer: React.FC<ZeroCopyWebGPUViewerProps> = ({
       return rawFieldData.length > 0 ? rawFieldData : null;
     }
     if (Array.isArray(rawFieldData) && rawFieldData.length > 0) {
-      return new Float32Array(rawFieldData.map((v) => Number(v) || 0));
+      return new Float32Array(
+        rawFieldData.map((v) => {
+          if (v === null || v === undefined || (typeof v === "string" && v === "")) return NaN;
+          const n = Number(v);
+          return Number.isFinite(n) ? n : NaN;
+        }),
+      );
     }
     return null;
   }, [rawFieldData]);
 
+  const nanCount = useMemo(() => {
+    if (!staticTensor) return 0;
+    let count = 0;
+    for (let i = 0; i < staticTensor.length; i++) {
+      if (!Number.isFinite(staticTensor[i]!)) count++;
+    }
+    return count;
+  }, [staticTensor]);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hasTransferredRef = useRef(false);
+  const redrawStaticRef = useRef<(() => void) | null>(null);
   const [status, setStatus] = useState<string>(() =>
     runner ? "Initializing..." : staticTensor ? "Recorded Tensor Field" : NO_RUNNER_STATUS,
   );
@@ -232,21 +274,27 @@ export const ZeroCopyWebGPUViewer: React.FC<ZeroCopyWebGPUViewerProps> = ({
         setStatus("OffscreenCanvas initialization error: " + (e instanceof Error ? e.message : String(e)));
       }
     } else if (staticTensor) {
-      setStatus(`Recorded Tensor Field (${staticTensor.length} states)`);
+      const nanSuffix = nanCount > 0 ? ` · ${nanCount} NaN` : "";
+      setStatus(`Recorded Tensor Field (${staticTensor.length} states${nanSuffix})`);
 
       const initStaticTensorPreview = async () => {
         const numStates = staticTensor.length;
         const stateArray = new Float32Array(staticTensor);
+        const draw2D = () => renderCanvas2DFallback(canvas, stateArray);
 
         if (typeof navigator === "undefined" || !("gpu" in navigator) || !navigator.gpu) {
-          renderCanvas2DFallback(canvas, stateArray);
+          redrawStaticRef.current = draw2D;
+          draw2D();
           return;
         }
 
         try {
           const adapter = await navigator.gpu.requestAdapter();
           if (!adapter || cancelled) {
-            renderCanvas2DFallback(canvas, stateArray);
+            if (!cancelled) {
+              redrawStaticRef.current = draw2D;
+              draw2D();
+            }
             return;
           }
           const device = await adapter.requestDevice();
@@ -257,7 +305,8 @@ export const ZeroCopyWebGPUViewer: React.FC<ZeroCopyWebGPUViewerProps> = ({
           standaloneDevice = device;
           const context = canvas.getContext("webgpu");
           if (!context) {
-            renderCanvas2DFallback(canvas, stateArray);
+            redrawStaticRef.current = draw2D;
+            draw2D();
             return;
           }
           const format = navigator.gpu.getPreferredCanvasFormat();
@@ -283,43 +332,52 @@ export const ZeroCopyWebGPUViewer: React.FC<ZeroCopyWebGPUViewerProps> = ({
           });
 
           device.queue.writeBuffer(gpuBuffer, 0, stateArray.buffer, stateArray.byteOffset, stateArray.byteLength);
-          const commandEncoder = device.createCommandEncoder();
-          const textureView = context.getCurrentTexture().createView();
-          const renderPass = commandEncoder.beginRenderPass({
-            colorAttachments: [
-              {
-                view: textureView,
-                clearValue: { r: 0.05, g: 0.05, b: 0.07, a: 1.0 },
-                loadOp: "clear",
-                storeOp: "store",
-              },
-            ],
-          });
-          renderPass.setPipeline(pipeline);
-          renderPass.setBindGroup(0, bindGroup);
-          renderPass.draw(numStates, 1, 0, 0);
-          renderPass.end();
-          device.queue.submit([commandEncoder.finish()]);
+          const drawWebGpuFrame = () => {
+            if (cancelled) return;
+            const commandEncoder = device.createCommandEncoder();
+            const textureView = context.getCurrentTexture().createView();
+            const renderPass = commandEncoder.beginRenderPass({
+              colorAttachments: [
+                {
+                  view: textureView,
+                  clearValue: { r: 0.05, g: 0.05, b: 0.07, a: 1.0 },
+                  loadOp: "clear",
+                  storeOp: "store",
+                },
+              ],
+            });
+            renderPass.setPipeline(pipeline);
+            renderPass.setBindGroup(0, bindGroup);
+            renderPass.draw(numStates, 1, 0, 0);
+            renderPass.end();
+            device.queue.submit([commandEncoder.finish()]);
+          };
+          redrawStaticRef.current = drawWebGpuFrame;
+          drawWebGpuFrame();
         } catch {
-          renderCanvas2DFallback(canvas, stateArray);
+          redrawStaticRef.current = draw2D;
+          draw2D();
         }
       };
       void initStaticTensorPreview();
     } else if (uri) {
+      redrawStaticRef.current = null;
       setStatus("LSP Worker is not running — OffscreenCanvas transfer skipped.");
     } else {
+      redrawStaticRef.current = null;
       setStatus(NO_RUNNER_STATUS);
     }
 
     return () => {
       cancelled = true;
+      redrawStaticRef.current = null;
       if (animationFrameId !== null) {
         cancelAnimationFrame(animationFrameId);
       }
       standaloneBuffer?.destroy();
       standaloneDevice?.destroy();
     };
-  }, [runner, uri, className, staticTensor]);
+  }, [runner, uri, className, staticTensor, nanCount]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -333,6 +391,7 @@ export const ZeroCopyWebGPUViewer: React.FC<ZeroCopyWebGPUViewerProps> = ({
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
+        redrawStaticRef.current?.();
       }
     };
     syncSize();

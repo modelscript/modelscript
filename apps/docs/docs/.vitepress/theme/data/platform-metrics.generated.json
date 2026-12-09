@@ -97,5 +97,8 @@
     "vhdl"
   ],
   "theoryOracles": 26,
-  "engineeringTheoryOracles": 22
+  "engineeringTheoryOracles": 22,
+  "psseModels": 366,
+  "simulinkBlocks": 91,
+  "aspenUnitOps": 35
 }

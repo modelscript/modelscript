@@ -77,20 +77,30 @@ export function cfd_enforcePositivity(
   for (let idx: i32 = 0; idx < totalCells; idx++) {
     const iOff = <usize>idx << 3;
     let rho = load<f64>(statePtr + iOff);
+    const ru = load<f64>(statePtr + offRu + iOff);
+    const rv = load<f64>(statePtr + offRv + iOff);
+    const rw = load<f64>(statePtr + offRw + iOff);
+    const rE = load<f64>(statePtr + offRe + iOff);
+    if (isNaN(rho) || !isFinite(rho) || isNaN(ru) || !isFinite(ru) || isNaN(rv) || !isFinite(rv) || isNaN(rw) || !isFinite(rw) || isNaN(rE) || !isFinite(rE)) {
+      abort("Non-finite conserved state detected in cfd_enforcePositivity");
+    }
     if (rho < minRho) {
       rho = minRho;
       store<f64>(statePtr + iOff, rho);
     }
-    const ru = load<f64>(statePtr + offRu + iOff);
-    const rv = load<f64>(statePtr + offRv + iOff);
-    const rw = load<f64>(statePtr + offRw + iOff);
     const ke = (0.5 * (ru * ru + rv * rv + rw * rw)) / rho;
     const minE = ke + minP * invGm1;
-    if (load<f64>(statePtr + offRe + iOff) < minE) {
+    if (rE < minE) {
       store<f64>(statePtr + offRe + iOff, minE);
     }
-    if (nVars >= 6 && load<f64>(statePtr + offSa + iOff) < 0.0) {
-      store<f64>(statePtr + offSa + iOff, 0.0);
+    if (nVars >= 6) {
+      const sa = load<f64>(statePtr + offSa + iOff);
+      if (isNaN(sa) || !isFinite(sa)) {
+        abort("Non-finite turbulence state detected in cfd_enforcePositivity");
+      }
+      if (sa < 0.0) {
+        store<f64>(statePtr + offSa + iOff, 0.0);
+      }
     }
   }
 }
@@ -223,11 +233,14 @@ export function cfd_hllcFluxSweep1D(
       : 0.5 * (qnL + qnR);
 
     if (sStar >= 0.0) {
-      const factor = (rhoL * (sL - qnL)) / (sL - sStar);
+      const dSL = sL - sStar;
+      const dQnL = sL - qnL;
+      const factor = Math.abs(dSL) > 1e-30 ? (rhoL * dQnL) / dSL : rhoL;
+      const pTermL = Math.abs(dQnL) > 1e-30 ? pL / (rhoL * dQnL) : 0.0;
       const uStar1 = factor * (uLx + (sStar - qnL) * nx);
       const uStar2 = factor * (uLy + (sStar - qnL) * ny);
       const uStar3 = factor * (uLz + (sStar - qnL) * nz);
-      const uStar4 = factor * (rEL / rhoL + (sStar - qnL) * (sStar + pL / (rhoL * (sL - qnL))));
+      const uStar4 = factor * (rEL / rhoL + (sStar - qnL) * (sStar + pTermL));
 
       store<f64>(oOff, rhoL * qnL + sL * (factor - rhoL));
       store<f64>(oOff + 8, rhoL * uLx * qnL + pL * nx + sL * (uStar1 - rhoL * uLx));
@@ -236,11 +249,14 @@ export function cfd_hllcFluxSweep1D(
       store<f64>(oOff + 32, (rEL + pL) * qnL + sL * (uStar4 - rEL));
       if (hasSa != 0) store<f64>(oOff + 40, factor * (load<f64>(lOff + 40) / rhoL) * sStar);
     } else {
-      const factor = (rhoR * (sR - qnR)) / (sR - sStar);
+      const dSR = sR - sStar;
+      const dQnR = sR - qnR;
+      const factor = Math.abs(dSR) > 1e-30 ? (rhoR * dQnR) / dSR : rhoR;
+      const pTermR = Math.abs(dQnR) > 1e-30 ? pR / (rhoR * dQnR) : 0.0;
       const uStar1 = factor * (uRx + (sStar - qnR) * nx);
       const uStar2 = factor * (uRy + (sStar - qnR) * ny);
       const uStar3 = factor * (uRz + (sStar - qnR) * nz);
-      const uStar4 = factor * (rER / rhoR + (sStar - qnR) * (sStar + pR / (rhoR * (sR - qnR))));
+      const uStar4 = factor * (rER / rhoR + (sStar - qnR) * (sStar + pTermR));
 
       store<f64>(oOff, rhoR * qnR + sR * (factor - rhoR));
       store<f64>(oOff + 8, rhoR * uRx * qnR + pR * nx + sR * (uStar1 - rhoR * uRx));
@@ -368,11 +384,14 @@ function evalHllcFlux5(
     : 0.5 * (qnL + qnR);
 
   if (sStar >= 0.0) {
-    const factor = (rhoL * (sL - qnL)) / (sL - sStar);
+    const dSL = sL - sStar;
+    const dQnL = sL - qnL;
+    const factor = Math.abs(dSL) > 1e-30 ? (rhoL * dQnL) / dSL : rhoL;
+    const pTermL = Math.abs(dQnL) > 1e-30 ? pL / (rhoL * dQnL) : 0.0;
     const uStar1 = factor * (uLx + (sStar - qnL) * nx);
     const uStar2 = factor * (uLy + (sStar - qnL) * ny);
     const uStar3 = factor * (uLz + (sStar - qnL) * nz);
-    const uStar4 = factor * (rEL / rhoL + (sStar - qnL) * (sStar + pL / (rhoL * (sL - qnL))));
+    const uStar4 = factor * (rEL / rhoL + (sStar - qnL) * (sStar + pTermL));
 
     store<f64>(outPtr, rhoL * qnL + sL * (factor - rhoL));
     store<f64>(outPtr + 8, rhoL * uLx * qnL + pL * nx + sL * (uStar1 - rhoL * uLx));
@@ -380,11 +399,14 @@ function evalHllcFlux5(
     store<f64>(outPtr + 24, rhoL * uLz * qnL + pL * nz + sL * (uStar3 - rhoL * uLz));
     store<f64>(outPtr + 32, (rEL + pL) * qnL + sL * (uStar4 - rEL));
   } else {
-    const factor = (rhoR * (sR - qnR)) / (sR - sStar);
+    const dSR = sR - sStar;
+    const dQnR = sR - qnR;
+    const factor = Math.abs(dSR) > 1e-30 ? (rhoR * dQnR) / dSR : rhoR;
+    const pTermR = Math.abs(dQnR) > 1e-30 ? pR / (rhoR * dQnR) : 0.0;
     const uStar1 = factor * (uRx + (sStar - qnR) * nx);
     const uStar2 = factor * (uRy + (sStar - qnR) * ny);
     const uStar3 = factor * (uRz + (sStar - qnR) * nz);
-    const uStar4 = factor * (rER / rhoR + (sStar - qnR) * (sStar + pR / (rhoR * (sR - qnR))));
+    const uStar4 = factor * (rER / rhoR + (sStar - qnR) * (sStar + pTermR));
 
     store<f64>(outPtr, rhoR * qnR + sR * (factor - rhoR));
     store<f64>(outPtr + 8, rhoR * uRx * qnR + pR * nx + sR * (uStar1 - rhoR * uRx));
@@ -469,7 +491,7 @@ function evalRoeFlux5(
 
   const delta = entropyFixDelta * cT;
   const lam1 = hartenEntropyFix(qnT - cT, delta);
-  const lam2 = hartenEntropyFix(qnT, delta);
+  const lam2 = Math.abs(qnT);
   const lam5 = hartenEntropyFix(qnT + cT, delta);
 
   const dRho = rhoR - rhoL;

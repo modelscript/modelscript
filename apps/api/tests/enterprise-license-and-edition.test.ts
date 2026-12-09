@@ -253,7 +253,7 @@ describe("Enterprise Edition (ee/) Subsystems (Batches A–I) & CE/EE Isolation"
     assert.equal(verifyBlackboxFmuEntitlement().allowed, false);
     assert.equal(checkEnterpriseDesktopAirgapCompliance().compliant, false);
     assert.equal(verifyEnterpriseCollabSession().allowed, false);
-    assert.equal(verifyPrivateVisibilityEntitlement().allowed, false);
+    assert.equal(verifyPrivateVisibilityEntitlement().allowed, true);
 
     // 2d. Full Appliance license key unlocks Batches A–I
     process.env["MSX_LICENSE_KEY"] = signEnterpriseLicense({
@@ -475,7 +475,7 @@ describe("Enterprise Edition (ee/) Subsystems (Batches A–I) & CE/EE Isolation"
     });
     assert.equal(bridgeOidc.isConfigured(), false);
 
-    // Enterprise CLI commands, Desktop Black-Box FMU execution, and Collab/Private visibility are rejected in CE mode
+    // Enterprise CLI commands, Desktop Black-Box FMU execution, and Collab are rejected in CE mode; private repos are allowed
     assert.equal(verifyEnterpriseCliCommand("autosar").allowed, false);
     assert.equal(verifyEnterpriseCliCommand("oslc").allowed, false);
     assert.equal(verifyEnterpriseCliCommand("simulink").allowed, false);
@@ -484,8 +484,15 @@ describe("Enterprise Edition (ee/) Subsystems (Batches A–I) & CE/EE Isolation"
     assert.equal(checkEnterpriseDesktopAirgapCompliance().compliant, false);
     assert.equal(verifyEnterpriseCollabSession().allowed, false);
     assert.equal(verifyEnterpriseCollabSession().statusCode, 501);
-    assert.equal(verifyPrivateVisibilityEntitlement().allowed, false);
-    assert.equal(verifyPrivateVisibilityEntitlement().statusCode, 501);
+    assert.equal(verifyPrivateVisibilityEntitlement().allowed, true);
+    assert.equal(verifyPrivateVisibilityEntitlement().statusCode, 200);
+
+    // Flagship (MSX_EDITION=fe) Public-DB mode strictly forbids private/internal repositories
+    const { checkPrivateVisibilityEntitlement } = await import("../src/ee-loader.js");
+    process.env["MSX_EDITION"] = "fe";
+    assert.equal(checkPrivateVisibilityEntitlement().allowed, false);
+    assert.equal(checkPrivateVisibilityEntitlement().statusCode, 403);
+    process.env["MSX_EDITION"] = "ce";
 
     // Core AGPL health & legal routes remain 200 OK and do NOT inject EE appliance headers
     const healthRes = await request(ceApp).get("/health");

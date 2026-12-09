@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import path from "node:path";
+import { isS3StorageEnabled } from "../../feature-flags.js";
 
 export interface BlobPutResult {
   key: string;
@@ -538,7 +539,7 @@ export class S3CompatibleBlobStore implements BlobAndShardStore {
 export function createBlobAndShardStoreFromEnv(localRootDir?: string): BlobAndShardStore {
   const backend = (process.env["BLOB_STORE_BACKEND"] ?? process.env["STORAGE_BACKEND"] ?? "local").trim().toLowerCase();
 
-  if (backend === "s3") {
+  if (backend === "s3" && isS3StorageEnabled()) {
     const bucket = (process.env["BLOB_S3_BUCKET"] ?? process.env["S3_BUCKET"] ?? "").trim();
     const endpoint = (process.env["BLOB_S3_ENDPOINT"] ?? process.env["S3_ENDPOINT"])?.trim();
     const region = (

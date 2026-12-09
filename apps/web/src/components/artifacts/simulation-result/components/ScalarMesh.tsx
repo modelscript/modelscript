@@ -6,6 +6,17 @@ import * as THREE from "three";
 import { COLORMAP_FRAGMENT_SHADER, COLORMAP_VERTEX_SHADER, computeScaledScalar } from "../../../../util/colormap";
 import type { SpatialPin } from "../types";
 
+export interface ScalarMeshNormTransform {
+  center: [number, number, number];
+  scale: number;
+}
+
+export interface ScalarMeshProbeData {
+  point: [number, number, number];
+  physicalPoint: [number, number, number];
+  value: number;
+}
+
 export interface ScalarMeshProps {
   geometry: THREE.BufferGeometry;
   scalarData: Float32Array;
@@ -18,8 +29,9 @@ export interface ScalarMeshProps {
   onPinCreated?: ((pin: SpatialPin) => void) | undefined;
   activeField: string;
   isWireframe?: boolean | undefined;
-  onProbePoint?: ((data: { point: [number, number, number]; value: number } | null) => void) | undefined;
+  onProbePoint?: ((data: ScalarMeshProbeData | null) => void) | undefined;
   clipPlane?: [number, number, number, number] | null | undefined;
+  normTransform?: ScalarMeshNormTransform | undefined;
 }
 
 export const ScalarMesh: React.FC<ScalarMeshProps> = ({
@@ -36,8 +48,22 @@ export const ScalarMesh: React.FC<ScalarMeshProps> = ({
   isWireframe = false,
   onProbePoint,
   clipPlane = null,
+  normTransform = { center: [0, 0, 0], scale: 1 },
 }) => {
   const meshRef = useRef<THREE.Mesh>(null);
+  const probeScratch = useMemo(
+    () => ({
+      localPt: new THREE.Vector3(),
+      vA: new THREE.Vector3(),
+      vB: new THREE.Vector3(),
+      vC: new THREE.Vector3(),
+      bary: new THREE.Vector3(),
+      pA: new THREE.Vector3(),
+      pB: new THREE.Vector3(),
+      pC: new THREE.Vector3(),
+    }),
+    [],
+  );
 
   const material = useMemo(() => {
     return new THREE.ShaderMaterial({
@@ -133,16 +159,63 @@ export const ScalarMesh: React.FC<ScalarMeshProps> = ({
     }
   }, [scalarMin, scalarMax, colormapTexture, loadFactor, clipPlane]);
 
+  const sampleBarycentricHit = (e: ThreeEvent<MouseEvent | PointerEvent>) => {
+    const { localPt, vA, vB, vC, bary, pA, pB, pC } = probeScratch;
+    localPt.copy(e.point);
+    if (e.object && typeof e.object.worldToLocal === "function") {
+      e.object.worldToLocal(localPt);
+    }
+
+    const dispPosAttr = displayGeometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+    const basePosAttr = geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+    let rawScalar = 0;
+    let normX = localPt.x;
+    let normY = localPt.y;
+    let normZ = localPt.z;
+
+    if (e.face && dispPosAttr) {
+      const { a, b, c } = e.face;
+      vA.fromBufferAttribute(dispPosAttr, a);
+      vB.fromBufferAttribute(dispPosAttr, b);
+      vC.fromBufferAttribute(dispPosAttr, c);
+
+      const sa = scalarData[a] ?? 0;
+      const sb = scalarData[b] ?? 0;
+      const sc = scalarData[c] ?? 0;
+
+      if (THREE.Triangle.getBarycoord(localPt, vA, vB, vC, bary)) {
+        if (Number.isFinite(sa) && Number.isFinite(sb) && Number.isFinite(sc)) {
+          rawScalar = bary.x * sa + bary.y * sb + bary.z * sc;
+        } else {
+          rawScalar = Number.isFinite(sa) ? sa : Number.isFinite(sb) ? sb : sc;
+        }
+        if (basePosAttr) {
+          pA.fromBufferAttribute(basePosAttr, a);
+          pB.fromBufferAttribute(basePosAttr, b);
+          pC.fromBufferAttribute(basePosAttr, c);
+          normX = bary.x * pA.x + bary.y * pB.x + bary.z * pC.x;
+          normY = bary.x * pA.y + bary.y * pB.y + bary.z * pC.y;
+          normZ = bary.x * pA.z + bary.y * pB.z + bary.z * pC.z;
+        }
+      } else {
+        rawScalar = sa;
+      }
+    }
+
+    const invScale = normTransform.scale > 1e-12 ? 1 / normTransform.scale : 1;
+    const physicalPoint: [number, number, number] = [
+      normX * invScale + normTransform.center[0],
+      normY * invScale + normTransform.center[1],
+      normZ * invScale + normTransform.center[2],
+    ];
+    const scalarValue = computeScaledScalar(rawScalar, scalarMin, scalarMax, loadFactor / 100.0);
+    return { scalarValue, physicalPoint };
+  };
+
   // Handle double click for spatial pinning
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-
-    // Find scalar value at this face (approximate by taking the first vertex of the face)
-    let rawScalar = 0;
-    if (e.face && e.face.a !== undefined && scalarData) {
-      rawScalar = scalarData[e.face.a]!;
-    }
-    const scalarValue = computeScaledScalar(rawScalar, scalarMin, scalarMax, loadFactor / 100.0);
+    const { scalarValue } = sampleBarycentricHit(e);
 
     // Determine camera target (simplified: look directly along the ray from camera to point)
     const cameraTarget = [e.point.x, e.point.y, e.point.z] as [number, number, number];
@@ -162,13 +235,10 @@ export const ScalarMesh: React.FC<ScalarMeshProps> = ({
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    let rawScalar = 0;
-    if (e.face && e.face.a !== undefined && scalarData) {
-      rawScalar = scalarData[e.face.a]!;
-    }
-    const scalarValue = computeScaledScalar(rawScalar, scalarMin, scalarMax, loadFactor / 100.0);
+    const { scalarValue, physicalPoint } = sampleBarycentricHit(e);
     onProbePoint?.({
       point: [e.point.x, e.point.y, e.point.z],
+      physicalPoint,
       value: scalarValue,
     });
   };

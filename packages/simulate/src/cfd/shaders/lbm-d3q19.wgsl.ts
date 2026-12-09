@@ -3,8 +3,9 @@
 /**
  * WebGPU WGSL Compute Shader for D3Q19 Lattice Boltzmann Fluid Dynamics.
  * Implements Structure-of-Arrays (SoA) coalesced memory access, pull streaming,
- * BGK / Smagorinsky Sub-Grid Scale (LES) turbulence collision, Bouzidi curved wall
- * boundary conditions, moving wall momentum exchange, and macroscopic field extraction.
+ * BGK / Smagorinsky Sub-Grid Scale (LES) turbulence collision, Zou-He velocity inlet,
+ * periodic/specular free-slip/no-slip domain boundaries, Guo (2002) Boussinesq buoyancy,
+ * Bouzidi curved wall boundary conditions, moving wall momentum exchange, and macroscopic field extraction.
  */
 export const LBM_D3Q19_WGSL = /* wgsl */ `
 struct LbmUniforms {
@@ -31,6 +32,14 @@ struct LbmUniforms {
   useWMLES: u32,
   kappa: f32,
   lawOfWallB: f32,
+  ambientTempK: f32,
+  buoyScaleX: f32,
+  buoyScaleY: f32,
+  buoyScaleZ: f32,
+  useBuoyancy: u32,
+  bcX: u32,         // 0 = free-slip, 1 = periodic, 2 = no-slip
+  bcY: u32,
+  bcZ: u32,
   _pad: u32,
 };
 
@@ -41,12 +50,16 @@ struct LbmUniforms {
 @group(0) @binding(4) var<storage, read_write> macroFields: array<vec4<f32>>; // [vx, vy, vz, rho]
 @group(0) @binding(5) var<storage, read_write> dragOutput: array<atomic<i32>>; // fixed-point [Fx, Fy, Fz] * 1e6
 @group(0) @binding(6) var<storage, read> deltaWall: array<f32>;     // Bouzidi delta: totalCells * 19
+@group(0) @binding(7) var<storage, read> temperatureField: array<f32>; // Temperature K for Boussinesq buoyancy
 
 const CX = array<i32, 19>(0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0);
 const CY = array<i32, 19>(0, 0, 0, 1, -1, 0, 0, 1, -1, -1, 1, 0, 0, 0, 0, 1, -1, 1, -1);
 const CZ = array<i32, 19>(0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 1, -1, -1, 1, 1, -1, -1, 1);
 
 const OPP = array<u32, 19>(0u, 2u, 1u, 4u, 3u, 6u, 5u, 8u, 7u, 10u, 9u, 12u, 11u, 14u, 13u, 16u, 15u, 18u, 17u);
+const REFL_X = array<u32, 19>(0u, 2u, 1u, 3u, 4u, 5u, 6u, 10u, 9u, 8u, 7u, 14u, 13u, 12u, 11u, 15u, 16u, 17u, 18u);
+const REFL_Y = array<u32, 19>(0u, 1u, 2u, 4u, 3u, 5u, 6u, 9u, 10u, 7u, 8u, 11u, 12u, 13u, 14u, 18u, 17u, 16u, 15u);
+const REFL_Z = array<u32, 19>(0u, 1u, 2u, 3u, 4u, 6u, 5u, 7u, 8u, 9u, 10u, 13u, 14u, 11u, 12u, 17u, 18u, 15u, 16u);
 
 const W = array<f32, 19>(
   0.333333333,
@@ -109,6 +122,7 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
 
   var fIn: array<f32, 19>;
+  var inletUnknown: array<bool, 19>;
   let gx = i32(gid.x);
   let gy = i32(gid.y);
   let gz = i32(gid.z);
@@ -118,35 +132,97 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   // 1. Pull streaming with boundary conditions
   for (var i: u32 = 0u; i < 19u; i = i + 1u) {
+    inletUnknown[i] = false;
     let nxCoord = gx - CX[i];
     let nyCoord = gy - CY[i];
     let nzCoord = gz - CZ[i];
 
     var pulledF: f32 = 0.0;
 
-    // Check domain boundary
     if (nxCoord < 0 || nxCoord >= i32(u.nx) ||
         nyCoord < 0 || nyCoord >= i32(u.ny) ||
         nzCoord < 0 || nzCoord >= i32(u.nz)) {
+      let oppI = OPP[i];
       if (nxCoord >= i32(u.nx) && cType == 4u) {
         // Open pressure outlet: zero-gradient extrapolation from outlet cell
         pulledF = f_ping[getSoAIndex(i, cellIdx)];
+      } else if (nxCoord < 0 && cType == 3u) {
+        // Velocity inlet unknown incoming populations (resolved after pulling known directions)
+        inletUnknown[i] = true;
       } else {
-        // Bounce back from domain boundary
-        let oppI = OPP[i];
-        pulledF = f_ping[getSoAIndex(oppI, cellIdx)];
+        var sx = nxCoord;
+        var sy = nyCoord;
+        var sz = nzCoord;
+        var srcDir = i;
+        var isNoSlip = false;
+
+        if (sx < 0 || sx >= i32(u.nx)) {
+          if (u.bcX == 1u) {
+            sx = select(sx - i32(u.nx), sx + i32(u.nx), sx < 0);
+          } else if (u.bcX == 2u) {
+            isNoSlip = true;
+          } else {
+            sx = gx;
+            srcDir = REFL_X[srcDir];
+          }
+        }
+        if (!isNoSlip && (sy < 0 || sy >= i32(u.ny))) {
+          if (u.bcY == 1u) {
+            sy = select(sy - i32(u.ny), sy + i32(u.ny), sy < 0);
+          } else if (u.bcY == 2u) {
+            isNoSlip = true;
+          } else {
+            sy = gy;
+            srcDir = REFL_Y[srcDir];
+          }
+        }
+        if (!isNoSlip && (sz < 0 || sz >= i32(u.nz))) {
+          if (u.bcZ == 1u) {
+            sz = select(sz - i32(u.nz), sz + i32(u.nz), sz < 0);
+          } else if (u.bcZ == 2u) {
+            isNoSlip = true;
+          } else {
+            sz = gz;
+            srcDir = REFL_Z[srcDir];
+          }
+        }
+
+        if (isNoSlip) {
+          pulledF = f_ping[getSoAIndex(oppI, cellIdx)];
+        } else {
+          let upIdx = getCellIndex(u32(sx), u32(sy), u32(sz));
+          let upType = cellTypes[upIdx];
+          if (upType == 1u || upType == 2u) {
+            let fOut = f_ping[getSoAIndex(oppI, cellIdx)];
+            var fRefl = fOut;
+            if (upType == 1u && (u.movingWallVx != 0.0 || u.movingWallVy != 0.0 || u.movingWallVz != 0.0)) {
+              let uwx = u.movingWallVx * (u.dt / u.dx);
+              let uwy = u.movingWallVy * (u.dt / u.dx);
+              let uwz = u.movingWallVz * (u.dt / u.dx);
+              let cuW = f32(CX[i]) * uwx + f32(CY[i]) * uwy + f32(CZ[i]) * uwz;
+              fRefl += 6.0 * W[i] * 1.0 * cuW;
+            }
+            if (upType == 1u) {
+              let mom = fOut + fRefl;
+              cellFx += f32(CX[oppI]) * mom;
+              cellFy += f32(CY[oppI]) * mom;
+              cellFz += f32(CZ[oppI]) * mom;
+            }
+            pulledF = fRefl;
+          } else {
+            pulledF = f_ping[getSoAIndex(srcDir, upIdx)];
+          }
+        }
       }
     } else {
       let upIdx = getCellIndex(u32(nxCoord), u32(nyCoord), u32(nzCoord));
       let upType = cellTypes[upIdx];
 
       if (upType == 1u || upType == 2u) {
-        // Obstacle or channel wall bounce back
         let oppI = OPP[i];
         let fOut = f_ping[getSoAIndex(oppI, cellIdx)];
         var fRefl = fOut;
 
-        // Bouzidi curved boundary interpolation (ray from cellIdx to solid upIdx is along oppI)
         if (u.useBouzidi != 0u && upType == 1u) {
           let delta = deltaWall[oppI * u.totalCells + cellIdx];
           if (delta > 0.0 && delta < 1.0) {
@@ -167,7 +243,6 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
           }
         }
 
-        // Moving wall momentum injection: incoming direction i has c_i = -c_{oppI}, so +6 * W[i] * rho_w * (c_i . u_w)
         if (upType == 1u && (u.movingWallVx != 0.0 || u.movingWallVy != 0.0 || u.movingWallVz != 0.0)) {
           let uwx = u.movingWallVx * (u.dt / u.dx);
           let uwy = u.movingWallVy * (u.dt / u.dx);
@@ -186,12 +261,43 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
 
         pulledF = fRefl;
       } else {
-        // Stream from fluid neighbor
         pulledF = f_ping[getSoAIndex(i, upIdx)];
       }
     }
 
     fIn[i] = pulledF;
+  }
+
+  let uInletX = u.inletVx * (u.dt / u.dx);
+  let uInletY = u.inletVy * (u.dt / u.dx);
+  let uInletZ = u.inletVz * (u.dt / u.dx);
+  var rhoIn: f32 = 1.0;
+
+  if (cType == 3u) {
+    var blockedAhead = false;
+    if (gx + 1 < i32(u.nx)) {
+      let aheadType = cellTypes[getCellIndex(u32(gx + 1), gid.y, gid.z)];
+      blockedAhead = aheadType == 1u || aheadType == 2u;
+    }
+    if (!blockedAhead) {
+      var rho0: f32 = 0.0;
+      var rhoM: f32 = 0.0;
+      for (var i: u32 = 0u; i < 19u; i = i + 1u) {
+        if (CX[i] == 0) {
+          rho0 += fIn[i];
+        } else if (CX[i] == -1) {
+          rhoM += fIn[i];
+        }
+      }
+      rhoIn = (rho0 + 2.0 * rhoM) / max(0.1, 1.0 - uInletX);
+    }
+    let uInSq = uInletX * uInletX + uInletY * uInletY + uInletZ * uInletZ;
+    for (var i: u32 = 0u; i < 19u; i = i + 1u) {
+      if (inletUnknown[i]) {
+        let cuI = f32(CX[i]) * uInletX + f32(CY[i]) * uInletY + f32(CZ[i]) * uInletZ;
+        fIn[i] = W[i] * rhoIn * (1.0 + 3.0 * cuI + 4.5 * cuI * cuI - 1.5 * uInSq);
+      }
+    }
   }
 
   // 2. Macroscopic density and velocity
@@ -208,16 +314,28 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     jz += f32(CZ[i]) * fi;
   }
 
-  // Velocity inlet / pressure outlet boundary override
+  var fxForce: f32 = 0.0;
+  var fyForce: f32 = 0.0;
+  var fzForce: f32 = 0.0;
+
   if (cType == 3u) {
-    let uInletX = u.inletVx * (u.dt / u.dx);
-    let uInletY = u.inletVy * (u.dt / u.dx);
-    let uInletZ = u.inletVz * (u.dt / u.dx);
+    rho = rhoIn;
     jx = rho * uInletX;
     jy = rho * uInletY;
     jz = rho * uInletZ;
-  } else if (cType == 4u) {
-    rho = 1.0;
+  } else {
+    if (cType == 4u) {
+      rho = 1.0;
+    }
+    if (u.useBuoyancy != 0u) {
+      let dT = temperatureField[cellIdx] - u.ambientTempK;
+      fxForce = rho * u.buoyScaleX * dT;
+      fyForce = rho * u.buoyScaleY * dT;
+      fzForce = rho * u.buoyScaleZ * dT;
+      jx += 0.5 * fxForce;
+      jy += 0.5 * fyForce;
+      jz += 0.5 * fzForce;
+    }
   }
 
   let invRho = 1.0 / max(1e-6, rho);
@@ -304,6 +422,9 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     omegaLoc = 1.0 / (tau0 + max(deltaTauSgs, deltaTauWall));
   }
 
+  let forceCoeff = 1.0 - 0.5 * omegaLoc;
+  let applyForce = u.useBuoyancy != 0u && cType != 3u;
+
   // 4. Collision and write to f_pong in SoA layout
   if (u.useRegularized != 0u) {
     let oneMinusOmega = 1.0 - omegaLoc;
@@ -317,11 +438,33 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
         (czi * czi - 1.0 / 3.0) * piZZ +
         2.0 * (cxi * cyi * piXY + cyi * czi * piYZ + czi * cxi * piZX);
       let f1Reg = 4.5 * W[i] * qPi;
-      f_pong[getSoAIndex(i, cellIdx)] = feqs[i] + oneMinusOmega * f1Reg;
+      var fPost = feqs[i] + oneMinusOmega * f1Reg;
+      if (applyForce) {
+        let cu = cxi * ux + cyi * uy + czi * uz;
+        let si = W[i] * (
+          (3.0 * (cxi - ux) + 9.0 * cu * cxi) * fxForce +
+          (3.0 * (cyi - uy) + 9.0 * cu * cyi) * fyForce +
+          (3.0 * (czi - uz) + 9.0 * cu * czi) * fzForce
+        );
+        fPost += forceCoeff * si;
+      }
+      f_pong[getSoAIndex(i, cellIdx)] = fPost;
     }
   } else {
     for (var i: u32 = 0u; i < 19u; i = i + 1u) {
-      let fPost = fIn[i] - omegaLoc * (fIn[i] - feqs[i]);
+      var fPost = fIn[i] - omegaLoc * (fIn[i] - feqs[i]);
+      if (applyForce) {
+        let cxi = f32(CX[i]);
+        let cyi = f32(CY[i]);
+        let czi = f32(CZ[i]);
+        let cu = cxi * ux + cyi * uy + czi * uz;
+        let si = W[i] * (
+          (3.0 * (cxi - ux) + 9.0 * cu * cxi) * fxForce +
+          (3.0 * (cyi - uy) + 9.0 * cu * cyi) * fyForce +
+          (3.0 * (czi - uz) + 9.0 * cu * czi) * fzForce
+        );
+        fPost += forceCoeff * si;
+      }
       f_pong[getSoAIndex(i, cellIdx)] = fPost;
     }
   }
@@ -333,7 +476,6 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
   macroFields[cellIdx] = vec4<f32>(physVx, physVy, physVz, rho);
 
   if (cellFx != 0.0 || cellFy != 0.0 || cellFz != 0.0) {
-    // Fixed-point atomic accumulation (scale 1e6) eliminates multi-thread race overwrites on dragOutput
     let scale: f32 = 1000000.0;
     atomicAdd(&dragOutput[0], i32(round(cellFx * scale)));
     atomicAdd(&dragOutput[1], i32(round(cellFy * scale)));
@@ -344,7 +486,8 @@ fn cs_lbm_step(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 /**
  * WebGPU WGSL Compute Shader for Double-Distribution D3Q7 Thermal LBM.
- * Advects and diffuses temperature T coupled to the D3Q19 macroscopic velocity field.
+ * Advects and diffuses temperature T coupled to the D3Q19 macroscopic velocity field,
+ * with zero-gradient PressureOutlet and periodic/adiabatic domain boundaries.
  */
 export const LBM_THERMAL_D3Q7_WGSL = /* wgsl */ `
 struct ThermalUniforms {
@@ -359,7 +502,11 @@ struct ThermalUniforms {
   wallTempK: f32,
   heatFluxDeltaT: f32,
   useHeatFlux: u32,
-  _pad: u32,
+  bcX: u32,
+  bcY: u32,
+  bcZ: u32,
+  _pad0: u32,
+  _pad1: u32,
 };
 
 @group(0) @binding(0) var<uniform> tu: ThermalUniforms;
@@ -403,8 +550,33 @@ fn cs_lbm_thermal_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sy = gy - TCY[q];
     let sz = gz - TCZ[q];
     var pulled: f32 = 0.0;
-    if (sx < 0 || sx >= i32(tu.nx) || sy < 0 || sy >= i32(tu.ny) || sz < 0 || sz >= i32(tu.nz)) {
+    if (sx >= i32(tu.nx) && cType == 4u) {
+      // Zero-gradient thermal boundary at PressureOutlet: match upstream (x - 1) incoming flux
+      let upX = select(0u, gid.x - 1u, gid.x > 0u);
+      let upIdx = upX + gid.y * tu.nx + gid.z * tu.nx * tu.ny;
+      let upType = cellTypes[upIdx];
+      if (upType != 1u && upType != 2u) {
+        pulled = g_ping[q * tu.totalCells + upIdx];
+      } else {
+        pulled = g_ping[q * tu.totalCells + cellIdx];
+      }
+    } else if (sx < 0 && cType == 3u) {
       pulled = TW[q] * tu.ambientTempK;
+    } else if (sx < 0 || sx >= i32(tu.nx) || sy < 0 || sy >= i32(tu.ny) || sz < 0 || sz >= i32(tu.nz)) {
+      let wx = select(sx, select(sx - i32(tu.nx), sx + i32(tu.nx), sx < 0), (sx < 0 || sx >= i32(tu.nx)) && tu.bcX == 1u);
+      let wy = select(sy, select(sy - i32(tu.ny), sy + i32(tu.ny), sy < 0), (sy < 0 || sy >= i32(tu.ny)) && tu.bcY == 1u);
+      let wz = select(sz, select(sz - i32(tu.nz), sz + i32(tu.nz), sz < 0), (sz < 0 || sz >= i32(tu.nz)) && tu.bcZ == 1u);
+      if (wx >= 0 && wx < i32(tu.nx) && wy >= 0 && wy < i32(tu.ny) && wz >= 0 && wz < i32(tu.nz)) {
+        let upIdx = u32(wx) + u32(wy) * tu.nx + u32(wz) * tu.nx * tu.ny;
+        let upType = cellTypes[upIdx];
+        if (upType == 1u || upType == 2u) {
+          pulled = g_ping[TOPP[q] * tu.totalCells + cellIdx];
+        } else {
+          pulled = g_ping[q * tu.totalCells + upIdx];
+        }
+      } else {
+        pulled = g_ping[TOPP[q] * tu.totalCells + cellIdx];
+      }
     } else {
       let upIdx = u32(sx) + u32(sy) * tu.nx + u32(sz) * tu.nx * tu.ny;
       let upType = cellTypes[upIdx];

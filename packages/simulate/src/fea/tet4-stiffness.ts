@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getDefaultWasmExports } from "@modelscript/runtime";
-import type { MaterialProperties } from "./tet4-types.js";
+import { InvertedElementError, type MaterialProperties } from "./tet4-types.js";
+
+export { InvertedElementError };
 
 interface Tet4WasmExports {
   memory: WebAssembly.Memory;
@@ -71,6 +73,23 @@ export class Tet4Element {
     p3: [number, number, number],
     D: Float64Array,
   ): { Ke: Float64Array; B: Float64Array; volume: number } {
+    // Coordinate differences relative to p0
+    const x21 = p1[0] - p0[0],
+      y21 = p1[1] - p0[1],
+      z21 = p1[2] - p0[2];
+    const x31 = p2[0] - p0[0],
+      y31 = p2[1] - p0[1],
+      z31 = p2[2] - p0[2];
+    const x41 = p3[0] - p0[0],
+      y41 = p3[1] - p0[1],
+      z41 = p3[2] - p0[2];
+
+    // Determinant of Jacobian matrix (must be strictly positive for a non-inverted Tet4)
+    const detJ = x21 * (y31 * z41 - y41 * z31) - y21 * (x31 * z41 - x41 * z31) + z21 * (x31 * y41 - x41 * y31);
+    if (!Number.isFinite(detJ) || detJ <= 1e-18) {
+      throw new InvertedElementError(`Inverted or degenerate Tet4 element encountered (detJ = ${detJ}).`, detJ);
+    }
+
     const wasm = getDefaultWasmExports() as Partial<Tet4WasmExports> | null | undefined;
     if (wasm && typeof wasm.fea_compute_tet4_stiffness === "function" && typeof wasm.__new === "function") {
       const validWasm = wasm as Tet4WasmExports;
@@ -105,37 +124,17 @@ export class Tet4Element {
       new Float64Array(validWasm.memory.buffer, s.dPtr, 36).set(D);
 
       const volume: number = validWasm.fea_compute_tet4_stiffness(s.coordsPtr, s.dPtr, s.keOutPtr, s.bOutPtr);
-      if (volume <= 1e-18) {
-        throw new Error(`Degenerate or zero-volume tetrahedron encountered (volume = ${volume}).`);
+      if (volume > 0) {
+        const Ke = new Float64Array(144);
+        Ke.set(new Float64Array(validWasm.memory.buffer, s.keOutPtr, 144));
+        const B = new Float64Array(72);
+        B.set(new Float64Array(validWasm.memory.buffer, s.bOutPtr, 72));
+        return { Ke, B, volume };
       }
-      const Ke = new Float64Array(144);
-      Ke.set(new Float64Array(validWasm.memory.buffer, s.keOutPtr, 144));
-      const B = new Float64Array(72);
-      B.set(new Float64Array(validWasm.memory.buffer, s.bOutPtr, 72));
-      return { Ke, B, volume };
     }
 
-    // Coordinate differences relative to p0
-    const x21 = p1[0] - p0[0],
-      y21 = p1[1] - p0[1],
-      z21 = p1[2] - p0[2];
-    const x31 = p2[0] - p0[0],
-      y31 = p2[1] - p0[1],
-      z31 = p2[2] - p0[2];
-    const x41 = p3[0] - p0[0],
-      y41 = p3[1] - p0[1],
-      z41 = p3[2] - p0[2];
-
-    // Determinant of Jacobian matrix
-    const detJ = x21 * (y31 * z41 - y41 * z31) - y21 * (x31 * z41 - x41 * z31) + z21 * (x31 * y41 - x41 * y31);
-
-    const volume = Math.abs(detJ) / 6.0;
-    if (volume <= 1e-18) {
-      throw new Error(`Degenerate or zero-volume tetrahedron encountered (volume = ${volume}).`);
-    }
-
-    const sign = detJ >= 0 ? 1.0 : -1.0;
-    const inv6V = sign / (6.0 * volume);
+    const volume = detJ / 6.0;
+    const inv6V = 1.0 / detJ;
 
     // Shape function spatial gradients [dN/dx, dN/dy, dN/dz]
     // Derived from cross-products of edge vectors
@@ -285,7 +284,10 @@ export class Tet4Element {
       z41 = p3[2] - p0[2];
 
     const detJ = x21 * (y31 * z41 - y41 * z31) - y21 * (x31 * z41 - x41 * z31) + z21 * (x31 * y41 - x41 * y31);
-    const volume = Math.abs(detJ) / 6.0;
+    if (!Number.isFinite(detJ) || detJ <= 1e-18) {
+      throw new InvertedElementError(`Inverted or degenerate Tet4 element encountered in mass (detJ = ${detJ}).`, detJ);
+    }
+    const volume = detJ / 6.0;
 
     const Me = new Float64Array(144);
     const factor = (rho * volume) / 20.0;

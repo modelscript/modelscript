@@ -548,9 +548,27 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     category: "developer",
     maturity: "internal",
   },
+  s3_storage: {
+    key: "s3_storage",
+    name: "S3 Object Storage Backend",
+    description:
+      "Enable S3 / MinIO / R2 object storage for package artifacts, backups, and shard blobs (disabled by default; uses local filesystem storage).",
+    defaultValue: false,
+    category: "developer",
+    maturity: "beta",
+    allowedRoles: ["admin"],
+  },
 
   // ── Generic Per-Language Feature Flags (All 170 Languages) ──
   ...GENERATED_LANGUAGE_FLAGS,
 };
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;
+
+/**
+ * Returns true only when the `s3_storage` feature flag is explicitly enabled via
+ * `FEATURE_FLAG_S3_STORAGE=true` (disabled by default).
+ */
+export function isS3StorageEnabled(): boolean {
+  return process.env["FEATURE_FLAG_S3_STORAGE"]?.trim().toLowerCase() === "true";
+}

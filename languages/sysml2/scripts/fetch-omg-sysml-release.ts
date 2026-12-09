@@ -8,6 +8,7 @@
  *
  * Usage:
  *   npx tsx languages/sysml2/scripts/fetch-omg-sysml-release.ts
+ *   npx tsx languages/sysml2/scripts/fetch-omg-sysml-release.ts --ref=2026-09.1 --out-dir=.cache/benchmarks/omg-sysml-v2-release --no-copy
  *   npx tsx languages/sysml2/scripts/fetch-omg-sysml-release.ts --tag=2026-09.1 --force
  */
 
@@ -41,14 +42,20 @@ function parseArgs(argv: string[]): CliArgs {
   let cacheDir = DEFAULT_CACHE_DIR;
 
   for (const arg of argv) {
-    if (arg.startsWith("--tag=")) {
+    if (arg.startsWith("--ref=")) {
+      tag = arg.slice("--ref=".length).trim() || DEFAULT_TAG;
+    } else if (arg.startsWith("--tag=")) {
       tag = arg.slice("--tag=".length).trim() || DEFAULT_TAG;
     } else if (arg === "--force") {
       force = true;
     } else if (arg === "--no-copy") {
       noCopy = true;
+    } else if (arg.startsWith("--out-dir=")) {
+      const val = arg.slice("--out-dir=".length).trim();
+      if (val) cacheDir = path.resolve(val);
     } else if (arg.startsWith("--cache-dir=")) {
-      cacheDir = path.resolve(arg.slice("--cache-dir=".length));
+      const val = arg.slice("--cache-dir=".length).trim();
+      if (val) cacheDir = path.resolve(val);
     }
   }
   return { tag, force, noCopy, cacheDir };
@@ -82,7 +89,9 @@ function extractTopLevelPackages(sourceText: string): string[] {
 
 function ensureOmgRepoCloned(cacheDir: string, tag: string, force: boolean): void {
   const tagMarkerPath = path.join(cacheDir, ".omg-release-tag");
-  const hasExisting = fs.existsSync(path.join(cacheDir, "sysml.library"));
+  const hasExisting =
+    fs.existsSync(path.join(cacheDir, "sysml.library")) &&
+    fs.existsSync(path.join(cacheDir, "sysml", "src", "examples"));
   const existingTag = fs.existsSync(tagMarkerPath) ? fs.readFileSync(tagMarkerPath, "utf8").trim() : null;
 
   if (hasExisting && !force && existingTag === tag) {

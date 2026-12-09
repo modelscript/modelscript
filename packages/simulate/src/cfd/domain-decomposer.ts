@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { getDefaultWasmExports } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import { CfdFieldArena, D3Q19_CX as CX, D3Q19_CY as CY, D3Q19_CZ as CZ } from "./cfd-arena.js";
 import { LbmCellType, type LbmGridConfig, type LbmStepResult } from "./lbm-types.js";
 import { WebGPULbmRunner } from "./webgpu-lbm-runner.js";
-
-// WASM kernel (packages/runtime/src/wasm/cfd/wasm_lbm.ts) diagonal velocity indexing
-const WASM_CY = new Int32Array([0, 0, 0, 1, -1, 0, 0, 1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1]);
-const WASM_CZ = new Int32Array([0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1]);
 
 export type FaceAxis = "xm" | "xp" | "ym" | "yp" | "zm" | "zp";
 
@@ -385,27 +380,11 @@ export class DistributedLbmRunner {
       }
 
       // 2. Unpack received 5-population payloads into the receiving rank's interior boundary slice
-      const turbModel = this.globalConfig.turbulenceModel ?? "laminar";
-      const hasAdvancedPhysics =
-        turbModel === "dynamic_smagorinsky" ||
-        turbModel === "wmles" ||
-        this.globalConfig.collisionOperator === "regularized" ||
-        this.globalConfig.thermal?.enabled === true;
-      const wasmExports = getDefaultWasmExports() as { lbm_d3q19_step_f32?: unknown } | null | undefined;
-      const wasmKernelAvailable = !hasAdvancedPhysics && typeof wasmExports?.lbm_d3q19_step_f32 === "function";
-
       for (const part of this.partitions) {
         const runner = this.runners[part.rank]!;
         const f = getActiveF(runner);
         const [lnx, lny, lnz] = part.paddedSize;
         const lTotal = lnx * lny * lnz;
-        const usesWasm =
-          wasmKernelAvailable &&
-          runner.movingWallVelocity[0] === 0 &&
-          runner.movingWallVelocity[1] === 0 &&
-          runner.movingWallVelocity[2] === 0;
-        const cyEff = usesWasm ? WASM_CY : CY;
-        const czEff = usesWasm ? WASM_CZ : CZ;
 
         for (const face of xFaces) {
           const payload = this.transport.recvFace(part.rank, face);
@@ -424,8 +403,8 @@ export class DistributedLbmRunner {
                 if (!dstIsFluid) continue;
                 const q = dirs[d]!;
                 const sx = ix - CX[q]!;
-                const sy = y - cyEff[q]!;
-                const sz = z - czEff[q]!;
+                const sy = y - CY[q]!;
+                const sz = z - CZ[q]!;
                 if (sx >= 0 && sx < lnx && sy >= 0 && sy < lny && sz >= 0 && sz < lnz) {
                   const srcType = runner.cellTypes[sx + sy * lnx + sz * lnx * lny];
                   if (srcType !== LbmCellType.ObstacleSolid && srcType !== LbmCellType.ChannelWall) {
@@ -681,10 +660,47 @@ export class DistributedLbmRunner {
       }
     }
 
-    const channelArea = Math.max(1e-12, this.globalConfig.ny * dx * (this.globalConfig.nz * dx));
-    const inletV = this.globalConfig.inletVelocity ?? [1.0, 0, 0];
-    const inMagPhys = Math.hypot(inletV[0], inletV[1], inletV[2]);
-    const pDrop = fxTotal / channelArea + 0.5 * density * inletV[0] * inMagPhys;
+    let inletRhoSum = 0.0;
+    let inletCount = 0;
+    let outletRhoSum = 0.0;
+    let outletCount = 0;
+    for (const part of this.partitions) {
+      const runner = this.runners[part.rank]!;
+      const [lnx, lny] = part.paddedSize;
+      if (part.globalOrigin[0] === 0) {
+        const lx = part.ghost.xm;
+        for (let iz = 0; iz < part.interiorSize[2]; iz++) {
+          const lz = part.ghost.zm + iz;
+          for (let iy = 0; iy < part.interiorSize[1]; iy++) {
+            const ly = part.ghost.ym + iy;
+            const lIdx = lx + ly * lnx + lz * lnx * lny;
+            const ct = runner.cellTypes[lIdx];
+            if (ct !== LbmCellType.ObstacleSolid && ct !== LbmCellType.ChannelWall) {
+              inletRhoSum += runner.rho[lIdx]!;
+              inletCount++;
+            }
+          }
+        }
+      }
+      if (part.globalOrigin[0] + part.interiorSize[0] === this.globalConfig.nx) {
+        const lx = part.ghost.xm + part.interiorSize[0] - 1;
+        for (let iz = 0; iz < part.interiorSize[2]; iz++) {
+          const lz = part.ghost.zm + iz;
+          for (let iy = 0; iy < part.interiorSize[1]; iy++) {
+            const ly = part.ghost.ym + iy;
+            const lIdx = lx + ly * lnx + lz * lnx * lny;
+            const ct = runner.cellTypes[lIdx];
+            if (ct !== LbmCellType.ObstacleSolid && ct !== LbmCellType.ChannelWall) {
+              outletRhoSum += runner.rho[lIdx]!;
+              outletCount++;
+            }
+          }
+        }
+      }
+    }
+    const avgInletRho = inletCount > 0 ? inletRhoSum / inletCount : 1.0;
+    const avgOutletRho = outletCount > 0 ? outletRhoSum / outletCount : 1.0;
+    const pDrop = (avgInletRho - avgOutletRho) * (1.0 / 3.0) * density * Math.pow(dx / dt, 2);
 
     return {
       aerodynamicForceN: [fxTotal, fyTotal, fzTotal],

@@ -3,6 +3,7 @@
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
+import { checkPrivateVisibilityEntitlement } from "../ee-loader.js";
 import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { RepoBotReviewer } from "../services/ai/repo-bot-reviewer.js";
@@ -271,10 +272,14 @@ export function reposRouter(database: LibraryDatabase): Router {
     }
 
     if (visibility === "private" || visibility === "internal") {
-      res.status(400).json({
-        error: "Private repositories are not supported; all repositories on this platform are public.",
-      });
-      return;
+      const entitlement = checkPrivateVisibilityEntitlement();
+      if (!entitlement.allowed) {
+        res.status(entitlement.statusCode).json({
+          error: entitlement.reason,
+          code: entitlement.code,
+        });
+        return;
+      }
     }
 
     const resolvedPreviewUrl = social_preview_url !== undefined ? social_preview_url : socialPreviewUrl;

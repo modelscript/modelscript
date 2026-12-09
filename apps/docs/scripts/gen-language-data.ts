@@ -400,6 +400,16 @@ export interface GeneratedPlatformMetrics {
   cleanroomStdlibSlugs: string[];
   theoryOracles: number;
   engineeringTheoryOracles: number;
+  psseModels: number;
+  simulinkBlocks: number;
+  aspenUnitOps: number;
+}
+
+function countCatalogKind(relPath: string, kind: string): number {
+  const fullPath = path.resolve(repoRoot, relPath);
+  if (!fs.existsSync(fullPath)) return 0;
+  const entries = JSON.parse(fs.readFileSync(fullPath, "utf8")) as Array<{ kind?: string }>;
+  return entries.filter((entry) => entry.kind === kind).length;
 }
 
 export function generatePlatformMetrics(): GeneratedPlatformMetrics {
@@ -435,11 +445,24 @@ export function generatePlatformMetrics(): GeneratedPlatformMetrics {
     }
   }
 
+  const psseModels = countCatalogKind("languages/psse/src/catalog/psse-std-lib-symbols.json", "psse_dyr_model");
+  const simulinkBlocks = countCatalogKind(
+    "languages/simulink/src/catalog/simulink-std-lib-symbols.json",
+    "simulink_block",
+  );
+  const aspenUnitOps = countCatalogKind(
+    "languages/aspen/src/catalog/aspen-std-lib-symbols.json",
+    "aspen_unit_operation",
+  );
+
   return {
     cleanroomStdlibs: stdlibSlugs.length,
     cleanroomStdlibSlugs: stdlibSlugs,
     theoryOracles,
     engineeringTheoryOracles,
+    psseModels,
+    simulinkBlocks,
+    aspenUnitOps,
   };
 }
 

@@ -244,7 +244,7 @@ export const CAD_STUDY_TEMPLATES: CadStudyTemplate[] = [
     category: "FEA",
     badge: "3D Solid FEA",
     accentColor: "#10b981",
-    solverName: "CalculiX Linear Elastic 3D",
+    solverName: "Analytical Screening Estimate (Reduced-Order)",
     description:
       "Computes 3D von Mises equivalent stress, nodal displacement vectors, and structural safety factor under applied mechanical loads and fixed boundary constraints.",
     primaryField: "VonMisesStress",
@@ -270,7 +270,7 @@ export const CAD_STUDY_TEMPLATES: CadStudyTemplate[] = [
     category: "FEA",
     badge: "NVH & Eigenmodes",
     accentColor: "#f59e0b",
-    solverName: "CalculiX Lanczos Eigensolver",
+    solverName: "Analytical Screening Estimate (Reduced-Order)",
     description:
       "Extracts natural resonant frequencies, modal effective mass participation, and 3D harmonic mode shape deformations across the CAD geometry.",
     primaryField: "ModeShapeAmplitude",
@@ -295,7 +295,7 @@ export const CAD_STUDY_TEMPLATES: CadStudyTemplate[] = [
     category: "CFD",
     badge: "Aerodynamic CFD",
     accentColor: "#0ea5e9",
-    solverName: "SU2 / OpenFOAM RANS",
+    solverName: "Analytical Screening Estimate (Reduced-Order)",
     description:
       "Simulates external flow velocity streamlines, stagnation pressure contours, and aerodynamic surface forces across the 3D CAD envelope.",
     primaryField: "Pressure",
@@ -321,7 +321,7 @@ export const CAD_STUDY_TEMPLATES: CadStudyTemplate[] = [
     category: "FEA",
     badge: "Thermal FEA",
     accentColor: "#f97316",
-    solverName: "Fourier Conduction-Convection Solver",
+    solverName: "Analytical Screening Estimate (Reduced-Order)",
     description:
       "Solves 3D steady-state temperature distribution, conductive heat flux, and thermal expansion strain under heat dissipation and ambient convection.",
     primaryField: "Temperature",

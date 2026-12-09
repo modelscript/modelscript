@@ -18,7 +18,7 @@ import {
   type GizmoMode,
   type ProceduralMeshData,
 } from "./cad-viewer-helpers";
-import { useRetainGltfUrl } from "./gltf-cache-guard";
+import { registerGltfSceneForDisposal, useRetainGltfUrl } from "./gltf-cache-guard";
 import {
   buildCleanCreaseEdgeGeometry,
   CadEdgeOverlay,
@@ -26,8 +26,10 @@ import {
   createZebraInspectionMaterial,
   ensureGeometryBrushedUvs,
   isEcadComponent,
+  isPsseComponent,
   resolveEcadLayerMaterial,
   resolveHeroAlloyConfig,
+  resolvePsseGridMaterial,
   SplitSectionGeometryPasses,
   type CadInspectionShaderMode,
 } from "./HeroCadMaterials";
@@ -96,6 +98,7 @@ export function ProceduralMeshObject({
   const triCount = mesh.indices ? Math.floor(mesh.indices.length / 3) : Math.floor(mesh.vertices.length / 9);
   const isDenseMesh = triCount > 10000;
   const ecadPart = isEcadComponent({ name, shapeType, cad: { uri } });
+  const pssePart = isPsseComponent({ name, shapeType, cad: { uri } });
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     const posArr = mesh.vertices instanceof Float32Array ? mesh.vertices : new Float32Array(mesh.vertices);
@@ -119,11 +122,11 @@ export function ProceduralMeshObject({
     if (!mesh.normals || mesh.normals.length !== mesh.vertices.length) {
       geo.computeVertexNormals();
     }
-    if (!isDenseMesh && !ecadPart) {
+    if (!isDenseMesh && !ecadPart && !pssePart) {
       ensureGeometryBrushedUvs(geo);
     }
     return geo;
-  }, [mesh, isDenseMesh, ecadPart]);
+  }, [mesh, isDenseMesh, ecadPart, pssePart]);
 
   useEffect(() => {
     return () => {
@@ -134,25 +137,29 @@ export function ProceduralMeshObject({
   const rgba = mesh.color ?? DEFAULT_MESH_COLOR;
   const alloyProps = useMemo(
     () =>
-      ecadPart
+      ecadPart || pssePart
         ? null
         : resolveHeroAlloyConfig(gl, name, rgba, dark, mesh.material, {
             metallic: mesh.metallic,
             roughness: mesh.roughness,
           }),
-    [ecadPart, gl, name, rgba, dark, mesh.material, mesh.metallic, mesh.roughness],
+    [ecadPart, pssePart, gl, name, rgba, dark, mesh.material, mesh.metallic, mesh.roughness],
   );
   const ecadProps = useMemo(
     () => (ecadPart ? resolveEcadLayerMaterial(name, shapeType, rgba) : null),
     [ecadPart, name, shapeType, rgba],
   );
+  const psseProps = useMemo(
+    () => (pssePart ? resolvePsseGridMaterial(name, shapeType, rgba, Boolean(dark)) : null),
+    [pssePart, name, shapeType, rgba, dark],
+  );
   const clipPlanes = useMemo(() => (solidPlane ? [solidPlane] : EMPTY_CLIP_PLANES), [solidPlane]);
-  const effectiveOpacity = ecadProps ? ecadProps.opacity : rgba[3];
+  const effectiveOpacity = ecadProps ? ecadProps.opacity : psseProps ? psseProps.opacity : rgba[3];
   const isTranslucent = effectiveOpacity < 0.999;
   const isOrganicAnatomy = Boolean(uri?.startsWith("urdf://opensim/") || uri?.includes("/assets/anatomy/"));
-  const renderEdges = showEdges && !sectionSplit && !isDenseMesh && !ecadPart && !isOrganicAnatomy;
-  const castPartShadow = !isDenseMesh && !ecadProps?.isOverlay;
-  const receivePartShadow = !isDenseMesh && !ecadProps?.isOverlay;
+  const renderEdges = showEdges && !sectionSplit && !isDenseMesh && !ecadPart && !pssePart && !isOrganicAnatomy;
+  const castPartShadow = !isDenseMesh && !ecadProps?.isOverlay && !psseProps?.isOverlay;
+  const receivePartShadow = !isDenseMesh && !ecadProps?.isOverlay && !psseProps?.isOverlay;
 
   const inspectMat = useMemo(() => {
     if (inspectionShader === "zebra") return createZebraInspectionMaterial();
@@ -210,6 +217,32 @@ export function ProceduralMeshObject({
                 opacity={effectiveOpacity}
                 depthWrite={!isTranslucent}
                 side={THREE.DoubleSide}
+                clippingPlanes={clipPlanes}
+              />
+            )
+          ) : psseProps ? (
+            name === "GridTerrain" || name === "GridBasePlate" ? (
+              <meshBasicMaterial
+                color={hasVertexColors ? "#ffffff" : psseProps.color}
+                vertexColors={hasVertexColors}
+                toneMapped={false}
+                transparent={false}
+                depthWrite={true}
+                side={THREE.DoubleSide}
+                clippingPlanes={clipPlanes}
+              />
+            ) : (
+              <meshStandardMaterial
+                color={hasVertexColors ? "#ffffff" : psseProps.color}
+                metalness={psseProps.metalness}
+                roughness={psseProps.roughness}
+                emissive={psseProps.emissive}
+                emissiveIntensity={psseProps.emissiveIntensity}
+                vertexColors={hasVertexColors}
+                transparent={isTranslucent}
+                opacity={effectiveOpacity}
+                depthWrite={!isTranslucent}
+                side={psseProps.doubleSide ? THREE.DoubleSide : THREE.FrontSide}
                 clippingPlanes={clipPlanes}
               />
             )
@@ -280,6 +313,9 @@ export function GltfMeshObject({
 }) {
   useRetainGltfUrl(url);
   const { scene } = useGLTF(url);
+  useEffect(() => {
+    registerGltfSceneForDisposal(url, scene);
+  }, [url, scene]);
 
   // Clone scene graph AND materials so clipping/polygonOffset edits never mutate the shared cached scene
   const { cloned, clonedMaterials } = useMemo(() => {
@@ -407,6 +443,7 @@ export function CadModel({
   ghost = false,
   inspectionShader = "none",
   onPickFace,
+  visible = true,
 }: {
   component: CadComponent;
   assetBaseUrl: string;
@@ -425,6 +462,7 @@ export function CadModel({
   ghost?: boolean | undefined;
   inspectionShader?: CadInspectionShaderMode | undefined;
   onPickFace?: ((label: string) => void) | undefined;
+  visible?: boolean | undefined;
 }) {
   const url = useMemo(() => resolveModelicaUri(component.cad.uri, assetBaseUrl), [component.cad.uri, assetBaseUrl]);
   const groupRef = useRef<THREE.Group>(null);
@@ -675,6 +713,7 @@ export function CadModel({
     <>
       <group
         ref={groupRef}
+        visible={visible}
         name={component.name}
         position={pos}
         rotation={rot.map((r) => (r * Math.PI) / 180) as [number, number, number]}

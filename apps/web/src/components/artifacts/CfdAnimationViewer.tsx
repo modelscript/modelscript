@@ -14,6 +14,7 @@ import { Text } from "@primer/react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { sampleColormapCss } from "../../util/colormap";
 import AutoThumbnailCapture from "./AutoThumbnailCapture";
 import SafeOrbitControls from "./SafeOrbitControls";
 import { XrSceneBridge, XrViewportOverlay } from "./XrViewportOverlay";
@@ -59,24 +60,76 @@ interface CfdFrame {
 
 // ── Color Ramp ──────────────────────────────────────────────────
 
-/** Convert alpha.polymer (0→1) and temperature to a color */
-function alphaToColor(alpha: number, temp: number, target: THREE.Color): void {
-  if (alpha < 0.01) {
+type CfdAnimColormap = "turbo" | "viridis";
+
+const EMPTY_CAVITY_COLOR = new THREE.Color(0.1, 0.1, 0.2);
+
+const ANIM_COLORMAP_STOPS: Record<CfdAnimColormap, ReadonlyArray<readonly [number, number, number]>> = {
+  turbo: [
+    [0.19, 0.072, 0.232],
+    [0.257, 0.26, 0.758],
+    [0.17, 0.494, 0.964],
+    [0.074, 0.71, 0.83],
+    [0.097, 0.86, 0.571],
+    [0.302, 0.95, 0.342],
+    [0.573, 0.979, 0.226],
+    [0.823, 0.918, 0.171],
+    [0.969, 0.773, 0.12],
+    [0.998, 0.563, 0.08],
+    [0.956, 0.344, 0.027],
+    [0.71, 0.122, 0.055],
+  ],
+  viridis: [
+    [0.267, 0.004, 0.329],
+    [0.282, 0.14, 0.458],
+    [0.253, 0.265, 0.53],
+    [0.191, 0.407, 0.556],
+    [0.127, 0.566, 0.551],
+    [0.134, 0.658, 0.518],
+    [0.267, 0.749, 0.441],
+    [0.478, 0.821, 0.318],
+    [0.993, 0.906, 0.144],
+  ],
+};
+
+function sampleAnimColormap(t: number, preset: CfdAnimColormap): [number, number, number] {
+  const stops = ANIM_COLORMAP_STOPS[preset] ?? ANIM_COLORMAP_STOPS.turbo;
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0));
+  const scaled = clamped * (stops.length - 1);
+  const lo = Math.floor(scaled);
+  const hi = Math.min(stops.length - 1, lo + 1);
+  const frac = scaled - lo;
+  const c0 = stops[lo]!;
+  const c1 = stops[hi]!;
+  return [c0[0] + (c1[0] - c0[0]) * frac, c0[1] + (c1[1] - c0[1]) * frac, c0[2] + (c1[2] - c0[2]) * frac];
+}
+
+/** Convert alpha.polymer (0→1) and temperature to a perceptually uniform scientific colormap */
+function alphaToColor(
+  alpha: number,
+  temp: number,
+  minTemp: number,
+  maxTemp: number,
+  colormap: CfdAnimColormap,
+  target: THREE.Color,
+): void {
+  if (!Number.isFinite(alpha) || alpha < 0.01) {
     // Empty cavity — dark blue-gray
-    target.setRGB(0.1, 0.1, 0.2);
+    target.copy(EMPTY_CAVITY_COLOR);
   } else {
-    // Map temperature to jet color map (300K -> 513K)
-    const t = Math.max(0, Math.min(1, (temp - 300) / 213));
-    const r = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 3)));
-    const g = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 2)));
-    const b = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 1)));
-    target.setRGB(r, g, b);
+    if (!Number.isFinite(temp)) {
+      target.setRGB(1, 0, 1);
+    } else {
+      const span = Math.max(1e-6, maxTemp - minTemp);
+      const t = Math.max(0, Math.min(1, (temp - minTemp) / span));
+      const [r, g, b] = sampleAnimColormap(t, colormap);
+      target.setRGB(r, g, b);
+    }
 
     // Smooth transition at the melt front
     if (alpha < 0.5) {
       const edgeFactor = alpha / 0.5;
-      const emptyColor = new THREE.Color(0.1, 0.1, 0.2);
-      target.lerp(emptyColor, 1 - edgeFactor);
+      target.lerp(EMPTY_CAVITY_COLOR, 1 - edgeFactor);
     }
   }
 }
@@ -171,22 +224,21 @@ const PlaybackController: React.FC<{
 
 // ── Color Legend ────────────────────────────────────────────────
 
-const colorLegendColors = [
-  "rgb(127, 0, 0)",
-  "rgb(255, 0, 0)",
-  "rgb(255, 255, 0)",
-  "rgb(0, 255, 255)",
-  "rgb(0, 0, 255)",
-  "rgb(25, 25, 51)",
-];
-
 const ColorLegend: React.FC<{
   title?: string | undefined;
   maxLabel?: string | undefined;
   midLabel?: string | undefined;
   minLabel?: string | undefined;
-}> = ({ title, maxLabel, midLabel, minLabel }) => {
+  colormap: CfdAnimColormap;
+}> = ({ title, maxLabel, midLabel, minLabel, colormap }) => {
   const labels = [maxLabel, midLabel, minLabel].filter((l): l is string => Boolean(l));
+  const gradientStops = useMemo(() => {
+    const stops: string[] = [];
+    for (let i = 0; i <= 8; i++) {
+      stops.push(sampleColormapCss(colormap, 1 - i / 8));
+    }
+    return stops;
+  }, [colormap]);
   return (
     <div
       style={{
@@ -227,7 +279,7 @@ const ColorLegend: React.FC<{
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
-          background: `linear-gradient(to bottom, ${colorLegendColors.join(", ")})`,
+          background: `linear-gradient(to bottom, ${gradientStops.join(", ")})`,
         }}
       />
       {labels.length > 0 && (
@@ -305,6 +357,7 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
   });
   const [speed, setSpeed] = useState(1);
   const [loop, setLoop] = useState(true);
+  const [colormap, setColormap] = useState<CfdAnimColormap>("turbo");
 
   const isThumbnail = new URLSearchParams(window.location.search).get("thumbnail") === "true";
 
@@ -316,6 +369,16 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
       return [];
     }
   }, [viewConfig.frames]);
+
+  // Clamp frameIndex whenever frames length changes
+  useEffect(() => {
+    setFrameIndex((prev) => {
+      if (frames.length === 0) return 0;
+      return Math.min(frames.length - 1, Math.max(0, prev));
+    });
+  }, [frames.length]);
+
+  const safeFrameIndex = frames.length === 0 ? 0 : Math.min(frames.length - 1, Math.max(0, frameIndex));
 
   // Build geometry from frame 0
   const baseGeometry = useMemo(() => {
@@ -356,6 +419,26 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
     };
   }, [baseGeometry]);
 
+  // Compute dynamic min/max temperature range across all frames
+  const tempRange = useMemo(() => {
+    let minT = Infinity;
+    let maxT = -Infinity;
+    for (const frame of frames) {
+      const temps = frame.fields.temperature;
+      if (!temps) continue;
+      for (let i = 0; i < temps.length; i++) {
+        const t = temps[i]!;
+        if (!Number.isFinite(t)) continue;
+        if (t < minT) minT = t;
+        if (t > maxT) maxT = t;
+      }
+    }
+    if (!Number.isFinite(minT) || !Number.isFinite(maxT)) {
+      return { min: 300, max: 500 };
+    }
+    return { min: minT, max: maxT > minT ? maxT : minT + 1 };
+  }, [frames]);
+
   // Precompute vertex color arrays for all frames
   const colorArrays: Float32Array[] = useMemo(() => {
     if (frames.length === 0) return [];
@@ -368,7 +451,8 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
       const c = new THREE.Color();
 
       for (let i = 0; i < numVerts; i++) {
-        alphaToColor(alphaField[i]!, tempField[i] || 400, c);
+        const tempVal = tempField[i] !== undefined ? tempField[i]! : tempRange.min;
+        alphaToColor(alphaField[i]!, tempVal, tempRange.min, tempRange.max, colormap, c);
         colors[i * 3] = c.r;
         colors[i * 3 + 1] = c.g;
         colors[i * 3 + 2] = c.b;
@@ -376,16 +460,16 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
 
       return colors;
     });
-  }, [frames]);
+  }, [frames, tempRange, colormap]);
 
   // Compute fill percentage for current frame
   const fillPercent = useMemo(() => {
     if (frames.length === 0) return 0;
-    const alphaField = frames[frameIndex]?.fields["alpha.polymer"];
-    if (!alphaField) return 0;
+    const alphaField = frames[safeFrameIndex]?.fields["alpha.polymer"];
+    if (!alphaField || alphaField.length === 0) return 0;
     const filled = alphaField.filter((a: number) => a > 0.01).length;
     return (filled / alphaField.length) * 100;
-  }, [frames, frameIndex]);
+  }, [frames, safeFrameIndex]);
 
   // Get vertex count
   const vertexCount = useMemo(() => {
@@ -399,13 +483,13 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
   // Handle non-looping stop
   const handleSetFrame = useCallback(
     (nextIdx: number) => {
-      if (!loop && nextIdx === 0 && frameIndex === frames.length - 1) {
+      if (!loop && nextIdx === 0 && safeFrameIndex === frames.length - 1) {
         setPlaying(false);
         return;
       }
       setFrameIndex(nextIdx);
     },
-    [loop, frameIndex, frames.length],
+    [loop, safeFrameIndex, frames.length],
   );
 
   // Signal loading complete
@@ -453,7 +537,11 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
     );
   }
 
-  const currentTime = frames[frameIndex]?.time ?? 0;
+  const currentTime = frames[safeFrameIndex]?.time ?? 0;
+
+  const computedMaxLabel = viewConfig?.maxTempLabel ?? `${tempRange.max.toFixed(1)} K`;
+  const computedMidLabel = viewConfig?.midTempLabel ?? `${((tempRange.min + tempRange.max) * 0.5).toFixed(1)} K`;
+  const computedMinLabel = viewConfig?.minTempLabel ?? `${tempRange.min.toFixed(1)} K`;
 
   return (
     <Box
@@ -509,9 +597,10 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
       {!isThumbnail && (
         <ColorLegend
           title={viewConfig?.legendTitle}
-          maxLabel={viewConfig?.maxTempLabel}
-          midLabel={viewConfig?.midTempLabel}
-          minLabel={viewConfig?.minTempLabel}
+          maxLabel={computedMaxLabel}
+          midLabel={computedMidLabel}
+          minLabel={computedMinLabel}
+          colormap={colormap}
         />
       )}
 
@@ -526,7 +615,7 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
           <directionalLight position={[1, 2, 3]} intensity={0.6} />
           <directionalLight position={[-1, -1, 2]} intensity={0.3} />
 
-          <AnimatedMesh baseGeometry={baseGeometry} colorArrays={colorArrays} frameIndex={frameIndex} />
+          <AnimatedMesh baseGeometry={baseGeometry} colorArrays={colorArrays} frameIndex={safeFrameIndex} />
 
           <MoldOutline
             length={moldGeo.length}
@@ -541,7 +630,7 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
 
           <PlaybackController
             playing={playing}
-            frameIndex={frameIndex}
+            frameIndex={safeFrameIndex}
             totalFrames={frames.length}
             speed={speed}
             setFrameIndex={handleSetFrame}
@@ -559,7 +648,7 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
           <button
             style={btnStyle}
             onClick={() => {
-              if (!playing && frameIndex === frames.length - 1 && !loop) {
+              if (!playing && safeFrameIndex === frames.length - 1 && !loop) {
                 setFrameIndex(0);
               }
               setPlaying(!playing);
@@ -572,8 +661,8 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
           <input
             type="range"
             min={0}
-            max={frames.length - 1}
-            value={frameIndex}
+            max={Math.max(0, frames.length - 1)}
+            value={safeFrameIndex}
             onChange={(e) => {
               setFrameIndex(Number(e.target.value));
               setPlaying(false);
@@ -597,6 +686,17 @@ const CfdAnimationViewer: React.FC<CfdAnimationViewerProps> = ({ artifactId, vie
           >
             Fill: {fillPercent.toFixed(0)}%
           </span>
+
+          {/* Colormap selector */}
+          <select
+            aria-label="Colormap"
+            value={colormap}
+            onChange={(e) => setColormap(e.target.value as CfdAnimColormap)}
+            style={selectStyle}
+          >
+            <option value="turbo">Turbo</option>
+            <option value="viridis">Viridis</option>
+          </select>
 
           {/* Speed selector */}
           <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} style={selectStyle}>

@@ -15,7 +15,7 @@ import {
   type PropertyTabConfig,
   type DiagramTextEdit as TextEdit,
 } from "@modelscript/diagram/protocol";
-import { buildPsseDiagram } from "@modelscript/diagram/psse-diagram-builder";
+import { buildPsseDiagram, buildPsseDiagramUnderlay } from "@modelscript/diagram/psse-diagram-builder";
 import {
   applySldLayoutToCase,
   parsePsseSld,
@@ -291,6 +291,68 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
     ];
   };
 
+  const buildPsseDiagramPayload = (
+    parsed: ReturnType<typeof parseRaw>,
+    pf: unknown,
+    psseOptions: DiagramGetDataParams["psseOptions"],
+    sidecarUri: string | undefined,
+    edgeVerticesMap?: Map<string, Array<{ x: number; y: number }>>,
+  ): DiagramData => {
+    const hasGeo = Boolean(parsed.substations?.some((s) => Boolean(s.lati || s.long)));
+    const resolvedLayoutMode = psseOptions?.layoutMode ?? (hasGeo ? "geographic" : "auto");
+    const effectiveOptions = {
+      ...psseOptions,
+      layoutMode: resolvedLayoutMode,
+    };
+    const graph = buildPsseDiagram(
+      parsed as Parameters<typeof buildPsseDiagram>[0],
+      pf as Parameters<typeof buildPsseDiagram>[1],
+      effectiveOptions,
+    );
+
+    if (edgeVerticesMap && edgeVerticesMap.size > 0) {
+      for (const cell of graph.cells) {
+        if (cell.shape === "edge" && !(Array.isArray(cell.vertices) && cell.vertices.length > 0)) {
+          const srcCell = (cell as unknown as { source?: { cell?: string } }).source?.cell;
+          const tgtCell = (cell as unknown as { target?: { cell?: string } }).target?.cell;
+          const pts =
+            edgeVerticesMap.get(cell.id) ??
+            (srcCell && tgtCell
+              ? (edgeVerticesMap.get(`${srcCell}__${tgtCell}`) ?? edgeVerticesMap.get(`${tgtCell}__${srcCell}`))
+              : undefined);
+          if (pts) {
+            (cell as unknown as { vertices?: Array<{ x: number; y: number }> }).vertices = pts;
+          }
+        }
+      }
+    }
+
+    const underlay = buildPsseDiagramUnderlay(
+      parsed as Parameters<typeof buildPsseDiagram>[0],
+      pf as Parameters<typeof buildPsseDiagram>[1],
+      effectiveOptions,
+      graph.cells,
+    );
+
+    return {
+      nodes: graph.cells.filter((c) => c.shape !== "edge") as unknown as DiagramData["nodes"],
+      edges: graph.cells.filter((c) => c.shape === "edge") as unknown as DiagramData["edges"],
+      coordinateSystem: underlay?.coordinateSystem ?? null,
+      diagramBackground: underlay?.diagramBackground ?? null,
+      metadata: {
+        title: graph.title,
+        title1: parsed.title1,
+        title2: parsed.title2,
+        busCount: parsed.buses.size,
+        branchCount: parsed.branches.length,
+        transformerCount: parsed.transformers.length,
+        layoutMode: resolvedLayoutMode,
+        sidecarUri,
+      },
+      cells: graph.cells,
+    } as DiagramData;
+  };
+
   return {
     async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
       try {
@@ -316,31 +378,7 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
                 pf = undefined;
               }
             }
-            const hasGeo = Boolean(parsed.substations?.some((s) => Boolean(s.lati || s.long)));
-            const graph = buildPsseDiagram(
-              parsed as Parameters<typeof buildPsseDiagram>[0],
-              pf as Parameters<typeof buildPsseDiagram>[1],
-              {
-                ...params.psseOptions,
-                layoutMode: params.psseOptions?.layoutMode ?? (hasGeo ? "geographic" : "auto"),
-              },
-            );
-            return {
-              nodes: graph.cells.filter((c) => c.shape !== "edge") as unknown as DiagramData["nodes"],
-              edges: graph.cells.filter((c) => c.shape === "edge") as unknown as DiagramData["edges"],
-              coordinateSystem: null,
-              diagramBackground: null,
-              metadata: {
-                title: graph.title,
-                title1: parsed.title1,
-                title2: parsed.title2,
-                busCount: parsed.buses.size,
-                branchCount: parsed.branches.length,
-                transformerCount: parsed.transformers.length,
-                sidecarUri: params.uri,
-              },
-              cells: graph.cells,
-            } as DiagramData;
+            return buildPsseDiagramPayload(parsed, pf, params.psseOptions, params.uri);
           }
 
           const sldGraph = sldToDiagramGraph(sldDrawing);
@@ -451,16 +489,6 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
             pf = undefined;
           }
         }
-        const hasGeo = Boolean(parsed.substations?.some((s) => Boolean(s.lati || s.long)));
-        const graph = buildPsseDiagram(
-          parsed as Parameters<typeof buildPsseDiagram>[0],
-          pf as Parameters<typeof buildPsseDiagram>[1],
-          {
-            ...params.psseOptions,
-            layoutMode: params.psseOptions?.layoutMode ?? (hasGeo ? "geographic" : "auto"),
-          },
-        );
-
         // Legacy fallback for historical `.raw` files with inline `@! @edge` comments when absent from `.sld`
         const edgeVerticesMap = new Map<string, Array<{ x: number; y: number }>>();
         for (const rawLine of text.split(/\r?\n/)) {
@@ -476,38 +504,7 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
             if (pts.length > 0) edgeVerticesMap.set(m[1]!, pts);
           }
         }
-        if (edgeVerticesMap.size > 0) {
-          for (const cell of graph.cells) {
-            if (cell.shape === "edge" && !(Array.isArray(cell.vertices) && cell.vertices.length > 0)) {
-              const srcCell = (cell as unknown as { source?: { cell?: string } }).source?.cell;
-              const tgtCell = (cell as unknown as { target?: { cell?: string } }).target?.cell;
-              const pts =
-                edgeVerticesMap.get(cell.id) ??
-                (srcCell && tgtCell
-                  ? (edgeVerticesMap.get(`${srcCell}__${tgtCell}`) ?? edgeVerticesMap.get(`${tgtCell}__${srcCell}`))
-                  : undefined);
-              if (pts) {
-                (cell as unknown as { vertices?: Array<{ x: number; y: number }> }).vertices = pts;
-              }
-            }
-          }
-        }
-        return {
-          nodes: graph.cells.filter((c) => c.shape !== "edge") as unknown as DiagramData["nodes"],
-          edges: graph.cells.filter((c) => c.shape === "edge") as unknown as DiagramData["edges"],
-          coordinateSystem: null,
-          diagramBackground: null,
-          metadata: {
-            title: graph.title,
-            title1: parsed.title1,
-            title2: parsed.title2,
-            busCount: parsed.buses.size,
-            branchCount: parsed.branches.length,
-            transformerCount: parsed.transformers.length,
-            sidecarUri: sldUri,
-          },
-          cells: graph.cells,
-        } as DiagramData;
+        return buildPsseDiagramPayload(parsed, pf, params.psseOptions, sldUri, edgeVerticesMap);
       } catch (err) {
         console.warn("[psse-diagram-backend] getData failed:", err);
         return null;

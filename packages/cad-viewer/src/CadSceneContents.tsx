@@ -52,6 +52,7 @@ import {
   Gdt3dOverlay,
   HeroStudioEnvironment,
   isEcadComponent,
+  isPsseComponent,
   resolveSiliconStudioPalette,
   SiliconStudioEnvironment,
   StencilSectionCapQuad,
@@ -61,6 +62,7 @@ import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import { InstancedCadAssembly } from "./InstancedCadAssembly";
 import { JetPlumeRenderer, type JetPlumeRendererProps } from "./JetPlumeRenderer";
 import { collectMateConnectorsFromTopology, MateOverlay3D } from "./MateOverlay3D";
+import { PsseGridOverlays } from "./PsseGridOverlays";
 import { ReachabilityTubeOverlay } from "./ReachabilityTubeOverlay";
 import { Sketch3DCanvas } from "./SketchOverlay3D";
 import {
@@ -70,6 +72,11 @@ import {
   stepSmoothZoomLog,
 } from "./smooth-wheel-zoom";
 import { SubShape3DOverlay } from "./SubShapeOverlay";
+import {
+  SysmlSpatialClashOverlay,
+  type SysmlCadComponentLike,
+  type SysmlSpatialClashReport,
+} from "./SysmlSpatialClashOverlay";
 import { VtkRenderer, type VtkColormapId, type VtkProbePoint, type VtkSlicePlane } from "./VtkRenderer";
 import type { EnsembleTubeColorMode, WamTrajectoryWaypoint } from "./zonotope-3d-geometry";
 import type { LinearConstraintSpec, ZonotopePendingOverride, ZonotopeWorkbenchState } from "./zonotope-workbench-state";
@@ -171,6 +178,10 @@ export interface SceneContentsProps {
   onHoverSubShape?: ((sub: SelectedSubShape | null) => void) | undefined;
   onSelectSubShape?: ((sub: SelectedSubShape | null, additive?: boolean) => void) | undefined;
   onCommitPushPull?: ((payload: CommitPushPullPayload) => void) | undefined;
+  psseShowTerrain?: boolean | undefined;
+  psseShowGauges?: boolean | undefined;
+  psseShowFlowPulses?: boolean | undefined;
+  psseShowHubLabels?: boolean | undefined;
   activeSketch?: Sketch2DDocument | null | undefined;
   sketchSolveResult?: SketchSolveResult | null | undefined;
   sketchProfiles?: readonly SketchProfileLoop2D[] | undefined;
@@ -191,6 +202,10 @@ export interface SceneContentsProps {
     | undefined;
   inspectionShader?: import("./HeroCadMaterials").CadInspectionShaderMode | undefined;
   onCommitEdgeBlend?: ((payload: import("./cad-viewer-helpers").CommitEdgeBlendPayload) => void) | undefined;
+  showSensorFov?: boolean | undefined;
+  showSpatialClashes?: boolean | undefined;
+  spatialClashes?: SysmlSpatialClashReport | null | undefined;
+  onNavigateToSourceLine?: ((line: number, identifier?: string) => void) | undefined;
 }
 
 const CAD_CAMERA_SYNC_EVENT = "msnet:cad-camera-sync";
@@ -331,6 +346,10 @@ export function SceneContents({
   onHoverSubShape,
   onSelectSubShape,
   onCommitPushPull,
+  psseShowTerrain = true,
+  psseShowGauges = true,
+  psseShowFlowPulses,
+  psseShowHubLabels,
   activeSketch = null,
   sketchSolveResult = null,
   sketchProfiles = [],
@@ -349,7 +368,18 @@ export function SceneContents({
   remotePresence,
   inspectionShader = "none",
   onCommitEdgeBlend,
+  showSensorFov = true,
+  showSpatialClashes = true,
+  spatialClashes = null,
+  onNavigateToSourceLine,
 }: SceneContentsProps) {
+  const visibleSceneComponents = useMemo(
+    () =>
+      showSensorFov === false
+        ? components.filter((c) => (c as SysmlCadComponentLike).kind !== "sensor-fov")
+        : components,
+    [components, showSensorFov],
+  );
   const { gl, scene, camera, size, invalidate } = useThree();
   const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const assemblyGroupRef = useRef<THREE.Group>(null);
@@ -528,6 +558,7 @@ export function SceneContents({
   }, [camera, isInXr, size.width, size.height, effectiveCameraFitInsets]);
 
   const isPcbScene = useMemo(() => components.some((c) => c.cad?.uri?.startsWith("pcb://")), [components]);
+  const isPsseSceneCam = useMemo(() => components.some((c) => isPsseComponent(c)), [components]);
 
   useEffect(() => {
     if (isInXr || tourPlaying) return;
@@ -546,7 +577,7 @@ export function SceneContents({
       height: size.height,
       fovDeg: camera instanceof THREE.PerspectiveCamera ? camera.fov : 50,
       fitInsets: effectiveCameraFitInsets,
-      fillFraction: isPcbScene ? 0.7 : 0.56,
+      fillFraction: isPcbScene || isPsseSceneCam ? 0.72 : 0.56,
     });
     const fitDist = view.distance;
     const [tx, ty, tz] = view.target;
@@ -580,6 +611,7 @@ export function SceneContents({
     cameraResetTick,
     invalidate,
     isPcbScene,
+    isPsseSceneCam,
   ]);
 
   useEffect(() => {
@@ -1018,8 +1050,11 @@ export function SceneContents({
   const gridFade = Math.max(30, sceneBounds.radius * 6);
   const shadowScale = Math.max(20, sceneBounds.radius * 3.5);
   const shadowFar = Math.max(4, sceneBounds.radius * 2);
-  const groundY = sceneBounds.minY - Math.max(0.002, sceneBounds.radius * 0.001);
   const isEcadScene = useMemo(() => components.some((c) => isEcadComponent(c)), [components]);
+  const isPsseScene = useMemo(() => components.some((c) => isPsseComponent(c)), [components]);
+  const groundY = isPsseScene
+    ? sceneBounds.minY - Math.max(0.28, sceneBounds.radius * 0.025)
+    : sceneBounds.minY - Math.max(0.002, sceneBounds.radius * 0.001);
   const ecadPalette = isEcadScene ? resolveSiliconStudioPalette(Boolean(dark), isPcbScene) : null;
   const ecadShadowDirtyKey = useMemo(
     () => (isEcadScene ? components.map((c) => c.name).join("|") : undefined),
@@ -1040,34 +1075,42 @@ export function SceneContents({
       ) : (
         <>
           <HeroStudioEnvironment dark={Boolean(dark)} />
-          <Grid
-            position={[sceneBounds.center[0], groundY, sceneBounds.center[2]]}
-            args={[gridSpan, gridSpan]}
-            cellSize={gridUnit}
-            cellThickness={0.5}
-            cellColor={dark ? "#333" : "#ccc"}
-            sectionSize={gridUnit * 5}
-            sectionThickness={1}
-            sectionColor={dark ? "#555" : "#999"}
-            fadeDistance={gridFade}
-            infiniteGrid
-          />
+          {(!isPsseScene || !psseShowTerrain) && (
+            <Grid
+              position={[sceneBounds.center[0], groundY, sceneBounds.center[2]]}
+              args={[gridSpan, gridSpan]}
+              cellSize={gridUnit}
+              cellThickness={0.5}
+              cellColor={dark ? "#333" : "#ccc"}
+              sectionSize={gridUnit * 5}
+              sectionThickness={1}
+              sectionColor={dark ? "#555" : "#999"}
+              fadeDistance={gridFade}
+              infiniteGrid
+            />
+          )}
         </>
       )}
-      <ContactShadows
-        position={[sceneBounds.center[0], groundY - Math.max(0.01, sceneBounds.radius * 0.002), sceneBounds.center[2]]}
-        frames={1}
-        opacity={ecadPalette ? ecadPalette.contactShadowOpacity : 0.4}
-        color={ecadPalette ? ecadPalette.contactShadowColor : "#000000"}
-        scale={shadowScale}
-        blur={2}
-        far={shadowFar}
-      />
+      {(!isPsseScene || !psseShowTerrain) && (
+        <ContactShadows
+          position={[
+            sceneBounds.center[0],
+            groundY - Math.max(0.01, sceneBounds.radius * 0.002),
+            sceneBounds.center[2],
+          ]}
+          frames={1}
+          opacity={ecadPalette ? ecadPalette.contactShadowOpacity : 0.4}
+          color={ecadPalette ? ecadPalette.contactShadowColor : "#000000"}
+          scale={shadowScale}
+          blur={2}
+          far={shadowFar}
+        />
+      )}
 
       {/* Models: GPU Instanced rendering for clusters, fallback to CadModel for singletons */}
       <group ref={assemblyGroupRef} onPointerMissed={handlePointerMissed} onClick={handleAssemblyClick}>
         <InstancedCadAssembly
-          components={components}
+          components={visibleSceneComponents}
           assetBaseUrl={assetBaseUrl}
           selectedName={selectedName}
           onSelect={onSelect}
@@ -1101,14 +1144,30 @@ export function SceneContents({
               ghost={Boolean(ghostCadUnderlay && vtkBuffer)}
               inspectionShader={inspectionShader}
               onPickFace={onPickFace}
+              visible={
+                !isPsseScene ||
+                ((psseShowTerrain ||
+                  (comp.name !== "GridTerrain" && comp.name !== "GridBorder" && comp.name !== "GridRiver")) &&
+                  (psseShowGauges || !comp.name.startsWith("Voltage_")))
+              }
             />
           )}
         />
       </group>
 
+      {showSpatialClashes !== false && (
+        <SysmlSpatialClashOverlay
+          components={visibleSceneComponents}
+          clashReport={spatialClashes}
+          visible={true}
+          onSelectPart={onSelect}
+          onNavigateToSourceLine={onNavigateToSourceLine}
+        />
+      )}
+
       {topologyByComponent && topologyByComponent.size > 0 && (
         <SubShape3DOverlay
-          components={components}
+          components={visibleSceneComponents}
           topologyByComponent={topologyByComponent}
           hoveredSubShape={hoveredSubShape}
           selectedSubShape={selectedSubShape}
@@ -1210,6 +1269,15 @@ export function SceneContents({
           states={ensembleStates}
           animationController={animationController}
           visible={showGhostPoses}
+        />
+      )}
+
+      {isPsseScene && (
+        <PsseGridOverlays
+          components={visibleSceneComponents}
+          dark={Boolean(dark)}
+          showFlowPulses={psseShowFlowPulses}
+          showHubLabels={psseShowHubLabels}
         />
       )}
 

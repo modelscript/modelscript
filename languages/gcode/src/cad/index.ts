@@ -8,4 +8,5 @@ export {
   type SweptVolumeOptions,
   type ToolpathCadResult,
 } from "./geometry.js";
+export { gcodeToMachiningProgram, type GCodeMachiningAdapterOptions } from "./machining-adapter.js";
 export { simulateToolpath } from "./toolpath.js";

@@ -4,8 +4,11 @@ import {
   buildCaeSimulationModel,
   CaePostProcessDrawer,
   CaeSimulationTree,
+  runLocalCfdStudyAsync,
   ScalarColorbarLegend,
+  vtkBufferToAsciiXml,
   type CaeSimulationRunEntry,
+  type LocalCfdRunResult,
 } from "@modelscript/cad-viewer";
 import Box from "@modelscript/editor/internal/Box";
 import Spinner from "@modelscript/editor/internal/Spinner";
@@ -16,6 +19,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
+import { parseVtu } from "../../util/vtu-parser";
 import { DraftingTriangleIcon } from "../icons";
 import { createDefaultCadStudyParameters, solveCadStudySync } from "./cad-study-solver";
 import {
@@ -170,17 +174,26 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
   const [showSimTree, setShowSimTree] = useState<boolean>(Boolean(isFullScreen));
   const [selectedTreeId, setSelectedTreeId] = useState<string | null>(null);
   const [postView, setPostView] = useState<{ mode: "convergence" | "log"; runId: string } | null>(null);
-  const [activeField, setActiveField] = useState<string>("Velocity Magnitude");
-  const [caeRuns, setCaeRuns] = useState<CaeSimulationRunEntry[]>([
-    {
-      id: "run-1",
-      name: "Run 1",
-      status: "finished",
-      fields: ["Velocity Magnitude", "Pressure", "Temperature"],
-    },
-  ]);
+  const [activeField, setActiveField] = useState<string>("PressureCoefficient");
+  const [caeRuns, setCaeRuns] = useState<CaeSimulationRunEntry[]>([]);
+  const [solvedRunResult, setSolvedRunResult] = useState<LocalCfdRunResult | null>(null);
+  const [solvedVtuXml, setSolvedVtuXml] = useState<string | null>(null);
+  const [isSolving, setIsSolving] = useState(false);
+  const [jobStatus, setJobStatus] = useState<{
+    state: "idle" | "meshing" | "solving" | "finished" | "error";
+    label: string;
+    progress?: number;
+  }>({ state: "idle", label: "Not Solved" });
   const caeModel = useMemo(() => buildCaeSimulationModel(rawText), [rawText]);
   const title = viewConfig.title || viewConfig.configName || "SU2 Aerodynamic Config (.cfg)";
+
+  useEffect(() => {
+    setSolvedRunResult(null);
+    setSolvedVtuXml(null);
+    setCaeRuns([]);
+    setPostView(null);
+    setJobStatus({ state: "idle", label: "Not Solved" });
+  }, [rawText]);
 
   useEffect(() => {
     if (viewConfig.code) {
@@ -214,9 +227,27 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
   const solverLabel = viewConfig.solver || parsedCfg.solver || "RANS";
   const turbLabel = viewConfig.turbulenceModel || parsedCfg.turbModel || "SA";
 
+  const isAnalyticalPreview = !viewConfig.vtuInline && !solvedVtuXml;
+
   const default3dResultConfig = useMemo(() => {
     const effectiveMach = machNumber ?? 0.82;
     const effectiveAoa = aoaDeg ?? 2.75;
+    if (solvedVtuXml) {
+      return {
+        vtuInline: solvedVtuXml,
+        title: `${title} (M=${effectiveMach}, α=${effectiveAoa}°)`,
+        scalarField: activeField.includes("Pressure")
+          ? "Pressure"
+          : activeField.includes("Temperature")
+            ? "Temperature"
+            : "Velocity",
+        fieldUnits: { Velocity: "m/s", Pressure: "Pa", Temperature: "K" },
+        solverInfo: {
+          name: `Local LBM CFD (Solved) · ${solverLabel} (${turbLabel})`,
+        },
+        height: "100%",
+      };
+    }
     if (viewConfig.vtuInline) {
       return {
         ...viewConfig,
@@ -235,11 +266,72 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
       scalarField: "PressureCoefficient",
       fieldUnits: solved.fieldUnits,
       solverInfo: {
-        name: `SU2 ${solverLabel} (${turbLabel}) · M=${effectiveMach} · α=${effectiveAoa}°`,
+        name: `${solved.solverName} · M=${effectiveMach} · α=${effectiveAoa}°`,
       },
       height: "100%",
     };
-  }, [viewConfig, title, machNumber, aoaDeg, solverLabel, turbLabel]);
+  }, [viewConfig, solvedVtuXml, activeField, title, machNumber, aoaDeg, solverLabel, turbLabel]);
+
+  const activeLegendStats = useMemo(() => {
+    const vtuXml = typeof default3dResultConfig.vtuInline === "string" ? default3dResultConfig.vtuInline : null;
+    if (vtuXml) {
+      try {
+        const parsed = parseVtu(vtuXml);
+        const normalizedTarget = activeField.toLowerCase().replace(/\s+/g, "");
+        const matched =
+          parsed.fields.find(
+            (f) =>
+              f.association === "point" &&
+              (f.name.toLowerCase().replace(/\s+/g, "") === normalizedTarget ||
+                f.name.toLowerCase().includes(normalizedTarget) ||
+                normalizedTarget.includes(f.name.toLowerCase())),
+          ) ?? parsed.fields.find((f) => f.association === "point");
+        if (matched) {
+          const unit =
+            (default3dResultConfig.fieldUnits as Record<string, string> | undefined)?.[matched.name] ??
+            (matched.name.toLowerCase().includes("velocity")
+              ? "m/s"
+              : matched.name.toLowerCase().includes("pressurecoeff")
+                ? "Cp"
+                : matched.name.toLowerCase().includes("pressure")
+                  ? "Pa"
+                  : matched.name.toLowerCase().includes("temp")
+                    ? "K"
+                    : "");
+          return {
+            title: matched.name,
+            unit,
+            minLabel: matched.range[0].toFixed(2),
+            maxLabel: matched.range[1].toFixed(2),
+          };
+        }
+      } catch {
+        // Ignore VTU parse failure for legend fallback
+      }
+    }
+    if (solvedRunResult) {
+      if (activeField.includes("Pressure")) {
+        return {
+          title: "Pressure",
+          unit: "Pa",
+          minLabel: solvedRunResult.minPressure.toFixed(1),
+          maxLabel: solvedRunResult.maxPressure.toFixed(1),
+        };
+      }
+      return {
+        title: "Velocity Magnitude",
+        unit: "m/s",
+        minLabel: solvedRunResult.minVelocity.toFixed(2),
+        maxLabel: solvedRunResult.maxVelocity.toFixed(2),
+      };
+    }
+    return {
+      title: activeField,
+      unit: activeField.includes("Velocity") ? "m/s" : activeField.includes("Pressure") ? "Pa" : "",
+      minLabel: "—",
+      maxLabel: "—",
+    };
+  }, [default3dResultConfig, activeField, solvedRunResult]);
 
   const sanitizedSvg = useMemo(() => {
     if (typeof viewConfig.svg === "string" && viewConfig.svg.includes("<svg")) {
@@ -396,6 +488,29 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
         {effectiveViewMode === "3d" && active3dConfig ? (
           <Box flex={1} width="100%" height="100%" position="relative" overflow="hidden">
             <SimulationResultViewer artifactId={artifactId} viewConfig={active3dConfig} isFullScreen={isFullScreen} />
+            {isAnalyticalPreview && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: 34,
+                  left: showSimTree ? 276 : 14,
+                  zIndex: 11,
+                  background: "rgba(120, 53, 15, 0.88)",
+                  backdropFilter: "blur(8px)",
+                  color: "#fef3c7",
+                  border: "1px solid rgba(245, 158, 11, 0.55)",
+                  borderRadius: 999,
+                  padding: "3px 10px",
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  fontFamily: "var(--font-mono, monospace)",
+                  whiteSpace: "nowrap",
+                  pointerEvents: "none",
+                }}
+              >
+                Analytical Screening Estimate — Not Solved
+              </div>
+            )}
             {showSimTree && (
               <div
                 style={{
@@ -416,7 +531,7 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
                   dark={isDark}
                   selectedItemId={selectedTreeId}
                   activeField={activeField}
-                  jobStatus={{ state: "finished", label: "Finished" }}
+                  jobStatus={jobStatus}
                   onSelectItem={(item) => {
                     setSelectedTreeId(item.id);
                     if (item.line) setViewMode("code");
@@ -424,16 +539,35 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
                   onInsertSnippet={(_section, snippet) => {
                     setRawText((prev) => `${prev.trimEnd()}\n${snippet.trimStart()}`);
                   }}
-                  onTriggerRun={() => {
+                  onTriggerRun={async () => {
+                    if (isSolving) return;
                     const nextNum = caeRuns.length + 1;
-                    const newRun: CaeSimulationRunEntry = {
-                      id: `run-${nextNum}`,
-                      name: `Run ${nextNum}`,
-                      status: "finished",
-                      fields: ["Velocity Magnitude", "Pressure", "Temperature"],
-                    };
-                    setCaeRuns((prev) => [...prev, newRun]);
-                    setPostView({ mode: "convergence", runId: newRun.id });
+                    const runId = `run-${nextNum}`;
+                    const runName = `Run ${nextNum}`;
+                    setIsSolving(true);
+                    setJobStatus({ state: "solving", label: "Solving D3Q19 LBM CFD...", progress: 0.05 });
+                    try {
+                      const result = await runLocalCfdStudyAsync(
+                        rawText,
+                        runId,
+                        runName,
+                        (ev) => {
+                          setJobStatus({ state: ev.state, label: ev.label, progress: ev.progress });
+                        },
+                        12,
+                      );
+                      const vtkXml = vtkBufferToAsciiXml(result.vtkBuffer);
+                      setCaeRuns((prev) => [...prev, result.runEntry]);
+                      setSolvedRunResult(result);
+                      setSolvedVtuXml(vtkXml);
+                      setJobStatus({ state: "finished", label: "Solved (Local LBM CFD)", progress: 1 });
+                      setPostView({ mode: "convergence", runId: result.runEntry.id });
+                    } catch (err) {
+                      const msg = err instanceof Error ? err.message : String(err);
+                      setJobStatus({ state: "error", label: `Solve failed: ${msg}` });
+                    } finally {
+                      setIsSolving(false);
+                    }
                   }}
                   onSelectField={(field) => setActiveField(field)}
                   onOpenPostView={(view, runId) => {
@@ -446,10 +580,10 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
                     }
                   }}
                 />
-                {postView && (
+                {postView && (caeRuns.find((r) => r.id === postView.runId) ?? caeRuns[0]) && (
                   <CaePostProcessDrawer
                     mode={postView.mode}
-                    run={caeRuns.find((r) => r.id === postView.runId) ?? caeRuns[0]!}
+                    run={(caeRuns.find((r) => r.id === postView.runId) ?? caeRuns[0])!}
                     dark={isDark}
                     onClose={() => setPostView(null)}
                   />
@@ -458,12 +592,10 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
             )}
             <div style={{ position: "absolute", bottom: 14, right: 14, zIndex: 11 }}>
               <ScalarColorbarLegend
-                title={activeField}
-                unit={activeField.includes("Velocity") ? "m/s" : activeField.includes("Pressure") ? "Pa" : "K"}
-                minLabel="0.0"
-                maxLabel={
-                  activeField.includes("Velocity") ? "265.0" : activeField.includes("Pressure") ? "101325" : "315.0"
-                }
+                title={activeLegendStats.title}
+                unit={activeLegendStats.unit}
+                minLabel={activeLegendStats.minLabel}
+                maxLabel={activeLegendStats.maxLabel}
                 dark={isDark}
               />
             </div>

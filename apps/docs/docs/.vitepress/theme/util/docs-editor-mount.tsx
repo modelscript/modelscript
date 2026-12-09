@@ -978,6 +978,42 @@ export async function runLocalTrainedModelChat(params: {
 // Physical AI 6-DOF Arm Demo Helpers (lazy-loaded with docs-editor chunk)
 // ────────────────────────────────────────────────────────────────────────────
 
+function withAbortSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Operation aborted", "AbortError"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException("Operation aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+export async function updateArm6DofKeepOutPos(
+  mjcfXml: string,
+  pos: readonly [number, number, number],
+): Promise<string> {
+  const { updateArm6DofKeepOutPosInMjcf } = await import("@modelscript/simulate");
+  return updateArm6DofKeepOutPosInMjcf(mjcfXml, pos).text;
+}
+
+export async function disposeArm6DofWorker(): Promise<void> {
+  const { disposeMujocoWorker } = await import("@modelscript/cad-viewer");
+  disposeMujocoWorker();
+}
+
 export async function getArm6DofDemoAssets() {
   const sim = await import("@modelscript/simulate");
   return {
@@ -1032,10 +1068,16 @@ export async function buildArm6DofPoseComponents(
     preset?: "reach_avoid" | "pick_place";
     ghostJointAngles?: readonly number[];
     pokeArrow?: { bodyName: string; force: readonly [number, number, number] };
+    bodyPoses?: readonly import("@modelscript/simulate").MujocoBodyPose[];
   },
 ) {
   const { buildArm6DofCadComponents } = await import("@modelscript/cad-viewer");
-  return buildArm6DofCadComponents(q, opts);
+  return (
+    buildArm6DofCadComponents as (
+      qArg: readonly number[],
+      oArg?: typeof opts,
+    ) => ReturnType<typeof buildArm6DofCadComponents>
+  )(q, opts);
 }
 
 export async function runArm6DofMujocoTrain(
@@ -1048,12 +1090,31 @@ export async function runArm6DofMujocoTrain(
     keepOutMin?: readonly [number, number, number];
     keepOutMax?: readonly [number, number, number];
     thresholds?: Partial<import("@modelscript/simulate").Arm6DofContractThresholds>;
+    signal?: AbortSignal;
     onStatus?: (status: import("@modelscript/cad-viewer").MujocoWasmLoadStatus) => void;
   },
   onProgress?: (metric: import("@modelscript/simulate").PolicyTrainStepMetric) => void,
 ) {
+  const { signal, onStatus, ...trainOptions } = options;
   const { trainMujocoPolicyAsync } = await import("@modelscript/cad-viewer");
-  return trainMujocoPolicyAsync(options, onProgress);
+  return withAbortSignal(
+    trainMujocoPolicyAsync(
+      {
+        ...trainOptions,
+        onStatus: onStatus
+          ? (status) => {
+              if (!signal?.aborted) onStatus(status);
+            }
+          : undefined,
+      },
+      onProgress
+        ? (metric) => {
+            if (!signal?.aborted) onProgress(metric);
+          }
+        : undefined,
+    ),
+    signal,
+  );
 }
 
 export async function runArm6DofMujocoVerify(options: {
@@ -1066,10 +1127,22 @@ export async function runArm6DofMujocoVerify(options: {
   keepOutMax?: readonly [number, number, number];
   thresholds?: Partial<import("@modelscript/simulate").Arm6DofContractThresholds>;
   mujocoWasmUrl?: string;
+  signal?: AbortSignal;
   onStatus?: (status: import("@modelscript/cad-viewer").MujocoWasmLoadStatus) => void;
 }) {
+  const { signal, onStatus, ...verifyOptions } = options;
   const { verifyMujocoPolicyAsync } = await import("@modelscript/cad-viewer");
-  return verifyMujocoPolicyAsync(options);
+  return withAbortSignal(
+    verifyMujocoPolicyAsync({
+      ...verifyOptions,
+      onStatus: onStatus
+        ? (status) => {
+            if (!signal?.aborted) onStatus(status);
+          }
+        : undefined,
+    }),
+    signal,
+  );
 }
 
 export async function runArm6DofSingleRollout(options: {
@@ -1078,24 +1151,32 @@ export async function runArm6DofSingleRollout(options: {
   policySpec?: import("@modelscript/cad-viewer").MujocoArm6DofPolicySpec;
   mujocoWasmUrl?: string;
   durationSec?: number;
+  signal?: AbortSignal;
   onStatus?: (status: import("@modelscript/cad-viewer").MujocoWasmLoadStatus) => void;
 }) {
   const [{ runMujocoRolloutAsync }, { ARM6DOF_MJCF_XML, ARM6DOF_SPACE_ANCHOR }] = await Promise.all([
     import("@modelscript/cad-viewer"),
     import("@modelscript/simulate"),
   ]);
-  const bundle = await runMujocoRolloutAsync(
-    {
-      mjcfXml: options.mjcfXml ?? ARM6DOF_MJCF_XML,
-      spaceAnchor: options.spaceAnchor ?? ARM6DOF_SPACE_ANCHOR,
-      durationSec: options.durationSec ?? 1.4,
-      dt: 0.01,
-      substeps: 2,
-    },
-    undefined,
-    options.mujocoWasmUrl,
-    options.onStatus,
-    options.policySpec ?? { mode: "untrained" },
+  const bundle = await withAbortSignal(
+    runMujocoRolloutAsync(
+      {
+        mjcfXml: options.mjcfXml ?? ARM6DOF_MJCF_XML,
+        spaceAnchor: options.spaceAnchor ?? ARM6DOF_SPACE_ANCHOR,
+        durationSec: options.durationSec ?? 1.4,
+        dt: 0.01,
+        substeps: 2,
+      },
+      undefined,
+      options.mujocoWasmUrl,
+      options.onStatus
+        ? (status) => {
+            if (!options.signal?.aborted) options.onStatus?.(status);
+          }
+        : undefined,
+      options.policySpec ?? { mode: "untrained" },
+    ),
+    options.signal,
   );
   return bundle;
 }
@@ -1110,26 +1191,34 @@ export async function runArm6DofPokeWrench(options: {
   force?: [number, number, number];
   wrenchDurationSec?: number;
   durationSec?: number;
+  signal?: AbortSignal;
   onStatus?: (status: import("@modelscript/cad-viewer").MujocoWasmLoadStatus) => void;
 }) {
   const [{ pokeArm6DofWrenchAsync }, { ARM6DOF_MJCF_XML, ARM6DOF_SPACE_ANCHOR }] = await Promise.all([
     import("@modelscript/cad-viewer"),
     import("@modelscript/simulate"),
   ]);
-  return pokeArm6DofWrenchAsync({
-    config: {
-      mjcfXml: options.mjcfXml ?? ARM6DOF_MJCF_XML,
-      spaceAnchor: options.spaceAnchor ?? ARM6DOF_SPACE_ANCHOR,
-      durationSec: options.durationSec ?? 1.4,
-      dt: 0.01,
-      substeps: 2,
-    },
-    policySpec: options.policySpec ?? { mode: "untrained" },
-    forkTimeSec: options.forkTimeSec ?? 0.35,
-    bodyName: options.bodyName ?? "forearm",
-    force: options.force ?? [0, -25, 10],
-    wrenchDurationSec: options.wrenchDurationSec ?? 0.25,
-    mujocoWasmUrl: options.mujocoWasmUrl,
-    onStatus: options.onStatus,
-  });
+  return withAbortSignal(
+    pokeArm6DofWrenchAsync({
+      config: {
+        mjcfXml: options.mjcfXml ?? ARM6DOF_MJCF_XML,
+        spaceAnchor: options.spaceAnchor ?? ARM6DOF_SPACE_ANCHOR,
+        durationSec: options.durationSec ?? 1.4,
+        dt: 0.01,
+        substeps: 2,
+      },
+      policySpec: options.policySpec ?? { mode: "untrained" },
+      forkTimeSec: options.forkTimeSec ?? 0.35,
+      bodyName: options.bodyName ?? "forearm",
+      force: options.force ?? [0, -25, 10],
+      wrenchDurationSec: options.wrenchDurationSec ?? 0.25,
+      mujocoWasmUrl: options.mujocoWasmUrl,
+      onStatus: options.onStatus
+        ? (status) => {
+            if (!options.signal?.aborted) options.onStatus?.(status);
+          }
+        : undefined,
+    }),
+    options.signal,
+  );
 }

@@ -10,3 +10,4 @@ export {
   solveAptToClData,
   type SolveClDataOptions,
 } from "./geometry-solver.js";
+export { aptToMachiningProgram, type AptMachiningAdapterOptions } from "./machining-adapter.js";

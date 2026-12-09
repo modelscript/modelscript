@@ -26,7 +26,7 @@ export interface CsrMatrix {
 }
 
 /** Rectangular CSR matrix (rows x cols), used internally for P, R, and sparse products. */
-interface RectCsrMatrix {
+export interface RectCsrMatrix {
   readonly rows: number;
   readonly cols: number;
   readonly rowOffsets: Int32Array;
@@ -47,6 +47,10 @@ export interface AmgOptions {
   smootherSweeps?: number;
   /** GPU-parallelizable smoother type (default: "chebyshev"). */
   smoother?: "jacobi" | "chebyshev";
+  /** Number of DOFs per node (set to 3 for 3D elasticity rigid-body near-nullspace). */
+  dofPerNode?: number;
+  /** Interleaved node coordinates [x0, y0, z0, ...] (length === numNodes * 3) for 3D elasticity near-nullspace. */
+  nodeCoords?: Float64Array | Float32Array;
 }
 
 export interface PcgOptions {
@@ -69,7 +73,7 @@ export interface PcgSolveResult {
   converged: boolean;
 }
 
-interface AmgLevel {
+export interface AmgLevel {
   A: CsrMatrix;
   invDiag: Float64Array;
   rhoEst: number;
@@ -105,7 +109,7 @@ export function spmvCsr(A: CsrMatrix, x: Float64Array, y: Float64Array): void {
 }
 
 /** Rectangular sparse matrix-vector product y = M * x. */
-function spmvRect(M: RectCsrMatrix, x: Float64Array, y: Float64Array): void {
+export function spmvRect(M: RectCsrMatrix, x: Float64Array, y: Float64Array): void {
   const { rows, rowOffsets, colIndices, values } = M;
   for (let i = 0; i < rows; i++) {
     let sum = 0.0;
@@ -119,7 +123,7 @@ function spmvRect(M: RectCsrMatrix, x: Float64Array, y: Float64Array): void {
 }
 
 /** Rectangular sparse matrix-vector accumulate y += M * x. */
-function spmvRectAdd(M: RectCsrMatrix, x: Float64Array, y: Float64Array): void {
+export function spmvRectAdd(M: RectCsrMatrix, x: Float64Array, y: Float64Array): void {
   const { rows, rowOffsets, colIndices, values } = M;
   for (let i = 0; i < rows; i++) {
     let sum = 0.0;
@@ -273,38 +277,19 @@ function spgemmRectCsr(A: RectCsrMatrix, B: RectCsrMatrix, dropTol = 1e-15): Rec
 }
 
 /**
- * Build strength-of-connection graph and perform greedy root/pairwise aggregation.
- * Returns aggregate ID per fine DOF (0 .. numAggregates - 1) and numAggregates.
+ * Shared 3-phase Vanek-Mandel-Brezina greedy root/pairwise aggregation on a graph.
  */
-function aggregateGraph(A: CsrMatrix, diag: Float64Array, theta: number): { aggId: Int32Array; numAggs: number } {
-  const { n, rowOffsets, colIndices, values } = A;
-  const absDiag = new Float64Array(n);
-  for (let i = 0; i < n; i++) absDiag[i] = Math.abs(diag[i]!);
-
-  // Build strength-of-connection adjacency lists: |A_ij| >= theta * sqrt(|A_ii * A_jj|)
-  const strongNeighbors: number[][] = new Array(n);
-  for (let i = 0; i < n; i++) {
-    const list: number[] = [];
-    const start = rowOffsets[i]!;
-    const end = rowOffsets[i + 1]!;
-    const di = absDiag[i]!;
-    for (let k = start; k < end; k++) {
-      const j = colIndices[k]!;
-      if (j === i) continue;
-      const thresh = theta * Math.sqrt(di * absDiag[j]!);
-      if (Math.abs(values[k]!) >= thresh) {
-        list.push(j);
-      }
-    }
-    strongNeighbors[i] = list;
-  }
-
-  const aggId = new Int32Array(n).fill(-1);
+function greedyRootAggregation(
+  numItems: number,
+  strongNeighbors: number[][],
+  strongWeights: number[][],
+): { aggId: Int32Array; numAggs: number } {
+  const aggId = new Int32Array(numItems).fill(-1);
   let numAggs = 0;
 
-  // Phase 1: Greedy root aggregation (Vanek-Mandel-Brezina)
+  // Phase 1: Greedy root aggregation
   // Pick unaggregated node i whose strong neighbors are all unaggregated -> form aggregate
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < numItems; i++) {
     if (aggId[i]! !== -1) continue;
     const nbrs = strongNeighbors[i]!;
     let allFree = true;
@@ -326,21 +311,17 @@ function aggregateGraph(A: CsrMatrix, diag: Float64Array, theta: number): { aggI
   // Phase 2: Attach remaining unaggregated nodes to strongest-coupled existing aggregate
   // (using a snapshot so aggregates don't chain arbitrarily in a single pass)
   const phase1Agg = aggId.slice();
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < numItems; i++) {
     if (aggId[i]! !== -1) continue;
     let bestAgg = -1;
     let bestWeight = -1.0;
-    const start = rowOffsets[i]!;
-    const end = rowOffsets[i + 1]!;
-    const di = absDiag[i]!;
-    for (let k = start; k < end; k++) {
-      const j = colIndices[k]!;
-      if (j === i) continue;
-      const a = phase1Agg[j]!;
+    const nbrs = strongNeighbors[i]!;
+    const wts = strongWeights[i]!;
+    for (let k = 0; k < nbrs.length; k++) {
+      const a = phase1Agg[nbrs[k]!]!;
       if (a === -1) continue;
-      const thresh = theta * Math.sqrt(di * absDiag[j]!);
-      const w = Math.abs(values[k]!);
-      if (w >= thresh && w > bestWeight) {
+      const w = wts[k]!;
+      if (w > bestWeight) {
         bestWeight = w;
         bestAgg = a;
       }
@@ -351,8 +332,8 @@ function aggregateGraph(A: CsrMatrix, diag: Float64Array, theta: number): { aggI
   }
 
   // Phase 3: Group any still-unaggregated nodes pairwise with unaggregated strong neighbors,
-  // or form singleton aggregates for isolated DOFs
-  for (let i = 0; i < n; i++) {
+  // or form singleton aggregates for isolated items
+  for (let i = 0; i < numItems; i++) {
     if (aggId[i]! !== -1) continue;
     const id = numAggs++;
     aggId[i] = id;
@@ -366,6 +347,406 @@ function aggregateGraph(A: CsrMatrix, diag: Float64Array, theta: number): { aggI
   }
 
   return { aggId, numAggs };
+}
+
+/**
+ * Build strength-of-connection graph and perform greedy root/pairwise aggregation.
+ * Returns aggregate ID per fine DOF (0 .. numAggregates - 1) and numAggregates.
+ */
+function aggregateGraph(A: CsrMatrix, diag: Float64Array, theta: number): { aggId: Int32Array; numAggs: number } {
+  const { n, rowOffsets, colIndices, values } = A;
+  const absDiag = new Float64Array(n);
+  for (let i = 0; i < n; i++) absDiag[i] = Math.abs(diag[i]!);
+
+  // Build strength-of-connection adjacency lists: |A_ij| >= theta * sqrt(|A_ii * A_jj|)
+  const strongNeighbors: number[][] = new Array(n);
+  const strongWeights: number[][] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const list: number[] = [];
+    const wList: number[] = [];
+    const start = rowOffsets[i]!;
+    const end = rowOffsets[i + 1]!;
+    const di = absDiag[i]!;
+    for (let k = start; k < end; k++) {
+      const j = colIndices[k]!;
+      if (j === i) continue;
+      const thresh = theta * Math.sqrt(di * absDiag[j]!);
+      const w = Math.abs(values[k]!);
+      if (w >= thresh) {
+        list.push(j);
+        wList.push(w);
+      }
+    }
+    strongNeighbors[i] = list;
+    strongWeights[i] = wList;
+  }
+
+  return greedyRootAggregation(n, strongNeighbors, strongWeights);
+}
+
+/**
+ * Block strength-of-connection & greedy aggregation over supernode blocks (e.g. 3 DOFs/node).
+ * Coupling strength uses block Frobenius norm: ||A_IJ||_F >= theta * sqrt(||A_II||_F * ||A_JJ||_F).
+ */
+function aggregateBlocks(
+  A: CsrMatrix,
+  numBlocks: number,
+  dofToBlock: Int32Array,
+  blockOffsets: Int32Array,
+  theta: number,
+): { aggId: Int32Array; numAggs: number } {
+  const { rowOffsets, colIndices, values } = A;
+  const blockDiagNorm = new Float64Array(numBlocks);
+
+  // 1. Diagonal block Frobenius norms ||A_II||_F
+  for (let b = 0; b < numBlocks; b++) {
+    let sumSq = 0.0;
+    const rStart = blockOffsets[b]!;
+    const rEnd = blockOffsets[b + 1]!;
+    for (let r = rStart; r < rEnd; r++) {
+      const start = rowOffsets[r]!;
+      const end = rowOffsets[r + 1]!;
+      for (let k = start; k < end; k++) {
+        if (dofToBlock[colIndices[k]!] === b) {
+          const v = values[k]!;
+          sumSq += v * v;
+        }
+      }
+    }
+    blockDiagNorm[b] = Math.sqrt(sumSq);
+  }
+
+  // 2. Off-diagonal block coupling norms ||A_IJ||_F
+  const marker = new Int32Array(numBlocks).fill(-1);
+  const accumSq = new Float64Array(numBlocks);
+  const nbrBlocks: number[] = [];
+  const strongNeighbors: number[][] = new Array(numBlocks);
+  const strongWeights: number[][] = new Array(numBlocks);
+
+  for (let b = 0; b < numBlocks; b++) {
+    nbrBlocks.length = 0;
+    const rStart = blockOffsets[b]!;
+    const rEnd = blockOffsets[b + 1]!;
+    for (let r = rStart; r < rEnd; r++) {
+      const start = rowOffsets[r]!;
+      const end = rowOffsets[r + 1]!;
+      for (let k = start; k < end; k++) {
+        const j = dofToBlock[colIndices[k]!]!;
+        if (j === b) continue;
+        const v = values[k]!;
+        const vSq = v * v;
+        if (marker[j] !== b) {
+          marker[j] = b;
+          accumSq[j] = vSq;
+          nbrBlocks.push(j);
+        } else {
+          accumSq[j] = accumSq[j]! + vSq;
+        }
+      }
+    }
+
+    const list: number[] = [];
+    const wList: number[] = [];
+    const di = blockDiagNorm[b]!;
+    for (let idx = 0; idx < nbrBlocks.length; idx++) {
+      const j = nbrBlocks[idx]!;
+      const w = Math.sqrt(accumSq[j]!);
+      const thresh = theta * Math.sqrt(di * blockDiagNorm[j]!);
+      if (w >= thresh && w > 0.0) {
+        list.push(j);
+        wList.push(w);
+      }
+    }
+    strongNeighbors[b] = list;
+    strongWeights[b] = wList;
+  }
+
+  return greedyRootAggregation(numBlocks, strongNeighbors, strongWeights);
+}
+
+/**
+ * Construct the 6 global 3D elasticity rigid-body near-nullspace modes (3 translations + 3 linearized rotations r x e_k)
+ * stored row-major as (numNodes * 3) x 6.
+ */
+function buildInitialRigidBodyModes(nodeCoords: Float64Array | Float32Array, numNodes: number): Float64Array {
+  const n = numNodes * 3;
+  const B = new Float64Array(n * 6);
+  if (numNodes === 0) return B;
+
+  let cx = 0.0;
+  let cy = 0.0;
+  let cz = 0.0;
+  for (let i = 0; i < numNodes; i++) {
+    cx += nodeCoords[i * 3 + 0]!;
+    cy += nodeCoords[i * 3 + 1]!;
+    cz += nodeCoords[i * 3 + 2]!;
+  }
+  cx /= numNodes;
+  cy /= numNodes;
+  cz /= numNodes;
+
+  let rSqSum = 0.0;
+  for (let i = 0; i < numNodes; i++) {
+    const dx = nodeCoords[i * 3 + 0]! - cx;
+    const dy = nodeCoords[i * 3 + 1]! - cy;
+    const dz = nodeCoords[i * 3 + 2]! - cz;
+    rSqSum += dx * dx + dy * dy + dz * dz;
+  }
+  const scale = Math.max(1e-12, Math.sqrt(rSqSum / numNodes));
+
+  for (let i = 0; i < numNodes; i++) {
+    const dx = (nodeCoords[i * 3 + 0]! - cx) / scale;
+    const dy = (nodeCoords[i * 3 + 1]! - cy) / scale;
+    const dz = (nodeCoords[i * 3 + 2]! - cz) / scale;
+    const r0 = (i * 3 + 0) * 6;
+    const r1 = (i * 3 + 1) * 6;
+    const r2 = (i * 3 + 2) * 6;
+
+    // 3 rigid-body translations
+    B[r0 + 0] = 1.0;
+    B[r1 + 1] = 1.0;
+    B[r2 + 2] = 1.0;
+
+    // 3 linearized rotations r x e_k:
+    // r x e_0 = (0, dz, -dy)
+    B[r1 + 3] = dz;
+    B[r2 + 3] = -dy;
+    // r x e_1 = (-dz, 0, dx)
+    B[r0 + 4] = -dz;
+    B[r2 + 4] = dx;
+    // r x e_2 = (dy, -dx, 0)
+    B[r0 + 5] = dy;
+    B[r1 + 5] = -dx;
+  }
+  return B;
+}
+
+/**
+ * Build block-3/rigid-body tentative prolongator P_0 and coarse near-nullspace B_next
+ * by QR-orthonormalizing the 6 rigid-body modes over each aggregate block.
+ */
+function buildBlockTentativeProlongator(
+  n: number,
+  numBlocks: number,
+  blockOffsets: Int32Array,
+  aggId: Int32Array,
+  numAggs: number,
+  B: Float64Array,
+  nodeCoordsForLevel0?: Float64Array | Float32Array,
+): {
+  P0: RectCsrMatrix;
+  nextB: Float64Array;
+  nextBlockOffsets: Int32Array;
+  nextDofToBlock: Int32Array;
+} {
+  const aggBlocks: number[][] = Array.from({ length: numAggs }, () => []);
+  for (let b = 0; b < numBlocks; b++) {
+    aggBlocks[aggId[b]!]!.push(b);
+  }
+
+  const dofToAgg = new Int32Array(n);
+  const dofLocalRow = new Int32Array(n);
+  const aggDofs: number[][] = new Array(numAggs);
+
+  for (let a = 0; a < numAggs; a++) {
+    const blocks = aggBlocks[a]!;
+    const dofs: number[] = [];
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const b = blocks[bi]!;
+      const start = blockOffsets[b]!;
+      const end = blockOffsets[b + 1]!;
+      for (let d = start; d < end; d++) {
+        dofToAgg[d] = a;
+        dofLocalRow[d] = dofs.length;
+        dofs.push(d);
+      }
+    }
+    aggDofs[a] = dofs;
+  }
+
+  const aggQ: Float64Array[] = new Array(numAggs);
+  const aggRank = new Int32Array(numAggs);
+  const nextBlockOffsets = new Int32Array(numAggs + 1);
+  const nextBList: number[] = [];
+
+  for (let a = 0; a < numAggs; a++) {
+    const dofs = aggDofs[a]!;
+    const m = dofs.length;
+    const V = new Float64Array(m * 6);
+
+    if (nodeCoordsForLevel0) {
+      // Level 0: build local rigid-body modes relative to aggregate centroid for numerical conditioning
+      const nodes = aggBlocks[a]!;
+      const numAggNodes = nodes.length;
+      let ax = 0.0;
+      let ay = 0.0;
+      let az = 0.0;
+      for (let ni = 0; ni < numAggNodes; ni++) {
+        const node = nodes[ni]!;
+        ax += nodeCoordsForLevel0[node * 3 + 0]!;
+        ay += nodeCoordsForLevel0[node * 3 + 1]!;
+        az += nodeCoordsForLevel0[node * 3 + 2]!;
+      }
+      ax /= numAggNodes;
+      ay /= numAggNodes;
+      az /= numAggNodes;
+
+      let hAgg = 0.0;
+      for (let ni = 0; ni < numAggNodes; ni++) {
+        const node = nodes[ni]!;
+        const dx = nodeCoordsForLevel0[node * 3 + 0]! - ax;
+        const dy = nodeCoordsForLevel0[node * 3 + 1]! - ay;
+        const dz = nodeCoordsForLevel0[node * 3 + 2]! - az;
+        const r = Math.hypot(dx, dy, dz);
+        if (r > hAgg) hAgg = r;
+      }
+      const invH = hAgg > 1e-15 ? 1.0 / hAgg : 0.0;
+
+      for (let ni = 0; ni < numAggNodes; ni++) {
+        const node = nodes[ni]!;
+        const dx = (nodeCoordsForLevel0[node * 3 + 0]! - ax) * invH;
+        const dy = (nodeCoordsForLevel0[node * 3 + 1]! - ay) * invH;
+        const dz = (nodeCoordsForLevel0[node * 3 + 2]! - az) * invH;
+        const r0 = ni * 3;
+        const r1 = r0 + 1;
+        const r2 = r0 + 2;
+
+        V[r0 * 6 + 0] = 1.0;
+        V[r1 * 6 + 1] = 1.0;
+        V[r2 * 6 + 2] = 1.0;
+
+        V[r1 * 6 + 3] = dz;
+        V[r2 * 6 + 3] = -dy;
+
+        V[r0 * 6 + 4] = -dz;
+        V[r2 * 6 + 4] = dx;
+
+        V[r0 * 6 + 5] = dy;
+        V[r1 * 6 + 5] = -dx;
+      }
+    } else {
+      for (let r = 0; r < m; r++) {
+        const dof = dofs[r]!;
+        for (let c = 0; c < 6; c++) {
+          V[r * 6 + c] = B[dof * 6 + c]!;
+        }
+      }
+    }
+
+    // Two-pass Modified Gram-Schmidt QR orthonormalization
+    const Q = new Float64Array(m * 6);
+    const colVec = new Float64Array(m);
+    let rank = 0;
+
+    for (let c = 0; c < 6; c++) {
+      let initSq = 0.0;
+      for (let r = 0; r < m; r++) {
+        const val = V[r * 6 + c]!;
+        colVec[r] = val;
+        initSq += val * val;
+      }
+      const initNorm = Math.sqrt(initSq);
+      if (initNorm <= 1e-14) continue;
+
+      for (let pass = 0; pass < 2; pass++) {
+        for (let j = 0; j < rank; j++) {
+          let dot = 0.0;
+          for (let r = 0; r < m; r++) {
+            dot += Q[r * 6 + j]! * colVec[r]!;
+          }
+          for (let r = 0; r < m; r++) {
+            colVec[r] = colVec[r]! - dot * Q[r * 6 + j]!;
+          }
+        }
+      }
+
+      let remSq = 0.0;
+      for (let r = 0; r < m; r++) {
+        remSq += colVec[r]! * colVec[r]!;
+      }
+      const remNorm = Math.sqrt(remSq);
+      if (remNorm > 1e-10 * initNorm && remNorm > 1e-14) {
+        const invNorm = 1.0 / remNorm;
+        for (let r = 0; r < m; r++) {
+          Q[r * 6 + rank] = colVec[r]! * invNorm;
+        }
+        rank++;
+      }
+    }
+
+    if (rank === 0 && m > 0) {
+      const invSqrt = 1.0 / Math.sqrt(m);
+      for (let r = 0; r < m; r++) {
+        Q[r * 6] = invSqrt;
+      }
+      rank = 1;
+    }
+
+    // Compact Q to (m x rank) row-major
+    const Qcompact = new Float64Array(m * rank);
+    for (let r = 0; r < m; r++) {
+      for (let j = 0; j < rank; j++) {
+        Qcompact[r * rank + j] = Q[r * 6 + j]!;
+      }
+    }
+    aggQ[a] = Qcompact;
+    aggRank[a] = rank;
+    nextBlockOffsets[a + 1] = nextBlockOffsets[a]! + rank;
+
+    // Coarse near-nullspace B_next = Q^T * B_loc
+    for (let j = 0; j < rank; j++) {
+      for (let c = 0; c < 6; c++) {
+        let sum = 0.0;
+        for (let r = 0; r < m; r++) {
+          sum += Qcompact[r * rank + j]! * B[dofs[r]! * 6 + c]!;
+        }
+        nextBList.push(sum);
+      }
+    }
+  }
+
+  const totalCoarseDofs = nextBlockOffsets[numAggs]!;
+  const pOffsets = new Int32Array(n + 1);
+  const pColsList: number[] = [];
+  const pValsList: number[] = [];
+
+  for (let row = 0; row < n; row++) {
+    const a = dofToAgg[row]!;
+    const localR = dofLocalRow[row]!;
+    const rank = aggRank[a]!;
+    const Qcompact = aggQ[a]!;
+    const colBase = nextBlockOffsets[a]!;
+    for (let j = 0; j < rank; j++) {
+      const val = Qcompact[localR * rank + j]!;
+      if (Math.abs(val) > 1e-15) {
+        pColsList.push(colBase + j);
+        pValsList.push(val);
+      }
+    }
+    pOffsets[row + 1] = pColsList.length;
+  }
+
+  const nextDofToBlock = new Int32Array(totalCoarseDofs);
+  for (let a = 0; a < numAggs; a++) {
+    const start = nextBlockOffsets[a]!;
+    const end = nextBlockOffsets[a + 1]!;
+    for (let d = start; d < end; d++) {
+      nextDofToBlock[d] = a;
+    }
+  }
+
+  return {
+    P0: {
+      rows: n,
+      cols: totalCoarseDofs,
+      rowOffsets: pOffsets,
+      colIndices: Int32Array.from(pColsList),
+      values: Float64Array.from(pValsList),
+    },
+    nextB: Float64Array.from(nextBList),
+    nextBlockOffsets,
+    nextDofToBlock,
+  };
 }
 
 /** Build tentative prolongator P_0 (n x numAggs) with unit-normalized piecewise-constant columns. */
@@ -519,11 +900,35 @@ export class SmoothedAggregationAmg {
   private readonly smootherType: "jacobi" | "chebyshev";
 
   constructor(A: CsrMatrix, options: AmgOptions = {}) {
-    const theta = options.strengthThreshold ?? 0.25;
+    const useBlockElasticity =
+      options.dofPerNode === 3 &&
+      options.nodeCoords !== undefined &&
+      A.n > 0 &&
+      A.n % 3 === 0 &&
+      options.nodeCoords.length === A.n;
+    const theta = options.strengthThreshold ?? (useBlockElasticity ? 0.08 : 0.25);
     const maxCoarseSize = options.maxCoarseSize ?? 64;
     const maxLevels = options.maxLevels ?? 12;
     this.smootherSweeps = options.smootherSweeps ?? 2;
     this.smootherType = options.smoother ?? "chebyshev";
+
+    // Block-3 elasticity near-nullspace state across levels
+    let numBlocks = useBlockElasticity ? A.n / 3 : 0;
+    let blockOffsets: Int32Array = new Int32Array(0);
+    let dofToBlock: Int32Array = new Int32Array(0);
+    let currentB: Float64Array = new Float64Array(0);
+    if (useBlockElasticity && options.nodeCoords) {
+      blockOffsets = new Int32Array(numBlocks + 1);
+      dofToBlock = new Int32Array(A.n);
+      for (let i = 0; i < numBlocks; i++) {
+        blockOffsets[i] = i * 3;
+        dofToBlock[i * 3 + 0] = i;
+        dofToBlock[i * 3 + 1] = i;
+        dofToBlock[i * 3 + 2] = i;
+      }
+      blockOffsets[numBlocks] = A.n;
+      currentB = buildInitialRigidBodyModes(options.nodeCoords, numBlocks);
+    }
 
     let currentA = A;
     for (let lvl = 0; lvl < maxLevels; lvl++) {
@@ -557,22 +962,59 @@ export class SmoothedAggregationAmg {
       // 1. Strength-of-connection & greedy aggregation
       // On coarser levels, Galerkin Dirichlet boundary dominance can reduce off-diagonal/diagonal
       // ratios; if coarsening stalls, progressively relax theta so hierarchy reaches maxCoarseSize.
-      let effectiveTheta = theta;
-      let { aggId, numAggs } = aggregateGraph(currentA, diag, effectiveTheta);
-      while (numAggs > Math.floor(0.85 * n) && effectiveTheta > 1e-6) {
-        effectiveTheta *= 0.25;
-        ({ aggId, numAggs } = aggregateGraph(currentA, diag, effectiveTheta));
-      }
-      if (numAggs > Math.floor(0.85 * n)) {
-        ({ aggId, numAggs } = aggregateGraph(currentA, diag, 0.0));
-      }
-      if (numAggs >= n || numAggs === 0) {
-        this.factorizeCoarsest(level);
-        break;
-      }
+      let P0: RectCsrMatrix;
+      let numCoarseDofs: number;
 
-      // 2. Tentative prolongator P_0
-      const P0 = buildTentativeProlongator(aggId, numAggs);
+      if (useBlockElasticity) {
+        let effectiveTheta = theta;
+        let { aggId, numAggs } = aggregateBlocks(currentA, numBlocks, dofToBlock, blockOffsets, effectiveTheta);
+        while (numAggs > Math.floor(0.85 * numBlocks) && effectiveTheta > 1e-6) {
+          effectiveTheta *= 0.25;
+          ({ aggId, numAggs } = aggregateBlocks(currentA, numBlocks, dofToBlock, blockOffsets, effectiveTheta));
+        }
+        if (numAggs > Math.floor(0.85 * numBlocks)) {
+          ({ aggId, numAggs } = aggregateBlocks(currentA, numBlocks, dofToBlock, blockOffsets, 0.0));
+        }
+        if (numAggs === 0) {
+          this.factorizeCoarsest(level);
+          break;
+        }
+        const built = buildBlockTentativeProlongator(
+          n,
+          numBlocks,
+          blockOffsets,
+          aggId,
+          numAggs,
+          currentB,
+          lvl === 0 ? options.nodeCoords : undefined,
+        );
+        P0 = built.P0;
+        numCoarseDofs = P0.cols;
+        if (numCoarseDofs >= n || numCoarseDofs === 0) {
+          this.factorizeCoarsest(level);
+          break;
+        }
+        numBlocks = numAggs;
+        blockOffsets = built.nextBlockOffsets;
+        dofToBlock = built.nextDofToBlock;
+        currentB = built.nextB;
+      } else {
+        let effectiveTheta = theta;
+        let { aggId, numAggs } = aggregateGraph(currentA, diag, effectiveTheta);
+        while (numAggs > Math.floor(0.85 * n) && effectiveTheta > 1e-6) {
+          effectiveTheta *= 0.25;
+          ({ aggId, numAggs } = aggregateGraph(currentA, diag, effectiveTheta));
+        }
+        if (numAggs > Math.floor(0.85 * n)) {
+          ({ aggId, numAggs } = aggregateGraph(currentA, diag, 0.0));
+        }
+        if (numAggs >= n || numAggs === 0) {
+          this.factorizeCoarsest(level);
+          break;
+        }
+        P0 = buildTentativeProlongator(aggId, numAggs);
+        numCoarseDofs = numAggs;
+      }
 
       // 3. Damped-Jacobi prolongator smoothing: P = (I - (4 / (3 * rho)) D^{-1} A) P_0
       const omegaP = 4.0 / (3.0 * Math.max(rhoEst, 1.0));
@@ -590,7 +1032,7 @@ export class SmoothedAggregationAmg {
       const AP = spgemmRectCsr(ARect, P);
       const AcRect = spgemmRectCsr(R, AP);
       const Ac: CsrMatrix = {
-        n: numAggs,
+        n: numCoarseDofs,
         rowOffsets: AcRect.rowOffsets,
         colIndices: AcRect.colIndices,
         values: AcRect.values,
@@ -598,8 +1040,8 @@ export class SmoothedAggregationAmg {
 
       level.P = P;
       level.R = R;
-      level.coarseRhs = new Float64Array(numAggs);
-      level.coarseSol = new Float64Array(numAggs);
+      level.coarseRhs = new Float64Array(numCoarseDofs);
+      level.coarseSol = new Float64Array(numCoarseDofs);
       currentA = Ac;
     }
   }
@@ -612,6 +1054,21 @@ export class SmoothedAggregationAmg {
   /** Number of DOFs at the coarsest level. */
   public get coarseSize(): number {
     return this.levels[this.levels.length - 1]!.A.n;
+  }
+
+  /** Number of pre/post smoother sweeps per level. */
+  public get numSmootherSweeps(): number {
+    return this.smootherSweeps;
+  }
+
+  /** Solve the coarsest level direct factorization (used by GPU V-cycle runner). */
+  public solveCoarsestLevel(level: AmgLevel, b: Float64Array, x: Float64Array): void {
+    const n = level.A.n;
+    if (level.coarseCholeskyL) {
+      solveDenseCholesky(level.coarseCholeskyL, n, b, x);
+    } else if (level.coarseDenseLU) {
+      solveDenseLU(level.coarseDenseLU.lu, level.coarseDenseLU.piv, n, b, x);
+    }
   }
 
   private factorizeCoarsest(level: AmgLevel): void {

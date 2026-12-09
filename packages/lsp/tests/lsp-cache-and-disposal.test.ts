@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { CSTTree } from "@modelscript/runtime";
+import { registerPreloadedWasmParser } from "@modelscript/dsl/bindings";
+import { UnifiedWorkspace, type CSTTree, type WorkspaceParser } from "@modelscript/runtime";
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import type { Connection, TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { cadComponentsCache, diagramPreviewSvgCache } from "../src/handlers/diagramHandler.js";
 import { iconCache } from "../src/handlers/treeHandler.js";
 import type { LSPBridge } from "../src/lsp-bridge.js";
+import { globalLanguageRegistry, type LanguagePlugin } from "../src/registry/LanguageRegistry.js";
 import { DiagramService } from "../src/services/diagram-service.js";
-import { DocumentManager } from "../src/services/document-manager.js";
-import type { ParserService } from "../src/services/parser-service.js";
+import { DocumentManager, type SharedCompilerContext } from "../src/services/document-manager.js";
+import { ParserService, type ParserServiceParser } from "../src/services/parser-service.js";
 import { ValidationService } from "../src/services/validation-service.js";
-import { WorkspaceManager } from "../src/services/workspace-manager.js";
+import { WorkspaceManager, type WorkspaceClassInstance } from "../src/services/workspace-manager.js";
 
 function createMockConnection(): Connection {
   return {
@@ -198,5 +200,178 @@ describe("LSP cache bounds, disposal, and PositionIndex caching", () => {
     }
     assert.equal(iconCache.size, 16_384);
     iconCache.clear();
+  });
+
+  it("WorkspaceManager.disposeDocument cleans up URI variants and ${u}#... keys across instance and context maps", () => {
+    const { docs } = createMockDocuments();
+    const docMgr = new DocumentManager(
+      docs,
+      () => ({ getText: () => null, getNode: () => null }) as unknown as CSTTree,
+    );
+    const wsMgr = new WorkspaceManager(docMgr);
+
+    const dummyInst = { name: "Foo" } as unknown as WorkspaceClassInstance;
+    const dummyCtx = {} as unknown as SharedCompilerContext;
+
+    const libUri = "modelscript-lib://global/Modelica/Foo.mo";
+    const fileThreeSlash = "file:///Modelica/Foo.mo";
+    const fileOneSlash = "file:/Modelica/Foo.mo";
+    const keepUri = "file:///workspace/Keep.mo";
+
+    wsMgr.workspaceInstances.set(libUri, [dummyInst]);
+    wsMgr.workspaceInstances.set(`${fileThreeSlash}#Foo`, [dummyInst]);
+    wsMgr.workspaceInstances.set(`${fileOneSlash}#Bar`, [dummyInst]);
+    wsMgr.workspaceInstances.set(`${keepUri}#Keep`, [dummyInst]);
+
+    wsMgr.documentInstances.set(fileThreeSlash, [dummyInst]);
+    wsMgr.documentInstances.set(`${libUri}#Foo`, [dummyInst]);
+    wsMgr.documentInstances.set(keepUri, [dummyInst]);
+
+    wsMgr.documentContexts.set(fileOneSlash, dummyCtx);
+    wsMgr.documentContexts.set(`${fileThreeSlash}#Sub`, dummyCtx);
+    wsMgr.documentContexts.set(keepUri, dummyCtx);
+
+    wsMgr.disposeDocument(libUri);
+
+    assert.equal(wsMgr.workspaceInstances.has(libUri), false);
+    assert.equal(wsMgr.workspaceInstances.has(`${fileThreeSlash}#Foo`), false);
+    assert.equal(wsMgr.workspaceInstances.has(`${fileOneSlash}#Bar`), false);
+    assert.equal(wsMgr.workspaceInstances.has(`${keepUri}#Keep`), true);
+
+    assert.equal(wsMgr.documentInstances.has(fileThreeSlash), false);
+    assert.equal(wsMgr.documentInstances.has(`${libUri}#Foo`), false);
+    assert.equal(wsMgr.documentInstances.has(keepUri), true);
+
+    assert.equal(wsMgr.documentContexts.has(fileOneSlash), false);
+    assert.equal(wsMgr.documentContexts.has(`${fileThreeSlash}#Sub`), false);
+    assert.equal(wsMgr.documentContexts.has(keepUri), true);
+  });
+
+  it("WorkspaceManager.evictInactiveLanguageContext preserves modelica and active languages while evicting inactive ones", () => {
+    const activeDoc = TextDocument.create("file:///workspace/Circuit.vhdl", "vhdl", 1, "entity E is end;");
+    const { docs } = createMockDocuments([activeDoc]);
+    const docMgr = new DocumentManager(
+      docs,
+      () => ({ getText: () => null, getNode: () => null }) as unknown as CSTTree,
+    );
+    const wsMgr = new WorkspaceManager(docMgr);
+
+    const mockIndex = { version: 1, fileCount: 1 };
+    wsMgr.setWorkspaceIndex("modelica", mockIndex);
+    wsMgr.setWorkspaceIndex("vhdl", mockIndex);
+    wsMgr.setWorkspaceIndex("sysml2", mockIndex);
+
+    const dummyPlugin: LanguagePlugin = {
+      id: "sysml2",
+      name: "SysML2",
+      extensions: [".sysml"],
+      workspaceIndex: mockIndex,
+    };
+    globalLanguageRegistry.register(dummyPlugin);
+    try {
+      // Modelica must never be evicted
+      wsMgr.evictInactiveLanguageContext("modelica");
+      assert.ok(wsMgr.allWorkspaceIndices.has("modelica"));
+
+      // Active open document language (vhdl) must not be evicted
+      wsMgr.evictInactiveLanguageContext("vhdl");
+      assert.ok(wsMgr.allWorkspaceIndices.has("vhdl"));
+
+      // Inactive language (sysml2 / sysml) is evicted and writable plugin.workspaceIndex is cleared
+      wsMgr.evictInactiveLanguageContext("sysml2");
+      assert.equal(wsMgr.allWorkspaceIndices.has("sysml2"), false);
+      assert.equal(wsMgr.allWorkspaceIndices.has("sysml"), false);
+      assert.equal(dummyPlugin.workspaceIndex, undefined);
+    } finally {
+      void globalLanguageRegistry.unregister("sysml2");
+    }
+  });
+});
+
+describe("ParserService.evictUnusedParsersIfNeeded", () => {
+  const registeredTestParsers: Array<{ ext: string; parser: ParserServiceParser }> = [];
+  const registeredTestPluginIds: string[] = [];
+
+  afterEach(async () => {
+    for (const { ext, parser } of registeredTestParsers.splice(0)) {
+      UnifiedWorkspace.unregisterGlobalParserInstance(parser);
+      void ext;
+    }
+    for (const id of registeredTestPluginIds.splice(0)) {
+      registerPreloadedWasmParser(id, null, null);
+      await globalLanguageRegistry.unregister(id);
+    }
+  });
+
+  it("evicts oldest inactive parsers from globalThis.__msWasmParsers, __msWasmFacades, and UnifiedWorkspace", () => {
+    const conn = createMockConnection();
+    const activeDoc = TextDocument.create("file:///workspace/Active.mo", "modelica", 1, "model Active end Active;");
+    const { docs } = createMockDocuments([activeDoc]);
+    const docMgr = new DocumentManager(
+      docs,
+      () => ({ getText: () => null, getNode: () => null }) as unknown as CSTTree,
+    );
+    const wsMgr = new WorkspaceManager(docMgr);
+    const parserSvc = new ParserService(conn, docMgr, wsMgr, docs);
+    (parserSvc as unknown as { lazyLoadParsers: boolean }).lazyLoadParsers = true;
+    parserSvc.setMaxCachedLanguages(2);
+
+    const makeMockParser = (id: string): { parser: ParserServiceParser; facade: Record<string, unknown> } => {
+      const parser: ParserServiceParser = { parse: () => null };
+      const facade = { id };
+      return { parser, facade };
+    };
+
+    const sysmlHandles = makeMockParser("sysml2");
+    const vhdlHandles = makeMockParser("vhdl");
+    const modelicaHandles = makeMockParser("modelica");
+
+    const sysmlPlugin: LanguagePlugin = { id: "sysml2", name: "SysML2", extensions: [".sysml"] };
+    const vhdlPlugin: LanguagePlugin = { id: "vhdl", name: "VHDL", extensions: [".vhd"] };
+    globalLanguageRegistry.register(sysmlPlugin);
+    globalLanguageRegistry.register(vhdlPlugin);
+    registeredTestPluginIds.push("sysml2", "sysml", "vhdl", "modelica");
+
+    wsMgr.setWorkspaceIndex("sysml2", { version: 1 });
+    wsMgr.setWorkspaceIndex("vhdl", { version: 1 });
+    wsMgr.setWorkspaceIndex("modelica", { version: 1 });
+
+    // Register parsers in LRU order: sysml2 (oldest), vhdl, modelica (active)
+    parserSvc.registerParser("sysml2", sysmlHandles.parser, sysmlHandles.facade as never);
+    wsMgr.unifiedWorkspace.registerParser(".sysml", sysmlHandles.parser as unknown as WorkspaceParser);
+    registeredTestParsers.push({ ext: ".sysml", parser: sysmlHandles.parser });
+
+    parserSvc.registerParser("vhdl", vhdlHandles.parser, vhdlHandles.facade as never);
+    wsMgr.unifiedWorkspace.registerParser(".vhd", vhdlHandles.parser as unknown as WorkspaceParser);
+    registeredTestParsers.push({ ext: ".vhd", parser: vhdlHandles.parser });
+
+    parserSvc.registerParser("modelica", modelicaHandles.parser, modelicaHandles.facade as never);
+    wsMgr.unifiedWorkspace.registerParser(".mo", modelicaHandles.parser as unknown as WorkspaceParser);
+    registeredTestParsers.push({ ext: ".mo", parser: modelicaHandles.parser });
+
+    // Trigger browser eviction path explicitly in Node test
+    (parserSvc as unknown as { evictUnusedParsersIfNeeded: (force?: boolean) => void }).evictUnusedParsersIfNeeded(
+      true,
+    );
+
+    const g = globalThis as Record<string, unknown>;
+    const wasmParsers = g["__msWasmParsers"] as Map<string, unknown> | undefined;
+    const wasmFacades = g["__msWasmFacades"] as Map<string, unknown> | undefined;
+
+    // sysml2 (oldest inactive) was evicted along with its "sysml" alias
+    assert.equal(wasmParsers?.has("sysml2"), false);
+    assert.equal(wasmParsers?.has("sysml"), false);
+    assert.equal(wasmFacades?.has("sysml2"), false);
+    assert.equal(wasmFacades?.has("sysml"), false);
+    assert.equal(wsMgr.unifiedWorkspace.getParser(".sysml"), undefined);
+    assert.equal(UnifiedWorkspace.getGlobalParser(".sysml"), undefined);
+    assert.equal(wsMgr.allWorkspaceIndices.has("sysml2"), false);
+    assert.equal(wsMgr.allWorkspaceIndices.has("sysml"), false);
+
+    // vhdl and active modelica remain within maxCachedLanguages = 2
+    assert.equal(wasmParsers?.has("vhdl"), true);
+    assert.equal(wasmParsers?.has("modelica"), true);
+    assert.ok(wsMgr.unifiedWorkspace.getParser(".vhd"));
+    assert.ok(wsMgr.unifiedWorkspace.getParser(".mo"));
   });
 });

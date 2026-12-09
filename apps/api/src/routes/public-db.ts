@@ -126,7 +126,15 @@ export function publicDbRouter(database: LibraryDatabase): Router {
           : `/api/v1/public-db/snapshots/${snap.fileName}.sha256`,
         sigUrl: cdnBase ? `${cdnBase}/${snap.fileName}.sig` : `/api/v1/public-db/snapshots/${snap.fileName}.sig`,
       }));
-      res.json({ snapshots });
+      const fullArchives = database.listPublicDbZipSnapshots().map((snap) => ({
+        ...snap,
+        downloadUrl: cdnBase ? `${cdnBase}/${snap.fileName}` : `/api/v1/public-db/snapshots/${snap.fileName}`,
+        sha256Url: cdnBase
+          ? `${cdnBase}/${snap.fileName}.sha256`
+          : `/api/v1/public-db/snapshots/${snap.fileName}.sha256`,
+        sigUrl: cdnBase ? `${cdnBase}/${snap.fileName}.sig` : `/api/v1/public-db/snapshots/${snap.fileName}.sig`,
+      }));
+      res.json({ snapshots, fullArchives });
     } catch (err: unknown) {
       res.status(500).json({ error: publicErrorMessage(err, "Failed to list public database snapshots") });
     }
@@ -220,6 +228,90 @@ export function publicDbRouter(database: LibraryDatabase): Router {
   });
 
   /**
+   * GET /api/v1/public-db/latest.zip
+   * Full-data public archive containing modelscript.db + canonical storage files + manifest.json.
+   */
+  router.get("/latest.zip", (_req: Request, res: Response): void => {
+    if (!isPublicDbModeEnabled()) {
+      res.status(404).json({ error: "Public-Database Mode is not enabled on this instance." });
+      return;
+    }
+    try {
+      const latest = database.listPublicDbZipSnapshots()[0];
+      if (!latest) {
+        res.status(404).json({ error: "No full public archive is available yet." });
+        return;
+      }
+      const cdnBase = normalizeCdnBaseUrl();
+      if (cdnBase) {
+        res.redirect(302, `${cdnBase}/${latest.fileName}`);
+        return;
+      }
+      const filePath = database.resolvePublicDbSnapshotPath(latest.fileName);
+      if (!filePath) {
+        res.status(404).json({ error: "Latest full public archive could not be located." });
+        return;
+      }
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", `attachment; filename="${latest.fileName}"`);
+      res.setHeader("X-Content-Sha256", latest.sha256);
+      res.setHeader("Cache-Control", "public, max-age=300");
+      fs.createReadStream(filePath).pipe(res);
+    } catch (err: unknown) {
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to download latest full public archive") });
+    }
+  });
+
+  /**
+   * GET /api/v1/public-db/latest.zip.sha256
+   */
+  router.get("/latest.zip.sha256", (_req: Request, res: Response): void => {
+    if (!isPublicDbModeEnabled()) {
+      res.status(404).json({ error: "Public-Database Mode is not enabled on this instance." });
+      return;
+    }
+    try {
+      const latest = database.listPublicDbZipSnapshots()[0];
+      if (!latest) {
+        res.status(404).json({ error: "No full public archive is available yet." });
+        return;
+      }
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.status(200).send(`${latest.sha256}  ${latest.fileName}\n`);
+    } catch (err: unknown) {
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to read latest full public archive checksum") });
+    }
+  });
+
+  /**
+   * GET /api/v1/public-db/latest.zip.sig
+   */
+  router.get("/latest.zip.sig", (_req: Request, res: Response): void => {
+    if (!isPublicDbModeEnabled()) {
+      res.status(404).json({ error: "Public-Database Mode is not enabled on this instance." });
+      return;
+    }
+    try {
+      const latest = database.listPublicDbZipSnapshots()[0];
+      if (!latest) {
+        res.status(404).json({ error: "No full public archive is available yet." });
+        return;
+      }
+      const sigPath = database.resolvePublicDbSnapshotPath(`${latest.fileName}.sig`);
+      if (!sigPath) {
+        res.status(404).json({ error: "Latest full public archive signature could not be located." });
+        return;
+      }
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=300");
+      fs.createReadStream(sigPath).pipe(res);
+    } catch (err: unknown) {
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to read latest full public archive signature") });
+    }
+  });
+
+  /**
    * GET /api/v1/public-db/snapshots/:fileName
    */
   router.get("/snapshots/:fileName", (req: Request, res: Response): void => {
@@ -236,9 +328,16 @@ export function publicDbRouter(database: LibraryDatabase): Router {
     const baseName = path.basename(filePath);
     const isChecksum = baseName.endsWith(".sha256");
     const isSignature = baseName.endsWith(".sig");
+    const isZip = baseName.endsWith(".zip");
     res.setHeader(
       "Content-Type",
-      isSignature ? "application/json; charset=utf-8" : isChecksum ? "text/plain; charset=utf-8" : "application/gzip",
+      isSignature
+        ? "application/json; charset=utf-8"
+        : isChecksum
+          ? "text/plain; charset=utf-8"
+          : isZip
+            ? "application/zip"
+            : "application/gzip",
     );
     res.setHeader("Content-Disposition", `attachment; filename="${baseName}"`);
     res.setHeader("Cache-Control", "public, max-age=3600");

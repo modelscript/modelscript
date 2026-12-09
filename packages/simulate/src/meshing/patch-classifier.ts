@@ -14,6 +14,8 @@ export interface ClassifiedPatches {
 export interface PatchClassificationRules {
   /** Tolerance threshold for identifying planar boundary faces (fraction of dimension). Default: 0.02. */
   toleranceFraction?: number | undefined;
+  /** Default tag preset ("fea" preserves structural tags; "cfd" uses fluid-wall Z tags). Default: "fea". */
+  mode?: "fea" | "cfd" | undefined;
   /** Custom name overrides for extremal planes. */
   tags?:
     | {
@@ -21,8 +23,8 @@ export interface PatchClassificationRules {
         maxX?: string | undefined; // e.g. "OUTLET"
         minY?: string | undefined; // e.g. "SIDE_WALL_YMIN"
         maxY?: string | undefined; // e.g. "SIDE_WALL_YMAX"
-        minZ?: string | undefined; // e.g. "FIXED_SUPPORT"
-        maxZ?: string | undefined; // e.g. "LOAD_SURFACE"
+        minZ?: string | undefined; // e.g. "FIXED_SUPPORT" or "WALL_ZMIN"
+        maxZ?: string | undefined; // e.g. "LOAD_SURFACE" or "WALL_ZMAX"
       }
     | undefined;
 }
@@ -39,6 +41,19 @@ export class PatchClassifier {
   ): ClassifiedPatches {
     const numNodes = nodeCoords.length / 3;
     const numTriangles = triangles.length / 3;
+
+    if (numNodes === 0 || numTriangles === 0) {
+      return {
+        nodeSets: new Map(),
+        surfaceTriangles: new Map(),
+        boundingBox: {
+          min: [0, 0, 0],
+          max: [0, 0, 0],
+          center: [0, 0, 0],
+          dimensions: [0, 0, 0],
+        },
+      };
+    }
 
     let minX = Infinity,
       minY = Infinity,
@@ -69,14 +84,25 @@ export class PatchClassifier {
     const tolY = dy * tolFraction;
     const tolZ = dz * tolFraction;
 
-    const tags = rules.tags ?? {
-      minX: "INLET",
-      maxX: "OUTLET",
-      minZ: "FIXED_SUPPORT",
-      maxZ: "LOAD_SURFACE",
-      minY: "WALL_YMIN",
-      maxY: "WALL_YMAX",
-    };
+    const defaultTags =
+      rules.mode === "cfd"
+        ? {
+            minX: "INLET",
+            maxX: "OUTLET",
+            minZ: "WALL_ZMIN",
+            maxZ: "WALL_ZMAX",
+            minY: "WALL_YMIN",
+            maxY: "WALL_YMAX",
+          }
+        : {
+            minX: "INLET",
+            maxX: "OUTLET",
+            minZ: "FIXED_SUPPORT",
+            maxZ: "LOAD_SURFACE",
+            minY: "WALL_YMIN",
+            maxY: "WALL_YMAX",
+          };
+    const tags = rules.tags ? { ...defaultTags, ...rules.tags } : defaultTags;
 
     const nodeSets = new Map<string, Set<number>>();
     const surfaceTriangles = new Map<string, [number, number, number][]>();

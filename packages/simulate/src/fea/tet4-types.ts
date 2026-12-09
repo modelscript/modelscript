@@ -1,8 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { OrthotropicMaterialProps } from "./aerospace-materials.js";
+
+export class InvertedElementError extends Error {
+  public readonly detJ: number;
+  public readonly gaussPoint?: number | undefined;
+
+  constructor(message: string, detJ: number, gaussPoint?: number) {
+    super(message);
+    this.name = "InvertedElementError";
+    this.detJ = detJ;
+    this.gaussPoint = gaussPoint;
+  }
+}
+
 export interface Tet4Mesh {
   /** Node coordinates [x0, y0, z0, x1, y1, z1, ...]. */
   nodeCoords: Float32Array;
+  /** Optional double-precision node coordinates [x0, y0, z0, ...] used internally by FeaSolver when provided. */
+  nodeCoords64?: Float64Array | undefined;
   /** Tetrahedral element vertex indices [e0_0, ... e0_3, ...]. */
   elements: Uint32Array;
   /** Total number of nodes. */
@@ -32,6 +48,10 @@ export interface MaterialProperties {
   alphaM?: number | undefined;
   /** Stiffness-proportional Rayleigh damping coefficient (beta_K in C = alpha_M * M + beta_K * K). */
   betaK?: number | undefined;
+  /** Optional 3D orthotropic elasticity constitutive properties (used instead of isotropic E, nu when provided). */
+  orthotropic?: OrthotropicMaterialProps | undefined;
+  /** Optional J2 von Mises elastoplasticity with linear isotropic hardening. */
+  plasticity?: { yieldStress: number; hardeningModulus: number } | undefined;
 }
 
 export interface FeaBoundaryConditions {
@@ -51,25 +71,51 @@ export interface FeaBoundaryConditions {
   dt?: number | undefined;
   /** Whether to reset velocity and acceleration states to zero. */
   resetDynamics?: boolean | undefined;
+  /** Allow solving static systems with fewer than 6 constrained DOFs per connected component (e.g., free-free tests). */
+  allowUnconstrained?: boolean | undefined;
+  /** Return partial results with `converged: false` instead of throwing when the linear/nonlinear solver fails to converge. */
+  allowUnconverged?: boolean | undefined;
+  /** Linear solver preconditioner: diagonal Jacobi (default) or Smoothed-Aggregation AMG ("amg"). */
+  preconditioner?: "jacobi" | "amg" | undefined;
 }
 
 export interface FeaStepResult {
   /** Nodal displacement vectors [ux0, uy0, uz0, ux1, uy1, uz1, ...]. */
   displacements: Float32Array;
+  /** Double-precision nodal displacement vectors [ux0, uy0, uz0, ...]. */
+  displacements64?: Float64Array | undefined;
   /** Nodal velocity vectors [vx0, vy0, vz0, vx1, vy1, vz1, ...]. Present when transient is true. */
   velocities?: Float32Array | undefined;
+  /** Double-precision nodal velocity vectors. Present when transient is true. */
+  velocities64?: Float64Array | undefined;
   /** Nodal acceleration vectors [ax0, ay0, az0, ax1, ay1, az1, ...]. Present when transient is true. */
   accelerations?: Float32Array | undefined;
+  /** Double-precision nodal acceleration vectors. Present when transient is true. */
+  accelerations64?: Float64Array | undefined;
   /** Per-element von Mises stresses in Pa. */
   elementVonMises: Float32Array;
-  /** Per-node interpolated von Mises stresses in Pa (for vertex color rendering). */
+  /** Double-precision per-element von Mises stresses in Pa. */
+  elementVonMises64?: Float64Array | undefined;
+  /** Per-node von Mises stresses in Pa (computed from averaged 6-component nodal stress tensors). */
   nodalVonMises: Float32Array;
+  /** Double-precision per-node von Mises stresses in Pa. */
+  nodalVonMises64?: Float64Array | undefined;
   /** Maximum displacement magnitude in meters. */
   maxDisplacement: number;
   /** Maximum von Mises stress in Pa. */
   maxVonMisesStress: number;
-  /** Safety factor relative to yield strength (if specified). */
+  /** Safety factor relative to yield strength (if specified); `Infinity` when maxVonMisesStress < 1e-6 Pa. */
   safetyFactor?: number | undefined;
+  /** Whether the linear (and static corotational) solver converged to the target tolerance. */
+  converged?: boolean | undefined;
+  /** Total linear solver iterations executed in this step. */
+  iterations?: number | undefined;
+  /** Final true relative residual ||b - A x||_2 / ||b||_2 (or nonlinear equilibrium residual for corotational static). */
+  relativeResidual?: number | undefined;
+  /** Global nodal reaction force vector (R = K_unconstrained * u - F_ext at constrained DOFs, 0 elsewhere) on static solves. */
+  reactionForces?: Float64Array | undefined;
+  /** Global static force equilibrium residual ||sum F_ext + sum R||_2 / max(||sum F_ext||_2, 1e-30). */
+  equilibriumResidual?: number | undefined;
 }
 
 export interface MeshQualityMetrics {

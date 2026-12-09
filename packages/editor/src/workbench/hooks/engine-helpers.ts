@@ -335,3 +335,17 @@ export function extractExperimentFromCode(code: string): {
     ...(solver !== undefined ? { solver } : {}),
   };
 }
+
+const STEP_NC_MARKER_RE = /MACHINING_WORKINGSTEP|MILLING_CUTTING_TOOL|AP238|ISO-14649|CUTTER_LOCATION_TRAJECTORY/i;
+
+/**
+ * Returns true when the active dialect and source represent a CNC milling/machining
+ * program supported by the 3D block-milling simulator and telemetry engine.
+ */
+export function isMillingDialect(dialect: string, editorValue: string): boolean {
+  const norm = dialect.toLowerCase();
+  if (norm === "gcode" || norm === "apt" || norm === "excellon" || norm === "hpgl") {
+    return true;
+  }
+  return norm === "step" && STEP_NC_MARKER_RE.test(editorValue);
+}

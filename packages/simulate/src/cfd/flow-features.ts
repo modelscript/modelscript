@@ -19,8 +19,12 @@ export interface FlowFeaturesResult {
   nx: number;
   ny: number;
   nz: number;
-  /** Uniform grid spacing. */
+  /** Grid spacing in X. */
   dx: number;
+  /** Grid spacing in Y (defaults to dx). */
+  dy: number;
+  /** Grid spacing in Z (defaults to dx). */
+  dz: number;
   /** Per-cell 3x3 velocity gradient tensor stored row-major [du/dx, du/dy, du/dz, dv/dx, ...], length 9 * N. */
   velocityGradient: Float64Array;
   /** Per-cell Q-criterion: Q = 0.5 * (||Omega||_F^2 - ||S||_F^2). Positive inside vortex cores. */
@@ -89,8 +93,8 @@ export function symmetric3x3MiddleEigenvalue(
 
 /**
  * Extract 3D flow features (velocity gradient tensor, Q-criterion, lambda_2, vorticity magnitude,
- * divergence, Ducros shock sensor, and optional density gradient magnitude) on a uniform 3D grid
- * with flat indexing `idx = (z * ny + y) * nx + x`.
+ * divergence, Ducros shock sensor, and optional density gradient magnitude) on a structured 3D grid
+ * with flat indexing `idx = (z * ny + y) * nx + x` and optional anisotropic spacings `dy`, `dz`.
  */
 export function extractFlowFeatures(
   nx: number,
@@ -102,6 +106,8 @@ export function extractFlowFeatures(
   vz: ScalarFieldArray,
   rho?: ScalarFieldArray,
   ducrosEps = 1e-20,
+  dy: number = dx,
+  dz: number = dx,
 ): FlowFeaturesResult {
   const n = nx * ny * nz;
   if (vx.length < n || vy.length < n || vz.length < n) {
@@ -112,8 +118,8 @@ export function extractFlowFeatures(
   if (rho && rho.length < n) {
     throw new Error(`extractFlowFeatures: rho array must have length >= ${n} (got ${rho.length})`);
   }
-  if (dx <= 0) {
-    throw new Error(`extractFlowFeatures: dx must be positive (got ${dx})`);
+  if (dx <= 0 || dy <= 0 || dz <= 0) {
+    throw new Error(`extractFlowFeatures: grid spacings dx, dy, dz must be positive (got ${dx}, ${dy}, ${dz})`);
   }
 
   const velocityGradient = new Float64Array(n * 9);
@@ -126,6 +132,10 @@ export function extractFlowFeatures(
 
   const invDx = 1 / dx;
   const inv2Dx = 0.5 / dx;
+  const invDy = 1 / dy;
+  const inv2Dy = 0.5 / dy;
+  const invDz = 1 / dz;
+  const inv2Dz = 0.5 / dz;
   const strideY = nx;
   const strideZ = nx * ny;
 
@@ -172,23 +182,23 @@ export function extractFlowFeatures(
         if (ny > 1) {
           if (y === 0) {
             const p = idx + strideY;
-            uy = (vx[p]! - vx[idx]!) * invDx;
-            vyDy = (vy[p]! - vy[idx]!) * invDx;
-            wy = (vz[p]! - vz[idx]!) * invDx;
-            if (rho) drhoDy = (rho[p]! - rho[idx]!) * invDx;
+            uy = (vx[p]! - vx[idx]!) * invDy;
+            vyDy = (vy[p]! - vy[idx]!) * invDy;
+            wy = (vz[p]! - vz[idx]!) * invDy;
+            if (rho) drhoDy = (rho[p]! - rho[idx]!) * invDy;
           } else if (y === ny - 1) {
             const m = idx - strideY;
-            uy = (vx[idx]! - vx[m]!) * invDx;
-            vyDy = (vy[idx]! - vy[m]!) * invDx;
-            wy = (vz[idx]! - vz[m]!) * invDx;
-            if (rho) drhoDy = (rho[idx]! - rho[m]!) * invDx;
+            uy = (vx[idx]! - vx[m]!) * invDy;
+            vyDy = (vy[idx]! - vy[m]!) * invDy;
+            wy = (vz[idx]! - vz[m]!) * invDy;
+            if (rho) drhoDy = (rho[idx]! - rho[m]!) * invDy;
           } else {
             const p = idx + strideY;
             const m = idx - strideY;
-            uy = (vx[p]! - vx[m]!) * inv2Dx;
-            vyDy = (vy[p]! - vy[m]!) * inv2Dx;
-            wy = (vz[p]! - vz[m]!) * inv2Dx;
-            if (rho) drhoDy = (rho[p]! - rho[m]!) * inv2Dx;
+            uy = (vx[p]! - vx[m]!) * inv2Dy;
+            vyDy = (vy[p]! - vy[m]!) * inv2Dy;
+            wy = (vz[p]! - vz[m]!) * inv2Dy;
+            if (rho) drhoDy = (rho[p]! - rho[m]!) * inv2Dy;
           }
         }
 
@@ -200,23 +210,23 @@ export function extractFlowFeatures(
         if (nz > 1) {
           if (z === 0) {
             const p = idx + strideZ;
-            uz = (vx[p]! - vx[idx]!) * invDx;
-            vzDz = (vy[p]! - vy[idx]!) * invDx;
-            wz = (vz[p]! - vz[idx]!) * invDx;
-            if (rho) drhoDz = (rho[p]! - rho[idx]!) * invDx;
+            uz = (vx[p]! - vx[idx]!) * invDz;
+            vzDz = (vy[p]! - vy[idx]!) * invDz;
+            wz = (vz[p]! - vz[idx]!) * invDz;
+            if (rho) drhoDz = (rho[p]! - rho[idx]!) * invDz;
           } else if (z === nz - 1) {
             const m = idx - strideZ;
-            uz = (vx[idx]! - vx[m]!) * invDx;
-            vzDz = (vy[idx]! - vy[m]!) * invDx;
-            wz = (vz[idx]! - vz[m]!) * invDx;
-            if (rho) drhoDz = (rho[idx]! - rho[m]!) * invDx;
+            uz = (vx[idx]! - vx[m]!) * invDz;
+            vzDz = (vy[idx]! - vy[m]!) * invDz;
+            wz = (vz[idx]! - vz[m]!) * invDz;
+            if (rho) drhoDz = (rho[idx]! - rho[m]!) * invDz;
           } else {
             const p = idx + strideZ;
             const m = idx - strideZ;
-            uz = (vx[p]! - vx[m]!) * inv2Dx;
-            vzDz = (vy[p]! - vy[m]!) * inv2Dx;
-            wz = (vz[p]! - vz[m]!) * inv2Dx;
-            if (rho) drhoDz = (rho[p]! - rho[m]!) * inv2Dx;
+            uz = (vx[p]! - vx[m]!) * inv2Dz;
+            vzDz = (vy[p]! - vy[m]!) * inv2Dz;
+            wz = (vz[p]! - vz[m]!) * inv2Dz;
+            if (rho) drhoDz = (rho[p]! - rho[m]!) * inv2Dz;
           }
         }
 
@@ -286,6 +296,8 @@ export function extractFlowFeatures(
     ny,
     nz,
     dx,
+    dy,
+    dz,
     velocityGradient,
     qCriterion,
     lambda2,

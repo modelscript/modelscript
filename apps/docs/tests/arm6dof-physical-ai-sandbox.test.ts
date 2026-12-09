@@ -23,7 +23,8 @@ const MIME_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-function startStaticServer(rootDir: string): Promise<{ server: http.Server; port: number }> {
+function startStaticServer(rootDir: string): Promise<{ server: http.Server; port: number; notFoundUrls: string[] }> {
+  const notFoundUrls: string[] = [];
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const reqUrl = (req.url ?? "/").split("?")[0]!;
@@ -36,6 +37,7 @@ function startStaticServer(rootDir: string): Promise<{ server: http.Server; port
         filePath = `${filePath}.html`;
       }
       if (!fs.existsSync(filePath)) {
+        notFoundUrls.push(req.url ?? reqUrl);
         res.statusCode = 404;
         res.end("Not Found");
         return;
@@ -51,7 +53,7 @@ function startStaticServer(rootDir: string): Promise<{ server: http.Server; port
         reject(new Error("Unexpected server address"));
         return;
       }
-      resolve({ server, port: addr.port });
+      resolve({ server, port: addr.port, notFoundUrls });
     });
   });
 }
@@ -60,7 +62,11 @@ describe("@modelscript/docs 6-DOF Physical AI landing sandbox E2E", () => {
   it("runs MuJoCo-WASM Stage 1 baseline, Stage 2 ARS training, and Stage 3 CROWN/STL/Modelica verification", async (t) => {
     const indexHtml = path.join(DIST_DIR, "index.html");
     if (!fs.existsSync(indexHtml)) {
-      t.skip("VitePress dist/index.html not built; run pnpm --filter @modelscript/docs run build first");
+      const msg = "VitePress dist/index.html not built; run pnpm --filter @modelscript/docs run build first";
+      if (process.env.CI === "true") {
+        assert.fail(msg);
+      }
+      t.skip(msg);
       return;
     }
 
@@ -78,15 +84,24 @@ describe("@modelscript/docs 6-DOF Physical AI landing sandbox E2E", () => {
     ];
     const executablePath = candidates.find((p) => p && fs.existsSync(p));
     if (!executablePath) {
-      t.skip(`Playwright Chromium binary not found in ${candidates.join(", ")}`);
+      const msg = `Playwright Chromium binary not found in ${candidates.join(", ")}`;
+      if (process.env.CI === "true") {
+        assert.fail(msg);
+      }
+      t.skip(msg);
       return;
     }
 
-    const { server, port } = await startStaticServer(DIST_DIR);
+    const { server, port, notFoundUrls } = await startStaticServer(DIST_DIR);
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 
     try {
-      browser = await chromium.launch({ headless: true, executablePath });
+      browser = await chromium.launch({
+        headless: true,
+        executablePath,
+        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+        timeout: 30_000,
+      });
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       const pageErrors: string[] = [];
       const consoleErrors: string[] = [];
@@ -130,10 +145,21 @@ describe("@modelscript/docs 6-DOF Physical AI landing sandbox E2E", () => {
       const backendText = await paiBar.getAttribute("data-backend");
       assert.strictEqual(backendText, "wasm", `Expected wasm backend, got ${backendText}`);
 
-      // Assert 0 diagnostics immediately on cold load before any preset switch
-      await page.waitForTimeout(600);
+      // Assert 0 diagnostics deterministically once cold verification settles
+      await page.waitForFunction(
+        () => {
+          const progress = document.querySelector(".sb-top-progress");
+          const rerunBtn = document.querySelector('[data-testid="sandbox-verifier-rerun"]') as HTMLButtonElement | null;
+          const isBusy = progress?.classList.contains("is-active") || Boolean(rerunBtn?.disabled);
+          if (isBusy) return false;
+          const toggle = document.querySelector('[data-testid="sandbox-verifier-toggle"]');
+          return !toggle || !/Checking…|Verifying…/i.test(toggle.textContent ?? "");
+        },
+        undefined,
+        { timeout: 30_000 },
+      );
       const coldIssuesText = await page.evaluate(
-        () => document.querySelector(".sb-issues-btn")?.textContent?.trim() ?? "",
+        () => document.querySelector(".sb-verifier-issue-count, .sb-issues-btn")?.textContent?.trim() ?? "",
       );
       assert.ok(
         !/\b[1-9]\d*\s+issues?\b/i.test(coldIssuesText),
@@ -209,10 +235,15 @@ describe("@modelscript/docs 6-DOF Physical AI landing sandbox E2E", () => {
       await scrubber.fill("0.25");
       await scrubber.dispatchEvent("input");
 
-      // Stage 3b: Inject Fault via Disturb menu and toggle CBF Shield
+      // Stage 3b: Escape closes Disturb popover, then Inject Fault via Disturb menu and toggle CBF Shield
       const disturbMenuBtn = page.getByTestId("pai-disturb-menu-btn");
       await disturbMenuBtn.click();
       const faultBtn = page.getByTestId("pai-fault-toggle");
+      await faultBtn.waitFor({ state: "visible", timeout: 5_000 });
+      await page.keyboard.press("Escape");
+      await faultBtn.waitFor({ state: "hidden", timeout: 5_000 });
+
+      await disturbMenuBtn.click();
       await faultBtn.waitFor({ state: "visible", timeout: 5_000 });
       await faultBtn.click();
       await page.waitForFunction(
@@ -244,7 +275,8 @@ describe("@modelscript/docs 6-DOF Physical AI landing sandbox E2E", () => {
       await page.waitForFunction(
         () => {
           const bar = document.querySelector('[data-testid="sandbox-physical-ai-bar"]');
-          return bar?.getAttribute("data-backend") === "wasm";
+          const hud = document.querySelector('[data-testid="pai-metrics-hud"]');
+          return bar?.getAttribute("data-backend") === "wasm" && Boolean(hud?.textContent?.includes("Push 25N"));
         },
         undefined,
         { timeout: 25_000 },
@@ -294,9 +326,76 @@ describe("@modelscript/docs 6-DOF Physical AI landing sandbox E2E", () => {
         { timeout: 30_000 },
       );
 
+      // Reduced-motion media preference starts playback paused and does not auto-advance
+      const reducedPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      try {
+        reducedPage.on("pageerror", (err) => {
+          pageErrors.push(err.message || String(err));
+        });
+        reducedPage.on("console", (msg) => {
+          if (msg.type() === "error") consoleErrors.push(msg.text());
+        });
+        await reducedPage.emulateMedia({ reducedMotion: "reduce" });
+        await reducedPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: 45_000 });
+        await reducedPage.evaluate(() => window.scrollTo(0, 500));
+        const reducedLaunchBtn = reducedPage.getByTestId("sandbox-physical-ai-btn");
+        await reducedLaunchBtn.waitFor({ state: "visible", timeout: 25_000 });
+        await reducedLaunchBtn.scrollIntoViewIfNeeded();
+        await reducedLaunchBtn.click();
+        await reducedPage.waitForFunction(
+          () => {
+            const bar = document.querySelector('[data-testid="sandbox-physical-ai-bar"]');
+            const backend = bar?.getAttribute("data-backend") ?? "";
+            return backend === "wasm" || backend === "analytic";
+          },
+          undefined,
+          { timeout: 30_000 },
+        );
+        const reducedScrubber = reducedPage.locator('input[aria-label="Timeline scrubber"]').first();
+        await reducedScrubber.waitFor({ state: "visible", timeout: 15_000 });
+        const playBtn = reducedPage.getByRole("button", { name: "Play" }).first();
+        await playBtn.waitFor({ state: "visible", timeout: 10_000 });
+        const minAttr = await reducedScrubber.getAttribute("min");
+        const initialScrubberVal = await reducedScrubber.inputValue();
+        assert.strictEqual(
+          Number(initialScrubberVal),
+          Number(minAttr ?? 0),
+          `Expected paused timeline at start (${minAttr ?? 0}s), got ${initialScrubberVal}`,
+        );
+        await reducedPage.waitForFunction(
+          (startVal) => {
+            const input = document.querySelector('input[aria-label="Timeline scrubber"]') as HTMLInputElement | null;
+            return input !== null && Number(input.value) === startVal;
+          },
+          Number(initialScrubberVal),
+          { timeout: 2_000 },
+        );
+      } finally {
+        await reducedPage.close();
+      }
+
       assert.strictEqual(pageErrors.length, 0, `Unexpected page errors: ${pageErrors.join("; ")}`);
+      const criticalNotFound = notFoundUrls.filter(
+        (u) => u.startsWith("/wasm/mujoco") || u.startsWith("/assets/docs-editor"),
+      );
+      assert.strictEqual(
+        criticalNotFound.length,
+        0,
+        `Unexpected 404s for Physical AI / editor assets: ${JSON.stringify(criticalNotFound)}`,
+      );
+      const relevantConsoleErrors = consoleErrors.filter(
+        (msg) =>
+          !msg.includes("[LSP-server] [cstTreeWrapper]") &&
+          !msg.includes("Failed to load resource: the server responded with a status of 404"),
+      );
+      assert.strictEqual(
+        relevantConsoleErrors.length,
+        0,
+        `Unexpected console errors: ${relevantConsoleErrors.join("; ")}`,
+      );
     } finally {
       if (browser) await browser.close();
+      server.closeAllConnections?.();
       server.close();
     }
   });

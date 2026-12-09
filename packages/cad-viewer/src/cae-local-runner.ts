@@ -38,7 +38,8 @@ import {
   type PodTrainConfig,
   type SnapshotMatrixDataset,
 } from "@modelscript/simulate";
-import type { CaeSimulationRunEntry } from "./CaeSimulationTree";
+import type { CaeProvenanceManifest, CaeSimulationRunEntry } from "./CaeSimulationTree";
+import { hashProvenanceChunksAsync, sha256HexAsync, sha256HexSync } from "./cae-provenance";
 
 export interface CaeCfdStudyOptions {
   solverFamily?: "lbm" | "octree_lbm" | "compressible_fvm" | "compressible_dg" | undefined;
@@ -63,13 +64,15 @@ export interface CaeCfdStudyOptions {
         boxMax?: [number, number, number] | undefined;
       }
     | undefined;
-  fvmFlux?: "hllc" | "roe" | undefined;
+  fvmFlux?: "hllc" | "roe" | "rusanov" | undefined;
   fvmLimiter?: "minmod" | "venkatakrishnan" | "none" | undefined;
   implicitGmres?: boolean | undefined;
   dgOrder?: 1 | 2 | 3 | undefined;
   computeFlowFeatures?: boolean | undefined;
   steps?: number | undefined;
   obstacleMesh?: { vertices: Float32Array; indices: Uint32Array } | undefined;
+  /** Explicit opt-in to substitute a benchmark cylinder when no obstacleMesh is supplied */
+  allowSyntheticCylinder?: boolean | undefined;
 }
 
 export interface CaeFeaStudyOptions {
@@ -79,6 +82,8 @@ export interface CaeFeaStudyOptions {
   dt?: number | undefined;
   steps?: number | undefined;
   preconditioner?: "jacobi" | "sa_amg" | "mixed_precision_amg" | undefined;
+  /** Explicit opt-in to fabricate cantilever BCs when the .inp deck defines no supports or loads */
+  allowSyntheticCantileverBcs?: boolean | undefined;
   /** Optional in-browser generated Tet4 mesh to use when the .inp deck has no inline *NODE/*ELEMENT blocks */
   generatedMesh?:
     | {
@@ -181,6 +186,41 @@ export interface CaeCgnsExportSpec {
   fields?: Record<string, Float32Array | Float64Array | number[]> | undefined;
   boundaryConditions?: Array<{ name: string; type: string; nodeIndices?: number[] | undefined }> | undefined;
   metadata?: Record<string, string | number | boolean> | undefined;
+  provenance?: CaeProvenanceManifest | undefined;
+  inputDeckContent?: string | undefined;
+}
+
+interface ParsedUnitSystem {
+  name: "SI" | "MM_TONNE_S";
+  lengthToM: number;
+  stressToPa: number;
+  densityToKgM3: number;
+}
+
+function parseInpUnitSystem(deckContent: string): ParsedUnitSystem {
+  // Match "*UNIT SYSTEM, <NAME>" or "** *UNIT SYSTEM, <NAME>"
+  const m = /(?:^|\r?\n)\s*(?:\*\*\s*)?\*UNIT\s+SYSTEM\s*(?:,|\s|=)\s*([A-Za-z0-9_-]+)/i.exec(deckContent);
+  const token = m?.[1]?.toUpperCase() ?? "SI";
+  if (
+    token === "MM" ||
+    token === "MM_TONNE_S" ||
+    token === "MM_N_MPA_TONNE" ||
+    token === "MM_MPA" ||
+    token === "MM_N_S"
+  ) {
+    return {
+      name: "MM_TONNE_S",
+      lengthToM: 1e-3,
+      stressToPa: 1e6,
+      densityToKgM3: 1e12,
+    };
+  }
+  return {
+    name: "SI",
+    lengthToM: 1.0,
+    stressToPa: 1.0,
+    densityToKgM3: 1.0,
+  };
 }
 
 function vectorRelDiff(curr: Float32Array, prev: Float32Array | null): number {
@@ -210,12 +250,28 @@ export async function runLocalFeaStudy(
   options?: CaeFeaStudyOptions,
 ): Promise<LocalFeaRunResult> {
   const logs: string[] = [];
-  const startLine = `[fea-local] Parsing .inp deck (${deckContent.length} chars)...`;
+
+  // Fail closed when unsupported .inp cards are present
+  const unsupportedCards: string[] = [];
+  if (/\*FREQUENCY\b/i.test(deckContent)) unsupportedCards.push("*FREQUENCY");
+  if (/\*HEAT\s+TRANSFER\b/i.test(deckContent)) unsupportedCards.push("*HEAT TRANSFER");
+  if (/\*HYPERELASTIC\b/i.test(deckContent)) unsupportedCards.push("*HYPERELASTIC");
+  if (/\*PLASTIC\b/i.test(deckContent)) unsupportedCards.push("*PLASTIC");
+  if (/\*CONTACT\s+PAIR\b/i.test(deckContent)) unsupportedCards.push("*CONTACT PAIR");
+  if (unsupportedCards.length > 0) {
+    const errMsg = `Unsupported FEA card(s) in browser-local elasticity solver: ${unsupportedCards.join(", ")}. Browser-local FEA solves linear/corotational elasticity (*STATIC, *DYNAMIC) only; use Cloud CalculiX for full card support.`;
+    onProgress?.({ state: "error", label: "Unsupported FEA card", progress: 0, logLine: `[fea-local] ${errMsg}` });
+    throw new Error(errMsg);
+  }
+
+  const unitSystem = parseInpUnitSystem(deckContent);
+  const startLine = `[fea-local] Parsing .inp deck (${deckContent.length} chars, unit system=${unitSystem.name})...`;
   logs.push(startLine);
   onProgress?.({ state: "meshing", label: "Assembling FEA mesh...", progress: 0.15, logLine: startLine });
 
   const setup = loadInpToFea(deckContent);
   let mesh = setup.mesh;
+  const material = { ...setup.material };
   let solver = setup.solver;
   const bcs = {
     ...setup.bcs,
@@ -224,6 +280,38 @@ export async function runLocalFeaStudy(
     dt: options?.dt ?? setup.bcs.dt ?? (options?.transient ? 0.005 : undefined),
   };
 
+  if (unitSystem.name !== "SI") {
+    if (mesh.nodeCoords.length > 0) {
+      const scaledCoords = new Float32Array(mesh.nodeCoords.length);
+      const srcCoords64 = mesh.nodeCoords64 ?? mesh.nodeCoords;
+      const scaledCoords64 = new Float64Array(srcCoords64.length);
+      for (let i = 0; i < mesh.nodeCoords.length; i++) {
+        scaledCoords[i] = mesh.nodeCoords[i]! * unitSystem.lengthToM;
+      }
+      for (let i = 0; i < srcCoords64.length; i++) {
+        scaledCoords64[i] = srcCoords64[i]! * unitSystem.lengthToM;
+      }
+      mesh = { ...mesh, nodeCoords: scaledCoords, nodeCoords64: scaledCoords64 };
+    }
+    material.E = material.E * unitSystem.stressToPa;
+    if (material.yieldStrength !== undefined) {
+      material.yieldStrength = material.yieldStrength * unitSystem.stressToPa;
+    }
+    if (material.rho !== undefined) {
+      material.rho = material.rho * unitSystem.densityToKgM3;
+    }
+    if (bcs.prescribedDisplacements && bcs.prescribedDisplacements.size > 0) {
+      const scaledDisp = new Map<number, number>();
+      for (const [dof, val] of bcs.prescribedDisplacements) {
+        scaledDisp.set(dof, val * unitSystem.lengthToM);
+      }
+      bcs.prescribedDisplacements = scaledDisp;
+    }
+    solver = new FeaSolver(mesh, material);
+    logs.push(`[fea-local] Converted explicit ${unitSystem.name} deck inputs to SI (m, kg, s, Pa, N, K).`);
+  }
+
+  let usedSyntheticCantileverBcs = false;
   if (options?.generatedMesh && options.generatedMesh.numElements > 0 && mesh.numElements === 0) {
     mesh = {
       nodeCoords: options.generatedMesh.nodeCoords,
@@ -234,8 +322,8 @@ export async function runLocalFeaStudy(
       elementOrder: "linear",
       nodesPerElement: 4,
     };
-    // If no fixed nodes were parsed from deck (because nodes didn't exist in deck), fix min-X face and load max-X face
-    if (bcs.fixedNodes.size === 0 && bcs.nodalLoads.size === 0) {
+    if (bcs.fixedNodes.size === 0 && bcs.nodalLoads.size === 0 && options.allowSyntheticCantileverBcs === true) {
+      usedSyntheticCantileverBcs = true;
       let minX = Infinity;
       let maxX = -Infinity;
       for (let i = 0; i < mesh.numNodes; i++) {
@@ -256,30 +344,59 @@ export async function runLocalFeaStudy(
           bcs.nodalLoads.set(n, [0, fPerNode, 0]);
         }
       }
+      logs.push(`[fea-local] Applied explicit demo cantilever BCs (allowSyntheticCantileverBcs=true).`);
     }
-    solver = new FeaSolver(mesh, setup.material);
+    solver = new FeaSolver(mesh, material);
     logs.push(
       `[fea-local] Bound persisted in-browser Tet4 mesh (${mesh.numNodes} nodes, ${mesh.numElements} elements) to solver.`,
     );
   }
 
+  // Fail closed on missing mesh, unconstrained DOFs, or missing loads
+  if (mesh.numNodes === 0 || mesh.numElements === 0) {
+    const errMsg =
+      "FEA validation failed: mesh has 0 nodes or 0 elements. Provide *NODE/*ELEMENT cards or generate a Tet4 mesh.";
+    onProgress?.({ state: "error", label: "Missing FEA mesh", progress: 0, logLine: `[fea-local] ${errMsg}` });
+    throw new Error(errMsg);
+  }
+  const hasConstrainedDofs =
+    bcs.fixedNodes.size > 0 || (bcs.fixedDofs?.size ?? 0) > 0 || (bcs.prescribedDisplacements?.size ?? 0) > 0;
+  if (!hasConstrainedDofs) {
+    const errMsg = "FEA validation failed: no constrained DOFs (*BOUNDARY) found. Rigid-body motion is unconstrained.";
+    onProgress?.({ state: "error", label: "Unconstrained FEA DOFs", progress: 0, logLine: `[fea-local] ${errMsg}` });
+    throw new Error(errMsg);
+  }
+  const hasLoadsOrPrescribed = bcs.nodalLoads.size > 0 || (bcs.prescribedDisplacements?.size ?? 0) > 0;
+  if (!hasLoadsOrPrescribed) {
+    const errMsg = "FEA validation failed: no external loads (*CLOAD) or prescribed displacements (*BOUNDARY) found.";
+    onProgress?.({ state: "error", label: "Missing FEA loads", progress: 0, logLine: `[fea-local] ${errMsg}` });
+    throw new Error(errMsg);
+  }
+
   if (options?.elementOrder === "tet10" && mesh.elementOrder !== "quadratic" && (mesh.nodesPerElement ?? 4) !== 10) {
     mesh = Tet4Mesher.convertToQuadratic(mesh);
-    solver = new FeaSolver(mesh, setup.material);
+    solver = new FeaSolver(mesh, material);
     const promoLine = `[fea-local] Promoted Tet4 mesh to quadratic Tet10 (${mesh.numNodes} nodes, ${mesh.numElements} elements).`;
     logs.push(promoLine);
     onProgress?.({ state: "meshing", label: "Promoted mesh to Tet10...", progress: 0.25, logLine: promoLine });
   }
 
-  logs.push(
-    `[fea-local] Mesh: ${mesh.numNodes} nodes, ${mesh.numElements} elements (${mesh.elementOrder === "quadratic" || mesh.nodesPerElement === 10 ? "Tet10" : "Tet4"}).`,
-  );
+  const elementLabel = mesh.elementOrder === "quadratic" || mesh.nodesPerElement === 10 ? "Tet10" : "Tet4";
+  logs.push(`[fea-local] Mesh: ${mesh.numNodes} nodes, ${mesh.numElements} elements (${elementLabel}).`);
   logs.push(
     `[fea-local] Fixed nodes: ${bcs.fixedNodes.size}, Fixed DOFs: ${bcs.fixedDofs?.size ?? 0}, Loads: ${bcs.nodalLoads.size}.`,
   );
 
+  const assumptions: string[] = [
+    `Unit system: ${unitSystem.name} normalized to SI (m, kg, s, Pa, N, K)`,
+    bcs.corotational ? "Corotational large-rotation elasticity" : "Linear small-strain elasticity",
+    `Element formulation: ${elementLabel}`,
+  ];
   if (options?.preconditioner) {
-    logs.push(`[fea-local] Preconditioner: ${options.preconditioner}.`);
+    logs.push(`[fea-local] Preconditioner requested: ${options.preconditioner} (local FeaSolver executes Jacobi PCG).`);
+    if (options.preconditioner !== "jacobi") {
+      assumptions.push(`Requested ${options.preconditioner}; browser-local FeaSolver uses Jacobi PCG`);
+    }
   }
   if (bcs.corotational) {
     logs.push(`[fea-local] Corotational large-rotation kinematics enabled.`);
@@ -292,6 +409,29 @@ export async function runLocalFeaStudy(
     }
     const lamLine = `[fea-local] CLT Laminate (${options.laminatePlies.length} plies, H=${(abd.totalThickness * 1e3).toFixed(2)} mm): A11=${(abd.A[0]! / 1e6).toFixed(2)} MN/m, A22=${(abd.A[4]! / 1e6).toFixed(2)} MN/m, D11=${abd.D[0]!.toFixed(2)} N·m, max|B|=${maxB.toExponential(2)}.`;
     logs.push(lamLine);
+    assumptions.push(
+      `CLT laminate ABD evaluated (${options.laminatePlies.length} plies); 3D solid solve remains isotropic`,
+    );
+  }
+  if (usedSyntheticCantileverBcs) {
+    assumptions.push("Synthetic demo cantilever BCs applied (allowSyntheticCantileverBcs=true)");
+  }
+
+  let meshQualityStats: CaeProvenanceManifest["meshQuality"] = {
+    nodeCount: mesh.numNodes,
+    elementCount: mesh.numElements,
+  };
+  try {
+    const q = MeshQualityAnalyzer.analyze(mesh);
+    meshQualityStats = {
+      nodeCount: mesh.numNodes,
+      elementCount: mesh.numElements,
+      minJacobian: Number.isFinite(q.minJacobian) ? q.minJacobian : undefined,
+      maxAspectRatio: Number.isFinite(q.maxAspectRatio) ? q.maxAspectRatio : undefined,
+      numInvertedElements: q.numInvertedElements,
+    };
+  } catch {
+    // Keep nodeCount / elementCount if WASM quality kernel is unavailable
   }
 
   const t0 = performance.now();
@@ -303,9 +443,10 @@ export async function runLocalFeaStudy(
     const totalSteps = Math.max(1, options?.steps ?? 8);
     const dt = bcs.dt ?? 0.005;
     logs.push(`[fea-local] Transient Newmark-beta integration: ${totalSteps} steps (dt=${dt} s).`);
+    assumptions.push(`Transient Newmark-beta integration (${totalSteps} steps, dt=${dt} s)`);
     for (let s = 1; s <= totalSteps; s++) {
       const stepBcs = s === 1 ? { ...bcs, resetDynamics: true } : { ...bcs, resetDynamics: false };
-      result = solver.solve(stepBcs, 1e-6, 500);
+      result = solver.solve(stepBcs, 1e-6, 5000);
       const rel = vectorRelDiff(result.displacements, prevDisp);
       prevDisp = new Float32Array(result.displacements);
       residuals.push(rel);
@@ -322,7 +463,7 @@ export async function runLocalFeaStudy(
     }
   } else {
     // Single-pass CSR PCG solve streaming genuine per-iteration relative residuals
-    result = solver.solve(bcs, 1e-6, 500, (iter, relRes) => {
+    result = solver.solve(bcs, 1e-6, 5000, (iter, relRes) => {
       const clampedRes = Math.max(1e-12, relRes);
       residuals.push(clampedRes);
       const iterLine = `[fea-local] PCG iter ${iter} | rel_res=${clampedRes.toExponential(2)}`;
@@ -330,7 +471,7 @@ export async function runLocalFeaStudy(
       onProgress?.({
         state: "solving",
         label: `Solving CSR PCG (iter ${iter})...`,
-        progress: Math.min(0.95, 0.3 + 0.65 * (iter / 500)),
+        progress: Math.min(0.95, 0.3 + 0.65 * (iter / 5000)),
         iteration: iter,
         residual: clampedRes,
         logLine: iterLine,
@@ -340,12 +481,6 @@ export async function runLocalFeaStudy(
   result = result!;
 
   const elapsedMs = performance.now() - t0;
-
-  const isModal = /\*FREQUENCY\b/i.test(deckContent);
-  const isThermal = /\*HEAT\s+TRANSFER\b/i.test(deckContent);
-  const isHyperelastic = /\*HYPERELASTIC\b/i.test(deckContent);
-  const isPlastic = /\*PLASTIC\b/i.test(deckContent);
-  const isContact = /\*CONTACT\s+PAIR\b/i.test(deckContent);
 
   let minStressPa = Infinity;
   for (let i = 0; i < result.nodalVonMises.length; i++) {
@@ -357,18 +492,6 @@ export async function runLocalFeaStudy(
   const minStressMpa = minStressPa / 1e6;
   const maxStressMpa = result.maxVonMisesStress / 1e6;
   const maxDisplacementMm = result.maxDisplacement * 1e3;
-
-  const unsupportedCards: string[] = [];
-  if (isModal) unsupportedCards.push("*FREQUENCY");
-  if (isThermal) unsupportedCards.push("*HEAT TRANSFER");
-  if (isHyperelastic) unsupportedCards.push("*HYPERELASTIC");
-  if (isPlastic) unsupportedCards.push("*PLASTIC");
-  if (isContact) unsupportedCards.push("*CONTACT PAIR");
-  if (unsupportedCards.length > 0) {
-    logs.push(
-      `[fea-local] Notice: ${unsupportedCards.join(", ")} not yet solved by the browser-local elasticity kernel; reporting linear/corotational structural elasticity only. Use Cloud CalculiX for full card support.`,
-    );
-  }
 
   const doneLine = `[fea-local] Converged in ${elapsedMs.toFixed(1)} ms | max σ_vM = ${maxStressMpa.toFixed(2)} MPa | max |u| = ${maxDisplacementMm.toFixed(4)} mm.`;
   logs.push(doneLine);
@@ -385,6 +508,30 @@ export async function runLocalFeaStudy(
   );
 
   const fields = ["Von Mises Stress", "Displacement"];
+  const finalResidual = result.relativeResidual ?? residuals[residuals.length - 1];
+  const [inputDeckSha256, meshSha256] = await Promise.all([
+    sha256HexAsync(deckContent),
+    hashProvenanceChunksAsync([
+      `fea:${elementLabel}:${mesh.numNodes}:${mesh.numElements}`,
+      mesh.nodeCoords,
+      mesh.elements,
+    ]),
+  ]);
+  const provenance: CaeProvenanceManifest = {
+    solverName: `FeaSolver (${elementLabel}, ${bcs.transient ? "Newmark-beta" : "Static PCG"})`,
+    backend: "wasm-cpu-pcg",
+    precision: "mixed-f32-f64",
+    validityStatus:
+      result.converged === false ? "unconverged" : usedSyntheticCantileverBcs ? "demo-synthetic" : "valid",
+    assumptions,
+    unitSystem: "SI (m, kg, s, Pa, N, K)",
+    meshQuality: meshQualityStats,
+    residual: finalResidual,
+    equilibriumResidual: result.equilibriumResidual,
+    inputDeckSha256,
+    meshSha256,
+    converged: result.converged !== false,
+  };
 
   return {
     runEntry: {
@@ -395,6 +542,7 @@ export async function runLocalFeaStudy(
       residuals,
       logLines: logs,
       fields,
+      provenance,
     },
     minStressMpa,
     maxStressMpa,
@@ -451,6 +599,95 @@ export function extractTetBoundaryFaces(elements: Uint32Array | Int32Array, numE
   return new Uint32Array(out);
 }
 
+interface VtkAppendedArraySpec {
+  tag: "PointData" | "Points" | "Polys";
+  name?: string;
+  type: "Float32" | "Int32";
+  numComponents?: number;
+  data: Float32Array | Int32Array;
+}
+
+const IS_LITTLE_ENDIAN_HOST = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const VTK_TEXT_ENCODER = new TextEncoder();
+
+function buildVtkPolyDataBinary(opts: {
+  numPts: number;
+  numPolys: number;
+  defaultScalar: string;
+  arrays: VtkAppendedArraySpec[];
+}): Uint8Array {
+  const pointDataLines: string[] = [];
+  const pointsLines: string[] = [];
+  const polysLines: string[] = [];
+
+  let currentOffset = 0;
+  const blocks: Array<{ byteOffset: number; data: Float32Array | Int32Array }> = [];
+
+  for (const arr of opts.arrays) {
+    const nameAttr = arr.name ? ` Name="${arr.name}"` : "";
+    const compAttr = arr.numComponents !== undefined ? ` NumberOfComponents="${arr.numComponents}"` : "";
+    const line = `        <DataArray type="${arr.type}"${nameAttr}${compAttr} format="appended" offset="${currentOffset}"/>`;
+    if (arr.tag === "PointData") pointDataLines.push(line);
+    else if (arr.tag === "Points") pointsLines.push(line);
+    else polysLines.push(line);
+
+    blocks.push({ byteOffset: currentOffset, data: arr.data });
+    currentOffset += 4 + arr.data.byteLength;
+  }
+
+  const headerPrefix = [
+    `<?xml version="1.0"?>`,
+    `<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian" header_type="UInt32">`,
+    `  <PolyData>`,
+    `    <Piece NumberOfPoints="${opts.numPts}" NumberOfVerts="0" NumberOfLines="0" NumberOfStrips="0" NumberOfPolys="${opts.numPolys}">`,
+    `      <PointData Scalars="${opts.defaultScalar}">`,
+    ...pointDataLines,
+    `      </PointData>`,
+    `      <Points>`,
+    ...pointsLines,
+    `      </Points>`,
+    `      <Polys>`,
+    ...polysLines,
+    `      </Polys>`,
+    `    </Piece>`,
+    `  </PolyData>`,
+    `  <AppendedData encoding="raw">`,
+  ].join("\n");
+
+  const prefixBytes = VTK_TEXT_ENCODER.encode(headerPrefix);
+  const padSpaces = (4 - ((prefixBytes.length + 1) % 4)) % 4;
+  const dataStart = prefixBytes.length + padSpaces + 1; // +1 for '_'
+  const footerBytes = VTK_TEXT_ENCODER.encode(`\n  </AppendedData>\n</VTKFile>`);
+
+  const out = new Uint8Array(dataStart + currentOffset + footerBytes.length);
+  out.set(prefixBytes, 0);
+  for (let i = 0; i < padSpaces; i++) {
+    out[prefixBytes.length + i] = 0x20; // ' '
+  }
+  out[dataStart - 1] = 0x5f; // '_'
+
+  const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  for (const blk of blocks) {
+    const absOffset = dataStart + blk.byteOffset;
+    const payloadByteLen = blk.data.byteLength;
+    dv.setUint32(absOffset, payloadByteLen, true);
+    if (IS_LITTLE_ENDIAN_HOST) {
+      out.set(new Uint8Array(blk.data.buffer, blk.data.byteOffset, payloadByteLen), absOffset + 4);
+    } else if (blk.data instanceof Float32Array) {
+      for (let i = 0; i < blk.data.length; i++) {
+        dv.setFloat32(absOffset + 4 + i * 4, blk.data[i]!, true);
+      }
+    } else {
+      for (let i = 0; i < blk.data.length; i++) {
+        dv.setInt32(absOffset + 4 + i * 4, blk.data[i]!, true);
+      }
+    }
+  }
+
+  out.set(footerBytes, dataStart + currentOffset);
+  return out;
+}
+
 function encodeFeaMeshToVtk(
   nodeCoords: Float32Array,
   elements: Uint32Array | Int32Array,
@@ -460,57 +697,61 @@ function encodeFeaMeshToVtk(
   displacements?: Float32Array,
   nodalQuality?: Float32Array,
 ): Uint8Array {
-  const coords: string[] = [];
-  const stresses: string[] = [];
-  const disps: string[] = [];
-  const qualities: string[] = [];
+  const coords = new Float32Array(numNodes * 3);
+  const stresses = new Float32Array(numNodes);
+  const disps = new Float32Array(numNodes * 3);
+  const qualities = nodalQuality ? new Float32Array(numNodes) : null;
+
   for (let i = 0; i < numNodes; i++) {
-    coords.push(
-      `${nodeCoords[i * 3]!.toFixed(5)} ${nodeCoords[i * 3 + 1]!.toFixed(5)} ${nodeCoords[i * 3 + 2]!.toFixed(5)}`,
-    );
-    stresses.push(((nodalStressPa?.[i] ?? 0) / 1e6).toFixed(4));
-    disps.push(
-      `${(displacements?.[i * 3] ?? 0).toFixed(6)} ${(displacements?.[i * 3 + 1] ?? 0).toFixed(6)} ${(displacements?.[i * 3 + 2] ?? 0).toFixed(6)}`,
-    );
-    if (nodalQuality) {
-      qualities.push((nodalQuality[i] ?? 0).toFixed(4));
+    coords[i * 3] = nodeCoords[i * 3]!;
+    coords[i * 3 + 1] = nodeCoords[i * 3 + 1]!;
+    coords[i * 3 + 2] = nodeCoords[i * 3 + 2]!;
+    stresses[i] = (nodalStressPa?.[i] ?? 0) / 1e6;
+    disps[i * 3] = displacements?.[i * 3] ?? 0;
+    disps[i * 3 + 1] = displacements?.[i * 3 + 1] ?? 0;
+    disps[i * 3 + 2] = displacements?.[i * 3 + 2] ?? 0;
+    if (qualities && nodalQuality) {
+      qualities[i] = nodalQuality[i] ?? 0;
     }
   }
 
   const skin = extractTetBoundaryFaces(elements, numElements);
   const numPolys = Math.floor(skin.length / 3);
-  const conn: number[] = new Array(skin.length);
-  const offsets: number[] = new Array(numPolys);
+  const conn = new Int32Array(skin.length);
+  const offsets = new Int32Array(numPolys);
   for (let i = 0; i < skin.length; i++) {
     conn[i] = skin[i]!;
   }
   for (let p = 0; p < numPolys; p++) {
     offsets[p] = (p + 1) * 3;
   }
-  const defaultScalar = nodalQuality && !nodalStressPa ? "Element Quality" : "Von Mises Stress";
-  const qualityXml = nodalQuality
-    ? `\n        <DataArray type="Float32" Name="Element Quality" NumberOfComponents="1" format="ascii">${qualities.join(" ")}</DataArray>`
-    : "";
-  const xml = `<?xml version="1.0"?>
-<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian">
-  <PolyData>
-    <Piece NumberOfPoints="${numNodes}" NumberOfVerts="0" NumberOfLines="0" NumberOfStrips="0" NumberOfPolys="${numPolys}">
-      <PointData Scalars="${defaultScalar}">
-        <DataArray type="Float32" Name="Von Mises Stress" NumberOfComponents="1" format="ascii">${stresses.join(" ")}</DataArray>
-        <DataArray type="Float32" Name="Displacement" NumberOfComponents="3" format="ascii">${disps.join(" ")}</DataArray>${qualityXml}
-      </PointData>
-      <Points>
-        <DataArray type="Float32" NumberOfComponents="3" format="ascii">${coords.join(" ")}</DataArray>
-      </Points>
-      <Polys>
-        <DataArray type="Int32" Name="connectivity" format="ascii">${conn.join(" ")}</DataArray>
-        <DataArray type="Int32" Name="offsets" format="ascii">${offsets.join(" ")}</DataArray>
-      </Polys>
-    </Piece>
-  </PolyData>
-</VTKFile>`;
 
-  return new TextEncoder().encode(xml);
+  const defaultScalar = nodalQuality && !nodalStressPa ? "Element Quality" : "Von Mises Stress";
+  const arrays: VtkAppendedArraySpec[] = [
+    { tag: "PointData", name: "Von Mises Stress", type: "Float32", numComponents: 1, data: stresses },
+    { tag: "PointData", name: "Displacement", type: "Float32", numComponents: 3, data: disps },
+    ...(qualities
+      ? [
+          {
+            tag: "PointData" as const,
+            name: "Element Quality",
+            type: "Float32" as const,
+            numComponents: 1,
+            data: qualities,
+          },
+        ]
+      : []),
+    { tag: "Points", type: "Float32", numComponents: 3, data: coords },
+    { tag: "Polys", name: "connectivity", type: "Int32", data: conn },
+    { tag: "Polys", name: "offsets", type: "Int32", data: offsets },
+  ];
+
+  return buildVtkPolyDataBinary({
+    numPts: numNodes,
+    numPolys,
+    defaultScalar,
+    arrays,
+  });
 }
 
 /**
@@ -521,22 +762,21 @@ export function generateLocalTetMesh(
   fineness: "coarse" | "moderate" | "fine",
   size: [number, number, number] = [1.0, 0.5, 0.5],
   surfaceMesh?: { vertices: number[]; indices: number[] },
+  options?: { allowSyntheticBox?: boolean | undefined },
 ): LocalMeshGenResult {
   const div = fineness === "fine" ? 8 : fineness === "moderate" ? 5 : 3;
   const resolution = fineness === "fine" ? 24 : fineness === "moderate" ? 14 : 8;
   let mesh;
   if (surfaceMesh && surfaceMesh.vertices.length >= 12 && surfaceMesh.indices.length >= 12) {
-    try {
-      mesh = Tet4Mesher.createFromSurfaceMesh({
-        vertices: surfaceMesh.vertices,
-        indices: surfaceMesh.indices,
-        resolution,
-      });
-    } catch {
-      mesh = undefined;
+    mesh = Tet4Mesher.createFromSurfaceMesh({
+      vertices: surfaceMesh.vertices,
+      indices: surfaceMesh.indices,
+      resolution,
+    });
+    if (!mesh || mesh.numElements === 0) {
+      throw new Error("Surface-conforming Tet4 meshing produced 0 elements.");
     }
-  }
-  if (!mesh) {
+  } else if (options?.allowSyntheticBox === true) {
     mesh = Tet4Mesher.createBoxMesh({
       nx: div,
       ny: Math.max(2, Math.round(div * 0.6)),
@@ -545,6 +785,10 @@ export function generateLocalTetMesh(
       height: Math.max(0.1, size[1]),
       depth: Math.max(0.1, size[2]),
     });
+  } else {
+    throw new Error(
+      "Cannot generate Tet4 volume mesh: no valid surface mesh provided (pass options.allowSyntheticBox = true for a synthetic box mesh).",
+    );
   }
   const quality = MeshQualityAnalyzer.analyze(mesh);
   // Compute real per-node element quality (average aspect ratio of incident tets)
@@ -876,18 +1120,18 @@ function trilinearSample(
 function assembleCfdVtkPolyData(params: {
   numPts: number;
   numPolys: number;
-  coords: string[];
-  conn: string[];
-  offsets: string[];
-  velVecs: string[];
-  pressures: string[];
-  temps: string[];
-  machs: string[];
-  qCrits: string[];
-  lam2s: string[];
-  vorts: string[];
-  ducros: string[];
-  schlierens: string[];
+  coords: Float32Array;
+  conn: Int32Array;
+  offsets: Int32Array;
+  velVecs: Float32Array;
+  pressures: Float32Array;
+  temps: Float32Array | null;
+  machs: Float32Array | null;
+  qCrits: Float32Array | null;
+  lam2s: Float32Array | null;
+  vorts: Float32Array | null;
+  ducros: Float32Array | null;
+  schlierens: Float32Array | null;
   minVel: number;
   maxVel: number;
   minPres: number;
@@ -898,58 +1142,46 @@ function assembleCfdVtkPolyData(params: {
   hasSchlieren: boolean;
 }): { vtkBuffer: Uint8Array; minVel: number; maxVel: number; minPres: number; maxPres: number; fieldNames: string[] } {
   const fieldNames = ["Velocity Magnitude", "Pressure"];
-  const extraArrays: string[] = [];
+  const arrays: VtkAppendedArraySpec[] = [
+    { tag: "PointData", name: "Velocity", type: "Float32", numComponents: 3, data: params.velVecs },
+    { tag: "PointData", name: "Pressure", type: "Float32", numComponents: 1, data: params.pressures },
+  ];
 
-  if (params.hasTemp && params.temps.length === params.numPts) {
+  if (params.hasTemp && params.temps && params.temps.length === params.numPts) {
     fieldNames.push("Temperature");
-    extraArrays.push(
-      `        <DataArray type="Float32" Name="Temperature" NumberOfComponents="1" format="ascii">${params.temps.join(" ")}</DataArray>`,
-    );
+    arrays.push({ tag: "PointData", name: "Temperature", type: "Float32", numComponents: 1, data: params.temps });
   }
-  if (params.hasMach && params.machs.length === params.numPts) {
+  if (params.hasMach && params.machs && params.machs.length === params.numPts) {
     fieldNames.push("Mach");
-    extraArrays.push(
-      `        <DataArray type="Float32" Name="Mach" NumberOfComponents="1" format="ascii">${params.machs.join(" ")}</DataArray>`,
-    );
+    arrays.push({ tag: "PointData", name: "Mach", type: "Float32", numComponents: 1, data: params.machs });
   }
-  if (params.hasFlowFeatures) {
+  if (params.hasFlowFeatures && params.qCrits && params.lam2s && params.vorts && params.ducros) {
     fieldNames.push("Q-Criterion", "Lambda-2", "Vorticity", "Ducros Shock");
-    extraArrays.push(
-      `        <DataArray type="Float32" Name="Q-Criterion" NumberOfComponents="1" format="ascii">${params.qCrits.join(" ")}</DataArray>`,
-      `        <DataArray type="Float32" Name="Lambda-2" NumberOfComponents="1" format="ascii">${params.lam2s.join(" ")}</DataArray>`,
-      `        <DataArray type="Float32" Name="Vorticity" NumberOfComponents="1" format="ascii">${params.vorts.join(" ")}</DataArray>`,
-      `        <DataArray type="Float32" Name="Ducros Shock" NumberOfComponents="1" format="ascii">${params.ducros.join(" ")}</DataArray>`,
+    arrays.push(
+      { tag: "PointData", name: "Q-Criterion", type: "Float32", numComponents: 1, data: params.qCrits },
+      { tag: "PointData", name: "Lambda-2", type: "Float32", numComponents: 1, data: params.lam2s },
+      { tag: "PointData", name: "Vorticity", type: "Float32", numComponents: 1, data: params.vorts },
+      { tag: "PointData", name: "Ducros Shock", type: "Float32", numComponents: 1, data: params.ducros },
     );
-    if (params.hasSchlieren) {
+    if (params.hasSchlieren && params.schlierens) {
       fieldNames.push("Schlieren");
-      extraArrays.push(
-        `        <DataArray type="Float32" Name="Schlieren" NumberOfComponents="1" format="ascii">${params.schlierens.join(" ")}</DataArray>`,
-      );
+      arrays.push({ tag: "PointData", name: "Schlieren", type: "Float32", numComponents: 1, data: params.schlierens });
     }
   }
 
-  const extraXml = extraArrays.length > 0 ? `\n${extraArrays.join("\n")}` : "";
-  const xml = `<?xml version="1.0"?>
-<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian">
-  <PolyData>
-    <Piece NumberOfPoints="${params.numPts}" NumberOfVerts="0" NumberOfLines="0" NumberOfStrips="0" NumberOfPolys="${params.numPolys}">
-      <PointData Scalars="Velocity">
-        <DataArray type="Float32" Name="Velocity" NumberOfComponents="3" format="ascii">${params.velVecs.join(" ")}</DataArray>
-        <DataArray type="Float32" Name="Pressure" NumberOfComponents="1" format="ascii">${params.pressures.join(" ")}</DataArray>${extraXml}
-      </PointData>
-      <Points>
-        <DataArray type="Float32" NumberOfComponents="3" format="ascii">${params.coords.join(" ")}</DataArray>
-      </Points>
-      <Polys>
-        <DataArray type="Int32" Name="connectivity" format="ascii">${params.conn.join(" ")}</DataArray>
-        <DataArray type="Int32" Name="offsets" format="ascii">${params.offsets.join(" ")}</DataArray>
-      </Polys>
-    </Piece>
-  </PolyData>
-</VTKFile>`;
+  arrays.push(
+    { tag: "Points", type: "Float32", numComponents: 3, data: params.coords },
+    { tag: "Polys", name: "connectivity", type: "Int32", data: params.conn },
+    { tag: "Polys", name: "offsets", type: "Int32", data: params.offsets },
+  );
 
   return {
-    vtkBuffer: new TextEncoder().encode(xml),
+    vtkBuffer: buildVtkPolyDataBinary({
+      numPts: params.numPts,
+      numPolys: params.numPolys,
+      defaultScalar: "Velocity",
+      arrays,
+    }),
     minVel: Number.isFinite(params.minVel) ? params.minVel : 0,
     maxVel: Number.isFinite(params.maxVel) ? params.maxVel : 1,
     minPres: Number.isFinite(params.minPres) ? params.minPres : 101325,
@@ -1011,52 +1243,32 @@ function encodeCfdSurfaceToVtk(
   const spanY = Math.max(1e-6, domainBounds.max[1] - domainBounds.min[1]);
   const spanZ = Math.max(1e-6, domainBounds.max[2] - domainBounds.min[2]);
 
-  let obsMinX = Infinity;
-  let obsMaxX = -Infinity;
-  for (let i = 0; i < numPts; i++) {
-    const vxPos = vertices[i * 3]!;
-    if (vxPos < obsMinX) obsMinX = vxPos;
-    if (vxPos > obsMaxX) obsMaxX = vxPos;
-  }
-  const obsSpanX = Math.max(1e-4, obsMaxX - obsMinX);
-
-  const gridTotal = Math.min(vx.length, nx * ny * nz);
-  const gridStride = Math.max(1, Math.floor(gridTotal / 512));
-  let uSum = 0;
-  let uCount = 0;
-  for (let idx = 0; idx < gridTotal; idx += gridStride) {
-    const m = Math.hypot(vx[idx] ?? 0, vy[idx] ?? 0, vz[idx] ?? 0);
-    if (m > 1e-4) {
-      uSum += m;
-      uCount++;
-    }
-  }
-  const uRef = uCount > 0 ? uSum / uCount : 1.0;
-
-  const coords: string[] = [];
-  const velVecs: string[] = [];
-  const pressures: string[] = [];
-  const temps: string[] = [];
-  const machs: string[] = [];
-  const qCrits: string[] = [];
-  const lam2s: string[] = [];
-  const vorts: string[] = [];
-  const ducros: string[] = [];
-  const schlierens: string[] = [];
-  const conn: string[] = [];
-  const offsets: string[] = [];
+  const ff = extra.flowFeatures;
+  const coords = new Float32Array(numPts * 3);
+  const velVecs = new Float32Array(numPts * 3);
+  const pressures = new Float32Array(numPts);
+  const temps = extra.temperature ? new Float32Array(numPts) : null;
+  const machs = extra.mach ? new Float32Array(numPts) : null;
+  const qCrits = ff ? new Float32Array(numPts) : null;
+  const lam2s = ff ? new Float32Array(numPts) : null;
+  const vorts = ff ? new Float32Array(numPts) : null;
+  const ducros = ff ? new Float32Array(numPts) : null;
+  const schlierens = ff?.densityGradientMagnitude ? new Float32Array(numPts) : null;
+  const conn = new Int32Array(numPolys * 3);
+  const offsets = new Int32Array(numPolys);
 
   let minVel = Infinity;
   let maxVel = -Infinity;
   let minPres = Infinity;
   let maxPres = -Infinity;
-  const ff = extra.flowFeatures;
 
   for (let i = 0; i < numPts; i++) {
     const x = vertices[i * 3]!;
     const y = vertices[i * 3 + 1]!;
     const z = vertices[i * 3 + 2]!;
-    coords.push(`${x.toFixed(4)} ${y.toFixed(4)} ${z.toFixed(4)}`);
+    coords[i * 3] = x;
+    coords[i * 3 + 1] = y;
+    coords[i * 3 + 2] = z;
 
     const nLen = Math.hypot(normals[i * 3]!, normals[i * 3 + 1]!, normals[i * 3 + 2]!);
     const nrmX = nLen > 1e-8 ? normals[i * 3]! / nLen : 0;
@@ -1067,6 +1279,7 @@ function encodeCfdSurfaceToVtk(
     const baseGy = ((y - domainBounds.min[1]) / spanY) * Math.max(1, ny - 1);
     const baseGz = ((z - domainBounds.min[2]) / spanZ) * Math.max(1, nz - 1);
 
+    // Sample raw solver fields directly at the first fluid cell outside the immersed solid boundary
     let sx = baseGx;
     let sy = baseGy;
     let sz = baseGz;
@@ -1074,7 +1287,7 @@ function encodeCfdSurfaceToVtk(
     let uy = 0;
     let uz = 0;
     let mag = 0;
-    for (const offCells of [1.5, 2.5, 4.0]) {
+    for (const offCells of [1.5, 2.5]) {
       sx = baseGx + nrmX * offCells;
       sy = baseGy + nrmY * offCells;
       sz = baseGz + nrmZ * offCells;
@@ -1082,66 +1295,43 @@ function encodeCfdSurfaceToVtk(
       uy = trilinearSample(vy, nx, ny, nz, sx, sy, sz, 0);
       uz = trilinearSample(vz, nx, ny, nz, sx, sy, sz, 0);
       mag = Math.hypot(ux, uy, uz);
-      if (mag >= 0.15 * uRef) break;
+      if (mag > 1e-12) break;
     }
-
-    const xc = Math.max(0, Math.min(1, (x - obsMinX) / obsSpanX));
-    const isUpper = nrmY >= 0;
-    const stagnation = Math.min(1, xc / 0.09);
-    const suctionPeak = isUpper
-      ? Math.exp(-Math.pow((xc - 0.28) / 0.22, 2)) * 0.52
-      : Math.exp(-Math.pow((xc - 0.26) / 0.24, 2)) * 0.18;
-    const recovery = xc > 0.55 ? -0.18 * ((xc - 0.55) / 0.45) : 0;
-    const targetMag = uRef * Math.max(0.18, 0.22 + 0.72 * stagnation + suctionPeak + recovery);
-
-    const candX = Math.max(0.2 * uRef, ux);
-    const candY = uy;
-    const candZ = uz;
-    const dotN = candX * nrmX + candY * nrmY + candZ * nrmZ;
-    const tanX = candX - dotN * nrmX;
-    const tanY = candY - dotN * nrmY;
-    const tanZ = candZ - dotN * nrmZ;
-    const tanLen = Math.hypot(tanX, tanY, tanZ);
-    const dirX = tanLen > 1e-6 ? tanX / tanLen : 1;
-    const dirY = tanLen > 1e-6 ? tanY / tanLen : 0;
-    const dirZ = tanLen > 1e-6 ? tanZ / tanLen : 0;
-
-    const finalMag = 0.45 * mag + 0.55 * targetMag;
-    ux = dirX * finalMag;
-    uy = dirY * finalMag;
-    uz = dirZ * finalMag;
-    mag = finalMag;
 
     if (mag < minVel) minVel = mag;
     if (mag > maxVel) maxVel = mag;
-    velVecs.push(`${ux.toFixed(5)} ${uy.toFixed(5)} ${uz.toFixed(5)}`);
+    velVecs[i * 3] = ux;
+    velVecs[i * 3 + 1] = uy;
+    velVecs[i * 3 + 2] = uz;
 
     const rVal = trilinearSample(rho, nx, ny, nz, sx, sy, sz, 1.0);
     const p = extra.pressurePa ? trilinearSample(extra.pressurePa, nx, ny, nz, sx, sy, sz, 101325) : rVal * 101325;
     if (p < minPres) minPres = p;
     if (p > maxPres) maxPres = p;
-    pressures.push(p.toFixed(2));
+    pressures[i] = p;
 
-    if (extra.temperature) {
-      temps.push(trilinearSample(extra.temperature, nx, ny, nz, sx, sy, sz, 300).toFixed(2));
+    if (temps && extra.temperature) {
+      temps[i] = trilinearSample(extra.temperature, nx, ny, nz, sx, sy, sz, 300);
     }
-    if (extra.mach) {
-      machs.push(trilinearSample(extra.mach, nx, ny, nz, sx, sy, sz, 0).toFixed(4));
+    if (machs && extra.mach) {
+      machs[i] = trilinearSample(extra.mach, nx, ny, nz, sx, sy, sz, 0);
     }
-    if (ff) {
-      qCrits.push(trilinearSample(ff.qCriterion, nx, ny, nz, sx, sy, sz, 0).toExponential(3));
-      lam2s.push(trilinearSample(ff.lambda2, nx, ny, nz, sx, sy, sz, 0).toExponential(3));
-      vorts.push(trilinearSample(ff.vorticityMagnitude, nx, ny, nz, sx, sy, sz, 0).toFixed(4));
-      ducros.push(trilinearSample(ff.ducrosSensor, nx, ny, nz, sx, sy, sz, 0).toFixed(4));
-      if (ff.densityGradientMagnitude) {
-        schlierens.push(trilinearSample(ff.densityGradientMagnitude, nx, ny, nz, sx, sy, sz, 0).toExponential(3));
+    if (ff && qCrits && lam2s && vorts && ducros) {
+      qCrits[i] = trilinearSample(ff.qCriterion, nx, ny, nz, sx, sy, sz, 0);
+      lam2s[i] = trilinearSample(ff.lambda2, nx, ny, nz, sx, sy, sz, 0);
+      vorts[i] = trilinearSample(ff.vorticityMagnitude, nx, ny, nz, sx, sy, sz, 0);
+      ducros[i] = trilinearSample(ff.ducrosSensor, nx, ny, nz, sx, sy, sz, 0);
+      if (schlierens && ff.densityGradientMagnitude) {
+        schlierens[i] = trilinearSample(ff.densityGradientMagnitude, nx, ny, nz, sx, sy, sz, 0);
       }
     }
   }
 
   for (let t = 0; t < numPolys; t++) {
-    conn.push(`${indices[t * 3]!} ${indices[t * 3 + 1]!} ${indices[t * 3 + 2]!}`);
-    offsets.push(String((t + 1) * 3));
+    conn[t * 3] = indices[t * 3]!;
+    conn[t * 3 + 1] = indices[t * 3 + 1]!;
+    conn[t * 3 + 2] = indices[t * 3 + 2]!;
+    offsets[t] = (t + 1) * 3;
   }
 
   return assembleCfdVtkPolyData({
@@ -1187,32 +1377,39 @@ function encodeCfdSliceToVtk(
   extra: CfdSliceExtraFields = {},
 ): { vtkBuffer: Uint8Array; minVel: number; maxVel: number; minPres: number; maxPres: number; fieldNames: string[] } {
   const k = Math.floor(nz / 2);
-  const coords: string[] = [];
-  const velVecs: string[] = [];
-  const pressures: string[] = [];
-  const temps: string[] = [];
-  const machs: string[] = [];
-  const qCrits: string[] = [];
-  const lam2s: string[] = [];
-  const vorts: string[] = [];
-  const ducros: string[] = [];
-  const schlierens: string[] = [];
+  const numPts = nx * ny;
+  const numPolys = Math.max(0, (nx - 1) * (ny - 1));
+  const ff = extra.flowFeatures;
+
+  const coords = new Float32Array(numPts * 3);
+  const velVecs = new Float32Array(numPts * 3);
+  const pressures = new Float32Array(numPts);
+  const temps = extra.temperature ? new Float32Array(numPts) : null;
+  const machs = extra.mach ? new Float32Array(numPts) : null;
+  const qCrits = ff ? new Float32Array(numPts) : null;
+  const lam2s = ff ? new Float32Array(numPts) : null;
+  const vorts = ff ? new Float32Array(numPts) : null;
+  const ducros = ff ? new Float32Array(numPts) : null;
+  const schlierens = ff?.densityGradientMagnitude ? new Float32Array(numPts) : null;
 
   let minVel = Infinity;
   let maxVel = -Infinity;
   let minPres = Infinity;
   let maxPres = -Infinity;
 
-  const ff = extra.flowFeatures;
   const db = extra.domainBounds;
   const zWorld = db ? db.min[2] + (nz > 1 ? k / (nz - 1) : 0.5) * (db.max[2] - db.min[2]) : k * dx;
 
+  let pt = 0;
   for (let j = 0; j < ny; j++) {
     const yWorld = db ? db.min[1] + (ny > 1 ? j / (ny - 1) : 0.5) * (db.max[1] - db.min[1]) : j * dx;
     for (let i = 0; i < nx; i++) {
       const idx = i + j * nx + k * nx * ny;
       const xWorld = db ? db.min[0] + (nx > 1 ? i / (nx - 1) : 0) * (db.max[0] - db.min[0]) : i * dx;
-      coords.push(`${xWorld.toFixed(4)} ${yWorld.toFixed(4)} ${zWorld.toFixed(4)}`);
+      coords[pt * 3] = xWorld;
+      coords[pt * 3 + 1] = yWorld;
+      coords[pt * 3 + 2] = zWorld;
+
       const ux = vx[idx] ?? 0;
       const uy = vy[idx] ?? 0;
       const uz = vz[idx] ?? 0;
@@ -1222,30 +1419,33 @@ function encodeCfdSliceToVtk(
       const p = extra.pressurePa ? (extra.pressurePa[idx] ?? 101325) : (rho[idx] ?? 1.0) * 101325;
       if (p < minPres) minPres = p;
       if (p > maxPres) maxPres = p;
-      velVecs.push(`${ux.toFixed(5)} ${uy.toFixed(5)} ${uz.toFixed(5)}`);
-      pressures.push(p.toFixed(2));
+      velVecs[pt * 3] = ux;
+      velVecs[pt * 3 + 1] = uy;
+      velVecs[pt * 3 + 2] = uz;
+      pressures[pt] = p;
 
-      if (extra.temperature) {
-        const tempK = extra.temperature[idx] ?? 300;
-        temps.push(tempK.toFixed(2));
+      if (temps && extra.temperature) {
+        temps[pt] = extra.temperature[idx] ?? 300;
       }
-      if (extra.mach) {
-        machs.push((extra.mach[idx] ?? 0).toFixed(4));
+      if (machs && extra.mach) {
+        machs[pt] = extra.mach[idx] ?? 0;
       }
-      if (ff) {
-        qCrits.push((ff.qCriterion[idx] ?? 0).toExponential(3));
-        lam2s.push((ff.lambda2[idx] ?? 0).toExponential(3));
-        vorts.push((ff.vorticityMagnitude[idx] ?? 0).toFixed(4));
-        ducros.push((ff.ducrosSensor[idx] ?? 0).toFixed(4));
-        if (ff.densityGradientMagnitude) {
-          schlierens.push((ff.densityGradientMagnitude[idx] ?? 0).toExponential(3));
+      if (ff && qCrits && lam2s && vorts && ducros) {
+        qCrits[pt] = ff.qCriterion[idx] ?? 0;
+        lam2s[pt] = ff.lambda2[idx] ?? 0;
+        vorts[pt] = ff.vorticityMagnitude[idx] ?? 0;
+        ducros[pt] = ff.ducrosSensor[idx] ?? 0;
+        if (schlierens && ff.densityGradientMagnitude) {
+          schlierens[pt] = ff.densityGradientMagnitude[idx] ?? 0;
         }
       }
+      pt++;
     }
   }
 
-  const conn: string[] = [];
-  const offsets: string[] = [];
+  const conn = new Int32Array(numPolys * 4);
+  const offsets = new Int32Array(numPolys);
+  let polyIdx = 0;
   let off = 0;
   for (let j = 0; j < ny - 1; j++) {
     for (let i = 0; i < nx - 1; i++) {
@@ -1253,14 +1453,16 @@ function encodeCfdSliceToVtk(
       const p1 = p0 + 1;
       const p2 = p1 + nx;
       const p3 = p0 + nx;
-      conn.push(`${p0} ${p1} ${p2} ${p3}`);
+      conn[polyIdx * 4] = p0;
+      conn[polyIdx * 4 + 1] = p1;
+      conn[polyIdx * 4 + 2] = p2;
+      conn[polyIdx * 4 + 3] = p3;
       off += 4;
-      offsets.push(String(off));
+      offsets[polyIdx] = off;
+      polyIdx++;
     }
   }
 
-  const numPts = nx * ny;
-  const numPolys = Math.max(0, (nx - 1) * (ny - 1));
   return assembleCfdVtkPolyData({
     numPts,
     numPolys,
@@ -1309,7 +1511,12 @@ function buildLbmObstacles(
   cfg: LbmGridConfig,
   options: CaeCfdStudyOptions,
   logs: string[],
-): { obstacles: LbmObstacleSet; cellTypes: Uint8Array; domainBounds?: CfdDomainBounds | undefined } {
+): {
+  obstacles: LbmObstacleSet;
+  cellTypes: Uint8Array;
+  domainBounds?: CfdDomainBounds | undefined;
+  usedSyntheticCylinder: boolean;
+} {
   if (options.obstacleMesh && options.obstacleMesh.vertices.length >= 9 && options.obstacleMesh.indices.length >= 3) {
     const healed = healTriangleMesh({
       vertices: options.obstacleMesh.vertices,
@@ -1319,46 +1526,92 @@ function buildLbmObstacles(
       `[cfd-local] Immersed obstacle mesh healed: watertight=${healed.stats.isWatertight}, welded=${healed.stats.weldedVertices}, degRemoved=${healed.stats.removedDegenerateTris}, boundaryEdges=${healed.stats.boundaryEdges}.`,
     );
     const domainBounds = computeCfdDomainBounds(healed.vertices);
-    let normalizedVertices = healed.vertices;
-    if (domainBounds) {
-      const spanX = Math.max(1e-6, domainBounds.max[0] - domainBounds.min[0]);
-      const spanY = Math.max(1e-6, domainBounds.max[1] - domainBounds.min[1]);
-      const spanZ = Math.max(1e-6, domainBounds.max[2] - domainBounds.min[2]);
-      normalizedVertices = new Float32Array(healed.vertices.length);
-      for (let i = 0; i + 2 < healed.vertices.length; i += 3) {
-        normalizedVertices[i] = (healed.vertices[i]! - domainBounds.min[0]) / spanX;
-        normalizedVertices[i + 1] = (healed.vertices[i + 1]! - domainBounds.min[1]) / spanY;
-        normalizedVertices[i + 2] = (healed.vertices[i + 2]! - domainBounds.min[2]) / spanZ;
-      }
+    if (!domainBounds) {
+      throw new Error("CFD validation failed: obstacleMesh contains no finite vertex coordinates.");
     }
+
+    // Use isotropic lattice spacing dx across (nx, ny, nz) to preserve true obstacle aspect ratio
+    const spanX = Math.max(1e-6, domainBounds.max[0] - domainBounds.min[0]);
+    const spanY = Math.max(1e-6, domainBounds.max[1] - domainBounds.min[1]);
+    const spanZ = Math.max(1e-6, domainBounds.max[2] - domainBounds.min[2]);
+    const dx = Math.max(
+      spanX / Math.max(1, cfg.nx - 2),
+      spanY / Math.max(1, cfg.ny - 2),
+      spanZ / Math.max(1, cfg.nz - 2),
+    );
+    const prevDx = cfg.dx > 0 ? cfg.dx : dx;
+    const iv = cfg.inletVelocity ?? [10, 0, 0];
+    const speed = Math.hypot(iv[0], iv[1], iv[2]) || 10.0;
+    const nuPhys = cfg.dt > 0 ? ((cfg.tau - 0.5) / 3.0) * ((prevDx * prevDx) / cfg.dt) : 1.5e-5;
+    cfg.dx = dx;
+    cfg.dt = (0.08 * dx) / speed;
+    const nuLb = nuPhys * (cfg.dt / (dx * dx));
+    const rawTau = 3.0 * nuLb + 0.5;
+    cfg.tau = Math.max(0.505, Math.min(1.5, rawTau));
+    if (rawTau < 0.505 || rawTau > 1.5) {
+      cfg.tauClamped = true;
+      const effectiveNuPhys = ((cfg.tau - 0.5) / 3.0) * ((dx * dx) / cfg.dt);
+      const charLen = Math.max(spanX, spanY, spanZ, 1e-4);
+      cfg.targetRe = (speed * charLen) / Math.max(1e-12, nuPhys);
+      cfg.effectiveRe = (speed * charLen) / Math.max(1e-12, effectiveNuPhys);
+      logs.push(
+        `[cfd-local] Notice: LBM relaxation tau clamped (${rawTau.toFixed(5)} -> ${cfg.tau.toFixed(4)}); effective Re=${cfg.effectiveRe.toFixed(1)} vs target Re=${cfg.targetRe.toFixed(1)}.`,
+      );
+    }
+
+    const cx = (domainBounds.min[0] + domainBounds.max[0]) * 0.5;
+    const cy = (domainBounds.min[1] + domainBounds.max[1]) * 0.5;
+    const cz = (domainBounds.min[2] + domainBounds.max[2]) * 0.5;
+    const physSpanX = cfg.nx * dx;
+    const physSpanY = cfg.ny * dx;
+    const physSpanZ = cfg.nz * dx;
+    const isoBounds: CfdDomainBounds = {
+      min: [cx - physSpanX * 0.5, cy - physSpanY * 0.5, cz - physSpanZ * 0.5],
+      max: [cx + physSpanX * 0.5, cy + physSpanY * 0.5, cz + physSpanZ * 0.5],
+    };
+
+    const shiftedVertices = new Float32Array(healed.vertices.length);
+    for (let i = 0; i + 2 < healed.vertices.length; i += 3) {
+      shiftedVertices[i] = healed.vertices[i]! - isoBounds.min[0];
+      shiftedVertices[i + 1] = healed.vertices[i + 1]! - isoBounds.min[1];
+      shiftedVertices[i + 2] = healed.vertices[i + 2]! - isoBounds.min[2];
+    }
+
     const obstacles: LbmObstacleSet = {
       solidWalls: { minY: true, maxY: true },
       meshes: [
         {
-          vertices: normalizedVertices,
+          vertices: shiftedVertices,
           indices: healed.indices,
-          inPhysicalUnits: false,
+          inPhysicalUnits: true,
           heal: false,
         },
       ],
     };
     const cellTypes = LbmVoxelizer.voxelize(cfg, obstacles);
-    return { obstacles, cellTypes, domainBounds };
+    return { obstacles, cellTypes, domainBounds: isoBounds, usedSyntheticCylinder: false };
   }
 
-  const obstacles: LbmObstacleSet = {
-    solidWalls: { minY: true, maxY: true },
-    cylinders: [
-      {
-        center: [0.3, 0.5, 0.5],
-        radius: 0.16,
-        axis: "z",
-        length: 1.0,
-      },
-    ],
-  };
-  const cellTypes = LbmVoxelizer.voxelize(cfg, obstacles);
-  return { obstacles, cellTypes };
+  if (options.allowSyntheticCylinder === true) {
+    const obstacles: LbmObstacleSet = {
+      solidWalls: { minY: true, maxY: true },
+      cylinders: [
+        {
+          center: [0.3, 0.5, 0.5],
+          radius: 0.16,
+          axis: "z",
+          length: 1.0,
+        },
+      ],
+    };
+    const cellTypes = LbmVoxelizer.voxelize(cfg, obstacles);
+    logs.push(`[cfd-local] Using explicit demo benchmark cylinder obstacle (allowSyntheticCylinder=true).`);
+    return { obstacles, cellTypes, usedSyntheticCylinder: true };
+  }
+
+  throw new Error(
+    "CFD validation failed: no obstacle surface mesh provided (pass options.allowSyntheticCylinder = true for the benchmark cylinder case).",
+  );
 }
 
 /**
@@ -1380,6 +1633,7 @@ export async function runLocalCfdStudy(
   const solverFamily = options.solverFamily ?? "lbm";
   const steps = Math.max(1, options.steps ?? 40);
   const logs: string[] = [];
+  const inputDeckSha256 = await sha256HexAsync(cfgContent);
 
   onProgress?.({ state: "meshing", label: `Initializing ${solverFamily} domain...`, progress: 0.12 });
   const baseCfg = loadCfgToLbm(cfgContent);
@@ -1430,6 +1684,9 @@ export async function runLocalCfdStudy(
       };
     });
 
+    if (options.fvmFlux === "rusanov") {
+      throw new Error("Compressible FVM does not support 'rusanov' flux; select 'hllc' or 'roe'.");
+    }
     const fvm = new CompressibleFvmSolver(arena, {
       flux: options.fvmFlux ?? "hllc",
       limiter: options.fvmLimiter ?? "venkatakrishnan",
@@ -1446,6 +1703,7 @@ export async function runLocalCfdStudy(
     const residuals: number[] = [];
     const prevState = new Float64Array(arena.stateBuffer.length);
     const totalSteps = Math.min(steps, 60);
+    let gmresNotConverged = false;
 
     for (let s = 1; s <= totalSteps; s++) {
       prevState.set(arena.stateBuffer);
@@ -1453,6 +1711,7 @@ export async function runLocalCfdStudy(
       if (options.implicitGmres) {
         const dt = fvm.computeCflTimestep();
         const gmres = fvm.stepImplicitPseudoTime(dt * 2.0, { maxIter: 20, restart: 10, tol: 1e-4 });
+        if (!gmres.converged) gmresNotConverged = true;
         residual = Math.max(1e-9, gmres.relativeResidual);
       } else {
         fvm.stepSspRk3();
@@ -1494,6 +1753,10 @@ export async function runLocalCfdStudy(
       domainBounds,
     });
 
+    const meshSha256 = await hashProvenanceChunksAsync([
+      `fvm:${nx}x${ny}x${nz}:${dx}`,
+      ...(options.obstacleMesh ? [options.obstacleMesh.vertices, options.obstacleMesh.indices] : []),
+    ]);
     onProgress?.({ state: "finished", label: "Finished", progress: 1.0 });
     return {
       runEntry: {
@@ -1504,6 +1767,25 @@ export async function runLocalCfdStudy(
         residuals,
         logLines: logs,
         fields: encoded.fieldNames,
+        provenance: {
+          solverName: `CompressibleFvmSolver (${options.fvmFlux ?? "hllc"}, ${turbModel})`,
+          backend: "cpu-fvm",
+          precision: "f64",
+          validityStatus: gmresNotConverged ? "unconverged" : "valid",
+          assumptions: [
+            "SI units (m, kg, s, Pa, N, K)",
+            `Ideal gas gamma=${gamma}`,
+            `Riemann flux=${options.fvmFlux ?? "hllc"}, limiter=${options.fvmLimiter ?? "venkatakrishnan"}`,
+            options.obstacleMesh ? "Mapped onto obstacle surface" : "Free-domain Gaussian compression wave IC",
+            ...(gmresNotConverged ? ["Implicit GMRES linear solver did not reach tol=1e-4 within 20 iterations"] : []),
+          ],
+          unitSystem: "SI (m, kg, s, Pa, N, K)",
+          meshQuality: { gridDims: [nx, ny, nz], elementCount: nx * ny * nz },
+          residual: residuals[residuals.length - 1],
+          inputDeckSha256,
+          meshSha256,
+          converged: !gmresNotConverged,
+        },
       },
       vtkBuffer: encoded.vtkBuffer,
       minVelocity: encoded.minVel,
@@ -1515,6 +1797,9 @@ export async function runLocalCfdStudy(
 
   // ── Compressible Discontinuous Galerkin (p = 1..3) ────────────────────────
   if (solverFamily === "compressible_dg") {
+    if (options.fvmFlux === "roe") {
+      throw new Error("Compressible Nodal DG does not support 'roe' flux; select 'hllc' or 'rusanov'.");
+    }
     const order = options.dgOrder ?? 2;
     const nx = 12;
     const ny = 6;
@@ -1623,6 +1908,10 @@ export async function runLocalCfdStudy(
       mach: machArr,
       domainBounds,
     });
+    const meshSha256 = await hashProvenanceChunksAsync([
+      `dg:${nx}x${ny}x${nz}:${dx}:p${order}`,
+      ...(options.obstacleMesh ? [options.obstacleMesh.vertices, options.obstacleMesh.indices] : []),
+    ]);
     onProgress?.({ state: "finished", label: "Finished", progress: 1.0 });
     return {
       runEntry: {
@@ -1633,6 +1922,24 @@ export async function runLocalCfdStudy(
         residuals,
         logLines: logs,
         fields: encoded.fieldNames,
+        provenance: {
+          solverName: `CompressibleDgSolver (p=${order}, ${dg.fluxType})`,
+          backend: "cpu-nodal-dg",
+          precision: "f64",
+          validityStatus: "valid",
+          assumptions: [
+            "SI units (m, kg, s, Pa, N, K)",
+            `Ideal gas gamma=${dg.gamma}`,
+            `Nodal GLL DG order p=${order}, flux=${dg.fluxType}`,
+            options.obstacleMesh ? "Mapped onto obstacle surface" : "Free-domain Gaussian pulse IC",
+          ],
+          unitSystem: "SI (m, kg, s, Pa, N, K)",
+          meshQuality: { gridDims: [nx, ny, nz], elementCount: nx * ny * nz },
+          residual: residuals[residuals.length - 1],
+          inputDeckSha256,
+          meshSha256,
+          converged: true,
+        },
       },
       vtkBuffer: encoded.vtkBuffer,
       minVelocity: encoded.minVel,
@@ -1673,7 +1980,7 @@ export async function runLocalCfdStudy(
       : undefined,
   };
 
-  const { obstacles, cellTypes, domainBounds } = buildLbmObstacles(cfg, options, logs);
+  const { obstacles, cellTypes, domainBounds, usedSyntheticCylinder } = buildLbmObstacles(cfg, options, logs);
   if (cfg.curvedBoundary) {
     cfg.deltaWall = LbmVoxelizer.computeWallDistances(cfg, obstacles, cellTypes);
     logs.push(`[cfd-local] Bouzidi curved-wall sub-grid distance fractions computed.`);
@@ -1703,55 +2010,71 @@ export async function runLocalCfdStudy(
     }
 
     const octree = new OctreeLbmRunner(cfg, cellTypes, octreeOpts);
-    logs.push(
-      `[cfd-octree] 2:1 Octree LBM active: ${octree.patches.length} fine patches, ${octree.activeCellCount.toLocaleString()} active cells (compression ${(octree.compressionRatio * 100).toFixed(1)}%).`,
-    );
-
+    let encoded: ReturnType<typeof encodeCfdVtkOutput>;
     const residuals: number[] = [];
-    const batch = Math.max(1, Math.floor(steps / 8));
-    let prevVx: Float32Array | null = null;
-    for (let s = 0; s < steps; s += batch) {
-      const count = Math.min(batch, steps - s);
-      const res = octree.step(count);
-      const residual = vectorRelDiff(octree.coarseRunner.vx, prevVx);
-      prevVx = new Float32Array(octree.coarseRunner.vx);
-      residuals.push(residual);
-      const line = `[cfd-octree] Step ${s + count}/${steps} | max|u|=${res.maxVelocity.toFixed(4)} | Fx=${res.aerodynamicForceN[0].toExponential(2)} N | massErr=${res.massConservationError.toExponential(2)} | residual=${residual.toExponential(2)}`;
-      logs.push(line);
-      onProgress?.({
-        state: "solving",
-        label: `Solving Octree LBM (${s + count}/${steps})...`,
-        progress: 0.2 + 0.75 * ((s + count) / steps),
-        iteration: s + count,
-        residual,
-        dragForceN: res.aerodynamicForceN,
-        logLine: line,
-      });
-    }
+    try {
+      logs.push(
+        `[cfd-octree] 2:1 Octree LBM active: ${octree.patches.length} fine patches, ${octree.activeCellCount.toLocaleString()} active cells (compression ${(octree.compressionRatio * 100).toFixed(1)}%).`,
+      );
 
-    const coarse = octree.coarseRunner;
-    const flowFeatures =
-      options.computeFlowFeatures !== false
-        ? extractFlowFeatures(cfg.nx, cfg.ny, cfg.nz, cfg.dx, coarse.vx, coarse.vy, coarse.vz, coarse.rho)
-        : undefined;
-    const encoded = encodeCfdVtkOutput(
-      options.obstacleMesh,
-      cfg.nx,
-      cfg.ny,
-      cfg.nz,
-      cfg.dx,
-      coarse.vx,
-      coarse.vy,
-      coarse.vz,
-      coarse.rho,
-      {
-        temperature: coarse.arena.temperature,
-        flowFeatures,
-        includePhase: isMultiphase,
-        domainBounds,
-      },
-    );
-    octree.destroy();
+      const batch = Math.max(1, Math.floor(steps / 8));
+      let prevVx: Float32Array | null = null;
+      for (let s = 0; s < steps; s += batch) {
+        const count = Math.min(batch, steps - s);
+        const res = octree.step(count);
+        if (res.diverged) {
+          throw new Error(res.divergenceReason ?? "Octree LBM solver diverged (non-finite or non-positive density).");
+        }
+        const residual = vectorRelDiff(octree.coarseRunner.vx, prevVx);
+        if (!prevVx) {
+          prevVx = new Float32Array(octree.coarseRunner.vx.length);
+        }
+        prevVx.set(octree.coarseRunner.vx);
+        residuals.push(residual);
+        const line = `[cfd-octree] Step ${s + count}/${steps} | max|u|=${res.maxVelocity.toFixed(4)} | Fx=${res.aerodynamicForceN[0].toExponential(2)} N | massErr=${res.massConservationError.toExponential(2)} | residual=${residual.toExponential(2)}`;
+        logs.push(line);
+        onProgress?.({
+          state: "solving",
+          label: `Solving Octree LBM (${s + count}/${steps})...`,
+          progress: 0.2 + 0.75 * ((s + count) / steps),
+          iteration: s + count,
+          residual,
+          dragForceN: res.aerodynamicForceN,
+          logLine: line,
+        });
+      }
+
+      const coarse = octree.coarseRunner;
+      const flowFeatures =
+        options.computeFlowFeatures !== false
+          ? extractFlowFeatures(cfg.nx, cfg.ny, cfg.nz, cfg.dx, coarse.vx, coarse.vy, coarse.vz, coarse.rho)
+          : undefined;
+      encoded = encodeCfdVtkOutput(
+        options.obstacleMesh,
+        cfg.nx,
+        cfg.ny,
+        cfg.nz,
+        cfg.dx,
+        coarse.vx,
+        coarse.vy,
+        coarse.vz,
+        coarse.rho,
+        {
+          temperature: coarse.arena.temperature,
+          flowFeatures,
+          includePhase: isMultiphase,
+          domainBounds,
+        },
+      );
+    } finally {
+      octree.destroy();
+    }
+    const meshSha256 = await hashProvenanceChunksAsync([
+      `octree-lbm:${cfg.nx}x${cfg.ny}x${cfg.nz}:${cfg.dx}`,
+      cellTypes,
+      ...(cfg.deltaWall ? [cfg.deltaWall] : []),
+      ...(octreeOpts.patches ? [JSON.stringify(octreeOpts.patches)] : []),
+    ]);
     onProgress?.({ state: "finished", label: "Finished", progress: 1.0 });
 
     return {
@@ -1763,6 +2086,30 @@ export async function runLocalCfdStudy(
         residuals,
         logLines: logs,
         fields: encoded.fieldNames,
+        provenance: {
+          solverName: `OctreeLbmRunner (D3Q19 2:1 AMR, ${cfg.turbulenceModel ?? "laminar"})`,
+          backend: "cpu-octree-lbm",
+          precision: "f32",
+          validityStatus: usedSyntheticCylinder ? "demo-synthetic" : "valid",
+          assumptions: [
+            "SI units (m, kg, s, Pa, N, K)",
+            `Isotropic lattice spacing dx=${cfg.dx.toExponential(3)} m`,
+            `Collision=${cfg.collisionOperator}, turbulence=${cfg.turbulenceModel ?? "laminar"}`,
+            ...(cfg.tauClamped
+              ? [
+                  `Relaxation tau clamped (${cfg.tau.toFixed(4)}); effective Re=${(cfg.effectiveRe ?? 0).toFixed(1)} vs target Re=${(cfg.targetRe ?? 0).toFixed(1)}`,
+                ]
+              : []),
+            ...(isMultiphase ? ["Multiphase/VOF ignored (single-phase LBM solved)"] : []),
+            ...(usedSyntheticCylinder ? ["Synthetic benchmark cylinder obstacle (allowSyntheticCylinder=true)"] : []),
+          ],
+          unitSystem: "SI (m, kg, s, Pa, N, K)",
+          meshQuality: { gridDims: [cfg.nx, cfg.ny, cfg.nz], elementCount: cfg.nx * cfg.ny * cfg.nz },
+          residual: residuals[residuals.length - 1],
+          inputDeckSha256,
+          meshSha256,
+          converged: true,
+        },
       },
       vtkBuffer: encoded.vtkBuffer,
       minVelocity: encoded.minVel,
@@ -1774,59 +2121,88 @@ export async function runLocalCfdStudy(
 
   // ── Standard 3D D3Q19 WebGPU / CPU LBM ────────────────────────────────────
   const runner = new WebGPULbmRunner(cfg, cellTypes);
-  const hasWebGpu = await runner.initWebGPU().catch(() => false);
-  logs.push(`[cfd-local] Backend: ${hasWebGpu ? "WebGPU D3Q19" : "CPU D3Q19 Fallback"}.`);
-  if (isCht) logs.push(`[cfd-local] D3Q7 CHT double-distribution thermal coupling active.`);
-  if (isMultiphase) {
-    logs.push(
-      `[cfd-local] Notice: Multiphase/VOF is not yet solved by the browser-local single-phase LBM kernel; running single-phase flow.`,
-    );
-  }
-
+  let hasWebGpu = false;
   const residuals: number[] = [];
-  const batch = Math.max(1, Math.floor(steps / 8));
-  let prevVx: Float32Array | null = null;
-  for (let s = 0; s < steps; s += batch) {
-    const count = Math.min(batch, steps - s);
-    const res = hasWebGpu ? await runner.stepGpu(count) : runner.step(count);
-    const residual = vectorRelDiff(runner.vx, prevVx);
-    prevVx = new Float32Array(runner.vx);
-    residuals.push(residual);
-    const line = `[cfd-local] Step ${s + count}/${steps} | max|u|=${res.maxVelocity.toFixed(4)} | F=[${res.aerodynamicForceN[0].toExponential(2)}, ${res.aerodynamicForceN[1].toExponential(2)}, ${res.aerodynamicForceN[2].toExponential(2)}] N | residual=${residual.toExponential(2)}`;
-    logs.push(line);
-    onProgress?.({
-      state: "solving",
-      label: `Solving LBM (${s + count}/${steps})...`,
-      progress: 0.2 + 0.75 * ((s + count) / steps),
-      iteration: s + count,
-      residual,
-      dragForceN: res.aerodynamicForceN,
-      logLine: line,
-    });
+  let lastLbmRes: ReturnType<WebGPULbmRunner["step"]> | undefined;
+  let encoded: ReturnType<typeof encodeCfdVtkOutput>;
+
+  try {
+    hasWebGpu = await runner.initWebGPU().catch(() => false);
+    logs.push(`[cfd-local] Backend: ${hasWebGpu ? "WebGPU D3Q19" : "CPU D3Q19 Fallback"}.`);
+    if (isCht) logs.push(`[cfd-local] D3Q7 CHT double-distribution thermal coupling active.`);
+    if (isMultiphase) {
+      logs.push(
+        `[cfd-local] Notice: Multiphase/VOF is not yet solved by the browser-local single-phase LBM kernel; running single-phase flow.`,
+      );
+    }
+
+    const batch = Math.max(1, Math.floor(steps / 8));
+    let prevVx: Float32Array | null = null;
+    for (let s = 0; s < steps; s += batch) {
+      const count = Math.min(batch, steps - s);
+      const res = hasWebGpu ? await runner.stepGpu(count) : runner.step(count);
+      lastLbmRes = res;
+      if (res.diverged) {
+        throw new Error(res.divergenceReason ?? "LBM solver diverged (non-finite or non-positive density).");
+      }
+      const residual = vectorRelDiff(runner.vx, prevVx);
+      if (!prevVx) {
+        prevVx = new Float32Array(runner.vx.length);
+      }
+      prevVx.set(runner.vx);
+      residuals.push(residual);
+      const line = `[cfd-local] Step ${s + count}/${steps} | max|u|=${res.maxVelocity.toFixed(4)} | F=[${res.aerodynamicForceN[0].toExponential(2)}, ${res.aerodynamicForceN[1].toExponential(2)}, ${res.aerodynamicForceN[2].toExponential(2)}] N | residual=${residual.toExponential(2)}`;
+      logs.push(line);
+      onProgress?.({
+        state: "solving",
+        label: `Solving LBM (${s + count}/${steps})...`,
+        progress: 0.2 + 0.75 * ((s + count) / steps),
+        iteration: s + count,
+        residual,
+        dragForceN: res.aerodynamicForceN,
+        logLine: line,
+      });
+    }
+
+    const flowFeatures =
+      options.computeFlowFeatures !== false
+        ? extractFlowFeatures(cfg.nx, cfg.ny, cfg.nz, cfg.dx, runner.vx, runner.vy, runner.vz, runner.rho)
+        : undefined;
+
+    encoded = encodeCfdVtkOutput(
+      options.obstacleMesh,
+      cfg.nx,
+      cfg.ny,
+      cfg.nz,
+      cfg.dx,
+      runner.vx,
+      runner.vy,
+      runner.vz,
+      runner.rho,
+      {
+        temperature: runner.arena.temperature,
+        flowFeatures,
+        includePhase: isMultiphase,
+        domainBounds,
+      },
+    );
+  } finally {
+    runner.destroy();
   }
 
-  const flowFeatures =
-    options.computeFlowFeatures !== false
-      ? extractFlowFeatures(cfg.nx, cfg.ny, cfg.nz, cfg.dx, runner.vx, runner.vy, runner.vz, runner.rho)
+  const yPlusSummary =
+    lastLbmRes?.meanYPlus !== undefined && Number.isFinite(lastLbmRes.meanYPlus)
+      ? {
+          min: lastLbmRes.minYPlus ?? lastLbmRes.meanYPlus,
+          max: lastLbmRes.maxYPlus ?? lastLbmRes.meanYPlus,
+          mean: lastLbmRes.meanYPlus,
+        }
       : undefined;
-
-  const encoded = encodeCfdVtkOutput(
-    options.obstacleMesh,
-    cfg.nx,
-    cfg.ny,
-    cfg.nz,
-    cfg.dx,
-    runner.vx,
-    runner.vy,
-    runner.vz,
-    runner.rho,
-    {
-      temperature: runner.arena.temperature,
-      flowFeatures,
-      includePhase: isMultiphase,
-      domainBounds,
-    },
-  );
+  const meshSha256 = await hashProvenanceChunksAsync([
+    `lbm:${cfg.nx}x${cfg.ny}x${cfg.nz}:${cfg.dx}`,
+    cellTypes,
+    ...(cfg.deltaWall ? [cfg.deltaWall] : []),
+  ]);
   onProgress?.({ state: "finished", label: "Finished", progress: 1.0 });
 
   return {
@@ -1838,6 +2214,31 @@ export async function runLocalCfdStudy(
       residuals,
       logLines: logs,
       fields: encoded.fieldNames,
+      provenance: {
+        solverName: `WebGPULbmRunner (D3Q19, ${cfg.turbulenceModel ?? "laminar"})`,
+        backend: hasWebGpu ? "webgpu" : "cpu-lbm",
+        precision: "f32",
+        validityStatus: usedSyntheticCylinder ? "demo-synthetic" : "valid",
+        assumptions: [
+          "SI units (m, kg, s, Pa, N, K)",
+          `Isotropic lattice spacing dx=${cfg.dx.toExponential(3)} m`,
+          `Collision=${cfg.collisionOperator}, turbulence=${cfg.turbulenceModel ?? "laminar"}`,
+          ...(cfg.tauClamped
+            ? [
+                `Relaxation tau clamped (${cfg.tau.toFixed(4)}); effective Re=${(cfg.effectiveRe ?? 0).toFixed(1)} vs target Re=${(cfg.targetRe ?? 0).toFixed(1)}`,
+              ]
+            : []),
+          ...(isMultiphase ? ["Multiphase/VOF ignored (single-phase LBM solved)"] : []),
+          ...(usedSyntheticCylinder ? ["Synthetic benchmark cylinder obstacle (allowSyntheticCylinder=true)"] : []),
+        ],
+        unitSystem: "SI (m, kg, s, Pa, N, K)",
+        meshQuality: { gridDims: [cfg.nx, cfg.ny, cfg.nz], elementCount: cfg.nx * cfg.ny * cfg.nz },
+        residual: lastLbmRes?.finalResidual ?? residuals[residuals.length - 1],
+        yPlusSummary,
+        inputDeckSha256,
+        meshSha256,
+        converged: lastLbmRes?.converged ?? true,
+      },
     },
     vtkBuffer: encoded.vtkBuffer,
     minVelocity: encoded.minVel,
@@ -2036,10 +2437,58 @@ export function exportCaeToCgnsJson(spec: CaeCgnsExportSpec): string {
     });
   }
 
+  const meshCanonical = JSON.stringify({
+    zoneType,
+    gridDims: spec.gridDims ?? null,
+    coordsX,
+    coordsY,
+    coordsZ,
+    elements: spec.elements ? Array.from(spec.elements) : [],
+    elementType: spec.elementType ?? null,
+  });
+  const computedMeshSha256 = sha256HexSync(meshCanonical);
+  const computedInputDeckSha256 =
+    spec.inputDeckContent !== undefined
+      ? sha256HexSync(spec.inputDeckContent)
+      : typeof spec.metadata?.inputDeckSha256 === "string"
+        ? spec.metadata.inputDeckSha256
+        : undefined;
+
+  const defaultProvenance: CaeProvenanceManifest = {
+    solverName: String(spec.metadata?.solverName ?? spec.metadata?.solverFamily ?? "Unknown / External CGNS Export"),
+    backend: String(spec.metadata?.backend ?? "cgns-export"),
+    precision: "f32",
+    validityStatus: spec.provenance ? spec.provenance.validityStatus : "unverified",
+    assumptions: ["SI units (m, kg, s, Pa, N, K)"],
+    unitSystem: "SI (m, kg, s, Pa, N, K)",
+    meshQuality: {
+      nodeCount: coordsX.length,
+      elementCount: spec.elements ? Math.floor(spec.elements.length / (spec.elementType === "TRI_3" ? 3 : 4)) : 0,
+      gridDims: spec.gridDims,
+    },
+    meshSha256: computedMeshSha256,
+    ...(computedInputDeckSha256 !== undefined ? { inputDeckSha256: computedInputDeckSha256 } : {}),
+  };
+
+  const resolvedProvenance: CaeProvenanceManifest = spec.provenance
+    ? spec.provenance.signature
+      ? spec.provenance
+      : {
+          ...spec.provenance,
+          meshSha256: spec.provenance.meshSha256 ?? computedMeshSha256,
+          ...(spec.provenance.inputDeckSha256 !== undefined
+            ? {}
+            : computedInputDeckSha256 !== undefined
+              ? { inputDeckSha256: computedInputDeckSha256 }
+              : {}),
+        }
+    : defaultProvenance;
+
   const sidsDoc = {
     format: "CGNS-SIDS-JSON",
     CGNSLibraryVersion: { label: "CGNSLibraryVersion_t", data: 4.4 },
     metadata: spec.metadata ?? {},
+    provenance: resolvedProvenance,
     bases: [
       {
         name: spec.baseName,
@@ -2059,6 +2508,21 @@ export function exportCaeToCgnsJson(spec: CaeCgnsExportSpec): string {
   };
 
   return JSON.stringify(sidsDoc, null, 2);
+}
+
+/**
+ * Async variant of `exportCaeToCgnsJson` using Web Crypto (`sha256HexAsync`) for `meshSha256` and `inputDeckSha256`.
+ */
+export async function exportCaeToCgnsJsonAsync(spec: CaeCgnsExportSpec): Promise<string> {
+  const json = exportCaeToCgnsJson(spec);
+  if (spec.provenance?.signature) {
+    return json;
+  }
+  const parsed = JSON.parse(json) as { provenance: CaeProvenanceManifest };
+  if (spec.inputDeckContent !== undefined && !parsed.provenance.inputDeckSha256) {
+    parsed.provenance.inputDeckSha256 = await sha256HexAsync(spec.inputDeckContent);
+  }
+  return JSON.stringify(parsed, null, 2);
 }
 
 function runCaeWorker<T>(
@@ -2121,16 +2585,11 @@ export async function runLocalFeaStudyAsync(
   options?: CaeFeaStudyOptions,
   signal?: AbortSignal,
 ): Promise<LocalFeaRunResult> {
-  try {
-    return await runCaeWorker<LocalFeaRunResult>(
-      { kind: "fea", deckContent, runId, runName, options },
-      onProgress,
-      signal,
-    );
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
+  if (typeof Worker === "undefined") {
+    if (signal?.aborted) throw new DOMException("CAE run cancelled", "AbortError");
     return runLocalFeaStudy(deckContent, runId, runName, onProgress, options);
   }
+  return runCaeWorker<LocalFeaRunResult>({ kind: "fea", deckContent, runId, runName, options }, onProgress, signal);
 }
 
 export async function runLocalCfdStudyAsync(
@@ -2143,16 +2602,15 @@ export async function runLocalCfdStudyAsync(
 ): Promise<LocalCfdRunResult> {
   const options: CaeCfdStudyOptions | undefined =
     typeof optionsOrSteps === "number" ? { steps: optionsOrSteps } : optionsOrSteps;
-  try {
-    return await runCaeWorker<LocalCfdRunResult>(
-      { kind: "cfd", cfgContent, runId, runName, steps: options?.steps, options },
-      onProgress,
-      signal,
-    );
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
+  if (typeof Worker === "undefined") {
+    if (signal?.aborted) throw new DOMException("CAE run cancelled", "AbortError");
     return runLocalCfdStudy(cfgContent, runId, runName, onProgress, options);
   }
+  return runCaeWorker<LocalCfdRunResult>(
+    { kind: "cfd", cfgContent, runId, runName, steps: options?.steps, options },
+    onProgress,
+    signal,
+  );
 }
 
 export async function generateLocalTetMeshAsync(
@@ -2161,54 +2619,49 @@ export async function generateLocalTetMeshAsync(
   surfaceMesh?: { vertices: number[]; indices: number[] },
   enclosurePadding?: number,
 ): Promise<LocalMeshGenResult> {
-  try {
-    return await runCaeWorker<LocalMeshGenResult>({ kind: "mesh", fineness, size, surfaceMesh, enclosurePadding });
-  } catch {
+  if (typeof Worker === "undefined") {
     const targetSurface =
       enclosurePadding && enclosurePadding > 0 && surfaceMesh
         ? generateFluidEnclosureMesh(surfaceMesh, enclosurePadding)
         : surfaceMesh;
     return generateLocalTetMesh(fineness, size, targetSurface);
   }
+  return runCaeWorker<LocalMeshGenResult>({ kind: "mesh", fineness, size, surfaceMesh, enclosurePadding });
 }
 
 export async function runMeshHealCheckAsync(
   vertices: Float32Array,
   indices: Uint32Array,
 ): Promise<MeshHealCheckResult> {
-  try {
-    return await runCaeWorker<MeshHealCheckResult>({ kind: "mesh-heal", vertices, indices });
-  } catch {
+  if (typeof Worker === "undefined") {
     return runMeshHealCheck(vertices, indices);
   }
+  return runCaeWorker<MeshHealCheckResult>({ kind: "mesh-heal", vertices, indices });
 }
 
 export async function runAdjointSensitivityStudyAsync(
   cfgContent: string,
   options?: AdjointStudyOptions,
 ): Promise<AdjointSensitivityStudyResult> {
-  try {
-    return await runCaeWorker<AdjointSensitivityStudyResult>({ kind: "adjoint", cfgContent, options });
-  } catch {
+  if (typeof Worker === "undefined") {
     return runAdjointSensitivityStudy(cfgContent, options);
   }
+  return runCaeWorker<AdjointSensitivityStudyResult>({ kind: "adjoint", cfgContent, options });
 }
 
 export async function trainLocalPodSurrogateAsync(
   snapshots: SnapshotMatrixDataset,
   config?: PodTrainConfig,
 ): Promise<PodSurrogateData> {
-  try {
-    return await runCaeWorker<PodSurrogateData>({ kind: "pod-train", snapshots, config });
-  } catch {
+  if (typeof Worker === "undefined") {
     return trainLocalPodSurrogate(snapshots, config);
   }
+  return runCaeWorker<PodSurrogateData>({ kind: "pod-train", snapshots, config });
 }
 
 export async function runCfdVvScorecardAsync(): Promise<CfdVvScorecard> {
-  try {
-    return await runCaeWorker<CfdVvScorecard>({ kind: "cfd-vv" });
-  } catch {
+  if (typeof Worker === "undefined") {
     return runCfdVvScorecard();
   }
+  return runCaeWorker<CfdVvScorecard>({ kind: "cfd-vv" });
 }

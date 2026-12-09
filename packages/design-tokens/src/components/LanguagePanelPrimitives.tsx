@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LanguagePanelMode } from "../panel-contract.js";
 
 export interface PanelShellProps {
@@ -397,7 +397,9 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [showMinimap, setShowMinimap] = useState(false);
+  const [stageResizeTick, setStageResizeTick] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
+  const svgHostRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -405,6 +407,51 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
     origY: number;
     moved: boolean;
   } | null>(null);
+
+  const baseViewBox = useMemo(() => {
+    const m = /viewBox\s*=\s*["']\s*([-\d.]+)[,\s]+([-\d.]+)[,\s]+([-\d.]+)[,\s]+([-\d.]+)\s*["']/i.exec(svg);
+    if (!m) return null;
+    const x = Number(m[1]);
+    const y = Number(m[2]);
+    const w = Number(m[3]);
+    const h = Number(m[4]);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+      return null;
+    }
+    return { x, y, w, h };
+  }, [svg]);
+
+  const svgMarkup = useMemo(() => ({ __html: svg }), [svg]);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setStageResizeTick((t) => t + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const hostEl = svgHostRef.current;
+    const stageEl = stageRef.current;
+    if (!hostEl || !stageEl || !baseViewBox) return;
+    const svgEl = hostEl.querySelector("svg");
+    if (!svgEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const baseUnitsPerPx = Math.max(baseViewBox.w / rect.width, baseViewBox.h / rect.height);
+    const vw = (rect.width * baseUnitsPerPx) / scale;
+    const vh = (rect.height * baseUnitsPerPx) / scale;
+    const cx = baseViewBox.x + baseViewBox.w / 2 - (offset.x * baseUnitsPerPx) / scale;
+    const cy = baseViewBox.y + baseViewBox.h / 2 - (offset.y * baseUnitsPerPx) / scale;
+    svgEl.setAttribute(
+      "viewBox",
+      `${(cx - vw / 2).toFixed(2)} ${(cy - vh / 2).toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`,
+    );
+    svgEl.setAttribute("width", "100%");
+    svgEl.setAttribute("height", "100%");
+  }, [svg, baseViewBox, scale, offset, stageResizeTick]);
 
   const resetView = useCallback(() => {
     setScale(1);
@@ -590,19 +637,23 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
         outline: "none",
       }}
     >
-      {/* Interactive SVG transform container */}
+      {/* Interactive SVG container (uses crisp native viewBox pan/zoom when viewBox exists) */}
       <div
+        ref={svgHostRef}
         style={{
           width: "100%",
           height: "100%",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
-          transformOrigin: "center center",
-          willChange: "transform",
+          ...(baseViewBox
+            ? {}
+            : {
+                transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+                transformOrigin: "center center",
+              }),
         }}
-        dangerouslySetInnerHTML={{ __html: svg }}
+        dangerouslySetInnerHTML={svgMarkup}
       />
 
       {/* Optional top-left HUD extras (e.g. layout mode / filters) */}

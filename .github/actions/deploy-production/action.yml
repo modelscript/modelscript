@@ -120,6 +120,7 @@ runs:
           printf 'CORS_ALLOWED_ORIGINS=%s\n' "$CORS_ALLOWED_ORIGINS"
           printf 'DEPLOYMENT_PRESET=%s\n' "$DEPLOYMENT_PRESET"
           printf 'MSX_EDITION=%s\n' "${MSX_EDITION:-fe}"
+          [ -n "${FEDERATION_MODE:-}" ] && printf 'FEDERATION_MODE=%s\n' "$FEDERATION_MODE"
           printf 'MSX_LICENSE_ENFORCE=true\n'
           printf 'MSX_REGISTRATION_MODE=invite_only\n'
           printf 'AUTO_SEED_ADMIN=true\n'
@@ -139,6 +140,7 @@ runs:
           [ -n "${MSX_LICENSE_KEY:-}" ] && printf 'MSX_LICENSE_KEY=%s\n' "$MSX_LICENSE_KEY"
           [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] && printf 'CLOUDFLARE_TUNNEL_TOKEN=%s\n' "$CLOUDFLARE_TUNNEL_TOKEN"
           [ -n "${ADMIN_INIT_PASSWORD:-}" ] && printf 'ADMIN_INIT_PASSWORD=%s\n' "$ADMIN_INIT_PASSWORD"
+          [ -n "${ADMIN_OAUTH_USERNAMES:-}" ] && printf 'ADMIN_OAUTH_USERNAMES=%s\n' "$ADMIN_OAUTH_USERNAMES"
           [ -n "${RESEND_API_KEY:-}" ] && printf 'RESEND_API_KEY=%s\n' "$RESEND_API_KEY"
           [ -n "${OAUTH_GITHUB_CLIENT_ID:-}" ] && printf 'GITHUB_CLIENT_ID=%s\n' "$OAUTH_GITHUB_CLIENT_ID"
           [ -n "${OAUTH_GITHUB_CLIENT_SECRET:-}" ] && printf 'GITHUB_CLIENT_SECRET=%s\n' "$OAUTH_GITHUB_CLIENT_SECRET"

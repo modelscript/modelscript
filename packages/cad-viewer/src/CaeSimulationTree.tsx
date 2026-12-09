@@ -23,9 +23,42 @@ import {
   VersionsIcon,
   XIcon,
 } from "@primer/octicons-react";
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import type { CaeElectronicSignature } from "./cae-provenance";
 
 export type CaeNodeStatus = "ok" | "warning" | "missing";
+
+export interface CaeProvenanceManifest {
+  solverName: string;
+  backend: string;
+  precision: "f32" | "f64" | "mixed-f32-f64";
+  validityStatus: "valid" | "unverified" | "demo-synthetic" | "unconverged";
+  assumptions: string[];
+  unitSystem?: string | undefined;
+  meshQuality?:
+    | {
+        nodeCount?: number | undefined;
+        elementCount?: number | undefined;
+        minJacobian?: number | undefined;
+        maxAspectRatio?: number | undefined;
+        numInvertedElements?: number | undefined;
+        gridDims?: [number, number, number] | undefined;
+      }
+    | undefined;
+  residual?: number | undefined;
+  inputDeckSha256?: string | undefined;
+  meshSha256?: string | undefined;
+  equilibriumResidual?: number | undefined;
+  yPlusSummary?:
+    | {
+        min: number;
+        max: number;
+        mean: number;
+      }
+    | undefined;
+  converged?: boolean | undefined;
+  signature?: CaeElectronicSignature | undefined;
+}
 
 export interface CaeTreeItemRef {
   id: string;
@@ -51,6 +84,7 @@ export interface CaeSimulationRunEntry {
   residuals?: number[] | undefined;
   logLines?: string[] | undefined;
   fields?: string[] | undefined;
+  provenance?: CaeProvenanceManifest | undefined;
 }
 
 export interface CaeSimulationModel {
@@ -149,15 +183,22 @@ export function buildCaeSimulationModel(code: string, externalGeometries?: CaeGe
         upper.startsWith("*CLOAD") ||
         upper.startsWith("*DLOAD") ||
         upper.startsWith("*DSLOAD") ||
+        upper.startsWith("*DFLUX") ||
         upper.startsWith("*FILM") ||
         upper.startsWith("*RADIATE")
       ) {
         section = "load";
         const kind = t.split(",")[0]!.replaceAll("*", "").trim();
+        if (upper.startsWith("*DFLUX") || upper.startsWith("*FILM") || upper.startsWith("*RADIATE")) {
+          hasThermal = true;
+        }
+        const elset = /\bELSET\s*=\s*([^,\s]+)/i.exec(t)?.[1];
+        currentSet = elset ?? "";
         boundaryConditions.push({
           id: `load:${lineNo}`,
           label: `${kind}`,
           line: lineNo,
+          targetSet: elset,
           status: "ok",
         });
       } else if (upper.startsWith("*HEAT TRANSFER")) {
@@ -230,7 +271,17 @@ export function buildCaeSimulationModel(code: string, externalGeometries?: CaeGe
       } else if (key === "ITER" || key === "TIME_STEP" || key === "EXT_ITER") {
         hasCfd = true;
         simulationControl.push({ id: `cfd-ctrl:${lineNo}`, label: key, detail: val, line: lineNo, status: "ok" });
-      } else if (key.startsWith("FLUID_") || key === "VISCOSITY_MODEL") {
+      } else if (
+        key.startsWith("FLUID_") ||
+        key === "VISCOSITY_MODEL" ||
+        key === "GAMMA_VALUE" ||
+        key === "FREESTREAM_DENSITY" ||
+        key === "FREESTREAM_VISCOSITY" ||
+        key === "VISCOSITY_COEFF" ||
+        key === "MU_CONSTANT" ||
+        key === "GAS_CONSTANT" ||
+        key === "PRANDTL_LAM"
+      ) {
         hasCfd = true;
         materials.push({ id: `cfd-mat:${lineNo}`, label: key, detail: val, line: lineNo, status: "ok" });
       }
@@ -281,7 +332,7 @@ export function buildCaeSimulationModel(code: string, externalGeometries?: CaeGe
       geometry: geometries.some((g) => g.watertight === false) ? "warning" : "ok",
       contacts: contacts.length > 0 ? "ok" : "missing",
       model: "ok",
-      materials: materials.length > 0 || dialect === "cfd" ? "ok" : "warning",
+      materials: materials.length > 0 ? "ok" : "warning",
       initialConditions: initialConditions.length > 0 ? "ok" : "missing",
       boundaryConditions: boundaryConditions.length > 0 ? "ok" : "warning",
       numerics: numerics.length > 0 ? "ok" : "missing",
@@ -338,8 +389,11 @@ export function evaluateCaeReadiness(model: CaeSimulationModel): CaeReadinessRep
     checks.push({
       id: "materials",
       label: "Fluid Properties",
-      status: "pass",
-      detail: model.materials.length > 0 ? "Fluid model configured" : "Default air (Ideal Gas, γ=1.4)",
+      status: model.materials.length > 0 ? "pass" : "error",
+      detail:
+        model.materials.length > 0
+          ? `${model.materials.length} fluid property directive${model.materials.length === 1 ? "" : "s"} configured`
+          : "Add explicit fluid properties (FLUID_MODEL, VISCOSITY_MODEL, GAMMA_VALUE, or FREESTREAM_DENSITY)",
     });
   }
 
@@ -385,26 +439,26 @@ export function evaluateCaeReadiness(model: CaeSimulationModel): CaeReadinessRep
       checks.push({
         id: "bcs",
         label: "Supports & Loads",
-        status: "warning",
-        detail: "No *BOUNDARY support (rigid-body motion risk)",
+        status: "error",
+        detail: "Missing *BOUNDARY support (constrained DOFs required to prevent rigid-body motion)",
       });
     } else {
       checks.push({
         id: "bcs",
         label: "Supports & Loads",
         status: "warning",
-        detail: "No external load (*CLOAD / *DSLOAD) defined",
+        detail: "No external load (*CLOAD / *DSLOAD / *DFLUX) defined",
       });
     }
   } else {
     checks.push({
       id: "bcs",
       label: "Boundary Markers",
-      status: model.boundaryConditions.length > 0 ? "pass" : "warning",
+      status: model.boundaryConditions.length > 0 ? "pass" : "error",
       detail:
         model.boundaryConditions.length > 0
           ? `${model.boundaryConditions.length} MARKER_* patches`
-          : "Using default wind-tunnel boundaries",
+          : "Add at least one MARKER_* boundary patch (e.g., MARKER_EULER, MARKER_INLET, MARKER_FAR)",
     });
   }
 
@@ -441,11 +495,24 @@ export interface CaeSimulationTreeProps {
   fullWidth?: boolean | undefined;
 }
 
+const srOnlyStyle: React.CSSProperties = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: "hidden",
+  clip: "rect(0, 0, 0, 0)",
+  whiteSpace: "nowrap",
+  border: 0,
+};
+
 function StatusDot({ status }: { status: CaeNodeStatus }) {
   if (status === "ok") {
     return (
       <span
         title="Configured"
+        aria-label="Status: Configured"
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -454,7 +521,8 @@ function StatusDot({ status }: { status: CaeNodeStatus }) {
           flexShrink: 0,
         }}
       >
-        <CheckCircleFillIcon size={13} />
+        <CheckCircleFillIcon size={13} aria-hidden="true" />
+        <span style={srOnlyStyle}>Configured</span>
       </span>
     );
   }
@@ -462,6 +530,7 @@ function StatusDot({ status }: { status: CaeNodeStatus }) {
     return (
       <span
         title="Needs configuration"
+        aria-label="Status: Needs configuration"
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -470,13 +539,15 @@ function StatusDot({ status }: { status: CaeNodeStatus }) {
           flexShrink: 0,
         }}
       >
-        <AlertFillIcon size={13} />
+        <AlertFillIcon size={13} aria-hidden="true" />
+        <span style={srOnlyStyle}>Needs configuration</span>
       </span>
     );
   }
   return (
     <span
       title="Optional / not set"
+      aria-label="Status: Optional or not set"
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -485,7 +556,8 @@ function StatusDot({ status }: { status: CaeNodeStatus }) {
         flexShrink: 0,
       }}
     >
-      <CircleIcon size={12} />
+      <CircleIcon size={12} aria-hidden="true" />
+      <span style={srOnlyStyle}>Optional or not set</span>
     </span>
   );
 }
@@ -512,6 +584,8 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
   docked = false,
   fullWidth = false,
 }) => {
+  const treeRef = useRef<HTMLDivElement>(null);
+  const [focusedTreeKey, setFocusedTreeKey] = useState<string>("tree:geometries");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
     geometries: false,
     simulations: true,
@@ -534,6 +608,7 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
   const [selectedBcKind, setSelectedBcKind] = useState("fixed");
   const [bcTargetSet, setBcTargetSet] = useState(pickedTargetSet || "FIX_NODES");
   const [bcMagnitude, setBcMagnitude] = useState("-1000.0");
+  const [bcError, setBcError] = useState<string | null>(null);
   const [meshFineness, setMeshFineness] = useState<"coarse" | "moderate" | "fine">("moderate");
 
   React.useEffect(() => {
@@ -550,12 +625,17 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
   const activeBg = "var(--ms-brand-soft, rgba(8, 145, 178, 0.12))";
   const brandFg = "var(--ms-brand, #0e7490)";
 
+  // Unified SI unit system (m, kg, s, Pa, N, K) matching CadStudyWizardModal & cae-local-runner
   const materialSnippets: Record<string, string> = {
-    Al6061_T6: "\n*MATERIAL, NAME=Al6061_T6\n*ELASTIC\n68900.0, 0.33\n*DENSITY\n2.7e-9\n",
-    Ti6Al4V: "\n*MATERIAL, NAME=Ti6Al4V\n*ELASTIC\n113800.0, 0.342\n*DENSITY\n4.43e-9\n",
-    Steel316L: "\n*MATERIAL, NAME=Steel316L\n*ELASTIC\n193000.0, 0.29\n*DENSITY\n8.0e-9\n",
-    ABS_Plastic: "\n*MATERIAL, NAME=ABS_Plastic\n*ELASTIC\n2300.0, 0.35\n*DENSITY\n1.04e-9\n",
-    IdealGas: "\nFLUID_MODEL= IDEAL_GAS\nGAMMA_VALUE= 1.4\n",
+    Al6061_T6:
+      "\n** *UNIT SYSTEM, SI (m, kg, s, Pa, N, K)\n*MATERIAL, NAME=Al6061_T6\n*ELASTIC\n68.9e9, 0.33\n*DENSITY\n2700\n",
+    Ti6Al4V:
+      "\n** *UNIT SYSTEM, SI (m, kg, s, Pa, N, K)\n*MATERIAL, NAME=Ti6Al4V\n*ELASTIC\n113.8e9, 0.342\n*DENSITY\n4430\n",
+    Steel316L:
+      "\n** *UNIT SYSTEM, SI (m, kg, s, Pa, N, K)\n*MATERIAL, NAME=Steel316L\n*ELASTIC\n193.0e9, 0.29\n*DENSITY\n8000\n",
+    ABS_Plastic:
+      "\n** *UNIT SYSTEM, SI (m, kg, s, Pa, N, K)\n*MATERIAL, NAME=ABS_Plastic\n*ELASTIC\n2.3e9, 0.35\n*DENSITY\n1040\n",
+    IdealGas: "\n% UNIT_SYSTEM= SI (m, kg, s, Pa, N, K)\nFLUID_MODEL= IDEAL_GAS\nGAMMA_VALUE= 1.4\n",
   };
 
   const insertMaterial = () => {
@@ -580,27 +660,100 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
   };
 
   const insertBoundaryCondition = () => {
+    setBcError(null);
     setActivePopover((p) => (p === "bc" ? null : "bc"));
   };
 
   const commitBoundaryCondition = () => {
     const target = bcTargetSet.trim() || "FIX_NODES";
+    if (selectedBcKind !== "fixed") {
+      const mag = Number(bcMagnitude.trim());
+      if (bcMagnitude.trim() === "" || !Number.isFinite(mag)) {
+        setBcError("Enter a valid finite numeric magnitude.");
+        return;
+      }
+    }
+    setBcError(null);
     let snippet = "";
     if (model.dialect === "cfd") {
       snippet =
         selectedBcKind === "heatflux"
-          ? `\nMARKER_HEATFLUX= ( ${target}, ${bcMagnitude} )\n`
+          ? `\nMARKER_HEATFLUX= ( ${target}, ${bcMagnitude.trim()} )\n`
           : `\nMARKER_EULER= ( ${target} )\n`;
     } else if (selectedBcKind === "force") {
-      snippet = `\n*CLOAD\n${target}, 2, ${bcMagnitude}\n`;
+      snippet = `\n*CLOAD\n${target}, 2, ${bcMagnitude.trim()}\n`;
     } else if (selectedBcKind === "heatflux") {
-      snippet = `\n*DFLUX\n${target}, S, ${bcMagnitude}\n`;
+      snippet = `\n*DFLUX\n${target}, S, ${bcMagnitude.trim()}\n`;
     } else {
       snippet = `\n*BOUNDARY\n${target}, 1, 3, 0.0\n`;
     }
     onInsertSnippet?.("boundaryConditions", snippet);
     setActivePopover(null);
   };
+
+  const handleTreeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const root = treeRef.current;
+    if (!root) return;
+    const target = e.target as HTMLElement | null;
+    if (!target || target.getAttribute("role") !== "treeitem") return;
+    const items = Array.from(root.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+    const idx = items.indexOf(target);
+    if (idx === -1) return;
+
+    const focusItem = (el: HTMLElement | undefined) => {
+      if (!el) return;
+      const key = el.dataset.treeKey;
+      if (key) setFocusedTreeKey(key);
+      el.focus();
+    };
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      focusItem(items[Math.min(items.length - 1, idx + 1)]);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focusItem(items[Math.max(0, idx - 1)]);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      focusItem(items[0]);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      focusItem(items[items.length - 1]);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      const exp = target.getAttribute("aria-expanded");
+      if (exp === "false") {
+        target.click();
+      } else if (exp === "true" && idx + 1 < items.length) {
+        focusItem(items[idx + 1]);
+      }
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      const exp = target.getAttribute("aria-expanded");
+      if (exp === "true") {
+        target.click();
+      } else {
+        const parentGroup = target.parentElement?.closest('[role="group"]');
+        const prevItem = parentGroup?.previousElementSibling as HTMLElement | null;
+        if (prevItem && prevItem.getAttribute("role") === "treeitem") {
+          focusItem(prevItem);
+        }
+      }
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      target.click();
+    }
+  };
+
+  const treeItemProps = (key: string, opts: { selected?: boolean; expanded?: boolean; level?: number } = {}) => ({
+    role: "treeitem" as const,
+    "data-tree-key": key,
+    tabIndex: focusedTreeKey === key ? 0 : -1,
+    "aria-selected": opts.selected ?? false,
+    ...(opts.expanded !== undefined ? { "aria-expanded": opts.expanded } : {}),
+    ...(opts.level !== undefined ? { "aria-level": opts.level } : {}),
+    onFocus: () => setFocusedTreeKey(key),
+  });
 
   const rowStyle = (isSelected: boolean): React.CSSProperties => ({
     display: "flex",
@@ -660,6 +813,10 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
       }}
     >
       <div
+        ref={treeRef}
+        role="tree"
+        aria-label="CAE Simulation Tree"
+        onKeyDown={handleTreeKeyDown}
         style={{
           background: docked ? "transparent" : bg,
           backdropFilter: docked ? undefined : "blur(14px)",
@@ -681,6 +838,7 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
       >
         {/* GEOMETRIES */}
         <div
+          {...treeItemProps("tree:geometries", { expanded: Boolean(expanded.geometries), level: 1 })}
           style={{
             ...rowStyle(false),
             fontWeight: 600,
@@ -690,25 +848,37 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
           }}
           onClick={() => toggle("geometries")}
         >
-          {expanded.geometries ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+          {expanded.geometries ? (
+            <ChevronDownIcon size={12} aria-hidden="true" />
+          ) : (
+            <ChevronRightIcon size={12} aria-hidden="true" />
+          )}
           <span style={{ flex: 1 }}>GEOMETRIES ({model.geometries.length})</span>
         </div>
-        {expanded.geometries &&
-          model.geometries.map((g, idx) => (
-            <div
-              key={`${g.name}-${idx}`}
-              style={{ ...rowStyle(selectedItemId === `geom:${g.name}`), paddingLeft: 20 }}
-              onClick={() => onSelectItem?.({ id: `geom:${g.name}`, line: g.line })}
-            >
-              <StatusDot status={g.watertight === false ? "warning" : "ok"} />
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {g.name}
-              </span>
-            </div>
-          ))}
+        {expanded.geometries && (
+          <div role="group">
+            {model.geometries.map((g, idx) => (
+              <div
+                key={`${g.name}-${idx}`}
+                {...treeItemProps(`geom:${g.name}:${idx}`, {
+                  selected: selectedItemId === `geom:${g.name}`,
+                  level: 2,
+                })}
+                style={{ ...rowStyle(selectedItemId === `geom:${g.name}`), paddingLeft: 20 }}
+                onClick={() => onSelectItem?.({ id: `geom:${g.name}`, line: g.line })}
+              >
+                <StatusDot status={g.watertight === false ? "warning" : "ok"} />
+                <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {g.name}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* SIMULATIONS */}
         <div
+          {...treeItemProps("tree:simulations", { expanded: Boolean(expanded.simulations), level: 1 })}
           style={{
             ...rowStyle(false),
             fontWeight: 600,
@@ -719,18 +889,23 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
           }}
           onClick={() => toggle("simulations")}
         >
-          {expanded.simulations ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+          {expanded.simulations ? (
+            <ChevronDownIcon size={12} aria-hidden="true" />
+          ) : (
+            <ChevronRightIcon size={12} aria-hidden="true" />
+          )}
           <span style={{ flex: 1 }}>SIMULATION SETUP</span>
         </div>
 
         {expanded.simulations && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 2, paddingLeft: 4 }}>
+          <div role="group" style={{ display: "flex", flexDirection: "column", gap: 2, paddingLeft: 4 }}>
             <div style={{ fontWeight: 600, fontSize: "var(--text-xs, 12px)", padding: "3px 8px", color: textPrimary }}>
               {model.studyTitle}
             </div>
 
             {/* Geometry */}
             <div
+              {...treeItemProps("sim:geometry", { selected: selectedItemId === "sim:geometry", level: 2 })}
               style={{ ...rowStyle(selectedItemId === "sim:geometry"), paddingLeft: 10 }}
               onClick={() => onSelectItem?.({ id: "sim:geometry", line: model.geometries[0]?.line })}
             >
@@ -739,13 +914,21 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
             </div>
 
             {/* Contacts */}
-            <div style={{ ...rowStyle(selectedItemId === "sim:contacts"), paddingLeft: 10 }}>
+            <div
+              {...treeItemProps("sim:contacts", { selected: selectedItemId === "sim:contacts", level: 2 })}
+              style={{ ...rowStyle(selectedItemId === "sim:contacts"), paddingLeft: 10 }}
+              onClick={() => onSelectItem?.({ id: "sim:contacts", line: model.contacts[0]?.line })}
+            >
               <StatusDot status={model.statuses.contacts} />
               <span style={{ flex: 1 }}>Contacts ({model.contacts.length})</span>
             </div>
 
             {/* Materials */}
-            <div style={{ ...rowStyle(false), paddingLeft: 10 }} onClick={() => toggle("materials")}>
+            <div
+              {...treeItemProps("tree:materials", { expanded: Boolean(expanded.materials), level: 2 })}
+              style={{ ...rowStyle(false), paddingLeft: 10 }}
+              onClick={() => toggle("materials")}
+            >
               <StatusDot status={model.statuses.materials} />
               <span style={{ flex: 1 }}>Materials ({model.materials.length})</span>
               {onInsertSnippet && (
@@ -753,31 +936,40 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   type="button"
                   style={plusBtnStyle}
                   title="Add Material"
+                  aria-label="Add Material"
                   onClick={(e) => {
                     e.stopPropagation();
                     insertMaterial();
                   }}
                 >
-                  <PlusIcon size={12} />
+                  <PlusIcon size={12} aria-hidden="true" />
                 </button>
               )}
             </div>
-            {expanded.materials &&
-              model.materials.map((m) => (
-                <div
-                  key={m.id}
-                  style={{ ...rowStyle(selectedItemId === m.id), paddingLeft: 26, fontSize: 10.5 }}
-                  onClick={() => onSelectItem?.({ id: m.id, line: m.line, targetSet: m.targetSet })}
-                >
-                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {m.label}
-                    {m.detail ? `: ${m.detail}` : ""}
-                  </span>
-                </div>
-              ))}
+            {expanded.materials && (
+              <div role="group">
+                {model.materials.map((m) => (
+                  <div
+                    key={m.id}
+                    {...treeItemProps(m.id, { selected: selectedItemId === m.id, level: 3 })}
+                    style={{ ...rowStyle(selectedItemId === m.id), paddingLeft: 26, fontSize: 10.5 }}
+                    onClick={() => onSelectItem?.({ id: m.id, line: m.line, targetSet: m.targetSet })}
+                  >
+                    <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {m.label}
+                      {m.detail ? `: ${m.detail}` : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Initial conditions */}
-            <div style={{ ...rowStyle(false), paddingLeft: 10 }} onClick={() => toggle("ic")}>
+            <div
+              {...treeItemProps("tree:ic", { expanded: Boolean(expanded.ic), level: 2 })}
+              style={{ ...rowStyle(false), paddingLeft: 10 }}
+              onClick={() => toggle("ic")}
+            >
               <StatusDot status={model.statuses.initialConditions} />
               <span style={{ flex: 1 }}>Initial conditions ({model.initialConditions.length})</span>
               {onInsertSnippet && (
@@ -785,31 +977,40 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   type="button"
                   style={plusBtnStyle}
                   title="Add Initial Condition"
+                  aria-label="Add Initial Condition"
                   onClick={(e) => {
                     e.stopPropagation();
                     insertInitialCondition();
                   }}
                 >
-                  <PlusIcon size={12} />
+                  <PlusIcon size={12} aria-hidden="true" />
                 </button>
               )}
             </div>
-            {expanded.ic &&
-              model.initialConditions.map((ic) => (
-                <div
-                  key={ic.id}
-                  style={{ ...rowStyle(selectedItemId === ic.id), paddingLeft: 26, fontSize: 10.5 }}
-                  onClick={() => onSelectItem?.({ id: ic.id, line: ic.line, targetSet: ic.targetSet })}
-                >
-                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {ic.label}
-                    {ic.detail ? ` = ${ic.detail}` : ""}
-                  </span>
-                </div>
-              ))}
+            {expanded.ic && (
+              <div role="group">
+                {model.initialConditions.map((ic) => (
+                  <div
+                    key={ic.id}
+                    {...treeItemProps(ic.id, { selected: selectedItemId === ic.id, level: 3 })}
+                    style={{ ...rowStyle(selectedItemId === ic.id), paddingLeft: 26, fontSize: 10.5 }}
+                    onClick={() => onSelectItem?.({ id: ic.id, line: ic.line, targetSet: ic.targetSet })}
+                  >
+                    <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {ic.label}
+                      {ic.detail ? ` = ${ic.detail}` : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Boundary conditions */}
-            <div style={{ ...rowStyle(false), paddingLeft: 10 }} onClick={() => toggle("bc")}>
+            <div
+              {...treeItemProps("tree:bc", { expanded: Boolean(expanded.bc), level: 2 })}
+              style={{ ...rowStyle(false), paddingLeft: 10 }}
+              onClick={() => toggle("bc")}
+            >
               <StatusDot status={model.statuses.boundaryConditions} />
               <span style={{ flex: 1 }}>Boundary conditions ({model.boundaryConditions.length})</span>
               {onInsertSnippet && (
@@ -817,37 +1018,49 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   type="button"
                   style={plusBtnStyle}
                   title="Add Boundary Condition"
+                  aria-label="Add Boundary Condition"
                   onClick={(e) => {
                     e.stopPropagation();
                     insertBoundaryCondition();
                   }}
                 >
-                  <PlusIcon size={12} />
+                  <PlusIcon size={12} aria-hidden="true" />
                 </button>
               )}
             </div>
-            {expanded.bc &&
-              model.boundaryConditions.map((bc) => (
-                <div
-                  key={bc.id}
-                  style={{ ...rowStyle(selectedItemId === bc.id), paddingLeft: 26, fontSize: 10.5 }}
-                  onClick={() => onSelectItem?.({ id: bc.id, line: bc.line, targetSet: bc.targetSet })}
-                >
-                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {bc.label}
-                    {bc.detail ? `: ${bc.detail}` : ""}
-                  </span>
-                </div>
-              ))}
+            {expanded.bc && (
+              <div role="group">
+                {model.boundaryConditions.map((bc) => (
+                  <div
+                    key={bc.id}
+                    {...treeItemProps(bc.id, { selected: selectedItemId === bc.id, level: 3 })}
+                    style={{ ...rowStyle(selectedItemId === bc.id), paddingLeft: 26, fontSize: 10.5 }}
+                    onClick={() => onSelectItem?.({ id: bc.id, line: bc.line, targetSet: bc.targetSet })}
+                  >
+                    <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {bc.label}
+                      {bc.detail ? `: ${bc.detail}` : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Advanced concepts: Numerics & Simulation control */}
-            <div style={{ ...rowStyle(false), paddingLeft: 10 }} onClick={() => toggle("advanced")}>
-              <span style={{ fontSize: 10, color: textMuted }}>{expanded.advanced ? "▾" : "▸"}</span>
+            <div
+              {...treeItemProps("tree:advanced", { expanded: Boolean(expanded.advanced), level: 2 })}
+              style={{ ...rowStyle(false), paddingLeft: 10 }}
+              onClick={() => toggle("advanced")}
+            >
+              <span aria-hidden="true" style={{ fontSize: 10, color: textMuted }}>
+                {expanded.advanced ? "▾" : "▸"}
+              </span>
               <span style={{ flex: 1 }}>Advanced concepts</span>
             </div>
             {expanded.advanced && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 2, paddingLeft: 22 }}>
+              <div role="group" style={{ display: "flex", flexDirection: "column", gap: 2, paddingLeft: 22 }}>
                 <div
+                  {...treeItemProps("sim:numerics", { selected: selectedItemId === "sim:numerics", level: 3 })}
                   style={rowStyle(selectedItemId === "sim:numerics")}
                   onClick={() => onSelectItem?.({ id: "sim:numerics", line: model.numerics[0]?.line })}
                 >
@@ -855,6 +1068,7 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   <span>Numerics ({model.numerics.length})</span>
                 </div>
                 <div
+                  {...treeItemProps("sim:control", { selected: selectedItemId === "sim:control", level: 3 })}
                   style={rowStyle(selectedItemId === "sim:control")}
                   onClick={() => onSelectItem?.({ id: "sim:control", line: model.simulationControl[0]?.line })}
                 >
@@ -866,6 +1080,7 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
 
             {/* Mesh */}
             <div
+              {...treeItemProps("sim:mesh", { selected: selectedItemId === "sim:mesh", level: 2 })}
               style={{ ...rowStyle(selectedItemId === "sim:mesh"), paddingLeft: 10 }}
               onClick={() => onSelectItem?.({ id: "sim:mesh", line: model.mesh.line })}
             >
@@ -876,20 +1091,29 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   type="button"
                   style={plusBtnStyle}
                   title="Generate In-Browser Mesh"
+                  aria-label="Generate In-Browser Mesh"
                   onClick={(e) => {
                     e.stopPropagation();
                     setActivePopover((p) => (p === "mesh" ? null : "mesh"));
                   }}
                 >
-                  <PlusIcon size={12} />
+                  <PlusIcon size={12} aria-hidden="true" />
                 </button>
               )}
             </div>
 
             {/* Simulation Runs */}
-            <div style={{ ...rowStyle(false), paddingLeft: 10, marginTop: 4 }} onClick={() => toggle("runs")}>
+            <div
+              {...treeItemProps("tree:runs", { expanded: Boolean(expanded.runs), level: 2 })}
+              style={{ ...rowStyle(false), paddingLeft: 10, marginTop: 4 }}
+              onClick={() => toggle("runs")}
+            >
               <span style={{ color: textMuted, display: "inline-flex" }}>
-                {expanded.runs ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+                {expanded.runs ? (
+                  <ChevronDownIcon size={12} aria-hidden="true" />
+                ) : (
+                  <ChevronRightIcon size={12} aria-hidden="true" />
+                )}
               </span>
               <span style={{ flex: 1, fontWeight: 600 }}>Simulation Runs</span>
               {onTriggerRun && (
@@ -904,7 +1128,7 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                     onTriggerRun();
                   }}
                 >
-                  <PlayIcon size={12} />
+                  <PlayIcon size={12} aria-hidden="true" />
                 </button>
               )}
               {onTriggerHpcRun && (
@@ -917,7 +1141,7 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                     onTriggerHpcRun();
                   }}
                 >
-                  <CloudIcon size={11} />
+                  <CloudIcon size={11} aria-hidden="true" />
                   HPC
                 </button>
               )}
@@ -934,66 +1158,95 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   No runs yet. Start a local run or dispatch to HPC.
                 </div>
               ) : (
-                effectiveRuns.map((run) => (
-                  <div key={run.id} style={{ paddingLeft: 16, display: "flex", flexDirection: "column", gap: 2 }}>
-                    <div style={rowStyle(false)} onClick={() => toggle(run.id)}>
-                      <span style={{ color: textMuted, display: "inline-flex" }}>
-                        {expanded[run.id] !== false ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-                      </span>
-                      <StatusDot
-                        status={run.status === "finished" ? "ok" : run.status === "failed" ? "warning" : "missing"}
-                      />
-                      <span style={{ fontWeight: 600 }}>{run.name}</span>
-                    </div>
-                    {expanded[run.id] !== false && (
-                      <div style={{ paddingLeft: 18, display: "flex", flexDirection: "column", gap: 2 }}>
-                        <div
-                          style={{
-                            ...rowStyle(selectedItemId === `${run.id}:convergence`),
-                            fontSize: "var(--text-xs, 12px)",
-                          }}
-                          onClick={() => onOpenPostView?.("convergence", run.id)}
-                        >
-                          <GraphIcon size={13} />
-                          <span>Convergence plots</span>
-                        </div>
-                        <div
-                          style={{ ...rowStyle(selectedItemId === `${run.id}:log`), fontSize: "var(--text-xs, 12px)" }}
-                          onClick={() => onOpenPostView?.("log", run.id)}
-                        >
-                          <TerminalIcon size={13} />
-                          <span>Solver log</span>
-                        </div>
-                        <div
-                          style={{
-                            ...rowStyle(selectedItemId === `${run.id}:fields`),
-                            fontSize: "var(--text-xs, 12px)",
-                          }}
-                          onClick={() => onOpenPostView?.("fields", run.id)}
-                        >
-                          <VersionsIcon size={13} />
-                          <span>Solution fields</span>
-                        </div>
-                        {run.fields &&
-                          run.fields.map((field) => (
-                            <div
-                              key={field}
-                              style={{
-                                ...rowStyle(activeField === field),
-                                paddingLeft: 20,
-                                fontSize: "var(--text-2xs, 11px)",
-                                color: activeField === field ? brandFg : textMuted,
-                                background: activeField === field ? activeBg : "transparent",
-                              }}
-                              onClick={() => onSelectField?.(field)}
-                            >
-                              <span>{field}</span>
-                            </div>
-                          ))}
+                <div role="group">
+                  {effectiveRuns.map((run) => (
+                    <div key={run.id} style={{ paddingLeft: 16, display: "flex", flexDirection: "column", gap: 2 }}>
+                      <div
+                        {...treeItemProps(`run:${run.id}`, { expanded: expanded[run.id] !== false, level: 3 })}
+                        style={rowStyle(false)}
+                        onClick={() => toggle(run.id)}
+                      >
+                        <span style={{ color: textMuted, display: "inline-flex" }}>
+                          {expanded[run.id] !== false ? (
+                            <ChevronDownIcon size={12} aria-hidden="true" />
+                          ) : (
+                            <ChevronRightIcon size={12} aria-hidden="true" />
+                          )}
+                        </span>
+                        <StatusDot
+                          status={run.status === "finished" ? "ok" : run.status === "failed" ? "warning" : "missing"}
+                        />
+                        <span style={{ fontWeight: 600 }}>{run.name}</span>
                       </div>
-                    )}
-                  </div>
-                ))
+                      {expanded[run.id] !== false && (
+                        <div role="group" style={{ paddingLeft: 18, display: "flex", flexDirection: "column", gap: 2 }}>
+                          <div
+                            {...treeItemProps(`${run.id}:convergence`, {
+                              selected: selectedItemId === `${run.id}:convergence`,
+                              level: 4,
+                            })}
+                            style={{
+                              ...rowStyle(selectedItemId === `${run.id}:convergence`),
+                              fontSize: "var(--text-xs, 12px)",
+                            }}
+                            onClick={() => onOpenPostView?.("convergence", run.id)}
+                          >
+                            <GraphIcon size={13} aria-hidden="true" />
+                            <span>Convergence plots</span>
+                          </div>
+                          <div
+                            {...treeItemProps(`${run.id}:log`, {
+                              selected: selectedItemId === `${run.id}:log`,
+                              level: 4,
+                            })}
+                            style={{
+                              ...rowStyle(selectedItemId === `${run.id}:log`),
+                              fontSize: "var(--text-xs, 12px)",
+                            }}
+                            onClick={() => onOpenPostView?.("log", run.id)}
+                          >
+                            <TerminalIcon size={13} aria-hidden="true" />
+                            <span>Solver log</span>
+                          </div>
+                          <div
+                            {...treeItemProps(`${run.id}:fields`, {
+                              selected: selectedItemId === `${run.id}:fields`,
+                              level: 4,
+                            })}
+                            style={{
+                              ...rowStyle(selectedItemId === `${run.id}:fields`),
+                              fontSize: "var(--text-xs, 12px)",
+                            }}
+                            onClick={() => onOpenPostView?.("fields", run.id)}
+                          >
+                            <VersionsIcon size={13} aria-hidden="true" />
+                            <span>Solution fields</span>
+                          </div>
+                          {run.fields &&
+                            run.fields.map((field) => (
+                              <div
+                                key={field}
+                                {...treeItemProps(`${run.id}:field:${field}`, {
+                                  selected: activeField === field,
+                                  level: 4,
+                                })}
+                                style={{
+                                  ...rowStyle(activeField === field),
+                                  paddingLeft: 20,
+                                  fontSize: "var(--text-2xs, 11px)",
+                                  color: activeField === field ? brandFg : textMuted,
+                                  background: activeField === field ? activeBg : "transparent",
+                                }}
+                                onClick={() => onSelectField?.(field)}
+                              >
+                                <span>{field}</span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               ))}
           </div>
         )}
@@ -1023,13 +1276,14 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 700 }}>
             <span>
               {activePopover === "materials"
-                ? "Add Material"
+                ? "Add Material (SI)"
                 : activePopover === "mesh"
                   ? "Generate Tet4 Mesh"
-                  : "Add Boundary Condition"}
+                  : "Add Boundary Condition (SI)"}
             </span>
             <button
               type="button"
+              aria-label="Close quick-insert popover"
               onClick={() => setActivePopover(null)}
               style={{ background: "transparent", border: "none", color: textMuted, cursor: "pointer" }}
             >
@@ -1107,10 +1361,10 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
               >
                 {(
                   [
-                    ["Al6061_T6", "Aluminum 6061-T6 (68.9 GPa)"],
-                    ["Ti6Al4V", "Titanium Ti-6Al-4V (113.8 GPa)"],
-                    ["Steel316L", "Stainless Steel 316L (193 GPa)"],
-                    ["ABS_Plastic", "ABS Plastic (2.3 GPa)"],
+                    ["Al6061_T6", "Aluminum 6061-T6 (68.9 GPa, 2700 kg/m³)"],
+                    ["Ti6Al4V", "Titanium Ti-6Al-4V (113.8 GPa, 4430 kg/m³)"],
+                    ["Steel316L", "Stainless Steel 316L (193 GPa, 8000 kg/m³)"],
+                    ["ABS_Plastic", "ABS Plastic (2.3 GPa, 1040 kg/m³)"],
                     ["IdealGas", "Ideal Gas (Air, γ=1.4)"],
                   ] as const
                 ).map(([val, label]) => (
@@ -1147,7 +1401,10 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
             <>
               <select
                 value={selectedBcKind}
-                onChange={(e) => setSelectedBcKind(e.target.value)}
+                onChange={(e) => {
+                  setSelectedBcKind(e.target.value);
+                  setBcError(null);
+                }}
                 style={{
                   fontSize: 11,
                   padding: "3px 6px",
@@ -1161,8 +1418,8 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                 {(
                   [
                     ["fixed", "Fixed Support (*BOUNDARY / EULER)"],
-                    ["force", "Force Load (*CLOAD)"],
-                    ["heatflux", "Heat Flux (*DFLUX / HEATFLUX)"],
+                    ["force", "Force Load (*CLOAD, N)"],
+                    ["heatflux", "Heat Flux (*DFLUX / HEATFLUX, W/m²)"],
                   ] as const
                 ).map(([val, label]) => (
                   <option
@@ -1195,17 +1452,25 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                 <input
                   type="text"
                   value={bcMagnitude}
-                  onChange={(e) => setBcMagnitude(e.target.value)}
-                  placeholder="Magnitude (e.g. -1000.0)"
+                  onChange={(e) => {
+                    setBcMagnitude(e.target.value);
+                    setBcError(null);
+                  }}
+                  placeholder={selectedBcKind === "heatflux" ? "Heat Flux W/m² (e.g. 5000)" : "Force N (e.g. -1000.0)"}
                   style={{
                     fontSize: 11,
                     padding: "3px 6px",
                     borderRadius: 6,
                     background: dark ? "#0f172a" : "#ffffff",
                     color: textPrimary,
-                    border: `1px solid ${border}`,
+                    border: `1px solid ${bcError ? "#ef4444" : border}`,
                   }}
                 />
+              )}
+              {bcError && (
+                <div role="alert" style={{ color: "#ef4444", fontSize: 10 }}>
+                  {bcError}
+                </div>
               )}
               <button
                 type="button"
@@ -1231,6 +1496,8 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
       {/* Pre-Flight Readiness Summary */}
       <div
         data-testid="cae-readiness-card"
+        role="status"
+        aria-live="polite"
         style={{
           background:
             readiness.errorCount > 0
@@ -1260,6 +1527,9 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
         }}
       >
         <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={showReadinessDetails}
           style={{
             display: "flex",
             alignItems: "center",
@@ -1274,16 +1544,30 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   : "var(--ms-status-pass-fg)",
           }}
           onClick={() => setShowReadinessDetails((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setShowReadinessDetails((v) => !v);
+            }
+          }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-            {readiness.ready ? <CheckCircleFillIcon size={12} /> : <AlertFillIcon size={12} />}
+            {readiness.ready ? (
+              <CheckCircleFillIcon size={12} aria-hidden="true" />
+            ) : (
+              <AlertFillIcon size={12} aria-hidden="true" />
+            )}
             {readiness.errorCount > 0
               ? `${readiness.errorCount} setup ${readiness.errorCount === 1 ? "issue" : "issues"}`
               : readiness.warningCount > 0
                 ? `Ready (${readiness.warningCount} ${readiness.warningCount === 1 ? "warning" : "warnings"})`
                 : "Pre-flight ready"}
           </span>
-          {showReadinessDetails ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+          {showReadinessDetails ? (
+            <ChevronDownIcon size={12} aria-hidden="true" />
+          ) : (
+            <ChevronRightIcon size={12} aria-hidden="true" />
+          )}
         </div>
         {showReadinessDetails && (
           <div style={{ display: "flex", flexDirection: "column", gap: 3, paddingTop: 2 }}>
@@ -1308,6 +1592,8 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
 
       {/* JOB STATUS Pill */}
       <div
+        role="status"
+        aria-live="polite"
         style={{
           background: bg,
           backdropFilter: "blur(14px)",
@@ -1601,7 +1887,10 @@ export const CaePostProcessDrawer: React.FC<{
         <button
           type="button"
           onClick={() => {
-            const html = `<!doctype html><html><head><meta charset="utf-8"><title>${run.name} CAE Report</title><style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;max-width:840px;margin:auto}pre{background:#1e293b;padding:12px;border-radius:8px;overflow:auto}</style></head><body><h2>${run.name} — CAE Study Report</h2><p>Status: ${run.status} | Iterations: ${residuals.length}</p><svg width="${w}" height="${h}"><polyline fill="none" stroke="#0891b2" stroke-width="2" points="${pts}"/></svg>${cutPlot ? `<h3>Cut-Line Profile</h3><svg width="${cutPlot.cw}" height="${cutPlot.ch}"><polyline fill="none" stroke="#d97706" stroke-width="2" points="${cutPlot.cPts}"/></svg>` : ""}<h3>Solver Log</h3><pre>${logs.join("\n")}</pre></body></html>`;
+            const provHtml = run.provenance
+              ? `<p>Solver: ${run.provenance.solverName} | Backend: ${run.provenance.backend} | Precision: ${run.provenance.precision} | Validity: ${run.provenance.validityStatus}</p>`
+              : "";
+            const html = `<!doctype html><html><head><meta charset="utf-8"><title>${run.name} CAE Report</title><style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;max-width:840px;margin:auto}pre{background:#1e293b;padding:12px;border-radius:8px;overflow:auto}</style></head><body><h2>${run.name} — CAE Study Report</h2><p>Status: ${run.status} | Iterations: ${residuals.length}</p>${provHtml}<svg width="${w}" height="${h}"><polyline fill="none" stroke="#0891b2" stroke-width="2" points="${pts}"/></svg>${cutPlot ? `<h3>Cut-Line Profile</h3><svg width="${cutPlot.cw}" height="${cutPlot.ch}"><polyline fill="none" stroke="#d97706" stroke-width="2" points="${cutPlot.cPts}"/></svg>` : ""}<h3>Solver Log</h3><pre>${logs.join("\n")}</pre></body></html>`;
             const blob = new Blob([html], { type: "text/html" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
@@ -1645,6 +1934,40 @@ export const CaePostProcessDrawer: React.FC<{
           <XIcon size={14} />
         </button>
       </div>
+      {run.provenance && (
+        <div
+          style={{
+            marginBottom: 8,
+            padding: "5px 8px",
+            borderRadius: 6,
+            border: `1px solid ${border}`,
+            fontSize: "var(--text-2xs, 11px)",
+            color: muted,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+            <span style={{ color: textColor, fontWeight: 600 }}>{run.provenance.solverName}</span>
+            <span>
+              {run.provenance.backend} · {run.provenance.precision}
+            </span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+            <span>Status: {run.provenance.validityStatus}</span>
+            {run.provenance.residual !== undefined && <span>Res: {run.provenance.residual.toExponential(1)}</span>}
+          </div>
+          {(run.provenance.equilibriumResidual !== undefined || run.provenance.yPlusSummary) && (
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+              {run.provenance.equilibriumResidual !== undefined && (
+                <span>Eq Bal: {run.provenance.equilibriumResidual.toExponential(1)}</span>
+              )}
+              {run.provenance.yPlusSummary && <span>y⁺ avg: {run.provenance.yPlusSummary.mean.toFixed(1)}</span>}
+            </div>
+          )}
+        </div>
+      )}
       {mode === "convergence" ? (
         residuals.length === 0 ? (
           <div style={{ padding: "12px 0", color: muted, fontSize: "var(--text-xs, 12px)" }}>

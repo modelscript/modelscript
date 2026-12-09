@@ -42,6 +42,7 @@ interface FastSimResponse {
 }
 
 const DEFAULT_SIM_TIMEOUT_MS = 30_000;
+const IDLE_TERMINATE_MS = 45_000;
 
 interface PendingSimRequest {
   resolve: (res: FastSimResponse) => void;
@@ -52,8 +53,38 @@ interface PendingSimRequest {
 let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, PendingSimRequest>();
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearIdleTimer(): void {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleTerminate(): void {
+  clearIdleTimer();
+  if (!worker || pending.size > 0) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (pending.size > 0) return;
+    const currentWorker = worker;
+    worker = null;
+    if (currentWorker) {
+      try {
+        currentWorker.terminate();
+      } catch {
+        // Ignore worker termination errors
+      }
+    }
+  }, IDLE_TERMINATE_MS);
+  if (typeof (idleTimer as { unref?: () => void }).unref === "function") {
+    (idleTimer as { unref: () => void }).unref();
+  }
+}
 
 function terminateAndRejectAll(error: Error): void {
+  clearIdleTimer();
   const currentWorker = worker;
   worker = null;
   if (currentWorker) {
@@ -74,6 +105,10 @@ function terminateAndRejectAll(error: Error): void {
   }
 }
 
+export function disposeSimWorker(): void {
+  terminateAndRejectAll(new Error("WASM simulation worker disposed"));
+}
+
 function getOrCreateWorker(): Worker {
   if (worker) return worker;
   const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost";
@@ -90,6 +125,9 @@ function getOrCreateWorker(): Worker {
         entry.timer = null;
       }
       entry.resolve(data);
+      if (pending.size === 0) {
+        scheduleIdleTerminate();
+      }
     }
   };
   w.onerror = (err) => {
@@ -104,6 +142,7 @@ export function simulateInWasmWorker(req: FastSimRequest): Promise<FastSimRespon
   if (typeof Worker === "undefined" || typeof window === "undefined") {
     return Promise.resolve({ ok: false, fallbackToLsp: true, error: "WebWorker unavailable" });
   }
+  clearIdleTimer();
   const id = nextId++;
   const origin = window.location.origin;
   const w = getOrCreateWorker();
@@ -134,6 +173,9 @@ export function simulateInWasmWorker(req: FastSimRequest): Promise<FastSimRespon
       if (entry.timer !== null) {
         clearTimeout(entry.timer);
         entry.timer = null;
+      }
+      if (pending.size === 0) {
+        scheduleIdleTerminate();
       }
       reject(err instanceof Error ? err : new Error(String(err)));
     }

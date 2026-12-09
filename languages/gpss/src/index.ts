@@ -21,7 +21,13 @@ export {
   type LspRange,
 } from "./lsp.js";
 export { parseGpss } from "./parser/index.js";
-export { gpssToModelica } from "./projections/index.js";
+export {
+  gpssToModelica,
+  projectUmpToGpss,
+  type AstmE3012UmpLike,
+  type UmpGpssOptions,
+  type UmpGpssProjectionResult,
+} from "./projections/index.js";
 export {
   computeErlangC,
   computeMM1,

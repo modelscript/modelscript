@@ -201,12 +201,6 @@ export const baselineMigration: Migration = {
       );
       CREATE INDEX IF NOT EXISTS idx_user_public_keys_user ON user_public_keys(user_id);
 
-      CREATE TABLE IF NOT EXISTS pending_totp_secrets (
-        user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-        secret     TEXT NOT NULL,
-        expires_at INTEGER NOT NULL
-      );
-
       CREATE TABLE IF NOT EXISTS api_tokens (
         id              INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -571,30 +565,6 @@ export const baselineMigration: Migration = {
       );
       CREATE INDEX IF NOT EXISTS idx_linked_repos_user ON linked_repos(user_id);
       CREATE INDEX IF NOT EXISTS idx_linked_repos_space ON linked_repos(space_id);
-
-      CREATE TABLE IF NOT EXISTS repo_webhooks (
-        id              INTEGER PRIMARY KEY AUTOINCREMENT,
-        repo_id         INTEGER NOT NULL REFERENCES linked_repos(id) ON DELETE CASCADE,
-        provider        TEXT NOT NULL CHECK(provider IN ('github', 'gitlab', 'local', 'custom')),
-        secret          TEXT NOT NULL,
-        events          TEXT NOT NULL DEFAULT '["push", "release"]',
-        auto_publish    INTEGER DEFAULT 1,
-        tag_pattern     TEXT DEFAULT '^v?([0-9]+\\.[0-9]+\\.[0-9]+)$',
-        is_active       INTEGER DEFAULT 1,
-        created_at      TEXT DEFAULT (datetime('now'))
-      );
-      CREATE INDEX IF NOT EXISTS idx_repo_webhooks_repo ON repo_webhooks(repo_id);
-
-      CREATE TABLE IF NOT EXISTS webhook_deliveries (
-        id              INTEGER PRIMARY KEY AUTOINCREMENT,
-        webhook_id      INTEGER NOT NULL REFERENCES repo_webhooks(id) ON DELETE CASCADE,
-        event_type      TEXT NOT NULL,
-        payload         TEXT NOT NULL,
-        response_status INTEGER,
-        error_message   TEXT,
-        delivered_at    TEXT DEFAULT (datetime('now'))
-      );
-      CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_wh ON webhook_deliveries(webhook_id);
 
       CREATE TABLE IF NOT EXISTS repo_bot_reviews (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2179,6 +2149,265 @@ export const baselineMigration: Migration = {
     }
 
     // Idempotent column reconciliation for existing pre-0.1.0 databases
+    ctx.execute(`
+      -- ── Consolidated tables from 0002–0010 ─────────────────────
+
+      CREATE TABLE IF NOT EXISTS unpublished_versions (
+        package_name   TEXT NOT NULL,
+        version        TEXT NOT NULL,
+        unpublished_at TEXT NOT NULL DEFAULT (datetime('now')),
+        unpublished_by INTEGER,
+        PRIMARY KEY (package_name, version)
+      );
+
+      CREATE TABLE IF NOT EXISTS manufacturing_capabilities (
+        package_name       TEXT NOT NULL,
+        version            TEXT NOT NULL,
+        kind               TEXT NOT NULL,
+        taxonomy_json      TEXT,
+        provides_json      TEXT,
+        requires_json      TEXT,
+        envelope_json      TEXT,
+        fidelities_json    TEXT,
+        targets_json       TEXT,
+        qualification_json TEXT,
+        tolerance_min_mm   REAL,
+        roughness_min_um   REAL,
+        max_power_kw       REAL,
+        max_temp_k         REAL,
+        max_spindle_rpm    REAL,
+        certified          INTEGER NOT NULL DEFAULT 0,
+        updated_at         TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (package_name, version)
+      );
+      CREATE INDEX IF NOT EXISTS idx_mfg_cap_kind ON manufacturing_capabilities (kind);
+      CREATE INDEX IF NOT EXISTS idx_mfg_cap_certified ON manufacturing_capabilities (certified);
+      CREATE INDEX IF NOT EXISTS idx_mfg_cap_tol ON manufacturing_capabilities (tolerance_min_mm);
+
+      CREATE TABLE IF NOT EXISTS wiki_articles (
+        slug             TEXT PRIMARY KEY,
+        space_id         TEXT,
+        space_namespace  TEXT,
+        space_slug       TEXT,
+        file_path        TEXT NOT NULL,
+        commit_sha       TEXT NOT NULL,
+        title            TEXT NOT NULL,
+        summary          TEXT,
+        domain           TEXT NOT NULL,
+        body_md          TEXT NOT NULL,
+        split            TEXT NOT NULL DEFAULT 'pretrain'
+          CHECK (split IN ('pretrain', 'sft', 'rlvr-train', 'rlvr-eval-heldout')),
+        tier             TEXT NOT NULL DEFAULT 'draft'
+          CHECK (tier IN ('virtual', 'draft', 'compiled', 'peer_reviewed', 'gold')),
+        license          TEXT NOT NULL DEFAULT 'CC-BY-SA-4.0',
+        token_count      INTEGER NOT NULL DEFAULT 0,
+        density_score    REAL NOT NULL DEFAULT 0,
+        content_sha256   TEXT NOT NULL,
+        citations_json   TEXT NOT NULL DEFAULT '[]',
+        is_ai_assisted   INTEGER NOT NULL DEFAULT 0,
+        updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_wiki_articles_domain ON wiki_articles(domain, tier);
+      CREATE INDEX IF NOT EXISTS idx_wiki_articles_split ON wiki_articles(split, tier);
+      CREATE INDEX IF NOT EXISTS idx_wiki_articles_space ON wiki_articles(space_id);
+
+      CREATE TABLE IF NOT EXISTS wiki_transclusions (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        host_slug        TEXT NOT NULL,
+        directive_raw    TEXT NOT NULL,
+        target_kind      TEXT NOT NULL
+          CHECK (target_kind IN ('wiki', 'pkg', 'sft', 'rlvr', 'cite', 'query')),
+        target_ref       TEXT NOT NULL,
+        target_anchor    TEXT,
+        pinned_version   TEXT,
+        resolved_sha256  TEXT,
+        resolved_split   TEXT,
+        resolved_license TEXT,
+        status           TEXT NOT NULL DEFAULT 'ok'
+          CHECK (status IN ('ok', 'broken_anchor', 'missing_target', 'cycle_error', 'split_violation')),
+        updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_wiki_trans_host ON wiki_transclusions(host_slug);
+      CREATE INDEX IF NOT EXISTS idx_wiki_trans_target ON wiki_transclusions(target_kind, target_ref);
+
+      CREATE TABLE IF NOT EXISTS qa_threads (
+        id                   TEXT PRIMARY KEY,
+        wiki_slug            TEXT,
+        domain               TEXT NOT NULL,
+        space_id             TEXT,
+        title                TEXT NOT NULL,
+        body_md              TEXT NOT NULL,
+        mre_code             TEXT,
+        dialect              TEXT NOT NULL DEFAULT 'modelica',
+        tags_json            TEXT NOT NULL DEFAULT '[]',
+        status               TEXT NOT NULL DEFAULT 'open'
+          CHECK (status IN ('open', 'answered', 'verified', 'graduated')),
+        accepted_answer_id   TEXT,
+        graduated_commit_sha TEXT,
+        graduated_eco_id     TEXT,
+        author_id            INTEGER,
+        upvotes              INTEGER NOT NULL DEFAULT 0,
+        variant_count        INTEGER NOT NULL DEFAULT 0,
+        split                TEXT NOT NULL DEFAULT 'sft'
+          CHECK (split IN ('pretrain', 'sft', 'rlvr-train', 'rlvr-eval-heldout')),
+        source_models_json   TEXT NOT NULL DEFAULT '[]',
+        created_at           TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at           TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_qa_threads_wiki ON qa_threads(wiki_slug, status);
+      CREATE INDEX IF NOT EXISTS idx_qa_threads_domain ON qa_threads(domain, upvotes DESC);
+
+      CREATE TABLE IF NOT EXISTS qa_branches (
+        id                     TEXT PRIMARY KEY,
+        thread_id              TEXT NOT NULL,
+        parent_branch_id       TEXT,
+        branch_title           TEXT NOT NULL,
+        question_delta_md      TEXT NOT NULL,
+        answer_md              TEXT NOT NULL,
+        code_patch             TEXT,
+        verification_gate_json TEXT,
+        outcome                TEXT NOT NULL DEFAULT 'open'
+          CHECK (outcome IN ('verified_solution', 'pitfall_negative', 'open')),
+        author_id              INTEGER,
+        upvotes                INTEGER NOT NULL DEFAULT 0,
+        created_at             TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_qa_branches_thread ON qa_branches(thread_id, parent_branch_id);
+
+      CREATE TABLE IF NOT EXISTS qa_answers (
+        id                    TEXT PRIMARY KEY,
+        thread_id             TEXT NOT NULL,
+        branch_id             TEXT,
+        body_md               TEXT NOT NULL,
+        code_patch            TEXT,
+        author_id             INTEGER,
+        is_accepted           INTEGER NOT NULL DEFAULT 0,
+        is_compiler_verified  INTEGER NOT NULL DEFAULT 0,
+        gate_certificate_json TEXT,
+        upvotes               INTEGER NOT NULL DEFAULT 0,
+        downvotes             INTEGER NOT NULL DEFAULT 0,
+        dpo_role              TEXT NOT NULL DEFAULT 'neutral'
+          CHECK (dpo_role IN ('chosen', 'rejected', 'neutral')),
+        created_at            TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_qa_answers_thread ON qa_answers(thread_id, is_accepted DESC, upvotes DESC);
+
+      CREATE TABLE IF NOT EXISTS qa_votes (
+        target_kind TEXT NOT NULL CHECK (target_kind IN ('thread', 'answer', 'branch')),
+        target_id   TEXT NOT NULL,
+        user_id     INTEGER NOT NULL,
+        delta       INTEGER NOT NULL CHECK (delta IN (-1, 1)),
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (target_kind, target_id, user_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS chat_episode_clusters (
+        id                  TEXT PRIMARY KEY,
+        dialect             TEXT,
+        primary_error_code  TEXT,
+        primary_symbol      TEXT,
+        wiki_slug           TEXT,
+        centroid_terms_json TEXT NOT NULL DEFAULT '[]',
+        episode_count       INTEGER NOT NULL DEFAULT 1,
+        pass_rate           REAL NOT NULL DEFAULT 0,
+        abandon_rate        REAL NOT NULL DEFAULT 0,
+        draft_qa_json       TEXT,
+        curation_status     TEXT NOT NULL DEFAULT 'pending'
+          CHECK (curation_status IN ('pending', 'in_review', 'published', 'merged', 'dismissed')),
+        canonical_qa_id     TEXT,
+        created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_clusters_status_count ON chat_episode_clusters(curation_status, episode_count DESC);
+      CREATE INDEX IF NOT EXISTS idx_clusters_canonical ON chat_episode_clusters(canonical_qa_id);
+
+      CREATE TABLE IF NOT EXISTS chat_cluster_variants (
+        id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+        cluster_id              TEXT NOT NULL,
+        canonical_qa_id         TEXT,
+        branch_id               TEXT,
+        trace_id                TEXT NOT NULL UNIQUE,
+        redacted_prompt         TEXT NOT NULL,
+        redacted_response       TEXT,
+        error_context           TEXT,
+        outcome                 TEXT NOT NULL,
+        source_model            TEXT,
+        tenant_scope            TEXT NOT NULL,
+        allow_training_opt_in   INTEGER NOT NULL,
+        similarity_score        REAL NOT NULL DEFAULT 1.0,
+        created_at              TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_cluster_variants_cluster ON chat_cluster_variants(cluster_id);
+      CREATE INDEX IF NOT EXISTS idx_cluster_variants_qa ON chat_cluster_variants(canonical_qa_id);
+
+      CREATE TABLE IF NOT EXISTS corpus_releases (
+        id                     TEXT PRIMARY KEY,
+        package_name           TEXT NOT NULL,
+        version                TEXT NOT NULL,
+        phase                  TEXT NOT NULL
+          CHECK (phase IN ('pretrain', 'sft', 'dpo', 'rlvr-train', 'rlvr-eval')),
+        lockfile_json          TEXT NOT NULL,
+        license_summary_json   TEXT NOT NULL,
+        artifact_manifest_json TEXT NOT NULL,
+        decontam_report_json   TEXT NOT NULL,
+        row_count              INTEGER NOT NULL DEFAULT 0,
+        token_count            INTEGER NOT NULL DEFAULT 0,
+        space_id               TEXT,
+        created_at             TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (package_name, version)
+      );
+      CREATE INDEX IF NOT EXISTS idx_corpus_releases_phase ON corpus_releases(phase, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS space_eco_comments (
+        id              TEXT PRIMARY KEY,
+        eco_id          TEXT NOT NULL,
+        space_id        TEXT NOT NULL,
+        author_id       INTEGER NOT NULL,
+        author_username TEXT,
+        body            TEXT NOT NULL,
+        created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_space_eco_comments_eco
+        ON space_eco_comments(eco_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS site_traffic_daily (
+        view_date       TEXT NOT NULL,
+        surface         TEXT NOT NULL DEFAULT 'web',
+        traffic_class   TEXT NOT NULL DEFAULT 'human',
+        views_count     INTEGER NOT NULL DEFAULT 0,
+        unique_visitors INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (view_date, surface, traffic_class)
+      );
+      CREATE INDEX IF NOT EXISTS idx_site_traffic_daily_date ON site_traffic_daily(view_date, surface);
+
+      CREATE TABLE IF NOT EXISTS page_referrers_daily (
+        view_date     TEXT NOT NULL,
+        surface       TEXT NOT NULL DEFAULT 'web',
+        referrer_host TEXT NOT NULL,
+        views_count   INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (view_date, surface, referrer_host)
+      );
+      CREATE INDEX IF NOT EXISTS idx_page_referrers_daily_date ON page_referrers_daily(view_date, surface);
+
+      CREATE TABLE IF NOT EXISTS client_errors_daily (
+        error_date  TEXT NOT NULL,
+        error_name  TEXT NOT NULL,
+        path        TEXT NOT NULL,
+        occurrences INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (error_date, error_name, path)
+      );
+      CREATE INDEX IF NOT EXISTS idx_client_errors_daily_date ON client_errors_daily(error_date);
+
+      CREATE TABLE IF NOT EXISTS commons_activity_daily (
+        activity_date TEXT NOT NULL,
+        metric_key    TEXT NOT NULL,
+        dimension     TEXT NOT NULL DEFAULT '',
+        count         INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (activity_date, metric_key, dimension)
+      );
+      CREATE INDEX IF NOT EXISTS idx_commons_activity_daily_date ON commons_activity_daily(activity_date, metric_key);
+    `);
+
     const alterStatements = [
       "ALTER TABLE library_releases ADD COLUMN is_deprecated INTEGER DEFAULT 0",
       "ALTER TABLE library_releases ADD COLUMN deprecation_reason TEXT",
@@ -2340,6 +2569,22 @@ export const baselineMigration: Migration = {
       "ALTER TABLE model_registry_entries ADD COLUMN revocation_status TEXT NOT NULL DEFAULT 'active'",
       "ALTER TABLE credit_transactions ADD COLUMN org_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
       "ALTER TABLE credit_escrow_holds ADD COLUMN org_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
+      "ALTER TABLE spaces ADD COLUMN meta_git_repo_path TEXT",
+      "ALTER TABLE rlvr_eval_jobs ADD COLUMN space_id TEXT",
+      "ALTER TABLE rlvr_eval_jobs ADD COLUMN owner_user_id INTEGER",
+      "ALTER TABLE rlvr_eval_jobs ADD COLUMN isolation_tier TEXT NOT NULL DEFAULT 'worker_thread'",
+      "ALTER TABLE rlvr_eval_jobs ADD COLUMN certificate_json TEXT",
+      "ALTER TABLE space_issues ADD COLUMN source_type TEXT NOT NULL DEFAULT 'manual'",
+      "ALTER TABLE space_issues ADD COLUMN source_ref_id TEXT",
+      "ALTER TABLE space_issues ADD COLUMN source_url TEXT",
+      "ALTER TABLE space_issues ADD COLUMN source_excerpt TEXT",
+      "ALTER TABLE compiled_dataset_shards ADD COLUMN space_id TEXT",
+      "ALTER TABLE memory_shard_manifests ADD COLUMN space_id TEXT",
+      "ALTER TABLE dataset_overlay_patches ADD COLUMN space_id TEXT",
+      "ALTER TABLE corpus_releases ADD COLUMN space_id TEXT",
+      "ALTER TABLE training_runs ADD COLUMN space_id TEXT",
+      "ALTER TABLE model_registry_entries ADD COLUMN space_id TEXT",
+      "ALTER TABLE rlhf_challenges ADD COLUMN space_id TEXT",
     ];
 
     for (const stmt of alterStatements) {
@@ -2362,6 +2607,32 @@ export const baselineMigration: Migration = {
       CREATE INDEX IF NOT EXISTS idx_credit_transactions_org_id ON credit_transactions(org_id, id DESC);
       CREATE INDEX IF NOT EXISTS idx_credit_transactions_user_personal ON credit_transactions(user_id, org_id, id DESC);
       CREATE INDEX IF NOT EXISTS idx_credit_escrow_holds_org_status ON credit_escrow_holds(org_id, job_id, status);
+      CREATE INDEX IF NOT EXISTS idx_rlvr_eval_jobs_space ON rlvr_eval_jobs(space_id, created_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_compiled_shards_space ON compiled_dataset_shards(space_id);
+      CREATE INDEX IF NOT EXISTS idx_memory_manifests_space ON memory_shard_manifests(space_id);
+      CREATE INDEX IF NOT EXISTS idx_overlay_patches_space ON dataset_overlay_patches(space_id);
+      CREATE INDEX IF NOT EXISTS idx_corpus_releases_space ON corpus_releases(space_id);
+      CREATE INDEX IF NOT EXISTS idx_training_runs_space ON training_runs(space_id);
+      CREATE INDEX IF NOT EXISTS idx_model_registry_space ON model_registry_entries(space_id);
+      CREATE INDEX IF NOT EXISTS idx_rlhf_challenges_space ON rlhf_challenges(space_id);
+
+      -- Ensure legacy stored-secret tables and open-commons visibility are normalized
+      DROP TABLE IF EXISTS webhook_deliveries;
+      DROP TABLE IF EXISTS repo_webhooks;
+      DROP TABLE IF EXISTS space_secrets;
+      DROP TABLE IF EXISTS pending_totp_secrets;
+      UPDATE users SET totp_secret = NULL, totp_enabled = 0, backup_codes = '[]', bot_api_key = NULL;
+      DELETE FROM instance_settings WHERE key IN (
+        'smtpPassEncrypted',
+        'sendgridApiKeyEncrypted',
+        'resendApiKeyEncrypted',
+        'githubClientSecretEncrypted',
+        'gitlabClientSecretEncrypted'
+      );
+      UPDATE spaces SET visibility = 'public' WHERE visibility IN ('private', 'internal');
+      UPDATE space_channels SET is_private = 0 WHERE is_private != 0;
+      UPDATE posts SET visibility = 'public' WHERE visibility IN ('direct', 'followers', 'private');
+      UPDATE users SET default_post_visibility = 'public' WHERE default_post_visibility IN ('direct', 'followers', 'private');
     `);
 
     try {

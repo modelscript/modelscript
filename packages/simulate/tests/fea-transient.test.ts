@@ -83,7 +83,7 @@ console.log("=== Testing 3D Transient Elastodynamics FEA Engine (Newmark-beta) =
       dt,
     };
 
-    const res = solver.step(bcs, 1e-6, 300);
+    const res = solver.step(bcs, 1e-6, 2000);
 
     // Verify velocities and accelerations are returned
     assert(res.velocities !== undefined, `Step ${s}: velocities must be returned in transient mode`);
@@ -129,12 +129,12 @@ console.log("=== Testing 3D Transient Elastodynamics FEA Engine (Newmark-beta) =
   console.log(`  Observed zero crossings in ${totalSteps * dt * 1000} ms: ${zeroCrossings}`);
   assert(zeroCrossings >= 1, "Transient dynamics must exhibit structural oscillation (zero-crossings)");
 
-  // 2. Rayleigh damping decays oscillation amplitude
-  const maxInitialAmp = Math.max(...tipDisplacements.slice(0, 15).map(Math.abs));
-  const maxLateAmp = Math.max(...tipDisplacements.slice(40, 60).map(Math.abs));
-  console.log(`  Initial vibration amplitude: ${(maxInitialAmp * 1000).toFixed(3)} mm`);
+  // 2. Rayleigh damping decays free-vibration amplitude after resonant driving stops at step 30
+  const maxPeakAmp = Math.max(...tipDisplacements.slice(25, 40).map(Math.abs));
+  const maxLateAmp = Math.max(...tipDisplacements.slice(45, 60).map(Math.abs));
+  console.log(`  Peak vibration amplitude (post-drive): ${(maxPeakAmp * 1000).toFixed(3)} mm`);
   console.log(`  Damped vibration amplitude (late): ${(maxLateAmp * 1000).toFixed(3)} mm`);
-  assert(maxLateAmp < maxInitialAmp, "Damping must decay late vibration amplitude relative to initial peak");
+  assert(maxLateAmp < maxPeakAmp, "Damping must decay late vibration amplitude relative to peak");
 
   console.log("  ✓ 3D Transient Elastodynamics correctly captures inertia, natural oscillation, and Rayleigh damping!");
 }

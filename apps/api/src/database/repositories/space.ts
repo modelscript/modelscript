@@ -34,6 +34,7 @@ import {
   ensureSpaceMetaGitVaultInitialized,
   getSpaceGitDiff,
   getSpaceGitReposBaseDir,
+  isBareGitVaultEnabled,
   mergeSpaceGitBranches,
   relocateSpaceGitVault,
   relocateSpaceMetaGitVault,
@@ -242,21 +243,26 @@ export class SpaceRepository extends BaseRepository {
       throw new Error(`A Space with slug '${slug}' already exists in @${ownerNamespace}`);
     }
 
-    const vault = ensureSpaceGitVaultInitialized({
-      dbDir: this.facade.dbDir,
-      namespace: ownerNamespace,
-      slug,
-      name: params.name.trim(),
-      domainPreset: preset.id,
-      defaultBranch,
-    });
-    const metaVault = ensureSpaceMetaGitVaultInitialized({
-      dbDir: this.facade.dbDir,
-      namespace: ownerNamespace,
-      slug,
-      spaceName: params.name.trim(),
-      defaultBranch,
-    });
+    const bareGitEnabled = isBareGitVaultEnabled(this.db);
+    const vault = bareGitEnabled
+      ? ensureSpaceGitVaultInitialized({
+          dbDir: this.facade.dbDir,
+          namespace: ownerNamespace,
+          slug,
+          name: params.name.trim(),
+          domainPreset: preset.id,
+          defaultBranch,
+        })
+      : { repoPath: null, headCommitSha: null };
+    const metaVault = bareGitEnabled
+      ? ensureSpaceMetaGitVaultInitialized({
+          dbDir: this.facade.dbDir,
+          namespace: ownerNamespace,
+          slug,
+          spaceName: params.name.trim(),
+          defaultBranch,
+        })
+      : { repoPath: null, headCommitSha: null };
 
     this.db.transaction(() => {
       this.db

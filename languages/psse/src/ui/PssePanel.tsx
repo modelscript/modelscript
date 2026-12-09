@@ -453,7 +453,11 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
         theme: canvasTheme,
         layoutMode,
         showVoltageHeatmap,
+        voltageContourStyle: "contour",
         animateFlows,
+        showBreakers: true,
+        showLoadingPies: true,
+        showLegend: false,
       });
     } catch {
       return "";
@@ -729,28 +733,175 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
     [],
   );
 
+  const handleToggleEdgeOutage = (fromBus: number, toBus: number, ckt: string, kind: "branch" | "transformer") => {
+    if (!computed.parsed) return;
+    const baseCase = contingencyPreview?.parsedCase ?? computed.parsed;
+    const nextBranches = baseCase.branches.map((br) => {
+      if (
+        kind === "branch" &&
+        ((br.i === fromBus && Math.abs(br.j) === toBus) || (br.i === toBus && Math.abs(br.j) === fromBus)) &&
+        (br.ckt.trim() || "1") === ckt
+      ) {
+        return { ...br, st: br.st === 0 ? 1 : 0 };
+      }
+      return br;
+    });
+    const nextTransformers = baseCase.transformers.map((xf) => {
+      if (
+        kind === "transformer" &&
+        ((xf.i === fromBus && xf.j === toBus) || (xf.i === toBus && xf.j === fromBus)) &&
+        (xf.ckt.trim() || "1") === ckt
+      ) {
+        return { ...xf, stat: xf.stat === 0 ? 1 : 0 };
+      }
+      return xf;
+    });
+
+    const trippedLabels: string[] = [];
+    for (let idx = 0; idx < nextBranches.length; idx++) {
+      const orig = computed.parsed.branches[idx];
+      const next = nextBranches[idx]!;
+      if (orig && orig.st !== 0 && next.st === 0) {
+        trippedLabels.push(`Line ${next.i}–${Math.abs(next.j)} #${next.ckt.trim() || "1"}`);
+      }
+    }
+    for (let idx = 0; idx < nextTransformers.length; idx++) {
+      const orig = computed.parsed.transformers[idx];
+      const next = nextTransformers[idx]!;
+      if (orig && orig.stat !== 0 && next.stat === 0) {
+        trippedLabels.push(`Xfmr ${next.i}–${next.j} #${next.ckt.trim() || "1"}`);
+      }
+    }
+
+    if (trippedLabels.length === 0) {
+      setContingencyPreview(null);
+      return;
+    }
+
+    const clonedCase: PsseCase = {
+      ...baseCase,
+      buses: new Map(Array.from(baseCase.buses.entries()).map(([k, v]) => [k, { ...v }])),
+      branches: nextBranches,
+      transformers: nextTransformers,
+    };
+
+    let outagePf: PowerFlowSolution | null = null;
+    try {
+      outagePf = solvePowerFlow(clonedCase, {
+        algorithm,
+        adjustTaps: true,
+        adjustSwitchedShunts: true,
+        maxIterations: 40,
+      });
+    } catch {
+      outagePf = null;
+    }
+
+    let severity: "ok" | "warning" | "violation" | "collapse" = "ok";
+    if (!outagePf || !outagePf.converged) {
+      severity = "collapse";
+    } else {
+      const hasViolation =
+        outagePf.buses.some((b) => b.vm < 0.92 || b.vm > 1.08) ||
+        outagePf.branches.some((b) => (b.loadingPercent ?? 0) >= 100);
+      const hasWarning =
+        outagePf.buses.some((b) => b.vm < 0.95 || b.vm > 1.05) ||
+        outagePf.branches.some((b) => (b.loadingPercent ?? 0) >= 80);
+      severity = hasViolation ? "violation" : hasWarning ? "warning" : "ok";
+    }
+
+    setContingencyPreview({
+      id: `interactive:${trippedLabels.join("+")}`,
+      description: `${trippedLabels.join(", ")} tripped`,
+      severity,
+      parsedCase: clonedCase,
+      pf: outagePf,
+    });
+  };
+
   // Resolve selected SLD entity summary for contextual inspection bar
   const selectedEntitySummary = useMemo(() => {
-    if (!selectedEntity || !computed.parsed) return null;
+    const activeCase = contingencyPreview?.parsedCase ?? computed.parsed;
+    const activePf = contingencyPreview ? contingencyPreview.pf : computed.pf;
+    if (!selectedEntity || !activeCase) return null;
     if (selectedEntity.kind === "bus" || selectedEntity.id.startsWith("bus_")) {
       const busNum = Number(selectedEntity.id.replace("bus_", ""));
-      const bus = computed.parsed.buses.get(busNum);
+      const bus = activeCase.buses.get(busNum);
       if (!bus) return null;
-      const solved = busVoltageMap.get(bus.i);
+      const solved = activePf?.buses.find((b) => b.busNumber === bus.i);
       const vm = solved?.vm ?? bus.vm ?? 1;
       const va = solved?.va ?? bus.va ?? 0;
       return {
         title: `Bus ${bus.i} · ${bus.name || "Unnamed"}`,
         details: `${bus.baseKv} kV · ${BUS_TYPE_LABEL[bus.ide] ?? bus.ide} · |V| = ${vm.toFixed(4)} p.u. ∠ ${va.toFixed(2)}°`,
         line: selectedEntity.line ?? bus.span?.line,
+        outageToggle: null as null | {
+          fromBus: number;
+          toBus: number;
+          ckt: string;
+          kind: "branch" | "transformer";
+          inService: boolean;
+        },
       };
+    }
+    if (selectedEntity.id.startsWith("branch_")) {
+      const parts = selectedEntity.id.split("_");
+      const fromBus = Number(parts[1]);
+      const toBus = Number(parts[2]);
+      const ckt = parts.slice(3).join("_") || "1";
+      const br = activeCase.branches.find(
+        (b) =>
+          ((b.i === fromBus && Math.abs(b.j) === toBus) || (b.i === toBus && Math.abs(b.j) === fromBus)) &&
+          (b.ckt.trim() || "1") === ckt,
+      );
+      if (br) {
+        const inService = br.st !== 0;
+        const pfBr = activePf?.branches.find(
+          (f) =>
+            ((f.fromBus === fromBus && f.toBus === toBus) || (f.fromBus === toBus && f.toBus === fromBus)) &&
+            (f.ckt?.trim() || "1") === ckt,
+        );
+        const flowTxt = !inService
+          ? "TRIPPED (OUT OF SERVICE)"
+          : pfBr
+            ? `P = ${(pfBr.pFromMw ?? 0).toFixed(1)} MW · Q = ${(pfBr.qFromMvar ?? 0).toFixed(1)} Mvar · Loading ${(pfBr.loadingPercent ?? 0).toFixed(1)}%`
+            : `R=${br.r.toFixed(4)} X=${br.x.toFixed(4)} pu`;
+        return {
+          title: `Line ${fromBus}–${toBus} (#${ckt})`,
+          details: flowTxt,
+          line: selectedEntity.line ?? br.span?.line,
+          outageToggle: { fromBus, toBus, ckt, kind: "branch" as const, inService },
+        };
+      }
+    }
+    if (selectedEntity.id.startsWith("xfmr_") && !selectedEntity.id.endsWith("_w3")) {
+      const parts = selectedEntity.id.split("_");
+      const fromBus = Number(parts[1]);
+      const toBus = Number(parts[2]);
+      const ckt = parts.slice(3).join("_") || "1";
+      const xf = activeCase.transformers.find(
+        (t) =>
+          ((t.i === fromBus && t.j === toBus) || (t.i === toBus && t.j === fromBus)) && (t.ckt.trim() || "1") === ckt,
+      );
+      if (xf) {
+        const inService = xf.stat !== 0;
+        return {
+          title: `Transformer ${fromBus}–${toBus} (#${ckt})`,
+          details: inService
+            ? `Tap ${xf.windv1.toFixed(3)} pu · Phase ${xf.ang1.toFixed(1)}°`
+            : "TRIPPED (OUT OF SERVICE)",
+          line: selectedEntity.line ?? xf.span?.line,
+          outageToggle: { fromBus, toBus, ckt, kind: "transformer" as const, inService },
+        };
+      }
     }
     return {
       title: selectedEntity.id,
       details: selectedEntity.kind ? `Type: ${selectedEntity.kind}` : "Selected grid element",
       line: selectedEntity.line,
+      outageToggle: null,
     };
-  }, [selectedEntity, computed.parsed, busVoltageMap]);
+  }, [selectedEntity, computed.parsed, computed.pf, contingencyPreview]);
 
   const handleExportSvg = () => {
     if (!sldSvg || !host.exportFile) return;
@@ -1017,10 +1168,10 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<PsseTabId>
-        activeTab={isInspectorMode && activeTab === "sld" ? "buses" : activeTab}
+        activeTab={activeTab}
         onSelect={setActiveTab}
         tabs={[
-          ...(isInspectorMode ? [] : [{ id: "sld" as const, label: "Single-Line Diagram" }]),
+          { id: "sld" as const, label: "Single-Line Diagram" },
           { id: "buses" as const, label: "Buses", count: busRows.length },
           { id: "branches" as const, label: "Branches & Xfmrs", count: branchAndXfmrRows.length },
           { id: "generators" as const, label: "Generators", count: generatorRows.length },
@@ -1030,7 +1181,7 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
         ]}
       />
 
-      {!isInspectorMode && activeTab === "sld" && (
+      {activeTab === "sld" && (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
           {contingencyPreview && (
             <div
@@ -1064,52 +1215,71 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
               </PanelButton>
             </div>
           )}
-          <PanelSvgStage
-            svg={sldSvg}
-            canvasTheme={canvasTheme}
-            onToggleCanvasTheme={() =>
-              setCanvasThemeOverride((prev) => ((prev ?? colorMode) === "dark" ? "light" : "dark"))
-            }
-            onRevealLine={host.onRevealLine}
-            onSelectEntity={setSelectedEntity}
-            hudExtra={
-              <>
-                <PanelButton
-                  variant={layoutMode === "auto" ? "primary" : "ghost"}
-                  onClick={() => setLayoutModeOverride("auto")}
-                  style={{ padding: "2px 7px" }}
-                >
-                  Auto Layout
-                </PanelButton>
-                <PanelButton
-                  variant={layoutMode === "geographic" ? "primary" : "ghost"}
-                  onClick={() => setLayoutModeOverride("geographic")}
-                  style={{ padding: "2px 7px" }}
-                >
-                  Geographic
-                </PanelButton>
-                <PanelButton
-                  variant={showVoltageHeatmap ? "primary" : "ghost"}
-                  onClick={() => setShowVoltageHeatmap((prev) => !prev)}
-                  style={{ padding: "2px 7px" }}
-                >
-                  Heatmap
-                </PanelButton>
-                <PanelButton
-                  variant={animateFlows ? "primary" : "ghost"}
-                  onClick={() => setAnimateFlows((prev) => !prev)}
-                  style={{ padding: "2px 7px" }}
-                >
-                  Flow Arrows
-                </PanelButton>
-              </>
-            }
-            emptyMessage={
-              computed.loading
-                ? "Loading PSS/E WebAssembly parser…"
-                : (computed.parseError ?? "Load a PSS/E .raw file to visualize the Single-Line Diagram.")
-            }
-          />
+          <div
+            style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
+            onClickCapture={(e) => {
+              if (!e.shiftKey) return;
+              const edgeEl = (e.target as HTMLElement | null)?.closest?.(
+                "[data-from-bus][data-to-bus][data-ckt]",
+              ) as HTMLElement | null;
+              if (!edgeEl) return;
+              const fromBus = Number(edgeEl.getAttribute("data-from-bus"));
+              const toBus = Number(edgeEl.getAttribute("data-to-bus"));
+              const ckt = edgeEl.getAttribute("data-ckt") || "1";
+              const kind = edgeEl.getAttribute("data-entity-kind") === "transformer" ? "transformer" : "branch";
+              if (Number.isFinite(fromBus) && Number.isFinite(toBus)) {
+                e.stopPropagation();
+                handleToggleEdgeOutage(fromBus, toBus, ckt, kind);
+              }
+            }}
+          >
+            <PanelSvgStage
+              svg={sldSvg}
+              canvasTheme={canvasTheme}
+              onToggleCanvasTheme={() =>
+                setCanvasThemeOverride((prev) => ((prev ?? colorMode) === "dark" ? "light" : "dark"))
+              }
+              onRevealLine={host.onRevealLine}
+              onSelectEntity={setSelectedEntity}
+              hudExtra={
+                <>
+                  <PanelButton
+                    variant={layoutMode === "auto" ? "primary" : "ghost"}
+                    onClick={() => setLayoutModeOverride("auto")}
+                    style={{ padding: "2px 7px" }}
+                  >
+                    Auto Layout
+                  </PanelButton>
+                  <PanelButton
+                    variant={layoutMode === "geographic" ? "primary" : "ghost"}
+                    onClick={() => setLayoutModeOverride("geographic")}
+                    style={{ padding: "2px 7px" }}
+                  >
+                    Geographic
+                  </PanelButton>
+                  <PanelButton
+                    variant={showVoltageHeatmap ? "primary" : "ghost"}
+                    onClick={() => setShowVoltageHeatmap((prev) => !prev)}
+                    style={{ padding: "2px 7px" }}
+                  >
+                    Heatmap
+                  </PanelButton>
+                  <PanelButton
+                    variant={animateFlows ? "primary" : "ghost"}
+                    onClick={() => setAnimateFlows((prev) => !prev)}
+                    style={{ padding: "2px 7px" }}
+                  >
+                    Flow Arrows
+                  </PanelButton>
+                </>
+              }
+              emptyMessage={
+                computed.loading
+                  ? "Loading PSS/E WebAssembly parser…"
+                  : (computed.parseError ?? "Load a PSS/E .raw file to visualize the Single-Line Diagram.")
+              }
+            />
+          </div>
           {selectedEntitySummary && (
             <div
               style={{
@@ -1141,6 +1311,17 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+                {selectedEntitySummary.outageToggle && (
+                  <PanelButton
+                    variant={selectedEntitySummary.outageToggle.inService ? "ghost" : "primary"}
+                    onClick={() => {
+                      const t = selectedEntitySummary.outageToggle!;
+                      handleToggleEdgeOutage(t.fromBus, t.toBus, t.ckt, t.kind);
+                    }}
+                  >
+                    {selectedEntitySummary.outageToggle.inService ? "Trip Line (N-1)" : "Restore Line"}
+                  </PanelButton>
+                )}
                 {selectedEntitySummary.line && host.onRevealLine && (
                   <PanelButton
                     variant="primary"

@@ -16,17 +16,17 @@ import { resolveTierPreset } from "../src/util/tier-presets.js";
 
 test("Headless Preinstall & Deployment Presets", async (t) => {
   await t.test("resolveTierPreset resolves canonical names and aliases", () => {
-    assert.equal(resolveTierPreset("tier3_flagship")?.id, "flagship");
-    assert.equal(resolveTierPreset("flagship")?.id, "flagship");
-    assert.equal(resolveTierPreset("tier1_federated")?.id, "federated");
-    assert.equal(resolveTierPreset("federated")?.id, "federated");
-    assert.equal(resolveTierPreset("federated-lite")?.id, "federated");
-    assert.equal(resolveTierPreset("federated_lite")?.id, "federated");
-    assert.equal(resolveTierPreset("tier2_corporate")?.id, "enterprise");
+    assert.equal(resolveTierPreset("community")?.id, "community");
+    assert.equal(resolveTierPreset("ce")?.id, "community");
+    assert.equal(resolveTierPreset("self-hosted")?.id, "community");
+    assert.equal(resolveTierPreset("self_hosted")?.id, "community");
     assert.equal(resolveTierPreset("corporate")?.id, "enterprise");
     assert.equal(resolveTierPreset("enterprise")?.id, "enterprise");
-    assert.equal(resolveTierPreset("tier0_local_dev")?.id, "local");
-    assert.equal(resolveTierPreset("standalone")?.id, "local");
+    assert.equal(resolveTierPreset("ee")?.id, "enterprise");
+    assert.equal(resolveTierPreset("flagship")?.id, "flagship");
+    assert.equal(resolveTierPreset("fe")?.id, "flagship");
+    assert.equal(resolveTierPreset("federated"), undefined);
+    assert.equal(resolveTierPreset("local"), undefined);
     assert.equal(resolveTierPreset("non_existent"), undefined);
     assert.equal(resolveTierPreset(null), undefined);
   });

@@ -42,7 +42,7 @@ import {
   type AssemblyVisibilityState,
 } from "./assembly-visibility";
 import type { CadComponent } from "./CadViewer";
-import { useRetainGltfUrl } from "./gltf-cache-guard";
+import { registerGltfSceneForDisposal, useRetainGltfUrl } from "./gltf-cache-guard";
 import { ensureGeometryBrushedUvs, resolveHeroAlloyConfig } from "./HeroCadMaterials";
 
 // ── Constants & Scratch Values ───────────────────────────────────────────────
@@ -1553,6 +1553,9 @@ function InstancedCadCluster({ assetBaseUrl, cluster, ...rest }: InstancedCadClu
   useRetainGltfUrl(url);
 
   const { scene } = useGLTF(url);
+  useEffect(() => {
+    registerGltfSceneForDisposal(url, scene);
+  }, [url, scene]);
 
   // Extract all sub-meshes from the loaded GLTF model template
   const templateMeshes = useMemo<TemplateMeshEntry[]>(() => {

@@ -448,22 +448,80 @@ export class WorkspaceManager {
    * Cleans up cached instances, contexts, and query engine caches for a closed document.
    */
   public disposeDocument(uri: string): void {
-    this.workspaceInstances.delete(uri);
-    this.documentInstances.delete(uri);
-    this.documentContexts.delete(uri);
-    this.digitalThreadIndex.disposeDocument(uri);
-    const normUri = uri.replace(/^file:\/\/\/+/, "file:///");
-    const oneSlashUri = uri.replace(/^file:\/\/\/+/, "file:/");
-    for (const u of new Set([uri, normUri, oneSlashUri])) {
+    const eff = uri.startsWith("modelscript-lib://global")
+      ? "file://" + uri.substring("modelscript-lib://global".length)
+      : uri;
+    const normUri = eff.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:///");
+    const oneSlashUri = eff.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:/");
+    const variants = new Set([uri, eff, normUri, oneSlashUri]);
+
+    const deleteVariantsAndSubkeys = (map: Map<string, unknown>): void => {
+      for (const u of variants) {
+        map.delete(u);
+      }
+      for (const key of map.keys()) {
+        for (const u of variants) {
+          if (key.startsWith(`${u}#`)) {
+            map.delete(key);
+            break;
+          }
+        }
+      }
+    };
+
+    deleteVariantsAndSubkeys(this.workspaceInstances);
+    deleteVariantsAndSubkeys(this.documentInstances);
+    deleteVariantsAndSubkeys(this.documentContexts);
+
+    for (const u of variants) {
+      this.digitalThreadIndex.disposeDocument(u);
       if (typeof this.unifiedWorkspace?.deleteDocument === "function") {
         this.unifiedWorkspace.deleteDocument(u);
       }
     }
     type DisposableQueryEngine = QueryEngine & { disposeDocument?: (docUri: string) => void };
-    const eng = globalLanguageRegistry.getQueryEngineForUri(uri) as DisposableQueryEngine | undefined;
-    eng?.disposeDocument?.(uri);
-    (this.getQueryEngine("modelica") as DisposableQueryEngine | null)?.disposeDocument?.(uri);
-    (this.getQueryEngine("sysml2") as DisposableQueryEngine | null)?.disposeDocument?.(uri);
+    const eng = globalLanguageRegistry.getQueryEngineForUri(eff) as DisposableQueryEngine | undefined;
+    for (const u of variants) {
+      eng?.disposeDocument?.(u);
+      (this.getQueryEngine("modelica") as DisposableQueryEngine | null)?.disposeDocument?.(u);
+      (this.getQueryEngine("sysml2") as DisposableQueryEngine | null)?.disposeDocument?.(u);
+    }
+  }
+
+  /**
+   * Evicts cached workspace index and query-engine context for an inactive non-Modelica language.
+   */
+  public evictInactiveLanguageContext(langId: string): void {
+    const norm = langId.toLowerCase();
+    if (!norm || norm === "modelica") return;
+    const alt = norm === "sysml" ? "sysml2" : norm === "sysml2" ? "sysml" : null;
+
+    const openDocs = this.documentManager?.documents?.all?.() ?? [];
+    for (const doc of openDocs) {
+      const docLang = doc.languageId?.toLowerCase();
+      if (docLang === norm || (alt && docLang === alt)) return;
+      const docText = typeof doc.getText === "function" ? doc.getText() : undefined;
+      const plugin = globalLanguageRegistry.getPluginForLanguageIdOrUri(doc.languageId, doc.uri, docText);
+      const resolvedId = plugin?.id?.toLowerCase();
+      if (resolvedId === norm || (alt && resolvedId === alt)) return;
+    }
+
+    const targets = alt ? [norm, alt] : [norm];
+    for (const id of targets) {
+      this.languageContexts.delete(id);
+      this.allWorkspaceIndices.delete(id);
+      const plugin = globalLanguageRegistry.getPluginById(id);
+      if (plugin) {
+        const desc = Object.getOwnPropertyDescriptor(plugin, "workspaceIndex");
+        if (!desc || desc.writable || typeof desc.set === "function") {
+          try {
+            plugin.workspaceIndex = undefined;
+          } catch {
+            // Plugin object may be frozen or define a read-only workspaceIndex property.
+          }
+        }
+      }
+    }
   }
 
   /** Optional reference to the `DocumentManager` for accessing open text documents and CST trees. */

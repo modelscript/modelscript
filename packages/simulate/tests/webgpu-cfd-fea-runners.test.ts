@@ -466,10 +466,10 @@ describe("Live WebGPU Compute Pipeline Runners (Compressible FVM + Flow Features
     assert.equal(jacobiDispatches.length, 1);
     assert.equal(jacobiDispatches[0]!.x, Math.ceil(A.n / 64));
 
-    // solvePcgAmg returns webgpu backend metadata
+    // solvePcgAmg executes solvePcgAmgCpu synchronously and truthfully reports cpu backend
     const sol = runner.solvePcgAmg(A, rhs, { tolerance: 1e-8 });
-    assert.equal(sol.backend, "webgpu");
-    assert.deepEqual(sol.pipelines, ["csr_spmv", "damped_jacobi_smooth"]);
+    assert.equal(sol.backend, "cpu");
+    assert.deepEqual(sol.pipelines, []);
     assert.equal(sol.converged, true);
 
     assert.ok(mock.buffers.length > 0, "Expected GPU buffers to be allocated");

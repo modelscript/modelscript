@@ -8,6 +8,7 @@ import api from "../api/client";
 import { useAuth } from "../AuthContext";
 import WaitlistModal from "../components/auth/WaitlistModal";
 import BrandMark from "../components/BrandLogo";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { usePageTitle } from "../util/title";
 import { GitLabIcon } from "./login/icons";
@@ -66,6 +67,7 @@ const CheckboxWrapper = styled.label`
 
 export default function SignupPage() {
   usePageTitle("Sign Up");
+  const hasOpenData = useFeatureFlag("public_open_data");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -418,11 +420,17 @@ export default function SignupPage() {
                   }}
                 >
                   <strong>Public Commons Mode:</strong> Accounts are created via OAuth2 only—no emails, passwords, or
-                  private secrets are stored in our database. Learn more on{" "}
-                  <Link to="/open-data" style={{ color: "var(--color-accent-cyan, #06b6d4)", fontWeight: 600 }}>
-                    Open Data
-                  </Link>
-                  .
+                  private secrets are stored in our database.
+                  {hasOpenData && (
+                    <>
+                      {" "}
+                      Learn more on{" "}
+                      <Link to="/open-data" style={{ color: "var(--color-accent-cyan, #06b6d4)", fontWeight: 600 }}>
+                        Open Data
+                      </Link>
+                      .
+                    </>
+                  )}
                 </div>
                 <FooterText>
                   Already have an account? <Link to="/login">Sign in</Link>

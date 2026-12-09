@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { lintDbc } from "../src/lints/dbc-linter.js";
 import { parseDbc } from "../src/parser/dbc-parser.js";
 
-describe("CAN-DBC Linter (M9601-M9610)", () => {
+describe("CAN-DBC Linter (M9601-M9612)", () => {
   it("should pass cleanly with zero diagnostics on a valid DBC", () => {
     const valid = `VERSION "1.0"
 BU_: VCU BMS
@@ -13,7 +13,7 @@ BO_ 100 Status: 8 VCU
  SG_ Mux M : 0|8@1+ (1,0) [0|255] "" BMS
  SG_ CellA m0 : 8|16@1+ (0.001,0) [0|5] "V" BMS
  SG_ CellB m1 : 8|16@1+ (0.001,0) [0|5] "V" BMS
- SG_ PackTemp : 31|8@0- (1,-40) [-40|125] "degC" Vector__XXX
+ SG_ PackTemp : 31|8@0+ (1,-40) [-40|125] "degC" Vector__XXX
 BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
 BA_ "GenMsgCycleTime" BO_ 100 100;
 `;
@@ -95,5 +95,42 @@ BA_ "GenMsgCycleTime" BO_ 200 1;
     const warn = diags.find((d) => d.code === "M9610");
     assert.ok(warn);
     assert.equal(warn.severity, "warning");
+  });
+
+  it("should detect M9611 bit-width overflow and ignore [0|0] unspecified bounds", () => {
+    const truncated = `BU_: VCU Inverter
+BO_ 256 TORQUE_CMD_FD: 16 VCU
+ SG_ TorqueCmdL : 0|10@1+ (0.25,-500) [-450|450] "Nm" Inverter
+ SG_ UnspecSig : 16|8@1+ (1,0) [0|0] "" Inverter
+`;
+    const diagsBad = lintDbc(parseDbc(truncated));
+    const m9611 = diagsBad.filter((d) => d.code === "M9611");
+    assert.equal(m9611.length, 1);
+    assert.ok(m9611[0]!.message.includes("TorqueCmdL"));
+
+    const valid12Bit = truncated.replace("0|10@1+", "0|12@1+");
+    const diagsOk = lintDbc(parseDbc(valid12Bit));
+    assert.equal(diagsOk.filter((d) => d.code === "M9611").length, 0);
+  });
+
+  it("should detect M9612 missing E2E protection on ASIL/E2E-protected frames", () => {
+    const missingCrc = `BU_: VCU Inverter
+BA_DEF_ BO_ "E2EProfile" STRING ;
+BO_ 256 TORQUE_CMD_FD: 16 VCU
+ SG_ TorqueCmdL : 0|12@1+ (0.25,-500) [-450|450] "Nm" Inverter
+ SG_ AliveCounter : 32|4@1+ (1,0) [0|15] "" Inverter
+BA_ "E2EProfile" BO_ 256 "Profile05";
+`;
+    const diagsBad = lintDbc(parseDbc(missingCrc));
+    const m9612 = diagsBad.filter((d) => d.code === "M9612");
+    assert.equal(m9612.length, 1);
+    assert.ok(m9612[0]!.message.includes("CRC/checksum"));
+
+    const withCrc = missingCrc.replace(
+      ' SG_ AliveCounter : 32|4@1+ (1,0) [0|15] "" Inverter',
+      ' SG_ AliveCounter : 32|4@1+ (1,0) [0|15] "" Inverter\n SG_ CRC8_E2E : 40|8@1+ (1,0) [0|255] "" Inverter',
+    );
+    const diagsOk = lintDbc(parseDbc(withCrc));
+    assert.equal(diagsOk.filter((d) => d.code === "M9612").length, 0);
   });
 });

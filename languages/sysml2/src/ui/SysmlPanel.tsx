@@ -12,19 +12,20 @@ import {
   type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
-import React, { useMemo, useState } from "react";
-import { extractSysML2VariationSpec } from "../variation-sweep.js";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  computeRequirementVerdicts,
+  computeStateMachineReplay,
+  computeSysmlBomRollup,
+  computeTradeStudyPareto,
+  extractBrowserVariationSpec,
+  type BomMetricValue,
+  type BomNode,
+  type SysmlRequirementVerdictRow,
+} from "./workbench-data.js";
 
-type SysmlTabId = "diagram" | "requirements" | "elements" | "traceability" | "variants";
-
-interface SysmlRequirementRow {
-  id: string;
-  name: string;
-  doc: string;
-  satisfiedBy: string[];
-  verifiedBy: string[];
-  line: number;
-}
+type SysmlTabId =
+  "diagram" | "requirements" | "bom" | "trade-study" | "replay" | "elements" | "traceability" | "variants";
 
 interface SysmlElementRow {
   kind: string;
@@ -37,8 +38,16 @@ function escapeXml(str: string): string {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function formatNum(val: number | null, digits = 2): string {
+  if (val === null || !Number.isFinite(val)) return "—";
+  if (Math.abs(val) >= 1000 || (Math.abs(val) > 0 && Math.abs(val) < 0.01)) {
+    return val.toPrecision(4);
+  }
+  return Number(val.toFixed(digits)).toString();
+}
+
 function renderSysmlOverviewSvg(
-  requirements: SysmlRequirementRow[],
+  requirements: SysmlRequirementVerdictRow[],
   elements: SysmlElementRow[],
   theme: "light" | "dark",
 ): string {
@@ -159,7 +168,6 @@ function renderSysmlOverviewSvg(
     </g>\n`;
   });
 
-  // Draw satisfy & verify traceability arrows
   reqNodes.forEach((r, idx) => {
     const reqPos = posMap.get(`req:${r.id}:${r.name}:${r.line ?? idx}`);
     if (!reqPos) return;
@@ -273,146 +281,123 @@ function lineNumberAt(lineStarts: number[], offset: number): number {
   let hi = lineStarts.length - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    if (lineStarts[mid]! <= offset) {
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
+    if (lineStarts[mid]! <= offset) lo = mid + 1;
+    else hi = mid - 1;
   }
   return Math.max(1, hi + 1);
 }
 
-function extractRequirementDoc(rawCode: string, maskedCode: string, searchFrom: number): string {
-  let i = searchFrom;
-  while (i < maskedCode.length) {
-    const ch = maskedCode[i]!;
-    if (ch === ";") return "";
-    if (ch === "{") {
-      let depth = 1;
-      let j = i + 1;
-      while (j < maskedCode.length && depth > 0) {
-        if (maskedCode[j] === "{") depth++;
-        else if (maskedCode[j] === "}") depth--;
-        j++;
-      }
-      const blockSlice = rawCode.slice(i, j);
-      const docMatch = /\bdoc\s*\/\*([\s\S]*?)\*\//.exec(blockSlice);
-      if (docMatch) {
-        return docMatch[1]!.replace(/\s+/g, " ").trim();
-      }
-      const strDocMatch = /\bdoc\s+"([^"]*)"/.exec(blockSlice);
-      return strDocMatch ? strDocMatch[1]!.trim() : "";
-    }
-    i++;
-  }
-  return "";
-}
-
-function addTraceLink(map: Map<string, string[]>, reqKey: string, target: string): void {
-  const existing = map.get(reqKey) ?? [];
-  if (!existing.includes(target)) existing.push(target);
-  map.set(reqKey, existing);
-}
-
-function resolveTraceTargets(map: Map<string, string[]>, req: SysmlRequirementRow): string[] {
-  const results = new Set<string>();
-  for (const key of [req.name, req.id]) {
-    for (const val of map.get(key) ?? []) results.add(val);
-  }
-  for (const [k, vals] of map.entries()) {
-    const suffix = k.split(/[.:]+/).pop();
-    if (suffix && (suffix === req.name || suffix === req.id)) {
-      for (const val of vals) results.add(val);
-    }
-  }
-  return Array.from(results);
-}
-
-function scanSysml2(code: string) {
+function scanSysmlElements(code: string): SysmlElementRow[] {
   const masked = maskSysmlComments(code);
   const lineStarts = computeLineStarts(masked);
-  const requirements: SysmlRequirementRow[] = [];
   const elements: SysmlElementRow[] = [];
-  const satisfyMap = new Map<string, string[]>();
-  const verifyMap = new Map<string, string[]>();
-
-  let depth = 0;
-  let pendingScope: { name: string; kind: string } | null = null;
-  const scopeStack: Array<{ name: string; kind: string; depth: number }> = [];
 
   const tokenRe =
-    /(\{)|(\})|(;)|\bsatisfy\s+(?:requirement\s+)?([A-Za-z_][\w.:]*)(?:\s+by\s+([A-Za-z_][\w.:]*))?|\bverify\s+(?:requirement\s+)?([A-Za-z_][\w.:]*)(?:\s+by\s+([A-Za-z_][\w.:]*))?|\brequirement\s+(?:def\s+)?(?:<'([^']+)'>\s*)?([A-Za-z_]\w*)|\b(package|part\s+def|part|port\s+def|port|action\s+def|action|state\s+def|state|attribute|constraint\s+def|verification\s+def|verification)\s+([A-Za-z_]\w*)(?:\s*:\s*([A-Za-z_][\w.:]*))?/g;
-
+    /\b(package|part\s+def|part|port\s+def|port|action\s+def|action|state\s+def|state|attribute|constraint\s+def|verification\s+def|verification)\s+([A-Za-z_]\w*)(?:\s*:\s*([A-Za-z_][\w.:]*))?/g;
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(masked)) !== null) {
-    if (m[1]) {
-      depth++;
-      if (pendingScope) {
-        scopeStack.push({ name: pendingScope.name, kind: pendingScope.kind, depth });
-        pendingScope = null;
-      }
-      continue;
-    }
-    if (m[2]) {
-      depth = Math.max(0, depth - 1);
-      while (scopeStack.length > 0 && scopeStack[scopeStack.length - 1]!.depth > depth) {
-        scopeStack.pop();
-      }
-      pendingScope = null;
-      continue;
-    }
-    if (m[3]) {
-      pendingScope = null;
-      continue;
-    }
-    if (m[4]) {
-      const reqRef = m[4];
-      const enclosing = [...scopeStack].reverse().find((s) => s.kind !== "package");
-      const target = m[5] ?? enclosing?.name;
-      if (target) addTraceLink(satisfyMap, reqRef, target);
-      pendingScope = null;
-      continue;
-    }
-    if (m[6]) {
-      const reqRef = m[6];
-      const enclosing = [...scopeStack].reverse().find((s) => s.kind !== "package");
-      const target = m[7] ?? enclosing?.name;
-      if (target) addTraceLink(verifyMap, reqRef, target);
-      pendingScope = null;
-      continue;
-    }
-    if (m[9]) {
-      const lineNum = lineNumberAt(lineStarts, m.index);
-      const reqId = m[8] ?? m[9];
-      const reqName = m[9];
-      const doc = extractRequirementDoc(code, masked, tokenRe.lastIndex);
-      requirements.push({
-        id: reqId,
-        name: reqName,
-        doc,
-        satisfiedBy: [],
-        verifiedBy: [],
-        line: lineNum,
+    if (m[1] && m[2]) {
+      elements.push({
+        kind: m[1].replace(/\s+/g, " "),
+        name: m[2],
+        type: m[3],
+        line: lineNumberAt(lineStarts, m.index),
       });
-      pendingScope = { name: reqName, kind: "requirement" };
-      continue;
-    }
-    if (m[10] && m[11]) {
-      const kind = m[10].replace(/\s+/g, " ");
-      const name = m[11];
-      const type = m[12];
-      const lineNum = lineNumberAt(lineStarts, m.index);
-      elements.push({ kind, name, type, line: lineNum });
-      pendingScope = { name, kind };
     }
   }
+  return elements;
+}
 
-  for (const r of requirements) {
-    r.satisfiedBy = resolveTraceTargets(satisfyMap, r);
-    r.verifiedBy = resolveTraceTargets(verifyMap, r);
+function VerdictBadge({
+  verdict,
+  vacuous,
+  missingInputs,
+}: {
+  verdict: SysmlRequirementVerdictRow["verdict"];
+  vacuous: boolean;
+  missingInputs: string[];
+}): React.ReactElement {
+  const label =
+    verdict === "satisfied"
+      ? vacuous
+        ? "SATISFIED (vacuous)"
+        : "SATISFIED"
+      : verdict === "violated"
+        ? "VIOLATED"
+        : "INDETERMINATE";
+  const palette =
+    verdict === "satisfied"
+      ? {
+          bg: "var(--ms-status-pass-bg, rgba(16,185,129,0.14))",
+          fg: "var(--ms-status-pass-fg, #059669)",
+          border: "var(--ms-status-pass-border, rgba(16,185,129,0.35))",
+        }
+      : verdict === "violated"
+        ? {
+            bg: "var(--ms-status-fail-bg, rgba(244,63,94,0.14))",
+            fg: "var(--ms-status-fail-fg, #e11d48)",
+            border: "var(--ms-status-fail-border, rgba(244,63,94,0.35))",
+          }
+        : {
+            bg: "var(--ms-status-warn-bg, rgba(245,158,11,0.14))",
+            fg: "var(--ms-status-warn-fg, #d97706)",
+            border: "var(--ms-status-warn-border, rgba(245,158,11,0.35))",
+          };
+  const tooltip = missingInputs.length > 0 ? `Missing inputs: ${missingInputs.join(", ")}` : undefined;
+  return (
+    <span
+      title={tooltip}
+      style={{
+        display: "inline-block",
+        fontSize: "10px",
+        fontWeight: 700,
+        padding: "1px 6px",
+        borderRadius: "999px",
+        background: palette.bg,
+        color: palette.fg,
+        border: `1px solid ${palette.border}`,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
+function BomMetricCell({ metric }: { metric: BomMetricValue }): React.ReactElement {
+  if (metric.provenance === "missing" || metric.value === null) {
+    return (
+      <span
+        title="Missing leaf metric"
+        style={{
+          fontSize: "10px",
+          fontWeight: 600,
+          color: "var(--ms-status-warn-fg, #d97706)",
+          background: "var(--ms-status-warn-bg, rgba(245,158,11,0.12))",
+          padding: "1px 5px",
+          borderRadius: "4px",
+        }}
+      >
+        MISSING
+      </span>
+    );
   }
-
-  return { requirements, elements };
+  return (
+    <span>
+      <span>
+        {formatNum(metric.value)} {metric.unit}
+      </span>
+      <span
+        style={{
+          marginLeft: "5px",
+          fontSize: "9.5px",
+          color: metric.provenance === "rolled-up" ? "var(--ms-brand, #0891b2)" : "var(--ms-text-3, #64748b)",
+        }}
+      >
+        {metric.provenance === "rolled-up" ? "Σ" : "exp"}
+      </span>
+    </span>
+  );
 }
 
 export const SysmlPanel: React.FC<LanguagePanelProps> = ({
@@ -425,52 +410,106 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
   host,
 }) => {
   const isInspectorMode = mode === "inspector";
-  const scanned = useMemo(() => scanSysml2(code), [code]);
-  const variantCount = useMemo(() => extractSysML2VariationSpec(code).variants.length, [code]);
+  const requirementVerdicts = useMemo(() => computeRequirementVerdicts(code), [code]);
+  const elements = useMemo(() => scanSysmlElements(code), [code]);
+  const bom = useMemo(() => computeSysmlBomRollup(code), [code]);
+  const tradeStudy = useMemo(() => computeTradeStudyPareto(code, 256), [code]);
+  const replay = useMemo(() => computeStateMachineReplay(code), [code]);
+  const variantCount = useMemo(() => extractBrowserVariationSpec(code).variants.length, [code]);
   const renderVariantsPanel = (host as { renderVariantsPanel?: () => React.ReactNode }).renderVariantsPanel;
+
   const visibleTabs = useMemo(() => {
-    const base = isInspectorMode
-      ? [
-          { id: "requirements" as const, label: "Requirements Matrix", count: scanned.requirements.length },
-          { id: "elements" as const, label: "Element Table", count: scanned.elements.length },
-          { id: "traceability" as const, label: "Traceability" },
-        ]
-      : [
-          { id: "diagram" as const, label: "Architecture Graph" },
-          { id: "requirements" as const, label: "Requirements Matrix", count: scanned.requirements.length },
-          { id: "elements" as const, label: "Element Table", count: scanned.elements.length },
-          { id: "traceability" as const, label: "Traceability" },
-        ];
+    const base = [
+      ...(!isInspectorMode ? [{ id: "diagram" as const, label: "Architecture Graph" }] : []),
+      { id: "requirements" as const, label: "Requirements & Margins", count: requirementVerdicts.length },
+      { id: "bom" as const, label: "BOM & Budgets", count: bom.rows.length },
+      { id: "trade-study" as const, label: "Trade Study", count: tradeStudy.candidates.length },
+      { id: "replay" as const, label: "State Replay", count: replay.steps.length },
+      { id: "elements" as const, label: "Element Table", count: elements.length },
+      { id: "traceability" as const, label: "Traceability" },
+    ];
     if (renderVariantsPanel) {
       return [...base, { id: "variants" as const, label: "Variants", count: variantCount }];
     }
     return base;
-  }, [isInspectorMode, scanned.requirements.length, scanned.elements.length, renderVariantsPanel, variantCount]);
-  const [activeTab, setActiveTab] = useState<SysmlTabId>(() => (isInspectorMode ? "requirements" : "diagram"));
+  }, [
+    isInspectorMode,
+    requirementVerdicts.length,
+    bom.rows.length,
+    tradeStudy.candidates.length,
+    replay.steps.length,
+    elements.length,
+    renderVariantsPanel,
+    variantCount,
+  ]);
+
+  const [activeTab, setActiveTab] = useState<SysmlTabId>(() => {
+    const requested = typeof viewConfig?.["initialTab"] === "string" ? (viewConfig["initialTab"] as SysmlTabId) : null;
+    if (requested) return requested;
+    return isInspectorMode ? "requirements" : "diagram";
+  });
   const effectiveTab: SysmlTabId = visibleTabs.some((t) => t.id === activeTab)
     ? activeTab
     : (visibleTabs[0]?.id ?? "requirements");
+
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
+
+  // Trade study axis & point selection state
+  const [xObjOverride, setXObjOverride] = useState<string>("");
+  const [yObjOverride, setYObjOverride] = useState<string>("");
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
+
+  const xObjective =
+    tradeStudy.objectives.find((o) => o.name === xObjOverride)?.name ?? tradeStudy.objectives[0]?.name ?? "";
+  const yObjective =
+    tradeStudy.objectives.find((o) => o.name === yObjOverride)?.name ??
+    tradeStudy.objectives[1]?.name ??
+    tradeStudy.objectives[0]?.name ??
+    "";
+  const selectedCandidate =
+    tradeStudy.candidates.find((c) => c.id === selectedCandidateId) ??
+    tradeStudy.paretoFrontier[0] ??
+    tradeStudy.candidates[0] ??
+    null;
+
+  // State replay scrubber state
+  const [replayStepIdx, setReplayStepIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const safeReplayIdx = Math.min(replayStepIdx, Math.max(0, replay.steps.length - 1));
+  const currentStep = replay.steps[safeReplayIdx] ?? null;
+
+  useEffect(() => {
+    if (!isPlaying || replay.steps.length <= 1) return;
+    const timer = setInterval(() => {
+      setReplayStepIdx((prev) => {
+        if (prev + 1 >= replay.steps.length) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 900);
+    return () => clearInterval(timer);
+  }, [isPlaying, replay.steps.length]);
 
   const title =
     (typeof viewConfig?.["title"] === "string" && viewConfig["title"]) || "SysML v2 Requirements & Elements";
 
-  const nonPackageCount = useMemo(
-    () => scanned.elements.filter((e) => e.kind !== "package").length,
-    [scanned.elements],
-  );
-  const isGraphTruncated = scanned.requirements.length > 24 || nonPackageCount > 24;
+  const nonPackageCount = useMemo(() => elements.filter((e) => e.kind !== "package").length, [elements]);
+  const isGraphTruncated = requirementVerdicts.length > 24 || nonPackageCount > 24;
 
   const diagramSvg = useMemo(
-    () => renderSysmlOverviewSvg(scanned.requirements, scanned.elements, canvasTheme),
-    [scanned.requirements, scanned.elements, canvasTheme],
+    () => renderSysmlOverviewSvg(requirementVerdicts, elements, canvasTheme),
+    [requirementVerdicts, elements, canvasTheme],
   );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
-    const reqs = scanned.requirements.length;
-    const satisfied = scanned.requirements.filter((r) => r.satisfiedBy.length > 0).length;
-    const verified = scanned.requirements.filter((r) => r.verifiedBy.length > 0).length;
+    const reqs = requirementVerdicts.length;
+    const satisfied = requirementVerdicts.filter((r) => r.verdict === "satisfied").length;
+    const violated = requirementVerdicts.filter((r) => r.verdict === "violated").length;
+    const indeterminate = requirementVerdicts.filter((r) => r.verdict === "indeterminate").length;
+    const verified = requirementVerdicts.filter((r) => r.verifiedBy.length > 0).length;
     return [
       { label: "Requirements", value: reqs, tone: "info" },
       {
@@ -478,12 +517,14 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         value: `${satisfied}/${reqs}`,
         tone: satisfied === reqs && reqs > 0 ? "success" : "neutral",
       },
+      { label: "Violated", value: violated, tone: violated > 0 ? "danger" : "neutral" },
+      { label: "Indeterminate", value: indeterminate, tone: indeterminate > 0 ? "warning" : "neutral" },
       { label: "Verified", value: `${verified}/${reqs}`, tone: verified === reqs && reqs > 0 ? "success" : "neutral" },
-      { label: "Model Elements", value: scanned.elements.length },
+      { label: "Model Elements", value: elements.length },
     ];
-  }, [scanned]);
+  }, [requirementVerdicts, elements.length]);
 
-  const reqColumns = useMemo<PanelDataGridColumn<SysmlRequirementRow>[]>(
+  const reqColumns = useMemo<PanelDataGridColumn<SysmlRequirementVerdictRow>[]>(
     () => [
       { key: "id", label: "ID", mono: true, sortValue: (r) => r.id, render: (r) => <strong>{r.id}</strong> },
       { key: "name", label: "Name", sortValue: (r) => r.name, render: (r) => <strong>{r.name}</strong> },
@@ -491,7 +532,55 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         key: "doc",
         label: "Specification",
         sortValue: (r) => r.doc,
-        render: (r) => <span style={{ color: "var(--ms-text-2)" }}>{r.doc || "—"}</span>,
+        render: (r) => <span style={{ color: "var(--ms-text-2)" }}>{r.doc || r.expression || "—"}</span>,
+      },
+      {
+        key: "actualValue",
+        label: "Value",
+        align: "right",
+        mono: true,
+        sortValue: (r) => r.actualValue ?? -Infinity,
+        render: (r) => (r.actualValue !== null ? `${formatNum(r.actualValue)}${r.unit ? ` ${r.unit}` : ""}` : "—"),
+      },
+      {
+        key: "limitValue",
+        label: "Limit",
+        align: "right",
+        mono: true,
+        sortValue: (r) => r.limitValue ?? -Infinity,
+        render: (r) => (r.limitValue !== null ? `${formatNum(r.limitValue)}${r.unit ? ` ${r.unit}` : ""}` : "—"),
+      },
+      {
+        key: "margin",
+        label: "Margin",
+        align: "right",
+        mono: true,
+        sortValue: (r) => r.margin ?? -Infinity,
+        render: (r) => {
+          if (r.margin === null) return <span style={{ color: "var(--ms-text-3)" }}>—</span>;
+          const sign = r.margin > 0 ? "+" : "";
+          const pctStr = r.marginPct !== null ? ` (${sign}${r.marginPct.toFixed(1)}%)` : "";
+          const color =
+            r.verdict === "satisfied"
+              ? "var(--ms-status-pass-fg, #059669)"
+              : r.verdict === "violated"
+                ? "var(--ms-status-fail-fg, #e11d48)"
+                : "var(--ms-text-2)";
+          return (
+            <span style={{ color, fontWeight: 600 }}>
+              {sign}
+              {formatNum(r.margin)}
+              {r.unit ? ` ${r.unit}` : ""}
+              {pctStr}
+            </span>
+          );
+        },
+      },
+      {
+        key: "verdict",
+        label: "Verdict",
+        sortValue: (r) => r.verdict,
+        render: (r) => <VerdictBadge verdict={r.verdict} vacuous={r.vacuous} missingInputs={r.missingInputs} />,
       },
       {
         key: "satisfiedBy",
@@ -506,6 +595,105 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         mono: true,
         sortValue: (r) => r.verifiedBy.join(", "),
         render: (r) => (r.verifiedBy.length > 0 ? r.verifiedBy.join(", ") : "—"),
+      },
+    ],
+    [],
+  );
+
+  const bomColumns = useMemo<PanelDataGridColumn<BomNode>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Part",
+        sortValue: (b) => b.name,
+        render: (b) => (
+          <span style={{ paddingLeft: `${b.depth * 14}px`, display: "inline-flex", alignItems: "center", gap: "4px" }}>
+            {b.depth > 0 && <span style={{ color: "var(--ms-text-3)" }}>└</span>}
+            <strong>{b.name}</strong>
+          </span>
+        ),
+      },
+      {
+        key: "typeName",
+        label: "Type",
+        mono: true,
+        sortValue: (b) => b.typeName ?? "",
+        render: (b) => <span style={{ color: "var(--ms-text-2)" }}>{b.typeName ?? "—"}</span>,
+      },
+      {
+        key: "quantity",
+        label: "Qty",
+        align: "right",
+        mono: true,
+        sortValue: (b) => b.quantity,
+        render: (b) => (b.totalQuantity !== b.quantity ? `${b.quantity} (×${b.totalQuantity})` : String(b.quantity)),
+      },
+      {
+        key: "mass",
+        label: "Mass",
+        align: "right",
+        mono: true,
+        sortValue: (b) => b.mass.value ?? -Infinity,
+        render: (b) => <BomMetricCell metric={b.mass} />,
+      },
+      {
+        key: "power",
+        label: "Power",
+        align: "right",
+        mono: true,
+        sortValue: (b) => b.power.value ?? -Infinity,
+        render: (b) => <BomMetricCell metric={b.power} />,
+      },
+      {
+        key: "cost",
+        label: "Cost",
+        align: "right",
+        mono: true,
+        sortValue: (b) => b.cost.value ?? -Infinity,
+        render: (b) => <BomMetricCell metric={b.cost} />,
+      },
+      {
+        key: "pctMass",
+        label: "% Mass",
+        align: "right",
+        mono: true,
+        sortValue: (b) => b.mass.pctOfTotal,
+        render: (b) => (b.mass.value !== null ? `${b.mass.pctOfTotal.toFixed(1)}%` : "—"),
+      },
+      {
+        key: "status",
+        label: "Status",
+        sortValue: (b) => b.missingLeafCount,
+        render: (b) =>
+          b.missingLeafCount > 0 ? (
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: "999px",
+                background: "var(--ms-status-warn-bg, rgba(245,158,11,0.14))",
+                color: "var(--ms-status-warn-fg, #d97706)",
+                border: "1px solid var(--ms-status-warn-border, rgba(245,158,11,0.35))",
+              }}
+            >
+              {b.missingLeafCount} MISSING
+            </span>
+          ) : (
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: "999px",
+                background: "var(--ms-status-pass-bg, rgba(16,185,129,0.14))",
+                color: "var(--ms-status-pass-fg, #059669)",
+                border: "1px solid var(--ms-status-pass-border, rgba(16,185,129,0.35))",
+              }}
+            >
+              COMPLETE
+            </span>
+          ),
       },
     ],
     [],
@@ -543,12 +731,31 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
   const handleExportCsv = () => {
     if (!host.exportFile) return;
     const rows = [
-      ["ID", "Name", "Documentation", "SatisfiedBy", "VerifiedBy", "Line"].join(","),
-      ...scanned.requirements.map((r) =>
+      [
+        "ID",
+        "Name",
+        "Documentation",
+        "Value",
+        "Limit",
+        "Margin",
+        "Unit",
+        "Verdict",
+        "MissingInputs",
+        "SatisfiedBy",
+        "VerifiedBy",
+        "Line",
+      ].join(","),
+      ...requirementVerdicts.map((r) =>
         [
           JSON.stringify(r.id),
           JSON.stringify(r.name),
           JSON.stringify(r.doc),
+          r.actualValue ?? "",
+          r.limitValue ?? "",
+          r.margin ?? "",
+          JSON.stringify(r.unit),
+          JSON.stringify(r.verdict),
+          JSON.stringify(r.missingInputs.join("; ")),
           JSON.stringify(r.satisfiedBy.join("; ")),
           JSON.stringify(r.verifiedBy.join("; ")),
           String(r.line),
@@ -558,6 +765,133 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
     host.exportFile("sysml-requirements.csv", rows.join("\n"), "text/csv");
   };
 
+  const handleExportBomCsv = () => {
+    if (!host.exportFile) return;
+    const csvRows = [
+      [
+        "Part",
+        "Type",
+        "Depth",
+        "Qty",
+        "TotalQty",
+        "Mass(kg)",
+        "MassProvenance",
+        "Power(W)",
+        "PowerProvenance",
+        "Cost(USD)",
+        "CostProvenance",
+        "Volume(m^3)",
+        "PctMass",
+        "MissingLeafCount",
+        "Line",
+      ].join(","),
+      ...bom.rows.map((r) =>
+        [
+          JSON.stringify(r.id),
+          JSON.stringify(r.typeName ?? ""),
+          String(r.depth),
+          String(r.quantity),
+          String(r.totalQuantity),
+          r.mass.value ?? "",
+          JSON.stringify(r.mass.provenance),
+          r.power.value ?? "",
+          JSON.stringify(r.power.provenance),
+          r.cost.value ?? "",
+          JSON.stringify(r.cost.provenance),
+          r.volume.value ?? "",
+          r.mass.pctOfTotal.toFixed(2),
+          String(r.missingLeafCount),
+          String(r.sourceLine),
+        ].join(","),
+      ),
+    ];
+    host.exportFile("sysml-bom.csv", csvRows.join("\n"), "text/csv");
+  };
+
+  // Scatter plot layout geometry
+  const plotGeometry = useMemo(() => {
+    if (!xObjective || !yObjective || tradeStudy.candidates.length === 0) return null;
+    const width = 540;
+    const height = 280;
+    const padL = 56;
+    const padR = 24;
+    const padT = 20;
+    const padB = 40;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+
+    const xs = tradeStudy.candidates.map((c) => c.objectives[xObjective] ?? 0);
+    const ys = tradeStudy.candidates.map((c) => c.objectives[yObjective] ?? 0);
+    let minX = Math.min(...xs);
+    let maxX = Math.max(...xs);
+    let minY = Math.min(...ys);
+    let maxY = Math.max(...ys);
+    if (minX === maxX) {
+      minX -= 1;
+      maxX += 1;
+    }
+    if (minY === maxY) {
+      minY -= 1;
+      maxY += 1;
+    }
+
+    const toSvgX = (v: number) => padL + ((v - minX) / (maxX - minX)) * plotW;
+    const toSvgY = (v: number) => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
+
+    const paretoIds = new Set(tradeStudy.paretoFrontier.map((c) => c.id));
+    const sortedPareto = [...tradeStudy.paretoFrontier].sort(
+      (a, b) => (a.objectives[xObjective] ?? 0) - (b.objectives[xObjective] ?? 0),
+    );
+    const polylinePoints = sortedPareto
+      .map(
+        (c) =>
+          `${toSvgX(c.objectives[xObjective] ?? 0).toFixed(1)},${toSvgY(c.objectives[yObjective] ?? 0).toFixed(1)}`,
+      )
+      .join(" ");
+
+    return {
+      width,
+      height,
+      padL,
+      padR,
+      padT,
+      padB,
+      plotW,
+      plotH,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      toSvgX,
+      toSvgY,
+      paretoIds,
+      polylinePoints,
+    };
+  }, [tradeStudy, xObjective, yObjective]);
+
+  const isLight = colorMode === "light";
+  const plotPal = isLight
+    ? {
+        bg: "#f8fafc",
+        grid: "#cbd5e1",
+        axis: "#475569",
+        dominated: "#94a3b8",
+        infeasible: "#f43f5e",
+        pareto: "#0891b2",
+        topsis: "#d97706",
+        fg: "#0f172a",
+      }
+    : {
+        bg: "#0b0f19",
+        grid: "#1e293b",
+        axis: "#94a3b8",
+        dominated: "#64748b",
+        infeasible: "#fb7185",
+        pareto: "#22d3ee",
+        topsis: "#fbbf24",
+        fg: "#f8fafc",
+      };
+
   return (
     <PanelShell mode={mode} colorMode={colorMode} isFullScreen={isFullScreen}>
       <PanelToolbar
@@ -566,12 +900,17 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         badge={{ label: "SysML v2", tone: "info" }}
         actions={
           <>
-            {activeTab === "diagram" && host.exportFile && diagramSvg && (
+            {effectiveTab === "diagram" && host.exportFile && diagramSvg && (
               <PanelButton onClick={() => host.exportFile?.("sysml2-architecture.svg", diagramSvg, "image/svg+xml")}>
                 Export SVG
               </PanelButton>
             )}
-            {host.exportFile && scanned.requirements.length > 0 && (
+            {effectiveTab === "bom" && host.exportFile && (
+              <PanelButton onClick={handleExportBomCsv} disabled={bom.rows.length === 0}>
+                Export BOM CSV
+              </PanelButton>
+            )}
+            {host.exportFile && requirementVerdicts.length > 0 && (
               <PanelButton onClick={handleExportCsv}>Export CSV</PanelButton>
             )}
             {mode === "artifact" && host.openInModelScriptEditor && code && (
@@ -604,9 +943,9 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
                 flexShrink: 0,
               }}
             >
-              Showing first {Math.min(24, scanned.requirements.length)} of {scanned.requirements.length} requirements
-              and {Math.min(24, nonPackageCount)} of {nonPackageCount} model elements in the Architecture Graph. Use the
-              Requirements Matrix or Element Table tabs to inspect all items.
+              Showing first {Math.min(24, requirementVerdicts.length)} of {requirementVerdicts.length} requirements and{" "}
+              {Math.min(24, nonPackageCount)} of {nonPackageCount} model elements in the Architecture Graph. Use the
+              Requirements & Margins or Element Table tabs to inspect all items.
             </div>
           )}
           <PanelSvgStage
@@ -623,18 +962,613 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
 
       {effectiveTab === "requirements" && (
         <PanelDataGrid
-          rows={scanned.requirements}
+          rows={requirementVerdicts}
           columns={reqColumns}
           rowKey={(r) => `${r.id}-${r.line}`}
-          searchPlaceholder="Filter requirements by ID, name, or specification…"
+          searchPlaceholder="Filter requirements by ID, name, verdict, or specification…"
           onRowClick={(r) => host.onRevealLine?.(r.line, r.name)}
           emptyMessage="No SysML v2 requirements declared in this model."
         />
       )}
 
+      {effectiveTab === "bom" && (
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          {bom.rows.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "16px",
+                padding: "6px 12px",
+                borderBottom: "1px solid var(--ms-border)",
+                background: "var(--ms-bg-alt)",
+                fontSize: "11.5px",
+                flexWrap: "wrap",
+                flexShrink: 0,
+              }}
+            >
+              <span>
+                <strong>Total Mass:</strong> {formatNum(bom.totals.totalMass)} kg
+              </span>
+              <span>
+                <strong>Total Power:</strong> {formatNum(bom.totals.totalPower)} W
+              </span>
+              <span>
+                <strong>Total Cost:</strong> {formatNum(bom.totals.totalCost)} USD
+              </span>
+              <span>
+                <strong>Volume:</strong> {formatNum(bom.totals.totalVolume, 4)} m³
+              </span>
+              {bom.totals.hasMissingData && (
+                <span
+                  style={{
+                    color: "var(--ms-status-warn-fg, #d97706)",
+                    fontWeight: 600,
+                    marginLeft: "auto",
+                  }}
+                >
+                  ⚠ {bom.totals.missingDataCount} missing leaf metric(s)
+                </span>
+              )}
+            </div>
+          )}
+          <PanelDataGrid
+            rows={bom.rows}
+            columns={bomColumns}
+            rowKey={(b) => `${b.id}-${b.sourceLine}`}
+            searchPlaceholder="Filter BOM parts by name or type…"
+            onRowClick={(b) => host.onRevealLine?.(b.sourceLine, b.name)}
+            emptyMessage="No SysML v2 part definitions or assemblies found for BOM rollup."
+          />
+        </div>
+      )}
+
+      {effectiveTab === "trade-study" && (
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: "auto",
+            padding: "12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          {tradeStudy.candidates.length === 0 || !plotGeometry ? (
+            <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--ms-text-2)" }}>
+              No trade study, variation, or bounded parameter sweep found in this model. Add `variation`/`variant` or
+              `analysis`/`trade` blocks with objectives to synthesize a Pareto frontier.
+            </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                  padding: "8px 10px",
+                  borderRadius: "6px",
+                  background: "var(--ms-bg-alt)",
+                  border: "1px solid var(--ms-border)",
+                  fontSize: "12px",
+                }}
+              >
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <span style={{ color: "var(--ms-text-2)", fontWeight: 600 }}>X Axis</span>
+                  <select
+                    aria-label="Trade Study X Axis"
+                    value={xObjective}
+                    onChange={(e) => setXObjOverride(e.target.value)}
+                    style={{
+                      padding: "3px 6px",
+                      borderRadius: "4px",
+                      border: "1px solid var(--ms-border)",
+                      background: "var(--ms-bg)",
+                      color: "var(--ms-text-1)",
+                      fontSize: "12px",
+                    }}
+                  >
+                    {tradeStudy.objectives.map((o) => (
+                      <option key={`x-${o.name}`} value={o.name}>
+                        {o.name} ({o.direction})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <span style={{ color: "var(--ms-text-2)", fontWeight: 600 }}>Y Axis</span>
+                  <select
+                    aria-label="Trade Study Y Axis"
+                    value={yObjective}
+                    onChange={(e) => setYObjOverride(e.target.value)}
+                    style={{
+                      padding: "3px 6px",
+                      borderRadius: "4px",
+                      border: "1px solid var(--ms-border)",
+                      background: "var(--ms-bg)",
+                      color: "var(--ms-text-1)",
+                      fontSize: "12px",
+                    }}
+                  >
+                    {tradeStudy.objectives.map((o) => (
+                      <option key={`y-${o.name}`} value={o.name}>
+                        {o.name} ({o.direction})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span style={{ marginLeft: "auto", color: "var(--ms-text-2)", fontVariantNumeric: "tabular-nums" }}>
+                  {tradeStudy.candidates.length} candidates · {tradeStudy.paretoFrontier.length} Pareto ·{" "}
+                  {tradeStudy.infeasibleCount} infeasible
+                  {tradeStudy.topsisBestId ? ` · ★ TOPSIS #1: ${tradeStudy.topsisBestId}` : ""}
+                </span>
+              </div>
+
+              <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "flex-start" }}>
+                <div
+                  style={{
+                    flex: "1 1 360px",
+                    border: "1px solid var(--ms-border)",
+                    borderRadius: "6px",
+                    overflow: "hidden",
+                    background: plotPal.bg,
+                  }}
+                >
+                  <svg
+                    role="img"
+                    aria-label="Trade Study Pareto Scatter Plot"
+                    viewBox={`0 0 ${plotGeometry.width} ${plotGeometry.height}`}
+                    width="100%"
+                    style={{ display: "block", background: plotPal.bg }}
+                  >
+                    {/* Grid lines */}
+                    {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                      const gx = plotGeometry.padL + t * plotGeometry.plotW;
+                      const gy = plotGeometry.padT + t * plotGeometry.plotH;
+                      return (
+                        <g key={`grid-${t}`}>
+                          <line
+                            x1={gx}
+                            y1={plotGeometry.padT}
+                            x2={gx}
+                            y2={plotGeometry.padT + plotGeometry.plotH}
+                            stroke={plotPal.grid}
+                            strokeWidth="0.7"
+                            strokeDasharray="3 3"
+                          />
+                          <line
+                            x1={plotGeometry.padL}
+                            y1={gy}
+                            x2={plotGeometry.padL + plotGeometry.plotW}
+                            y2={gy}
+                            stroke={plotPal.grid}
+                            strokeWidth="0.7"
+                            strokeDasharray="3 3"
+                          />
+                        </g>
+                      );
+                    })}
+                    {/* Axes */}
+                    <line
+                      x1={plotGeometry.padL}
+                      y1={plotGeometry.padT + plotGeometry.plotH}
+                      x2={plotGeometry.padL + plotGeometry.plotW}
+                      y2={plotGeometry.padT + plotGeometry.plotH}
+                      stroke={plotPal.axis}
+                      strokeWidth="1.2"
+                    />
+                    <line
+                      x1={plotGeometry.padL}
+                      y1={plotGeometry.padT}
+                      x2={plotGeometry.padL}
+                      y2={plotGeometry.padT + plotGeometry.plotH}
+                      stroke={plotPal.axis}
+                      strokeWidth="1.2"
+                    />
+                    {/* Axis Labels */}
+                    <text
+                      x={plotGeometry.padL + plotGeometry.plotW / 2}
+                      y={plotGeometry.height - 8}
+                      textAnchor="middle"
+                      fill={plotPal.fg}
+                      fontSize="11"
+                      fontWeight="600"
+                    >
+                      {xObjective}
+                    </text>
+                    <text
+                      x={14}
+                      y={plotGeometry.padT + plotGeometry.plotH / 2}
+                      textAnchor="middle"
+                      transform={`rotate(-90 14 ${plotGeometry.padT + plotGeometry.plotH / 2})`}
+                      fill={plotPal.fg}
+                      fontSize="11"
+                      fontWeight="600"
+                    >
+                      {yObjective}
+                    </text>
+                    {/* Axis ticks */}
+                    <text x={plotGeometry.padL} y={plotGeometry.height - 22} fill={plotPal.axis} fontSize="9">
+                      {formatNum(plotGeometry.minX)}
+                    </text>
+                    <text
+                      x={plotGeometry.padL + plotGeometry.plotW}
+                      y={plotGeometry.height - 22}
+                      textAnchor="end"
+                      fill={plotPal.axis}
+                      fontSize="9"
+                    >
+                      {formatNum(plotGeometry.maxX)}
+                    </text>
+                    <text
+                      x={plotGeometry.padL - 6}
+                      y={plotGeometry.padT + plotGeometry.plotH}
+                      textAnchor="end"
+                      fill={plotPal.axis}
+                      fontSize="9"
+                    >
+                      {formatNum(plotGeometry.minY)}
+                    </text>
+                    <text
+                      x={plotGeometry.padL - 6}
+                      y={plotGeometry.padT + 8}
+                      textAnchor="end"
+                      fill={plotPal.axis}
+                      fontSize="9"
+                    >
+                      {formatNum(plotGeometry.maxY)}
+                    </text>
+
+                    {/* Pareto frontier polyline */}
+                    {plotGeometry.polylinePoints && (
+                      <polyline
+                        fill="none"
+                        stroke={plotPal.pareto}
+                        strokeWidth="2"
+                        strokeDasharray="4 2"
+                        points={plotGeometry.polylinePoints}
+                      />
+                    )}
+
+                    {/* Candidate points */}
+                    {tradeStudy.candidates.map((c) => {
+                      const cx = plotGeometry.toSvgX(c.objectives[xObjective] ?? 0);
+                      const cy = plotGeometry.toSvgY(c.objectives[yObjective] ?? 0);
+                      const isPareto = plotGeometry.paretoIds.has(c.id);
+                      const isTopsis = c.id === tradeStudy.topsisBestId;
+                      const isSelected = selectedCandidate?.id === c.id;
+
+                      if (isTopsis) {
+                        return (
+                          <g key={c.id} onClick={() => setSelectedCandidateId(c.id)} style={{ cursor: "pointer" }}>
+                            <circle
+                              cx={cx}
+                              cy={cy}
+                              r={isSelected ? 10 : 8}
+                              fill={plotPal.topsis}
+                              fillOpacity="0.22"
+                              stroke={plotPal.topsis}
+                              strokeWidth="2"
+                            />
+                            <text
+                              x={cx}
+                              y={cy + 4}
+                              textAnchor="middle"
+                              fill={plotPal.topsis}
+                              fontSize="12"
+                              fontWeight="700"
+                            >
+                              ★
+                            </text>
+                          </g>
+                        );
+                      }
+
+                      return (
+                        <circle
+                          key={c.id}
+                          cx={cx}
+                          cy={cy}
+                          r={isPareto ? (isSelected ? 6.5 : 5) : isSelected ? 5 : 3.5}
+                          fill={!c.isFeasible ? "none" : isPareto ? plotPal.pareto : plotPal.dominated}
+                          fillOpacity={isPareto ? 0.9 : 0.65}
+                          stroke={
+                            !c.isFeasible
+                              ? plotPal.infeasible
+                              : isSelected
+                                ? plotPal.fg
+                                : isPareto
+                                  ? plotPal.pareto
+                                  : "none"
+                          }
+                          strokeWidth={!c.isFeasible || isSelected ? 1.5 : 1}
+                          onClick={() => setSelectedCandidateId(c.id)}
+                          style={{ cursor: "pointer" }}
+                        />
+                      );
+                    })}
+                  </svg>
+                </div>
+
+                {/* Point Inspector */}
+                {selectedCandidate && (
+                  <div
+                    style={{
+                      flex: "0 1 250px",
+                      minWidth: "220px",
+                      padding: "10px 12px",
+                      borderRadius: "6px",
+                      border: "1px solid var(--ms-border)",
+                      background: "var(--ms-bg-alt)",
+                      fontSize: "12px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "6px",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <strong>{selectedCandidate.id}</strong>
+                      {selectedCandidate.id === tradeStudy.topsisBestId ? (
+                        <span style={{ color: "var(--ms-warning)", fontWeight: 700, fontSize: "10.5px" }}>
+                          ★ TOPSIS #1
+                        </span>
+                      ) : selectedCandidate.rank === 1 ? (
+                        <span style={{ color: "var(--ms-brand)", fontWeight: 700, fontSize: "10.5px" }}>PARETO</span>
+                      ) : !selectedCandidate.isFeasible ? (
+                        <span style={{ color: "var(--ms-danger)", fontWeight: 700, fontSize: "10.5px" }}>
+                          INFEASIBLE
+                        </span>
+                      ) : (
+                        <span style={{ color: "var(--ms-text-3)", fontSize: "10.5px" }}>DOMINATED</span>
+                      )}
+                    </div>
+                    {selectedCandidate.topsisScore !== undefined && (
+                      <div style={{ fontSize: "11px", color: "var(--ms-text-2)", fontVariantNumeric: "tabular-nums" }}>
+                        TOPSIS Score: <strong>{selectedCandidate.topsisScore.toFixed(4)}</strong>
+                      </div>
+                    )}
+                    <div style={{ borderTop: "1px solid var(--ms-divider)", paddingTop: "6px" }}>
+                      <div
+                        style={{ fontSize: "10.5px", color: "var(--ms-text-3)", fontWeight: 600, marginBottom: "4px" }}
+                      >
+                        OBJECTIVES
+                      </div>
+                      {Object.entries(selectedCandidate.objectives).map(([k, v]) => (
+                        <div
+                          key={`obj-${k}`}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          <span style={{ color: "var(--ms-text-2)" }}>{k}</span>
+                          <strong>{formatNum(v, 3)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                    {Object.keys(selectedCandidate.parameters).length > 0 && (
+                      <div style={{ borderTop: "1px solid var(--ms-divider)", paddingTop: "6px" }}>
+                        <div
+                          style={{
+                            fontSize: "10.5px",
+                            color: "var(--ms-text-3)",
+                            fontWeight: 600,
+                            marginBottom: "4px",
+                          }}
+                        >
+                          PARAMETERS
+                        </div>
+                        {Object.entries(selectedCandidate.parameters).map(([k, v]) => (
+                          <div
+                            key={`param-${k}`}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            <span style={{ color: "var(--ms-text-2)" }}>{k}</span>
+                            <span>{formatNum(v, 3)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {effectiveTab === "replay" && (
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: "auto",
+            padding: "12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          {replay.steps.length === 0 || !currentStep ? (
+            <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--ms-text-2)" }}>
+              No SysML v2 `state def` / `state` transitions found to replay.
+            </div>
+          ) : (
+            <>
+              {/* Scrubber Controls */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  padding: "8px 10px",
+                  borderRadius: "6px",
+                  background: "var(--ms-bg-alt)",
+                  border: "1px solid var(--ms-border)",
+                }}
+              >
+                <PanelButton
+                  disabled={safeReplayIdx <= 0}
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setReplayStepIdx((i) => Math.max(0, i - 1));
+                  }}
+                >
+                  Prev
+                </PanelButton>
+                <PanelButton
+                  variant={isPlaying ? "primary" : "default"}
+                  disabled={replay.steps.length <= 1}
+                  onClick={() => setIsPlaying((p) => !p)}
+                >
+                  {isPlaying ? "Pause" : "Play"}
+                </PanelButton>
+                <PanelButton
+                  disabled={safeReplayIdx >= replay.steps.length - 1}
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setReplayStepIdx((i) => Math.min(replay.steps.length - 1, i + 1));
+                  }}
+                >
+                  Next
+                </PanelButton>
+                <span style={{ fontSize: "12px", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                  Step {safeReplayIdx + 1} / {replay.steps.length}
+                </span>
+                <span
+                  onClick={() => host.onRevealLine?.(currentStep.line, currentStep.state)}
+                  style={{
+                    marginLeft: "auto",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    background: "var(--ms-status-info-bg, rgba(6,182,212,0.14))",
+                    color: "var(--ms-status-info-fg, #0891b2)",
+                    border: "1px solid var(--ms-status-info-border, rgba(6,182,212,0.35))",
+                    cursor: host.onRevealLine ? "pointer" : "default",
+                  }}
+                >
+                  Active State: {currentStep.state}
+                </span>
+              </div>
+
+              {/* Active Snapshot & Per-Step Requirement Verdicts */}
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-alt)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", fontSize: "12px" }}>
+                  <span>
+                    <strong>Trigger:</strong> {currentStep.trigger}
+                  </span>
+                  <span>
+                    <strong>Guard:</strong> {currentStep.guard ?? "none"}
+                  </span>
+                  {Object.entries(currentStep.snapshot).map(([k, v]) => (
+                    <span
+                      key={`snap-${k}`}
+                      style={{ fontFamily: "var(--ms-font-mono)", fontSize: "11px", color: "var(--ms-text-2)" }}
+                    >
+                      {k}={typeof v === "number" ? formatNum(v, 3) : String(v)}
+                    </span>
+                  ))}
+                </div>
+
+                {currentStep.requirementVerdicts.length > 0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "6px",
+                      borderTop: "1px solid var(--ms-divider)",
+                      paddingTop: "8px",
+                    }}
+                  >
+                    {currentStep.requirementVerdicts.map((rv) => (
+                      <div
+                        key={`step-req-${rv.id}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "3px 8px",
+                          borderRadius: "6px",
+                          background: "var(--ms-bg)",
+                          border: "1px solid var(--ms-border)",
+                          fontSize: "11px",
+                        }}
+                      >
+                        <strong>{rv.name}</strong>
+                        <VerdictBadge verdict={rv.verdict} vacuous={rv.vacuous} missingInputs={rv.missingInputs} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Transition Trace Log */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                {replay.steps.map((st) => {
+                  const isActive = st.stepIndex === safeReplayIdx;
+                  return (
+                    <div
+                      key={`trace-step-${st.stepIndex}`}
+                      onClick={() => {
+                        setIsPlaying(false);
+                        setReplayStepIdx(st.stepIndex);
+                        host.onRevealLine?.(st.line, st.state);
+                      }}
+                      style={{
+                        padding: "7px 10px",
+                        borderRadius: "6px",
+                        background: isActive ? "var(--ms-brand-soft, rgba(8,145,178,0.12))" : "var(--ms-bg-alt)",
+                        border: `1px solid ${isActive ? "var(--ms-brand, #0891b2)" : "var(--ms-border)"}`,
+                        cursor: "pointer",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        fontSize: "12px",
+                      }}
+                    >
+                      <span>
+                        <strong>#{st.stepIndex + 1}</strong>{" "}
+                        {st.previousState ? `${st.previousState} → ${st.state}` : `Init → ${st.state}`}
+                        <span style={{ marginLeft: "8px", color: "var(--ms-text-2)", fontSize: "11px" }}>
+                          [{st.trigger}
+                          {st.guard ? ` if ${st.guard}` : ""}]
+                        </span>
+                      </span>
+                      <span style={{ color: "var(--ms-text-3)", fontFamily: "var(--ms-font-mono)", fontSize: "11px" }}>
+                        L{st.line}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {effectiveTab === "elements" && (
         <PanelDataGrid
-          rows={scanned.elements}
+          rows={elements}
           columns={elementColumns}
           rowKey={(el, idx) => `${el.name}-${el.line}-${idx}`}
           searchPlaceholder="Filter SysML elements by name, kind, or type…"
@@ -654,7 +1588,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
             gap: "6px",
           }}
         >
-          {scanned.requirements.length === 0 ? (
+          {requirementVerdicts.length === 0 ? (
             <div
               style={{
                 flex: 1,
@@ -671,7 +1605,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
               track traceability coverage.
             </div>
           ) : (
-            scanned.requirements.map((r) => {
+            requirementVerdicts.map((r) => {
               const covered = r.satisfiedBy.length > 0 && r.verifiedBy.length > 0;
               return (
                 <div
@@ -685,20 +1619,24 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
                     cursor: host.onRevealLine ? "pointer" : "default",
                     display: "flex",
                     justifyContent: "space-between",
+                    alignItems: "center",
                   }}
                 >
                   <div>
                     <strong>{r.id}</strong> — {r.name}
                   </div>
-                  <span
-                    style={{
-                      fontSize: "10px",
-                      fontWeight: 600,
-                      color: covered ? "var(--ms-success)" : "var(--ms-warning)",
-                    }}
-                  >
-                    {covered ? "COVERED" : "GAP"}
-                  </span>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                    <VerdictBadge verdict={r.verdict} vacuous={r.vacuous} missingInputs={r.missingInputs} />
+                    <span
+                      style={{
+                        fontSize: "10px",
+                        fontWeight: 600,
+                        color: covered ? "var(--ms-success)" : "var(--ms-warning)",
+                      }}
+                    >
+                      {covered ? "COVERED" : "GAP"}
+                    </span>
+                  </div>
                 </div>
               );
             })

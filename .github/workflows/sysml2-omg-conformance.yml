@@ -1,0 +1,89 @@
+name: OMG SysML v2 Conformance CI
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "languages/sysml2/**"
+      - "packages/dsl/**"
+      - ".github/workflows/sysml2-omg-conformance.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "languages/sysml2/**"
+      - "packages/dsl/**"
+      - ".github/workflows/sysml2-omg-conformance.yml"
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  OMG_SYSML_RELEASE_TAG: "2026-09.1"
+  NODE_OPTIONS: "--max-old-space-size=6144"
+
+jobs:
+  omg-conformance:
+    name: OMG SysML v2 Pilot Conformance Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @modelscript/dsl and @modelscript/sysml2
+        run: npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/sysml2
+
+      - name: Cache OMG SysML v2 Release Corpus
+        id: cache-omg-corpus
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/benchmarks/omg-sysml-v2-release
+          key: ${{ runner.os }}-omg-sysml-v2-${{ env.OMG_SYSML_RELEASE_TAG }}
+
+      - name: Fetch Pinned OMG SysML v2 Corpus
+        if: steps.cache-omg-corpus.outputs.cache-hit != 'true'
+        run: |
+          npx tsx languages/sysml2/scripts/fetch-omg-sysml-release.ts \
+            --ref="${{ env.OMG_SYSML_RELEASE_TAG }}" \
+            --out-dir=.cache/benchmarks/omg-sysml-v2-release \
+            --no-copy
+
+      - name: Run OMG SysML v2 Conformance Benchmark
+        run: |
+          pnpm --filter @modelscript/sysml2 run bench:omg -- --parallel --semantic --lint-corpus --baseline=tests/omg-conformance-baseline.json --fail-on-regression --json=.cache/reports/sysml2-omg-conformance.json --summary-md=.cache/reports/sysml2-omg-summary.md
+
+      - name: Append Step Summary
+        if: always()
+        run: |
+          if [ -f "languages/sysml2/.cache/reports/sysml2-omg-summary.md" ]; then
+            cat "languages/sysml2/.cache/reports/sysml2-omg-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload OMG Conformance Report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sysml2-omg-conformance-report
+          path: |
+            languages/sysml2/.cache/reports/sysml2-omg-conformance.json
+            languages/sysml2/.cache/reports/sysml2-omg-summary.md
+          if-no-files-found: warn

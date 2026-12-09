@@ -6,8 +6,10 @@ import { describe, it } from "node:test";
 import type { TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import {
+  DEFAULT_MAX_LAZY_LIB_TREES,
   DEFAULT_MAX_NON_OPEN_DOCUMENT_TREES,
   DocumentManager,
+  LazyTreeMap,
   type CachedCstTree,
 } from "../src/services/document-manager.js";
 import { SysmlPolyglotOracleRunner } from "../src/services/sysml-polyglot-oracle-runner.js";
@@ -188,5 +190,60 @@ describe("SysmlPolyglotOracleRunner cache LRU eviction", () => {
     assert.ok(runner.getCachedReport("file:///workspace/Doc1.sysml"));
     assert.ok(runner.getCachedReport("file:///workspace/Doc3.sysml"));
     assert.ok(runner.getCachedReport("file:///workspace/Doc4.sysml"));
+  });
+});
+
+describe("LazyTreeMap LRU eviction", () => {
+  it("caps entries at 64 by default, refreshes LRU on get(), and calls facade/delete on eviction", () => {
+    const defaultMap = new LazyTreeMap();
+    for (let i = 0; i < DEFAULT_MAX_LAZY_LIB_TREES + 4; i++) {
+      defaultMap.set(`file:///lib/M${i}.mo`, { text: `model M${i} end M${i};`, tree: null });
+    }
+    assert.equal(defaultMap.size, DEFAULT_MAX_LAZY_LIB_TREES);
+    assert.equal(defaultMap.has("file:///lib/M0.mo"), false);
+    assert.equal(defaultMap.has(`file:///lib/M${DEFAULT_MAX_LAZY_LIB_TREES + 3}.mo`), true);
+
+    const bounded = new LazyTreeMap(2);
+    const deleted: string[] = [];
+    const removed: string[] = [];
+    const makeTree = (uri: string): CachedCstTree =>
+      ({
+        rootNode: { type: "stored_definition", text: "", startIndex: 0, endIndex: 0, children: [] },
+        facade: { removeDocument: (u: string) => removed.push(u) },
+        delete: () => deleted.push(uri),
+      }) as unknown as CachedCstTree;
+
+    bounded.set("file:///lib/A.mo", { text: "A", tree: makeTree("file:///lib/A.mo") });
+    bounded.set("file:///lib/B.mo", { text: "B", tree: makeTree("file:///lib/B.mo") });
+
+    // Refresh A so B becomes oldest
+    assert.ok(bounded.get("file:///lib/A.mo"));
+
+    // Insert C -> evicts B and disposes its tree
+    bounded.set("file:///lib/C.mo", { text: "C", tree: makeTree("file:///lib/C.mo") });
+    assert.equal(bounded.has("file:///lib/B.mo"), false);
+    assert.equal(bounded.has("file:///lib/A.mo"), true);
+    assert.equal(bounded.has("file:///lib/C.mo"), true);
+    assert.deepEqual(deleted, ["file:///lib/B.mo"]);
+    assert.deepEqual(removed, ["file:///lib/B.mo"]);
+  });
+
+  it("does not dispose a shared tree in LazyTreeMap when an alias URI is evicted", () => {
+    const bounded = new LazyTreeMap(2);
+    let deleteCalls = 0;
+    const sharedTree = {
+      rootNode: { type: "stored_definition", text: "", startIndex: 0, endIndex: 0, children: [] },
+      delete: () => {
+        deleteCalls++;
+      },
+    } as unknown as CachedCstTree;
+
+    bounded.set("file:/lib/Shared.mo", { text: "S", tree: sharedTree });
+    bounded.set("file:///lib/Shared.mo", { text: "S", tree: sharedTree });
+    bounded.set("file:///lib/Other.mo", { text: "O", tree: null });
+
+    assert.equal(bounded.has("file:/lib/Shared.mo"), false);
+    assert.equal(bounded.has("file:///lib/Shared.mo"), true);
+    assert.equal(deleteCalls, 0);
   });
 });

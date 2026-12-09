@@ -1129,7 +1129,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 10
+    "ruleCount": 12
   },
   {
     "slug": "mcap",
@@ -5330,10 +5330,10 @@
     },
     "workbenchViews": {
       "diagram": false,
-      "simulation": false,
+      "simulation": true,
       "threeD": true,
       "inspector": false,
-      "defaultView": "code"
+      "defaultView": "3d"
     },
     "ruleCount": 12
   },
@@ -5358,10 +5358,10 @@
     },
     "workbenchViews": {
       "diagram": false,
-      "simulation": false,
+      "simulation": true,
       "threeD": true,
       "inspector": false,
-      "defaultView": "code"
+      "defaultView": "3d"
     },
     "ruleCount": 14
   },
@@ -6506,10 +6506,10 @@
     },
     "workbenchViews": {
       "diagram": false,
-      "simulation": false,
-      "threeD": false,
+      "simulation": true,
+      "threeD": true,
       "inspector": false,
-      "defaultView": "code"
+      "defaultView": "3d"
     },
     "ruleCount": 9
   },
@@ -6646,10 +6646,10 @@
     },
     "workbenchViews": {
       "diagram": false,
-      "simulation": false,
-      "threeD": false,
+      "simulation": true,
+      "threeD": true,
       "inspector": false,
-      "defaultView": "code"
+      "defaultView": "3d"
     },
     "ruleCount": 12
   },

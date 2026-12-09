@@ -163,6 +163,8 @@ export class OctreeLbmRunner {
   private readonly coveredCoarseMask: Uint8Array;
   private readonly hasUncoveredObstacleCells: boolean;
   private readonly initialMass: number;
+  private readonly prevCoarseF: Float32Array;
+  private readonly interpCoarseF: Float32Array;
   private totalCoarseSteps: number = 0;
 
   constructor(coarseConfig: LbmGridConfig, coarseCellTypes: Uint8Array | Uint32Array, options?: OctreeLbmOptions) {
@@ -188,6 +190,8 @@ export class OctreeLbmRunner {
     const { nx, ny, nz } = coarseConfig;
     const coarseTotal = nx * ny * nz;
     this.coveredCoarseMask = new Uint8Array(coarseTotal);
+    this.prevCoarseF = new Float32Array(coarseTotal * 19);
+    this.interpCoarseF = new Float32Array(coarseTotal * 19);
 
     this.patches = specs.map((spec, idx) =>
       this.createRefinedPatch(spec, idx, coarseCellTypes, options?.fineCellClassifier),
@@ -454,6 +458,85 @@ export class OctreeLbmRunner {
       }
     }
 
+    // Propagate Bouzidi curved boundary sub-grid wall distances when enabled on coarseConfig
+    let fineDeltaWall: Float32Array | undefined;
+    const coarseDelta = this.coarseConfig.deltaWall;
+    const useCurved = this.coarseConfig.curvedBoundary !== false && coarseDelta !== undefined;
+    if (useCurved && coarseDelta) {
+      fineDeltaWall = new Float32Array(fTotal * 19);
+      fineDeltaWall.fill(0.5);
+      const cTotal = nx * ny * nz;
+      for (let fz = 0; fz < fnz; fz++) {
+        const czCoord = z0 + 0.5 * (fz - 1) - 0.25;
+        for (let fy = 0; fy < fny; fy++) {
+          const cyCoord = y0 + 0.5 * (fy - 1) - 0.25;
+          for (let fx = 0; fx < fnx; fx++) {
+            const fIdx = fx + fy * fnx + fz * fnx * fny;
+            const ft = fineCellTypes[fIdx];
+            if (ft === LbmCellType.ObstacleSolid || ft === LbmCellType.ChannelWall) continue;
+            const cxCoord = x0 + 0.5 * (fx - 1) - 0.25;
+
+            for (let q = 1; q < 19; q++) {
+              const nfx = fx + CX[q]!;
+              const nfy = fy + CY[q]!;
+              const nfz = fz + CZ[q]!;
+              if (nfx < 0 || nfx >= fnx || nfy < 0 || nfy >= fny || nfz < 0 || nfz >= fnz) continue;
+              const nIdx = nfx + nfy * fnx + nfz * fnx * fny;
+              if (fineCellTypes[nIdx] !== LbmCellType.ObstacleSolid) continue;
+
+              const c0x = Math.max(0, Math.min(nx - 1, Math.round(cxCoord)));
+              const c0y = Math.max(0, Math.min(ny - 1, Math.round(cyCoord)));
+              const c0z = Math.max(0, Math.min(nz - 1, Math.round(czCoord)));
+
+              let refCx = c0x;
+              let refCy = c0y;
+              let refCz = c0z;
+              let foundLink = false;
+              const c0Type = coarseCellTypes[c0x + c0y * nx + c0z * nx * ny];
+              if (c0Type === LbmCellType.ObstacleSolid) {
+                const px = c0x - CX[q]!;
+                const py = c0y - CY[q]!;
+                const pz = c0z - CZ[q]!;
+                if (px >= 0 && px < nx && py >= 0 && py < ny && pz >= 0 && pz < nz) {
+                  const pt = coarseCellTypes[px + py * nx + pz * nx * ny];
+                  if (pt !== LbmCellType.ObstacleSolid && pt !== LbmCellType.ChannelWall) {
+                    refCx = px;
+                    refCy = py;
+                    refCz = pz;
+                    foundLink = true;
+                  }
+                }
+              } else if (c0Type !== LbmCellType.ChannelWall) {
+                const qx = c0x + CX[q]!;
+                const qy = c0y + CY[q]!;
+                const qz = c0z + CZ[q]!;
+                if (qx >= 0 && qx < nx && qy >= 0 && qy < ny && qz >= 0 && qz < nz) {
+                  if (coarseCellTypes[qx + qy * nx + qz * nx * ny] === LbmCellType.ObstacleSolid) {
+                    foundLink = true;
+                  }
+                }
+              }
+
+              if (foundLink) {
+                const dc = coarseDelta[q * cTotal + (refCx + refCy * nx + refCz * nx * ny)]!;
+                let df = 0.5;
+                if (CX[q] !== 0) {
+                  df = (refCx + dc * CX[q]! - cxCoord) / (0.5 * CX[q]!);
+                } else if (CY[q] !== 0) {
+                  df = (refCy + dc * CY[q]! - cyCoord) / (0.5 * CY[q]!);
+                } else if (CZ[q] !== 0) {
+                  df = (refCz + dc * CZ[q]! - czCoord) / (0.5 * CZ[q]!);
+                }
+                if (df > 0 && df <= 1.0) {
+                  fineDeltaWall[q * fTotal + fIdx] = Math.max(0.05, Math.min(0.95, df));
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Acoustic-scaled fine configuration: dx_f = dx_c/2, dt_f = dt_c/2, tau_f = 0.5 + 2*(tau_c - 0.5)
     const fineConfig: LbmGridConfig = {
       ...this.coarseConfig,
@@ -463,8 +546,8 @@ export class OctreeLbmRunner {
       dx: this.coarseConfig.dx * 0.5,
       dt: this.coarseConfig.dt * 0.5,
       tau: this.fineTau,
-      curvedBoundary: false,
-      deltaWall: undefined,
+      curvedBoundary: useCurved && fineDeltaWall !== undefined,
+      deltaWall: fineDeltaWall,
     };
 
     const fineArena = new CfdFieldArena(fineConfig, fineCellTypes, { scheme: "two-buffer" });
@@ -593,8 +676,12 @@ export class OctreeLbmRunner {
    *   f^neq_f = (tau_f / (2 * tau_c)) * f^neq_c
    *   f_f = f^eq(rho_f, u_f) + f^neq_f
    */
-  public explodeCoarseToFine(patch: OctreeRefinedPatch, fillInterior: boolean = false): void {
-    const coarseF = getActiveF(this.coarseRunner);
+  public explodeCoarseToFine(
+    patch: OctreeRefinedPatch,
+    fillInterior: boolean = false,
+    coarseFOverride?: Float32Array,
+  ): void {
+    const coarseF = coarseFOverride ?? getActiveF(this.coarseRunner);
     const fineF = getActiveF(patch.runner);
     const [x0, y0, z0] = patch.coarseOrigin;
     const [fnx, fny, fnz] = patch.fineSize;
@@ -815,6 +902,23 @@ export class OctreeLbmRunner {
    * (= `2 * numCoarseSteps` acoustic-scaled fine sub-steps).
    */
   public step(numCoarseSteps: number = 1): OctreeLbmStepResult {
+    if (!Number.isFinite(this.coarseTau) || this.coarseTau <= 0.5005) {
+      throw new Error(
+        `Octree LBM stability gating rejected coarse tau=${this.coarseTau}: relaxation time must be > 0.5005.`,
+      );
+    }
+    if (!Number.isFinite(this.fineTau) || this.fineTau <= 0.5005) {
+      throw new Error(
+        `Octree LBM stability gating rejected fine tau=${this.fineTau}: relaxation time must be > 0.5005.`,
+      );
+    }
+    const inletV = this.coarseConfig.inletVelocity ?? [1.0, 0, 0];
+    const maLat =
+      Math.hypot(inletV[0], inletV[1], inletV[2]) * (this.coarseConfig.dt / this.coarseConfig.dx) * Math.sqrt(3.0);
+    if (this.coarseConfig.strictStability && (!Number.isFinite(maLat) || maLat >= 0.2)) {
+      throw new Error(`Octree LBM stability gating rejected Ma_lat=${maLat.toFixed(4)} >= 0.2.`);
+    }
+
     let lastCoarseResult: LbmStepResult = {
       aerodynamicForceN: [0, 0, 0],
       maxVelocity: 0,
@@ -822,28 +926,53 @@ export class OctreeLbmRunner {
     };
     const lastPatchResults: LbmStepResult[] = new Array(this.patches.length);
 
+    let diverged = false;
+    let divergenceReason: string | undefined;
+
     for (let s = 0; s < numCoarseSteps; s++) {
-      // 1. Coarse-to-fine explosion for fine sub-step 1
+      // 1. Coarse-to-fine explosion for fine sub-step 1 (at time t)
       for (const patch of this.patches) {
         this.explodeCoarseToFine(patch, false);
       }
 
       // 2. Fine sub-step 1 (t -> t + dt_c / 2)
       for (let p = 0; p < this.patches.length; p++) {
-        this.patches[p]!.runner.step(1);
+        const pr = this.patches[p]!.runner.step(1);
+        if (pr.diverged) {
+          diverged = true;
+          divergenceReason = pr.divergenceReason ?? `Patch ${p} diverged in sub-step 1`;
+        }
       }
+
+      // Snapshot coarse distributions at time t before advancing coarse grid to t + dt_c
+      this.prevCoarseF.set(getActiveF(this.coarseRunner));
 
       // 3. Coarse step (t -> t + dt_c)
       lastCoarseResult = this.coarseRunner.step(1);
+      if (lastCoarseResult.diverged) {
+        diverged = true;
+        divergenceReason = lastCoarseResult.divergenceReason ?? "Coarse runner diverged";
+      }
 
-      // 4. Coarse-to-fine explosion for fine sub-step 2
+      // Temporally interpolate coarse state to midpoint t + dt_c / 2 for fine sub-step 2
+      const currCoarseF = getActiveF(this.coarseRunner);
+      for (let k = 0; k < this.interpCoarseF.length; k++) {
+        this.interpCoarseF[k] = 0.5 * (this.prevCoarseF[k]! + currCoarseF[k]!);
+      }
+
+      // 4. Coarse-to-fine explosion for fine sub-step 2 (at interpolated midpoint t + dt_c / 2)
       for (const patch of this.patches) {
-        this.explodeCoarseToFine(patch, false);
+        this.explodeCoarseToFine(patch, false, this.interpCoarseF);
       }
 
       // 5. Fine sub-step 2 (t + dt_c / 2 -> t + dt_c)
       for (let p = 0; p < this.patches.length; p++) {
-        lastPatchResults[p] = this.patches[p]!.runner.step(1);
+        const pr = this.patches[p]!.runner.step(1);
+        lastPatchResults[p] = pr;
+        if (pr.diverged) {
+          diverged = true;
+          divergenceReason = pr.divergenceReason ?? `Patch ${p} diverged in sub-step 2`;
+        }
       }
 
       // 6. Conservative fine-to-coarse coalescence back onto coarse grid
@@ -852,6 +981,54 @@ export class OctreeLbmRunner {
       }
 
       this.totalCoarseSteps++;
+    }
+
+    if (numCoarseSteps === 0) {
+      lastCoarseResult = this.coarseRunner.step(0);
+      if (lastCoarseResult.diverged) {
+        diverged = true;
+        divergenceReason = lastCoarseResult.divergenceReason ?? "Coarse runner diverged";
+      }
+    }
+
+    // Verify coarse & patch fields did not diverge after coalescence
+    if (!diverged) {
+      for (let i = 0; i < this.coarseRunner.totalCells; i++) {
+        const ct = this.coarseRunner.cellTypes[i];
+        if (ct === LbmCellType.ObstacleSolid || ct === LbmCellType.ChannelWall) continue;
+        const r = this.coarseRunner.rho[i]!;
+        const v = Math.hypot(this.coarseRunner.vx[i]!, this.coarseRunner.vy[i]!, this.coarseRunner.vz[i]!);
+        if (!Number.isFinite(r) || r <= 0 || !Number.isFinite(v)) {
+          diverged = true;
+          divergenceReason = `Coarse cell ${i} diverged after coalescence (rho=${r}, |v|=${v})`;
+          break;
+        }
+      }
+    }
+
+    if (diverged) {
+      if (this.coarseConfig.throwOnDivergence !== false) {
+        throw new Error(`Octree LBM simulation diverged: ${divergenceReason}`);
+      }
+      return {
+        aerodynamicForceN: [Number.NaN, Number.NaN, Number.NaN],
+        maxVelocity: Number.NaN,
+        pressureDropPa: Number.NaN,
+        diverged: true,
+        divergenceReason,
+        coarseSteps: numCoarseSteps,
+        fineSteps: numCoarseSteps * 2,
+        coarseViscosity: this.coarseViscosity,
+        fineViscosity: this.fineViscosity,
+        coarseTau: this.coarseTau,
+        fineTau: this.fineTau,
+        activeCellCount: this.activeCellCount,
+        equivalentUniformFineCells: this.equivalentUniformFineCells,
+        compressionRatio: this.compressionRatio,
+        totalMass: Number.NaN,
+        massConservationError: Number.NaN,
+        patchCount: this.patches.length,
+      };
     }
 
     // Combine aerodynamic forces without double-counting obstacles covered by fine patches

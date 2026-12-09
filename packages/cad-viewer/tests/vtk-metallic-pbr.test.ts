@@ -54,7 +54,7 @@ describe("@modelscript/cad-viewer VtkRenderer metallic PBR shader", () => {
     assert.ok(mat.metalness >= 0.8, `Expected metallic base >= 0.8, got ${mat.metalness}`);
     assert.ok(mat.anisotropy > 0, `Expected anisotropic highlights, got ${mat.anisotropy}`);
     assert.ok(mat.clearcoat > 0, `Expected clearcoat sheen, got ${mat.clearcoat}`);
-    assert.equal(mat.customProgramCacheKey(), "modelscript-cae-metallic-pbr-v1");
+    assert.equal(mat.customProgramCacheKey(), "modelscript-cae-metallic-pbr-v2");
     assert.equal(mat.transparent, true);
     assert.equal(mat.opacity, 0.92);
 

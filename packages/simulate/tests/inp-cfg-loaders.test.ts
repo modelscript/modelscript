@@ -21,6 +21,9 @@ In-WASM Beam FEA Test
  {{ Model.youngsModulus }}, {{ Model.poissonsRatio }}
 *BOUNDARY
  1, 1, 3
+ 3, 1, 1
+ 3, 3, 3
+ 4, 2, 2
 *CLOAD
  2, 2, {{ Model.thrustForce }}
 `;

@@ -48,7 +48,7 @@ export interface ToolpathCadResult {
   estimatedSweptVolumeMm3: number;
 }
 
-function sampleArcPoints(seg: ToolpathSegment, subdivisionsPerQuarter: number): Point3D[] {
+export function sampleArcPoints(seg: ToolpathSegment, subdivisionsPerQuarter: number): Point3D[] {
   if (!seg.center || !seg.radiusMm || !seg.sweepAngleRad) {
     return [seg.start, seg.end];
   }

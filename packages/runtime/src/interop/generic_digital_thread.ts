@@ -310,6 +310,7 @@ const EXT_TO_LANG: Array<{ ext: string; lang: string; domain: ThreadDomain }> = 
   { ext: ".kicad_sch", lang: "kicad", domain: ThreadDomain.CAD },
   { ext: ".kicad_pcb", lang: "kicad", domain: ThreadDomain.CAD },
   { ext: ".dbc", lang: "can-dbc", domain: ThreadDomain.Telemetry },
+  { ext: ".arxml", lang: "autosar", domain: ThreadDomain.Software },
   { ext: ".threads", lang: "threads", domain: ThreadDomain.Verification },
 ];
 
@@ -322,6 +323,7 @@ const LANG_DISPLAY_DOMAIN: Record<string, string> = {
   c: "C99",
   kicad: "KiCad",
   "can-dbc": "CAN-DBC",
+  autosar: "AUTOSAR",
 };
 
 export function classifyWorkspaceFile(f: GenericWorkspaceFile): {
@@ -1507,10 +1509,56 @@ function extractGenericArtifact(
   } else if (lang === "can-dbc" || lang === "dbc") {
     const lines = file.content.split("\n");
     let offset = 0;
+    const msgNameById = new Map<number, string>();
+    const boRegex = /^\s*BO_\s+(\d+)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:/;
+    const baCycleRegex = /^\s*BA_\s+"GenMsgCycleTime"\s+BO_\s+(\d+)\s+(-?\d+(?:\.\d+)?)\s*;?/;
     const sgRegex =
-      /^\s*SG_\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(\d+)\|(\d+)@([01])([+-])\s*\(\s*([^,)\s]+)\s*,\s*([^)\s]+)\s*\)\s*\[\s*([^|\s]+)\s*\|\s*([^\]]+)\s*\]\s*"([^"]*)"/;
+      /^\s*SG_\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+(?:M|m\d+))?\s*:\s*(\d+)\|(\d+)@([01])([+-])\s*\(\s*([^,)\s]+)\s*,\s*([^)\s]+)\s*\)\s*\[\s*([^|\s]+)\s*\|\s*([^\]]+)\s*\]\s*"([^"]*)"/;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]!;
+      const boMatch = boRegex.exec(line);
+      if (boMatch) {
+        const msgId = Number.parseInt(boMatch[1]!, 10);
+        const msgName = boMatch[2]!;
+        if (Number.isFinite(msgId)) {
+          msgNameById.set(msgId, msgName);
+        }
+      }
+      const baMatch = baCycleRegex.exec(line);
+      if (baMatch) {
+        const msgId = Number.parseInt(baMatch[1]!, 10);
+        const cycleRaw = baMatch[2]!;
+        const cycleMs = Number.parseFloat(cycleRaw);
+        const msgName = msgNameById.get(msgId);
+        if (msgName && Number.isFinite(cycleMs)) {
+          const valRel = line.lastIndexOf(cycleRaw);
+          const vStart = valRel >= 0 ? offset + valRel : undefined;
+          const vEnd = vStart !== undefined ? vStart + cycleRaw.length : undefined;
+          const col = valRel >= 0 ? valRel + 1 : 1;
+          parameters.set(`${msgName}_cycle_ms`, {
+            name: `${msgName}_cycle_ms`,
+            fqn: `${namespaceFqn}::${msgName}_cycle_ms`,
+            value: cycleMs,
+            rawValueText: cycleRaw,
+            unit: "ms",
+            line: i + 1,
+            startCol: col,
+            endCol: col + cycleRaw.length,
+            valueStart: vStart,
+            valueEnd: vEnd,
+          });
+          parameters.set(`${msgName}_cycle_s`, {
+            name: `${msgName}_cycle_s`,
+            fqn: `${namespaceFqn}::${msgName}_cycle_s`,
+            value: cycleMs / 1000,
+            rawValueText: String(cycleMs / 1000),
+            unit: "s",
+            line: i + 1,
+            startCol: col,
+            endCol: col + cycleRaw.length,
+          });
+        }
+      }
       const m = sgRegex.exec(line);
       if (m) {
         const sigName = m[1]!;
@@ -1532,6 +1580,10 @@ function extractGenericArtifact(
         const scaleEnd = scaleStart !== undefined ? scaleStart + scaleStr.length : undefined;
         const scaleCol = scaleRel >= 0 ? scaleRel + 2 : sigCol;
 
+        const bitMin = isSigned ? -Math.pow(2, bits - 1) : 0;
+        const bitMax = isSigned ? Math.pow(2, bits - 1) - 1 : Math.pow(2, bits) - 1;
+        const effOffset = Number.isFinite(offsetVal) ? offsetVal : 0;
+
         if (Number.isFinite(scaleVal)) {
           parameters.set(`${sigName}_scale`, {
             name: `${sigName}_scale`,
@@ -1544,6 +1596,28 @@ function extractGenericArtifact(
             endCol: scaleCol + scaleStr.length,
             valueStart: scaleStart,
             valueEnd: scaleEnd,
+          });
+          const physMin = bitMin * scaleVal + effOffset;
+          const physMax = bitMax * scaleVal + effOffset;
+          parameters.set(`${sigName}_phys_min`, {
+            name: `${sigName}_phys_min`,
+            fqn: `${namespaceFqn}::${sigName}_phys_min`,
+            value: physMin,
+            rawValueText: String(physMin),
+            unit,
+            line: i + 1,
+            startCol: sigCol,
+            endCol: sigCol + sigName.length,
+          });
+          parameters.set(`${sigName}_phys_max`, {
+            name: `${sigName}_phys_max`,
+            fqn: `${namespaceFqn}::${sigName}_phys_max`,
+            value: physMax,
+            rawValueText: String(physMax),
+            unit,
+            line: i + 1,
+            startCol: sigCol,
+            endCol: sigCol + sigName.length,
           });
         }
         if (Number.isFinite(offsetVal)) {
@@ -1614,11 +1688,15 @@ function extractGenericArtifact(
             theoryName: "ConstraintTheoryOracle",
             culprit: `${namespaceFqn}::${sigName}`,
           });
-        } else if (Number.isFinite(scaleVal) && scaleVal > 0 && Number.isFinite(minVal) && Number.isFinite(maxVal)) {
-          const rawMin = (minVal - (Number.isFinite(offsetVal) ? offsetVal : 0)) / scaleVal;
-          const rawMax = (maxVal - (Number.isFinite(offsetVal) ? offsetVal : 0)) / scaleVal;
-          const bitMin = isSigned ? -Math.pow(2, bits - 1) : 0;
-          const bitMax = isSigned ? Math.pow(2, bits - 1) - 1 : Math.pow(2, bits) - 1;
+        } else if (
+          Number.isFinite(scaleVal) &&
+          scaleVal > 0 &&
+          Number.isFinite(minVal) &&
+          Number.isFinite(maxVal) &&
+          !(minVal === 0 && maxVal === 0)
+        ) {
+          const rawMin = (minVal - effOffset) / scaleVal;
+          const rawMax = (maxVal - effOffset) / scaleVal;
           if (rawMin < bitMin - 1e-6 || rawMax > bitMax + 1e-6) {
             localIssues.push({
               code: "BITVECTOR_DBC_OVERFLOW",
@@ -1633,6 +1711,189 @@ function extractGenericArtifact(
         }
       }
       offset += line.length + 1;
+    }
+  } else if (lang === "autosar" || lang === "arxml") {
+    const content = file.content;
+    const setXmlParam = (name: string, rawVal: string, val: number, valueStart: number, unit: string) => {
+      const lc = lineColAtOffset(content, valueStart);
+      parameters.set(name, {
+        name,
+        fqn: `${namespaceFqn}::${name}`,
+        value: val,
+        rawValueText: rawVal,
+        unit: unitHints.get(name) ?? unit,
+        line: lc.line,
+        startCol: lc.col,
+        endCol: lc.col + rawVal.length,
+        valueStart,
+        valueEnd: valueStart + rawVal.length,
+      });
+    };
+
+    const timingByRunnable = new Map<string, { eventName: string; period: number }>();
+
+    // 1. <TIMING-EVENT> -> <SHORT-NAME> + <PERIOD>
+    const teRe = /<TIMING-EVENT\b[^>]*>([\s\S]*?)<\/TIMING-EVENT>/gi;
+    let teMatch: RegExpExecArray | null;
+    while ((teMatch = teRe.exec(content)) !== null) {
+      const body = teMatch[1] ?? "";
+      const snMatch = /<SHORT-NAME>\s*([^<\s]+)\s*<\/SHORT-NAME>/i.exec(body);
+      const periodMatch = /<PERIOD>\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*<\/PERIOD>/i.exec(body);
+      const startRefMatch = /<START-ON-EVENT-REF[^>]*>\s*([^<\s]+)\s*<\/START-ON-EVENT-REF>/i.exec(body);
+      if (snMatch && periodMatch) {
+        const teName = snMatch[1]!;
+        const rawPeriod = periodMatch[1]!;
+        const periodVal = Number.parseFloat(rawPeriod);
+        if (Number.isFinite(periodVal)) {
+          const valIdxInBody = periodMatch.index + periodMatch[0].indexOf(rawPeriod);
+          const valueStart = teMatch.index + teMatch[0].indexOf(body) + valIdxInBody;
+          setXmlParam(`${teName}_period`, rawPeriod, periodVal, valueStart, "s");
+          if (startRefMatch) {
+            const runnableLeaf = startRefMatch[1]!.split("/").pop() ?? startRefMatch[1]!;
+            timingByRunnable.set(runnableLeaf, { eventName: teName, period: periodVal });
+          }
+        }
+      }
+    }
+
+    // 2. <RUNNABLE-ENTITY> -> <SHORT-NAME> + <MINIMUM-START-INTERVAL> / <EXECUTION-TIME-WCET>
+    const runRe = /<RUNNABLE-ENTITY\b[^>]*>([\s\S]*?)<\/RUNNABLE-ENTITY>/gi;
+    let runMatch: RegExpExecArray | null;
+    while ((runMatch = runRe.exec(content)) !== null) {
+      const body = runMatch[1] ?? "";
+      const snMatch = /<SHORT-NAME>\s*([^<\s]+)\s*<\/SHORT-NAME>/i.exec(body);
+      const msiMatch =
+        /<(?:MINIMUM-START-INTERVAL|EXECUTION-TIME-WCET)>\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*<\/(?:MINIMUM-START-INTERVAL|EXECUTION-TIME-WCET)>/i.exec(
+          body,
+        );
+      if (snMatch && msiMatch) {
+        const rName = snMatch[1]!;
+        const rawMsi = msiMatch[1]!;
+        const msiVal = Number.parseFloat(rawMsi);
+        if (Number.isFinite(msiVal)) {
+          const valIdxInBody = msiMatch.index + msiMatch[0].indexOf(rawMsi);
+          const valueStart = runMatch.index + runMatch[0].indexOf(body) + valIdxInBody;
+          setXmlParam(`${rName}_msi`, rawMsi, msiVal, valueStart, "s");
+          const lc = lineColAtOffset(content, valueStart);
+          const linkedTe = timingByRunnable.get(rName);
+          if (msiVal < 0) {
+            localIssues.push({
+              code: "AUTOSAR_WCET_OVERRUN",
+              message: `AUTOSAR runnable '${rName}' has negative execution/MSI bound (${msiVal} s).`,
+              line: lc.line,
+              startCol: lc.col,
+              endCol: lc.col + rawMsi.length,
+              theoryName: "WCETTheoryOracle",
+              culprit: `${namespaceFqn}::${rName}_msi`,
+            });
+          } else if (linkedTe && linkedTe.period > 0 && msiVal > linkedTe.period) {
+            localIssues.push({
+              code: "AUTOSAR_WCET_OVERRUN",
+              message: `AUTOSAR runnable '${rName}' WCET/MSI (${(msiVal * 1000).toFixed(1)} ms) exceeds timing event '${linkedTe.eventName}' period (${(linkedTe.period * 1000).toFixed(1)} ms).`,
+              line: lc.line,
+              startCol: lc.col,
+              endCol: lc.col + rawMsi.length,
+              theoryName: "WCETTheoryOracle",
+              culprit: `${namespaceFqn}::${rName}_msi`,
+            });
+          }
+        }
+      }
+    }
+
+    // 3. <DATA-CONSTR> -> <LOWER-LIMIT> & <UPPER-LIMIT>
+    const dcRe = /<DATA-CONSTR\b[^>]*>([\s\S]*?)<\/DATA-CONSTR>/gi;
+    let dcMatch: RegExpExecArray | null;
+    while ((dcMatch = dcRe.exec(content)) !== null) {
+      const body = dcMatch[1] ?? "";
+      const bodyOffset = dcMatch.index + dcMatch[0].indexOf(body);
+      const snMatch = /<SHORT-NAME>\s*([^<\s]+)\s*<\/SHORT-NAME>/i.exec(body);
+      if (!snMatch) continue;
+      const dcName = snMatch[1]!;
+      const lowMatch = /<LOWER-LIMIT[^>]*>\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*<\/LOWER-LIMIT>/i.exec(body);
+      if (lowMatch) {
+        const rawLow = lowMatch[1]!;
+        const lowVal = Number.parseFloat(rawLow);
+        if (Number.isFinite(lowVal)) {
+          const vStart = bodyOffset + lowMatch.index + lowMatch[0].indexOf(rawLow);
+          setXmlParam(`${dcName}_min`, rawLow, lowVal, vStart, "");
+        }
+      }
+      const highMatch = /<UPPER-LIMIT[^>]*>\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*<\/UPPER-LIMIT>/i.exec(body);
+      if (highMatch) {
+        const rawHigh = highMatch[1]!;
+        const highVal = Number.parseFloat(rawHigh);
+        if (Number.isFinite(highVal)) {
+          const vStart = bodyOffset + highMatch.index + highMatch[0].indexOf(rawHigh);
+          setXmlParam(`${dcName}_max`, rawHigh, highVal, vStart, "");
+        }
+      }
+    }
+
+    // 4. <COMPU-METHOD> -> <COMPU-NUMERATOR> (<V>offset</V><V>scale</V>) & <COMPU-DENOMINATOR>
+    const cmRe = /<COMPU-METHOD\b[^>]*>([\s\S]*?)<\/COMPU-METHOD>/gi;
+    let cmMatch: RegExpExecArray | null;
+    while ((cmMatch = cmRe.exec(content)) !== null) {
+      const body = cmMatch[1] ?? "";
+      const bodyOffset = cmMatch.index + cmMatch[0].indexOf(body);
+      const snMatch = /<SHORT-NAME>\s*([^<\s]+)\s*<\/SHORT-NAME>/i.exec(body);
+      if (!snMatch) continue;
+      const cmName = snMatch[1]!;
+      const numBlock = /<COMPU-NUMERATOR>([\s\S]*?)<\/COMPU-NUMERATOR>/i.exec(body);
+      if (numBlock) {
+        const numBody = numBlock[1] ?? "";
+        const numOffset = bodyOffset + numBlock.index + numBlock[0].indexOf(numBody);
+        const vRe = /<V>\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*<\/V>/gi;
+        const vMatches: Array<{ raw: string; val: number; start: number }> = [];
+        let vm: RegExpExecArray | null;
+        while ((vm = vRe.exec(numBody)) !== null) {
+          const val = Number.parseFloat(vm[1]!);
+          if (Number.isFinite(val)) {
+            vMatches.push({
+              raw: vm[1]!,
+              val,
+              start: numOffset + vm.index + vm[0].indexOf(vm[1]!),
+            });
+          }
+        }
+        let denom = 1;
+        const denBlock =
+          /<COMPU-DENOMINATOR>[\s\S]*?<V>\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*<\/V>[\s\S]*?<\/COMPU-DENOMINATOR>/i.exec(
+            body,
+          );
+        if (denBlock) {
+          const dVal = Number.parseFloat(denBlock[1]!);
+          if (Number.isFinite(dVal) && dVal !== 0) denom = dVal;
+        }
+        if (vMatches.length >= 2) {
+          const off = vMatches[0]!;
+          const scl = vMatches[1]!;
+          setXmlParam(`${cmName}_offset`, off.raw, off.val / denom, off.start, "");
+          setXmlParam(`${cmName}_scale`, scl.raw, scl.val / denom, scl.start, "");
+        } else if (vMatches.length === 1) {
+          const scl = vMatches[0]!;
+          setXmlParam(`${cmName}_scale`, scl.raw, scl.val / denom, scl.start, "");
+        }
+      }
+    }
+
+    // 5. <I-SIGNAL> -> <SHORT-NAME> + <LENGTH>
+    const isigRe = /<I-SIGNAL\b[^>]*>([\s\S]*?)<\/I-SIGNAL>/gi;
+    let isigMatch: RegExpExecArray | null;
+    while ((isigMatch = isigRe.exec(content)) !== null) {
+      const body = isigMatch[1] ?? "";
+      const bodyOffset = isigMatch.index + isigMatch[0].indexOf(body);
+      const snMatch = /<SHORT-NAME>\s*([^<\s]+)\s*<\/SHORT-NAME>/i.exec(body);
+      const lenMatch = /<LENGTH>\s*(\d+)\s*<\/LENGTH>/i.exec(body);
+      if (snMatch && lenMatch) {
+        const sigName = snMatch[1]!;
+        const rawLen = lenMatch[1]!;
+        const lenVal = Number.parseInt(rawLen, 10);
+        if (Number.isFinite(lenVal)) {
+          const vStart = bodyOffset + lenMatch.index + lenMatch[0].indexOf(rawLen);
+          setXmlParam(`${sigName}_bits`, rawLen, lenVal, vStart, "");
+        }
+      }
     }
   } else {
     addCommentMaskedAssignments();

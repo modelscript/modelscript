@@ -5,7 +5,7 @@ import { OrbitControls, PerspectiveCamera, useGLTF, View } from "@react-three/dr
 import { Canvas, useFrame } from "@react-three/fiber";
 import React, { Component, createContext, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { useRetainGltfUrl } from "./gltf-cache-guard";
+import { registerGltfSceneForDisposal, useRetainGltfUrl } from "./gltf-cache-guard";
 import { VtkRenderer } from "./VtkRenderer";
 
 export type Embedded3DPortalKind = "cad" | "fea" | "cfd" | "step" | "usd" | "urdf" | "vtk";
@@ -92,6 +92,9 @@ function isLoadableGltfUrl(uri: string | undefined): uri is string {
 function GltfArtifactModel({ uri }: { uri: string }): React.ReactElement {
   useRetainGltfUrl(uri);
   const { scene } = useGLTF(uri);
+  useEffect(() => {
+    registerGltfSceneForDisposal(uri, scene);
+  }, [uri, scene]);
   const clonedScene = useMemo(() => scene.clone(true), [scene]);
   return <primitive object={clonedScene} />;
 }

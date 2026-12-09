@@ -210,7 +210,7 @@ describe("Workstream B: Core App Bootstrap, Middleware Ordering, EE Loader & Web
       process.env["AIRGAP_ENFORCED"] = "true";
 
       assert.equal(checkCollabSessionEntitlement().allowed, false);
-      assert.equal(checkPrivateVisibilityEntitlement().allowed, false);
+      assert.equal(checkPrivateVisibilityEntitlement().allowed, true);
 
       const app = express();
       app.use(createOptionalEnterpriseHeadersMiddleware());

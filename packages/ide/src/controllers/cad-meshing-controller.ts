@@ -76,8 +76,7 @@ export function registerCadAndMeshingCommands(
       }
       if (!targetUri) {
         const activeTabInput = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input as
-          | { uri?: vscode.Uri | undefined }
-          | undefined;
+          { uri?: vscode.Uri | undefined } | undefined;
         if (activeTabInput?.uri && /\.scad$/i.test(activeTabInput.uri.path)) {
           targetUri = activeTabInput.uri;
         }
@@ -261,13 +260,52 @@ export function registerCadAndMeshingCommands(
       vscode.commands.executeCommand("modelscript.scad.exportStep", args),
     ),
 
-    vscode.commands.registerCommand("modelscript.openGCodeViewer", async (uri?: vscode.Uri) => {
-      let targetUri = uri;
+    vscode.commands.registerCommand("modelscript.openGCodeViewer", async (arg?: UriCommandArg) => {
+      const MACHINING_EXT_RE = /\.(gcode|nc|cnc|tap|g|apt|drl|xln|hpgl|plt|step|stp)$/i;
+      let targetUri: vscode.Uri | undefined;
+      if (arg instanceof vscode.Uri) {
+        targetUri = arg;
+      } else if (arg?.uri) {
+        targetUri = typeof arg.uri === "string" ? vscode.Uri.parse(arg.uri) : arg.uri;
+      }
+      if (!targetUri) {
+        const activeUri = vscode.window.activeTextEditor?.document?.uri;
+        if (activeUri && MACHINING_EXT_RE.test(activeUri.path)) {
+          targetUri = activeUri;
+        }
+      }
+      if (!targetUri) {
+        const activeTabInput = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input as
+          { uri?: vscode.Uri | undefined } | undefined;
+        if (activeTabInput?.uri && MACHINING_EXT_RE.test(activeTabInput.uri.path)) {
+          targetUri = activeTabInput.uri;
+        }
+      }
       if (!targetUri) {
         const files = await vscode.window.showOpenDialog({
           canSelectMany: false,
-          filters: { "G-Code Toolpath": ["gcode", "nc", "g"] },
-          openLabel: "Open Toolpath in G-Code Viewer",
+          filters: {
+            "Machining & Toolpath Files": [
+              "gcode",
+              "nc",
+              "cnc",
+              "tap",
+              "g",
+              "apt",
+              "drl",
+              "xln",
+              "hpgl",
+              "plt",
+              "step",
+              "stp",
+            ],
+            "G-Code Toolpath": ["gcode", "nc", "cnc", "tap", "g"],
+            "APT Source": ["apt"],
+            "Excellon Drill": ["drl", "xln"],
+            "HPGL Plot": ["hpgl", "plt"],
+            "STEP-NC": ["step", "stp"],
+          },
+          openLabel: "Open in Milling / G-Code Simulator",
         });
         if (files && files[0]) {
           targetUri = files[0];

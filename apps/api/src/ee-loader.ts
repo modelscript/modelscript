@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LiveGatekeeperEvaluator } from "./services/gatekeeper-live-evaluator.js";
+import { isPublicDbModeEnabled } from "./util/public-db-mode.js";
 
 export interface EnterpriseHostContext {
   app: Express;
@@ -191,25 +192,25 @@ export function checkCollabSessionEntitlement(): EnterpriseEntitlementCheck {
 
 /**
  * Evaluates whether private/internal repository visibility is entitled.
+ * Private and organization-internal repositories are permitted in Community Edition
+ * (self-hosted behind a firewall under AGPL-3.0-or-later) and Enterprise Edition,
+ * but are strictly forbidden on Flagship Public-Database Mode (`MSX_EDITION=fe`).
  */
 export function checkPrivateVisibilityEntitlement(): EnterpriseEntitlementCheck {
-  if (!isEnterpriseEditionActive() || !loadedEeModule) {
+  if (isPublicDbModeEnabled()) {
     return {
       allowed: false,
-      statusCode: 501,
-      code: "EE_EDITION_REQUIRED",
+      statusCode: 403,
+      code: "PUBLIC_DB_MODE_PRIVATE_FORBIDDEN",
       reason:
-        "Private and organization-internal repositories require ModelScript Enterprise Edition (MSX_EDITION=ee). Community Edition repositories must be public under AGPL-3.0-or-later.",
+        "Private and organization-internal repositories are not allowed on Flagship Public-Database Mode (MSX_EDITION=fe).",
     };
   }
-  if (typeof loadedEeModule.verifyPrivateVisibilityEntitlement === "function") {
-    return loadedEeModule.verifyPrivateVisibilityEntitlement();
-  }
   return {
-    allowed: false,
-    statusCode: 403,
-    code: "EE_VERIFICATION_UNAVAILABLE",
-    reason: "Enterprise private visibility entitlement verification hook is unavailable.",
+    allowed: true,
+    statusCode: 200,
+    code: "COMMUNITY_PRIVATE_ALLOWED",
+    reason: "Private and organization-internal repositories are permitted in Community and Enterprise editions.",
   };
 }
 

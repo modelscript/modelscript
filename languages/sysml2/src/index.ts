@@ -70,6 +70,7 @@ export * from "./sysml2-simulator.js";
 export * from "./sysmlx-interchange.js";
 export * from "./tabular.js";
 export * from "./type-checker.js";
+export * from "./ump-e3012-verifier.js";
 export * from "./variation-sweep.js";
 export * from "./verification.js";
 export * from "./views.js";

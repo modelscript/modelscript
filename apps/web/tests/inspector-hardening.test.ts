@@ -153,10 +153,121 @@ describe("Inspector View Hardening & UI Primitives", () => {
       }),
     );
     assert.match(html, /Architecture Graph/);
+    assert.match(html, /Requirements &amp; Margins/);
+    assert.match(html, /BOM &amp; Budgets/);
+    assert.match(html, /Trade Study/);
+    assert.match(html, /State Replay/);
     assert.match(html, /background:#f8fafc/);
     assert.match(html, /data-line="2"/);
     assert.match(html, /«requirement»/);
     assert.match(html, /marker-end="url\(#sysml-sat\)"/);
+  });
+
+  it("SysmlPanel renders Requirements & Margins, BOM, Trade Study, and State Replay in light and dark themes", () => {
+    const richSysml = [
+      "package DroneWorkbench {",
+      "  part def Rotor {",
+      "    attribute mass = 0.5 [kg];",
+      "    attribute power = 50 [W];",
+      "    attribute cost = 100 [USD];",
+      "  }",
+      "  part drone {",
+      "    part chassis {",
+      "      attribute mass = 2.0 [kg];",
+      "      attribute power = 10 [W];",
+      "      attribute cost = 300 [USD];",
+      "    }",
+      "    part rotors : Rotor[4];",
+      "  }",
+      "  attribute temp = 25;",
+      "  requirement <'R1'> MassBudget {",
+      "    doc /* Total mass <= 5 kg */",
+      "    require constraint { mass <= 5 [kg] }",
+      "  }",
+      "  requirement <'R2'> PowerBudget {",
+      "    require constraint { power <= 100 [W] }",
+      "  }",
+      "  requirement <'R3'> UnboundSensor {",
+      "    require constraint { sensorTemp <= 60 }",
+      "  }",
+      "  satisfy MassBudget by drone;",
+      "  satisfy PowerBudget by drone;",
+      "  analysis def DroneTrade {",
+      "    attribute span = [1.0..2.0];",
+      "    attribute bat = [0.5..1.5];",
+      "    attribute totalMass = 1.0 + 0.5 * span + bat;",
+      "    attribute range = 20 * bat + 5 * span;",
+      "    objective minMass { minimize totalMass; }",
+      "    objective maxRange { maximize range; }",
+      "  }",
+      "  state def FlightModes {",
+      "    entry; then Standby;",
+      "    state Standby { entry { temp = 25; } }",
+      "    state Cruise { entry { temp = 42; } }",
+      "    transition takeoff first Standby accept launch then Cruise;",
+      "  }",
+      "}",
+    ].join("\n");
+
+    for (const colorMode of ["light", "dark"] as const) {
+      const reqHtml = renderToStaticMarkup(
+        React.createElement(SysmlPanel, {
+          code: richSysml,
+          dialect: "sysml2",
+          colorMode,
+          mode: "inspector",
+          host: {},
+        }),
+      );
+      assert.match(reqHtml, new RegExp(`data-theme="${colorMode}"`));
+      assert.match(reqHtml, /SATISFIED/);
+      assert.match(reqHtml, /VIOLATED/);
+      assert.match(reqHtml, /INDETERMINATE/);
+      assert.match(reqHtml, /Missing inputs: sensorTemp/);
+
+      const bomHtml = renderToStaticMarkup(
+        React.createElement(SysmlPanel, {
+          code: richSysml,
+          dialect: "sysml2",
+          colorMode,
+          mode: "workbench",
+          viewConfig: { initialTab: "bom" },
+          host: { exportFile: () => {} },
+        }),
+      );
+      assert.match(bomHtml, new RegExp(`data-theme="${colorMode}"`));
+      assert.match(bomHtml, /Export BOM CSV/);
+      assert.match(bomHtml, /Total Mass:/);
+      assert.match(bomHtml, /rotors/);
+
+      const tradeHtml = renderToStaticMarkup(
+        React.createElement(SysmlPanel, {
+          code: richSysml,
+          dialect: "sysml2",
+          colorMode,
+          mode: "workbench",
+          viewConfig: { initialTab: "trade-study" },
+          host: {},
+        }),
+      );
+      assert.match(tradeHtml, /Trade Study Pareto Scatter Plot/);
+      assert.match(tradeHtml, /TOPSIS #1/);
+
+      const replayHtml = renderToStaticMarkup(
+        React.createElement(SysmlPanel, {
+          code: richSysml,
+          dialect: "sysml2",
+          colorMode,
+          mode: "workbench",
+          viewConfig: { initialTab: "replay" },
+          host: {},
+        }),
+      );
+      assert.match(replayHtml, /Active State: Standby/);
+      assert.match(replayHtml, /Standby → Cruise/);
+      assert.match(replayHtml, /Prev/);
+      assert.match(replayHtml, /Next/);
+    }
   });
 
   it("ModelicaPanel renders diagram stage in artifact mode and omits duplicate diagram/library tabs in inspector mode", () => {

@@ -49,6 +49,10 @@ export function loadCfgToLbm(cfgContent: string, options: LoadCfgOptions = {}): 
   // BGK relaxation time tau = 3 * nu_lb + 0.5
   const tauRaw = 3.0 * nu_lb + 0.5;
   const tau = Math.max(0.505, Math.min(1.5, tauRaw));
+  const tauClamped = tau !== tauRaw;
+  const nuEff = ((tau - 0.5) / 3.0) * ((dx * dx) / dt);
+  const targetRe = (speed * domainX) / Math.max(1e-12, nu);
+  const effectiveRe = (speed * domainX) / Math.max(1e-12, nuEff);
 
   const extraParsed = parsed as { solver?: string | undefined; kindTurbModel?: string | undefined };
   const solverOrTurb =
@@ -73,6 +77,9 @@ export function loadCfgToLbm(cfgContent: string, options: LoadCfgOptions = {}): 
     turbulenceModel: isTurbulent ? "smagorinsky_les" : "laminar",
     smagorinskyConstant: isTurbulent ? 0.15 : undefined,
     curvedBoundary: true,
+    tauClamped,
+    targetRe,
+    effectiveRe,
   };
 
   return config;

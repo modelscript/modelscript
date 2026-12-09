@@ -34,15 +34,56 @@ import {
 
 export type { MujocoArm6DofPolicySpec };
 
+const DEFAULT_WORKER_TIMEOUT_MS = 60_000;
+const TRAIN_WORKER_TIMEOUT_MS = 180_000;
+const IDLE_TERMINATE_MS = 45_000;
+
+function createAbortError(message = "MuJoCo worker request aborted"): Error {
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}
+
 interface PendingWorkerEntry {
   onMessage: (msg: MujocoWorkerResponse) => void;
-  onErrorFallback: () => void;
+  onWorkerError: (err: Error) => void;
+  onMessageError: (err: Error) => void;
+  onDispose: (err: Error) => void;
 }
 
 let pooledMujocoWorker: Worker | null = null;
 const pendingWorkerRequests = new Map<string, PendingWorkerEntry>();
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearIdleTimer(): void {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleTermination(): void {
+  clearIdleTimer();
+  if (!pooledMujocoWorker || pendingWorkerRequests.size > 0) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (pooledMujocoWorker && pendingWorkerRequests.size === 0) {
+      const w = pooledMujocoWorker;
+      pooledMujocoWorker = null;
+      try {
+        w.terminate();
+      } catch {
+        // ignore termination failure
+      }
+    }
+  }, IDLE_TERMINATE_MS);
+  if (typeof (idleTimer as { unref?: () => void }).unref === "function") {
+    (idleTimer as { unref: () => void }).unref();
+  }
+}
 
 export function disposeMujocoWorker(): void {
+  clearIdleTimer();
   if (pooledMujocoWorker) {
     try {
       pooledMujocoWorker.terminate();
@@ -50,6 +91,10 @@ export function disposeMujocoWorker(): void {
       // ignore termination failure
     }
     pooledMujocoWorker = null;
+  }
+  const disposeErr = createAbortError("MuJoCo worker disposed");
+  for (const entry of pendingWorkerRequests.values()) {
+    entry.onDispose(disposeErr);
   }
   pendingWorkerRequests.clear();
 }
@@ -66,11 +111,39 @@ export function getPooledMujocoWorker(): Worker | null {
       if (!entry) return;
       entry.onMessage(msg);
     };
-    worker.onerror = () => {
+    worker.onmessageerror = () => {
+      clearIdleTimer();
+      if (pooledMujocoWorker === worker) {
+        try {
+          worker.terminate();
+        } catch {
+          // ignore termination failure
+        }
+        pooledMujocoWorker = null;
+      }
+      const err = new Error("MuJoCo Web Worker message deserialization error");
       const stale = Array.from(pendingWorkerRequests.values());
-      disposeMujocoWorker();
+      pendingWorkerRequests.clear();
       for (const entry of stale) {
-        entry.onErrorFallback();
+        entry.onMessageError(err);
+      }
+    };
+    worker.onerror = (ev: ErrorEvent) => {
+      clearIdleTimer();
+      if (pooledMujocoWorker === worker) {
+        try {
+          worker.terminate();
+        } catch {
+          // ignore termination failure
+        }
+        pooledMujocoWorker = null;
+      }
+      const detail = ev?.message ? `: ${ev.message}` : "";
+      const err = new Error(`MuJoCo Web Worker failed${detail}`);
+      const stale = Array.from(pendingWorkerRequests.values());
+      pendingWorkerRequests.clear();
+      for (const entry of stale) {
+        entry.onWorkerError(err);
       }
     };
     pooledMujocoWorker = worker;
@@ -124,34 +197,142 @@ function runPooledWorkerRequest<T>(
   handlers: {
     onProgress?: ((msg: MujocoWorkerResponse) => void) | undefined;
     onSuccess: (msg: MujocoWorkerResponse) => T;
-    fallback: () => Promise<T>;
+    onStatus?: ((status: MujocoWasmLoadStatus) => void) | undefined;
+    fallback?: (() => Promise<T>) | undefined;
+    allowWorkerErrorFallback?: boolean | undefined;
+    timeoutMs?: number | undefined;
+    signal?: AbortSignal | undefined;
   },
 ): Promise<T> {
-  const worker = getPooledMujocoWorker();
-  if (!worker) {
-    return handlers.fallback();
+  if (handlers.signal?.aborted) {
+    return Promise.reject(createAbortError("MuJoCo worker request aborted"));
   }
 
+  const worker = getPooledMujocoWorker();
+  if (!worker) {
+    if (typeof Worker === "undefined" && handlers.fallback) {
+      return handlers.fallback();
+    }
+    if (handlers.allowWorkerErrorFallback && handlers.fallback) {
+      handlers.onStatus?.("fallback");
+      return handlers.fallback();
+    }
+    handlers.onStatus?.("worker_failed");
+    return Promise.reject(new Error("MuJoCo Web Worker failed to initialize"));
+  }
+
+  clearIdleTimer();
   return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      pendingWorkerRequests.delete(reqId);
+      cleanup();
+      if (pendingWorkerRequests.size === 0) {
+        scheduleIdleTermination();
+      }
+      try {
+        worker.postMessage({
+          id: `${reqId}_cancel`,
+          type: "cancel",
+          targetId: reqId,
+        } satisfies MujocoWorkerRequest);
+      } catch {
+        // ignore cancel postMessage errors
+      }
+      reject(createAbortError("MuJoCo worker request aborted"));
+    };
+
+    const cleanup = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      handlers.signal?.removeEventListener("abort", onAbort);
+    };
+
+    const timeoutMs = handlers.timeoutMs ?? DEFAULT_WORKER_TIMEOUT_MS;
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      pendingWorkerRequests.delete(reqId);
+      cleanup();
+      reject(new Error(`MuJoCo worker request '${payload.type}' timed out after ${timeoutMs}ms`));
+      disposeMujocoWorker();
+    }, timeoutMs);
+
+    if (handlers.signal) {
+      handlers.signal.addEventListener("abort", onAbort, { once: true });
+    }
+
     pendingWorkerRequests.set(reqId, {
       onMessage: (msg) => {
         if (msg.type === "wasm_status" || msg.type === "train_progress") {
           handlers.onProgress?.(msg);
           return;
         }
+        if (settled) return;
+        settled = true;
         pendingWorkerRequests.delete(reqId);
+        cleanup();
+        if (pendingWorkerRequests.size === 0) {
+          scheduleIdleTermination();
+        }
         if (!msg.ok) {
           reject(new Error(msg.error));
           return;
         }
-        resolve(handlers.onSuccess(msg));
+        try {
+          resolve(handlers.onSuccess(msg));
+        } catch (err) {
+          reject(err);
+        }
       },
-      onErrorFallback: () => {
+      onWorkerError: (err) => {
+        if (settled) return;
+        settled = true;
         pendingWorkerRequests.delete(reqId);
-        void handlers.fallback().then(resolve, reject);
+        cleanup();
+        if (handlers.allowWorkerErrorFallback && handlers.fallback) {
+          handlers.onStatus?.("fallback");
+          void handlers.fallback().then(resolve, reject);
+          return;
+        }
+        handlers.onStatus?.("worker_failed");
+        reject(err);
+      },
+      onMessageError: (err) => {
+        if (settled) return;
+        settled = true;
+        pendingWorkerRequests.delete(reqId);
+        cleanup();
+        handlers.onStatus?.("worker_failed");
+        reject(err);
+      },
+      onDispose: (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
       },
     });
-    worker.postMessage(payload);
+
+    try {
+      worker.postMessage(payload);
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        pendingWorkerRequests.delete(reqId);
+        cleanup();
+        if (pendingWorkerRequests.size === 0) {
+          scheduleIdleTermination();
+        }
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
   });
 }
 
@@ -165,8 +346,16 @@ export async function runMujocoRolloutAsync(
   mujocoWasmUrl?: string,
   onStatus?: (status: MujocoWasmLoadStatus) => void,
   policySpec?: MujocoArm6DofPolicySpec,
+  signal?: AbortSignal,
 ): Promise<MujocoRolloutBundleResult> {
+  if (signal?.aborted) {
+    throw createAbortError("MuJoCo rollout aborted");
+  }
+
   const fallback = async () => {
+    if (signal?.aborted) {
+      throw createAbortError("MuJoCo rollout aborted");
+    }
     registerInThreadMujocoWasmUrl(mujocoWasmUrl);
     return runMujocoInThread(config, corners, policySpec);
   };
@@ -188,6 +377,10 @@ export async function runMujocoRolloutAsync(
     },
     {
       fallback,
+      allowWorkerErrorFallback: (corners?.length ?? 0) === 0,
+      timeoutMs: DEFAULT_WORKER_TIMEOUT_MS,
+      onStatus,
+      signal,
       onProgress: (msg) => {
         if (msg.type === "wasm_status") onStatus?.(msg.status);
       },
@@ -315,19 +508,32 @@ export async function trainMujocoPolicyAsync(
   options: PolicyTrainOptions & {
     mujocoWasmUrl?: string | undefined;
     onStatus?: ((status: MujocoWasmLoadStatus) => void) | undefined;
+    signal?: AbortSignal | undefined;
   } = {},
   onProgress?: (metric: PolicyTrainStepMetric) => void,
 ): Promise<TrainedArmPolicyBundle> {
-  const { mujocoWasmUrl, onStatus, ...trainOpts } = options;
+  const { mujocoWasmUrl, onStatus, signal, ...trainOpts } = options;
+  if (signal?.aborted) {
+    throw createAbortError("MuJoCo policy training aborted");
+  }
+
   const fallback = async () => {
+    if (signal?.aborted) {
+      throw createAbortError("MuJoCo policy training aborted");
+    }
     registerInThreadMujocoWasmUrl(mujocoWasmUrl);
-    return trainMujocoReluPolicy({
+    const inThreadOpts: PolicyTrainOptions & { signal?: AbortSignal | undefined } = {
       ...trainOpts,
+      ...(signal ? { signal } : {}),
       onProgress: (m) => {
+        if (signal?.aborted) {
+          throw createAbortError("MuJoCo policy training aborted");
+        }
         onProgress?.(m);
         trainOpts.onProgress?.(m);
       },
-    });
+    };
+    return trainMujocoReluPolicy(inThreadOpts);
   };
 
   if (typeof Worker === "undefined") {
@@ -335,7 +541,13 @@ export async function trainMujocoPolicyAsync(
   }
 
   const reqId = `mj_train_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const { onProgress: _ignored, ...serializableOpts } = trainOpts;
+  const serializableOpts: PolicyTrainOptions = {};
+  for (const [k, v] of Object.entries(trainOpts)) {
+    if (k === "onProgress" || k === "signal") continue;
+    if (typeof v === "function") continue;
+    if (typeof AbortSignal !== "undefined" && v instanceof AbortSignal) continue;
+    (serializableOpts as Record<string, unknown>)[k] = v;
+  }
   return runPooledWorkerRequest(
     reqId,
     {
@@ -345,7 +557,10 @@ export async function trainMujocoPolicyAsync(
       mujocoWasmUrl,
     },
     {
-      fallback,
+      allowWorkerErrorFallback: false,
+      timeoutMs: TRAIN_WORKER_TIMEOUT_MS,
+      onStatus,
+      signal,
       onProgress: (msg) => {
         if (msg.type === "wasm_status") onStatus?.(msg.status);
         else if (msg.type === "train_progress") {
@@ -384,9 +599,17 @@ export async function verifyMujocoPolicyAsync(options: {
   thresholds?: Partial<Arm6DofContractThresholds> | undefined;
   mujocoWasmUrl?: string | undefined;
   onStatus?: ((status: MujocoWasmLoadStatus) => void) | undefined;
+  signal?: AbortSignal | undefined;
 }): Promise<VerifyMujocoPolicyBundle> {
-  const { mujocoWasmUrl, onStatus, ...verifyOpts } = options;
+  const { mujocoWasmUrl, onStatus, signal, ...verifyOpts } = options;
+  if (signal?.aborted) {
+    throw createAbortError("MuJoCo policy verification aborted");
+  }
+
   const fallback = async (): Promise<VerifyMujocoPolicyBundle> => {
+    if (signal?.aborted) {
+      throw createAbortError("MuJoCo policy verification aborted");
+    }
     registerInThreadMujocoWasmUrl(mujocoWasmUrl);
     const verification = await verifyArm6DofClosedLoop(verifyOpts);
     const ghostSamples = buildMujocoGhostSamples(
@@ -421,7 +644,10 @@ export async function verifyMujocoPolicyAsync(options: {
       mujocoWasmUrl,
     },
     {
-      fallback,
+      allowWorkerErrorFallback: false,
+      timeoutMs: DEFAULT_WORKER_TIMEOUT_MS,
+      onStatus,
+      signal,
       onProgress: (msg) => {
         if (msg.type === "wasm_status") onStatus?.(msg.status);
       },
@@ -448,10 +674,16 @@ export async function pokeArm6DofWrenchAsync(options: {
   forkTimeSec?: number | undefined;
   bodyName?: string | undefined;
   force?: [number, number, number] | undefined;
+  torque?: [number, number, number] | undefined;
   wrenchDurationSec?: number | undefined;
   mujocoWasmUrl?: string | undefined;
   onStatus?: ((status: MujocoWasmLoadStatus) => void) | undefined;
+  signal?: AbortSignal | undefined;
 }): Promise<MujocoWrenchForkResult> {
+  if (options.signal?.aborted) {
+    throw createAbortError("MuJoCo wrench poke aborted");
+  }
+
   const forkTimeSec = options.forkTimeSec ?? 0.35;
   const bodyName = options.bodyName ?? "forearm";
   const force: [number, number, number] = options.force ?? [0, -25, 10];
@@ -459,6 +691,9 @@ export async function pokeArm6DofWrenchAsync(options: {
   const cornerId = `poke_${bodyName}_${Math.round(forkTimeSec * 1000)}ms`;
 
   const fallback = async (): Promise<MujocoWrenchForkResult> => {
+    if (options.signal?.aborted) {
+      throw createAbortError("MuJoCo wrench poke aborted");
+    }
     registerInThreadMujocoWasmUrl(options.mujocoWasmUrl);
     return forkMujocoRolloutWithWrench(
       options.config,
@@ -466,6 +701,7 @@ export async function pokeArm6DofWrenchAsync(options: {
         forkTimeSec,
         bodyName,
         force,
+        ...(options.torque ? { torque: options.torque } : {}),
         wrenchDurationSec,
         cornerId,
       },
@@ -488,11 +724,15 @@ export async function pokeArm6DofWrenchAsync(options: {
       forkTimeSec,
       bodyName,
       force,
+      ...(options.torque ? { torque: options.torque } : {}),
       wrenchDurationSec,
       mujocoWasmUrl: options.mujocoWasmUrl,
     },
     {
-      fallback,
+      allowWorkerErrorFallback: false,
+      timeoutMs: DEFAULT_WORKER_TIMEOUT_MS,
+      onStatus: options.onStatus,
+      signal: options.signal,
       onProgress: (msg) => {
         if (msg.type === "wasm_status") options.onStatus?.(msg.status);
       },

@@ -172,14 +172,13 @@ export function buildVtkXmlBuffer(mesh: TriangulatedMesh): Uint8Array {
   return new TextEncoder().encode(xml);
 }
 
-/** Build a glTF 2.0 binary (.glb) data URI from triangulated positions & normals for CadViewer. */
-export function buildGlbDataUri(
+function buildGlbBytes(
   mesh: TriangulatedMesh,
   partName = "StepPart",
   color: [number, number, number, number] = [0.24, 0.62, 0.92, 1.0],
-): string {
+): Uint8Array<ArrayBuffer> | null {
   const vertexCount = Math.floor(mesh.positions.length / 3);
-  if (vertexCount === 0) return "";
+  if (vertexCount === 0) return null;
   const posArray = new Float32Array(mesh.positions);
   const normArray = new Float32Array(mesh.normals);
 
@@ -277,12 +276,44 @@ export function buildGlbDataUri(
   u8.set(new Uint8Array(posArray.buffer), binStart + 8);
   u8.set(new Uint8Array(normArray.buffer), binStart + 8 + posBytes);
 
+  return u8;
+}
+
+function encodeGlbDataUri(u8: Uint8Array): string {
   let binary = "";
   const chunkSize = 0x8000;
   for (let i = 0; i < u8.length; i += chunkSize) {
     binary += String.fromCharCode.apply(null, Array.from(u8.subarray(i, i + chunkSize)));
   }
   return `data:model/gltf-binary;base64,${btoa(binary)}`;
+}
+
+/** Build a glTF 2.0 binary (.glb) data URI from triangulated positions & normals for CadViewer. */
+export function buildGlbDataUri(
+  mesh: TriangulatedMesh,
+  partName = "StepPart",
+  color: [number, number, number, number] = [0.24, 0.62, 0.92, 1.0],
+): string {
+  const u8 = buildGlbBytes(mesh, partName, color);
+  if (!u8) return "";
+  return encodeGlbDataUri(u8);
+}
+
+/**
+ * Build a glTF 2.0 binary (.glb) Blob object URL when browser Blob/URL APIs are
+ * available, falling back to a Base64 data URI in non-DOM/SSR environments.
+ */
+export function buildGlbObjectUrl(
+  mesh: TriangulatedMesh,
+  partName = "StepPart",
+  color: [number, number, number, number] = [0.24, 0.62, 0.92, 1.0],
+): string {
+  const u8 = buildGlbBytes(mesh, partName, color);
+  if (!u8) return "";
+  if (typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    return URL.createObjectURL(new Blob([u8], { type: "model/gltf-binary" }));
+  }
+  return encodeGlbDataUri(u8);
 }
 
 /**
@@ -1170,7 +1201,7 @@ export function tessellateStepSource(
       const src = solidMeshByBrepId.get(inst.brepId);
       if (!src || src.positions.length === 0) return;
       const glbMesh = transformMesh(src, inst.worldMat, true);
-      const glbUri = buildGlbDataUri(glbMesh, cleanName, partColor);
+      const glbUri = buildGlbObjectUrl(glbMesh, cleanName, partColor);
       if (glbUri) {
         components.push({
           name: cleanName,
@@ -1224,7 +1255,7 @@ export function tessellateStepSource(
         partMesh = { positions: [], normals: [] };
       }
       const glbMesh = transformMesh(partMesh, identMat, true);
-      const glbUri = buildGlbDataUri(glbMesh, cleanName, partColor);
+      const glbUri = buildGlbObjectUrl(glbMesh, cleanName, partColor);
       if (glbUri) {
         components.push({
           name: cleanName,

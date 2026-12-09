@@ -1411,7 +1411,7 @@ export const resetInstanceSetupWizard = async (): Promise<InstanceSetupStatus & 
 };
 
 interface SetupCompletePayload {
-  profileTier?: "local" | "federated" | "enterprise" | "flagship";
+  profileTier?: "community" | "enterprise" | "flagship";
   admin?: {
     username: string;
     email: string;

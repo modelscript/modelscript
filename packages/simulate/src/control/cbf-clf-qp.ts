@@ -32,7 +32,7 @@ export interface CbfQpResult {
 
 /**
  * Computes the minimum-norm safe control input `uSafe` satisfying all CBF inequalities
- * via Hildreth's dual coordinate-ascent QP solver with box-bound projection.
+ * and box bounds `uMin <= u <= uMax` jointly via Hildreth's dual coordinate-ascent QP solver.
  */
 export function solveCbfClfQp(
   uNom: readonly number[],
@@ -46,58 +46,108 @@ export function solveCbfClfQp(
 ): CbfQpResult {
   const m = uNom.length;
   const k = barriers.length;
-  const maxIter = opts?.maxIterations ?? 200;
+  const maxIter = opts?.maxIterations ?? 400;
   const tol = opts?.tol ?? 1e-9;
 
   const clampU = (u: Float64Array): void => {
     for (let j = 0; j < m; j++) {
-      if (opts?.uMin && u[j]! < opts.uMin[j]!) u[j] = opts.uMin[j]!;
-      if (opts?.uMax && u[j]! > opts.uMax[j]!) u[j] = opts.uMax[j]!;
+      const lo = opts?.uMin?.[j];
+      const hi = opts?.uMax?.[j];
+      if (lo !== undefined && Number.isFinite(lo) && u[j]! < lo) u[j] = lo;
+      if (hi !== undefined && Number.isFinite(hi) && u[j]! > hi) u[j] = hi;
     }
+  };
+
+  const checkBoxFeasible = (u: Float64Array): boolean => {
+    for (let j = 0; j < m; j++) {
+      const val = u[j]!;
+      if (!Number.isFinite(val)) return false;
+      const lo = opts?.uMin?.[j];
+      const hi = opts?.uMax?.[j];
+      if (lo !== undefined && Number.isFinite(lo) && val < lo - 1e-6) return false;
+      if (hi !== undefined && Number.isFinite(hi) && val > hi + 1e-6) return false;
+      if (lo !== undefined && hi !== undefined && Number.isFinite(lo) && Number.isFinite(hi) && lo > hi + 1e-9) {
+        return false;
+      }
+    }
+    return true;
   };
 
   const uSafe = Float64Array.from(uNom);
   clampU(uSafe);
   if (k === 0) {
-    return { uSafe, feasible: true, activeConstraints: [], deviationNorm: 0, iterations: 0 };
+    let dev2 = 0;
+    for (let j = 0; j < m; j++) {
+      const diff = uSafe[j]! - uNom[j]!;
+      dev2 += diff * diff;
+    }
+    return {
+      uSafe,
+      feasible: checkBoxFeasible(uSafe),
+      activeConstraints: [],
+      deviationNorm: Math.sqrt(dev2),
+      iterations: 0,
+    };
   }
 
-  // Rewrite constraints in standard form A * u <= b:
-  //   -Lg_h * u <= Lf_h + alpha * h
-  const A = new Float64Array(k * m);
-  const b = new Float64Array(k);
+  // Collect finite box-bound constraints to solve jointly in A * u <= b
+  const boxRows: Array<{ j: number; sign: number; bound: number }> = [];
+  for (let j = 0; j < m; j++) {
+    const hi = opts?.uMax?.[j];
+    if (hi !== undefined && Number.isFinite(hi)) {
+      boxRows.push({ j, sign: 1, bound: hi });
+    }
+    const lo = opts?.uMin?.[j];
+    if (lo !== undefined && Number.isFinite(lo)) {
+      boxRows.push({ j, sign: -1, bound: -lo });
+    }
+  }
+
+  const totalRows = k + boxRows.length;
+
+  // Rewrite all constraints in standard form A * u <= b:
+  //   rows 0..k-1:       -Lg_h * u <= Lf_h + alpha * h
+  //   rows k..total-1:   +u_j <= uMax_j  and  -u_j <= -uMin_j
+  const A = new Float64Array(totalRows * m);
+  const b = new Float64Array(totalRows);
   for (let i = 0; i < k; i++) {
     const c = barriers[i]!;
     for (let j = 0; j < m; j++) A[i * m + j] = -(c.Lg_h[j] ?? 0);
     b[i] = c.Lf_h + c.alpha * c.h;
   }
+  for (let bi = 0; bi < boxRows.length; bi++) {
+    const rowIdx = k + bi;
+    const br = boxRows[bi]!;
+    A[rowIdx * m + br.j] = br.sign;
+    b[rowIdx] = br.bound;
+  }
 
-  // Dual matrix P = A * A^T (k x k) and d = b - A * uNom
-  const P = new Float64Array(k * k);
-  const d = new Float64Array(k);
-  for (let i = 0; i < k; i++) {
+  // Dual matrix P = A * A^T (totalRows x totalRows) and d = b - A * uNom
+  const P = new Float64Array(totalRows * totalRows);
+  const d = new Float64Array(totalRows);
+  for (let i = 0; i < totalRows; i++) {
     let au = 0;
     for (let j = 0; j < m; j++) au += A[i * m + j]! * uNom[j]!;
     d[i] = b[i]! - au;
-    for (let r = 0; r < k; r++) {
+    for (let r = 0; r < totalRows; r++) {
       let dot = 0;
       for (let j = 0; j < m; j++) dot += A[i * m + j]! * A[r * m + j]!;
-      P[i * k + r] = dot;
+      P[i * totalRows + r] = dot;
     }
   }
 
-  const lambda = new Float64Array(k);
+  const lambda = new Float64Array(totalRows);
   let iter = 0;
   for (; iter < maxIter; iter++) {
     let maxDelta = 0;
-    for (let i = 0; i < k; i++) {
-      const pii = P[i * k + i]!;
+    for (let i = 0; i < totalRows; i++) {
+      const pii = P[i * totalRows + i]!;
       if (pii <= 1e-14) continue;
       let sum = d[i]!;
-      for (let r = 0; r < k; r++) {
-        if (r !== i) sum += P[i * k + r]! * lambda[r]!;
+      for (let r = 0; r < totalRows; r++) {
+        if (r !== i) sum += P[i * totalRows + r]! * lambda[r]!;
       }
-      const nextLam = Math.max(0, -sum / pii);
+      const nextLam = Math.min(1e9, Math.max(0, -sum / pii));
       const diff = Math.abs(nextLam - lambda[i]!);
       if (diff > maxDelta) maxDelta = diff;
       lambda[i] = nextLam;
@@ -108,19 +158,24 @@ export function solveCbfClfQp(
   // Recover primal u* = uNom - A^T * lambda
   for (let j = 0; j < m; j++) {
     let corr = 0;
-    for (let i = 0; i < k; i++) corr += A[i * m + j]! * lambda[i]!;
+    for (let i = 0; i < totalRows; i++) corr += A[i * m + j]! * lambda[i]!;
     uSafe[j] = uNom[j]! - corr;
   }
+  // Floating-point cleanup only; box constraints were solved jointly in the dual QP
   clampU(uSafe);
 
-  // Verify feasibility of final clamped control
-  let feasible = true;
+  // Verify exact feasibility across all barrier constraints and box bounds
+  let feasible = checkBoxFeasible(uSafe);
   const activeConstraints: number[] = [];
-  for (let i = 0; i < k; i++) {
+  for (let i = 0; i < totalRows; i++) {
     let lhs = 0;
     for (let j = 0; j < m; j++) lhs += A[i * m + j]! * uSafe[j]!;
-    if (lhs > b[i]! + 1e-5) feasible = false;
-    if (lambda[i]! > 1e-8) activeConstraints.push(i);
+    if (!Number.isFinite(lhs) || lhs > b[i]! + 1e-5) {
+      feasible = false;
+    }
+    if (i < k && lambda[i]! > 1e-8) {
+      activeConstraints.push(i);
+    }
   }
 
   let dev2 = 0;

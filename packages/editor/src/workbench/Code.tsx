@@ -402,6 +402,83 @@ export interface CodeEditorHandle {
   getEditor: () => editor.ICodeEditor | null;
 }
 
+const MAX_RETAINED_MONACO_MODELS = 6;
+const LARGE_MODEL_IMMEDIATE_DISPOSE_CHARS = 512 * 1024;
+const retainedMonacoModelUris: string[] = [];
+
+function normalizeMonacoModelUri(monacoApi: typeof monaco | null | undefined, rawUri: string): string {
+  try {
+    return monacoApi?.Uri?.parse ? monacoApi.Uri.parse(rawUri).toString() : rawUri;
+  } catch {
+    return rawUri;
+  }
+}
+
+function touchRetainedMonacoModelUri(uri: string): void {
+  if (!uri) return;
+  const idx = retainedMonacoModelUris.indexOf(uri);
+  if (idx !== -1) {
+    retainedMonacoModelUris.splice(idx, 1);
+  }
+  retainedMonacoModelUris.push(uri);
+  if (retainedMonacoModelUris.length > MAX_RETAINED_MONACO_MODELS) {
+    retainedMonacoModelUris.splice(0, retainedMonacoModelUris.length - MAX_RETAINED_MONACO_MODELS);
+  }
+}
+
+function pruneRetainedMonacoModels(
+  monacoApi: typeof monaco | null | undefined,
+  activeUri?: string,
+  activeEditor?: editor.ICodeEditor | null,
+): void {
+  try {
+    const monacoEditor = monacoApi?.editor;
+    if (!monacoEditor || typeof monacoEditor.getModels !== "function") return;
+
+    const activeModels = new Set<editor.ITextModel>();
+    try {
+      const currentModel = activeEditor?.getModel?.();
+      if (currentModel) activeModels.add(currentModel);
+    } catch {
+      // Ignore disposed editor access
+    }
+    if (typeof monacoEditor.getEditors === "function") {
+      try {
+        for (const ed of monacoEditor.getEditors()) {
+          const m = ed.getModel?.();
+          if (m) activeModels.add(m);
+        }
+      } catch {
+        // Ignore if getEditors is unavailable or throws
+      }
+    }
+
+    const canonicalActiveUri = activeUri ? normalizeMonacoModelUri(monacoApi, activeUri) : undefined;
+    const retainedSet = new Set(retainedMonacoModelUris);
+
+    for (const model of monacoEditor.getModels()) {
+      try {
+        if (!model || model.isDisposed()) continue;
+        if (activeModels.has(model)) continue;
+        const modelUri = model.uri?.toString?.() ?? "";
+        if (activeUri && (modelUri === activeUri || modelUri === canonicalActiveUri)) continue;
+        const isLarge =
+          typeof model.getValueLength === "function" && model.getValueLength() > LARGE_MODEL_IMMEDIATE_DISPOSE_CHARS;
+        const isRetained = retainedSet.has(modelUri) || (model.uri?.path ? retainedSet.has(model.uri.path) : false);
+        if (isLarge || !isRetained) {
+          if (!model.isDisposed()) {
+            model.dispose();
+          }
+        }
+      } catch {
+        // Never allow model cleanup errors to propagate into @monaco-editor/react
+      }
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
 // ────────────────────────────────────────────────────────────────────
 // Component
 // ────────────────────────────────────────────────────────────────────
@@ -452,6 +529,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   const [constraintDraft, setConstraintDraft] = useState("");
   const [constraintError, setConstraintError] = useState<string | null>(null);
   const constraintInputRef = useRef<HTMLInputElement | null>(null);
+  const monacoRef = useRef<typeof monaco>(monaco);
   const editorRef = useRef<editor.ICodeEditor>(null);
   const adapterDisposableRef = useRef<IDisposable | null>(null);
   const mouseDownDisposableRef = useRef<IDisposable | null>(null);
@@ -623,6 +701,18 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     };
   }, []);
 
+  // ── LRU retention & disposal for Monaco ITextModel instances across file switches ──
+  useEffect(() => {
+    const monacoApi = monacoRef.current ?? monaco;
+    touchRetainedMonacoModelUri(normalizeMonacoModelUri(monacoApi, props.uri));
+    pruneRetainedMonacoModels(monacoApi, props.uri, editorRef.current);
+    return () => {
+      const cleanupMonaco = monacoRef.current ?? monaco;
+      touchRetainedMonacoModelUri(normalizeMonacoModelUri(cleanupMonaco, props.uri));
+      pruneRetainedMonacoModels(cleanupMonaco, undefined, editorRef.current);
+    };
+  }, [props.uri]);
+
   // ── Re-notify LSP when document URI or languageId changes ──
   useEffect(() => {
     if (!didOpenSentRef.current) return;
@@ -662,7 +752,10 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   }, [props.isNarrow]);
 
   // ── Handler: editor mounted ──
-  const handleEditorDidMount = (ed: editor.IStandaloneCodeEditor) => {
+  const handleEditorDidMount = (ed: editor.IStandaloneCodeEditor, m?: typeof monaco) => {
+    if (m) {
+      monacoRef.current = m;
+    }
     editorRef.current = ed;
     setEditorMounted(true);
     props.setEditor(ed);
@@ -1391,6 +1484,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
           language={props.languageId ?? "modelica"}
           path={props.uri}
           beforeMount={(m) => {
+            monacoRef.current = m;
             ensureMonacoThemesDefined(m);
             registerAllModelscriptLanguages(m);
           }}

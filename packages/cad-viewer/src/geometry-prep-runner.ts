@@ -25,11 +25,41 @@ interface BrowserWorkerLike {
   onerror: ((ev: ErrorEvent) => void) | null;
 }
 
+const IDLE_TERMINATE_MS = 45_000;
+
 let sharedWorker: BrowserWorkerLike | null = null;
 let workerFailed = false;
 let customWorkerUrl: string | null = null;
 let nextRequestId = 1;
 const pendingRequests = new Map<number, PendingRequest>();
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearIdleTimer(): void {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleTermination(): void {
+  clearIdleTimer();
+  if (!sharedWorker || pendingRequests.size > 0) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (sharedWorker && pendingRequests.size === 0) {
+      const w = sharedWorker;
+      sharedWorker = null;
+      try {
+        w.terminate();
+      } catch {
+        // Ignore termination failures during idle reap
+      }
+    }
+  }, IDLE_TERMINATE_MS);
+  if (typeof (idleTimer as { unref?: () => void }).unref === "function") {
+    (idleTimer as { unref: () => void }).unref();
+  }
+}
 
 function rejectPendingRequests(err: Error): void {
   for (const [, pending] of pendingRequests) {
@@ -42,6 +72,9 @@ function handleWorkerResponse(msg: GeometryPrepResponse): void {
   const entry = pendingRequests.get(msg.id);
   if (!entry) return;
   pendingRequests.delete(msg.id);
+  if (pendingRequests.size === 0) {
+    scheduleIdleTermination();
+  }
   if (msg.error || !msg.result) {
     entry.reject(new Error(msg.error || "Geometry prep worker returned an empty buffer"));
     return;
@@ -56,6 +89,7 @@ function handleWorkerResponse(msg: GeometryPrepResponse): void {
  */
 export function registerBrowserGeometryPrepWorkerUrl(url: string | null): void {
   if (sharedWorker && customWorkerUrl !== url) {
+    clearIdleTimer();
     try {
       sharedWorker.terminate();
     } catch {
@@ -82,6 +116,7 @@ function ensureWorker(): BrowserWorkerLike | null {
       }
     };
     w.onerror = (ev: ErrorEvent) => {
+      clearIdleTimer();
       workerFailed = true;
       if (sharedWorker === w) {
         sharedWorker = null;
@@ -98,12 +133,16 @@ function ensureWorker(): BrowserWorkerLike | null {
 }
 
 function runInWorker(worker: BrowserWorkerLike, req: GeometryPrepRequest): Promise<Float32Array> {
+  clearIdleTimer();
   return new Promise<Float32Array>((resolve, reject) => {
     pendingRequests.set(req.id, { resolve, reject });
     try {
       worker.postMessage(req);
     } catch (err) {
       pendingRequests.delete(req.id);
+      if (pendingRequests.size === 0) {
+        scheduleIdleTermination();
+      }
       reject(err instanceof Error ? err : new Error(String(err)));
     }
   });
@@ -177,6 +216,7 @@ export function hasActiveGeometryPrepWorker(): boolean {
  * Terminates the pooled geometry-prep Web Worker if active and resets failure state.
  */
 export function disposeGeometryPrepWorker(): void {
+  clearIdleTimer();
   rejectPendingRequests(new Error("Geometry prep worker disposed"));
   if (sharedWorker) {
     const w = sharedWorker;

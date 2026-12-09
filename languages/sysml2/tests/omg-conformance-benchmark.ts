@@ -41,6 +41,9 @@ const WASM_PATH = fs.existsSync(TABLES_BIN_PATH) ? TABLES_BIN_PATH : LEGACY_WASM
 interface CliOptions {
   corpusDir: string;
   jsonOut?: string;
+  baselinePath?: string;
+  summaryMdOut?: string;
+  failOnRegression: boolean;
   minStdlibRate: number;
   minExamplesRate: number;
   maxViolated: number;
@@ -103,9 +106,78 @@ interface SemanticStageReport {
   }>;
 }
 
+interface BaselineParseStage {
+  populated?: boolean;
+  totalFiles?: number;
+  cleanFiles?: number;
+  parseCleanRate: number | null;
+  knownParseFailures?: string[];
+}
+
+interface BaselineSemanticStage {
+  populated?: boolean;
+  filesChecked?: number;
+  semanticCleanFiles?: number;
+  semanticCleanRate: number | null;
+  totalErrors?: number;
+  knownSemanticFailures?: string[];
+}
+
+interface BaselineNormativeStage {
+  populated?: boolean;
+  filesChecked?: number;
+  totalErrors?: number;
+  totalWarnings?: number;
+}
+
+interface ConformanceBaseline {
+  schemaVersion?: number;
+  omgReleaseTag?: string;
+  omgRepository?: string;
+  measuredAt?: string;
+  stage1Stdlib?: BaselineParseStage;
+  stage2Examples?: BaselineParseStage;
+  stage3Semantic?: BaselineSemanticStage;
+  stage4NormativeLint?: BaselineNormativeStage;
+}
+
+interface StageDelta {
+  name: string;
+  actualRate: number | null;
+  baselineRate: number | null;
+  deltaRate: number | null;
+  cleanFiles: number;
+  totalFiles: number;
+  newFailures: string[];
+  resolvedFailures: string[];
+  regressed: boolean;
+  reasons: string[];
+}
+
+interface BaselineComparison {
+  baselinePath: string;
+  omgReleaseTag?: string;
+  regressed: boolean;
+  reasons: string[];
+  stage1: StageDelta;
+  stage2: StageDelta | null;
+  stage3Semantic: StageDelta | null;
+}
+
+function resolveBaselinePath(rawPath: string): string {
+  const fromCwd = path.resolve(rawPath);
+  if (fs.existsSync(fromCwd)) return fromCwd;
+  const fromPkg = path.resolve(sysml2Dir, rawPath);
+  if (fs.existsSync(fromPkg)) return fromPkg;
+  return fromCwd;
+}
+
 function parseCliArgs(argv: string[]): CliOptions {
   let corpusDir = DEFAULT_CORPUS_DIR;
   let jsonOut: string | undefined;
+  let baselinePath: string | undefined;
+  let summaryMdOut: string | undefined;
+  let failOnRegression = false;
   let minStdlibRate = 0;
   let minExamplesRate = 0;
   let maxViolated = -1;
@@ -124,6 +196,14 @@ function parseCliArgs(argv: string[]): CliOptions {
       corpusDir = path.resolve(arg.slice("--corpus=".length));
     } else if (arg.startsWith("--json=")) {
       jsonOut = path.resolve(arg.slice("--json=".length));
+    } else if (arg.startsWith("--baseline=")) {
+      const raw = arg.slice("--baseline=".length).trim();
+      if (raw) baselinePath = resolveBaselinePath(raw);
+    } else if (arg.startsWith("--summary-md=")) {
+      const raw = arg.slice("--summary-md=".length).trim();
+      if (raw) summaryMdOut = path.resolve(raw);
+    } else if (arg === "--fail-on-regression") {
+      failOnRegression = true;
     } else if (arg.startsWith("--min-stdlib-rate=")) {
       minStdlibRate = Number(arg.slice("--min-stdlib-rate=".length)) || 0;
     } else if (arg.startsWith("--min-examples-rate=")) {
@@ -157,6 +237,9 @@ function parseCliArgs(argv: string[]): CliOptions {
   return {
     corpusDir,
     jsonOut,
+    baselinePath,
+    summaryMdOut,
+    failOnRegression,
     minStdlibRate,
     minExamplesRate,
     maxViolated,
@@ -715,8 +798,253 @@ function printStage(report: StageReport, verbose: boolean): void {
   }
 }
 
+function loadConformanceBaseline(baselinePath: string): ConformanceBaseline {
+  if (!fs.existsSync(baselinePath)) {
+    throw new Error(`Baseline file not found at ${baselinePath}`);
+  }
+  const raw = fs.readFileSync(baselinePath, "utf8");
+  return JSON.parse(raw) as ConformanceBaseline;
+}
+
+function compareParseStage(
+  name: string,
+  actual: StageReport,
+  baselineStage: BaselineParseStage | undefined,
+): StageDelta {
+  const populated =
+    baselineStage !== undefined &&
+    baselineStage.populated !== false &&
+    baselineStage.parseCleanRate !== null &&
+    baselineStage.parseCleanRate !== undefined;
+  const baselineRate = populated ? Number(baselineStage!.parseCleanRate) : null;
+  const deltaRate = baselineRate !== null ? Number((actual.parseCleanRate - baselineRate).toFixed(2)) : null;
+  const actualFailures = actual.failures.map((f) => f.file);
+  const actualSet = new Set(actualFailures);
+  const knownSet = new Set(baselineStage?.knownParseFailures ?? []);
+  const newFailures = populated ? actualFailures.filter((f) => !knownSet.has(f)) : [];
+  const resolvedFailures = populated ? [...knownSet].filter((f) => !actualSet.has(f)) : [];
+  const reasons: string[] = [];
+
+  if (baselineRate !== null && actual.parseCleanRate < baselineRate) {
+    reasons.push(
+      `${name}: parseCleanRate dropped from ${baselineRate.toFixed(2)}% to ${actual.parseCleanRate.toFixed(2)}%`,
+    );
+  }
+  if (newFailures.length > 0) {
+    reasons.push(
+      `${name}: ${newFailures.length} new unlisted parse failure(s): ${newFailures.slice(0, 10).join(", ")}${newFailures.length > 10 ? ` (+${newFailures.length - 10} more)` : ""}`,
+    );
+  }
+
+  return {
+    name,
+    actualRate: actual.parseCleanRate,
+    baselineRate,
+    deltaRate,
+    cleanFiles: actual.cleanFiles,
+    totalFiles: actual.totalFiles,
+    newFailures,
+    resolvedFailures,
+    regressed: reasons.length > 0,
+    reasons,
+  };
+}
+
+function evaluateBaselineComparison(
+  baselinePath: string,
+  baseline: ConformanceBaseline,
+  stdlibReport: StageReport,
+  examplesReport: StageReport | null,
+  semanticReport: SemanticStageReport | null,
+): BaselineComparison {
+  const stage1 = compareParseStage("Stage 1: OMG Stdlib (sysml.library)", stdlibReport, baseline.stage1Stdlib);
+
+  let stage2: StageDelta | null = null;
+  if (examplesReport) {
+    stage2 = compareParseStage("Stage 2: OMG Examples, Training & Validation", examplesReport, baseline.stage2Examples);
+  } else if (baseline.stage2Examples?.populated && (baseline.stage2Examples.totalFiles ?? 0) > 0) {
+    const expectedFiles = baseline.stage2Examples.totalFiles ?? 0;
+    const reason = `Stage 2: OMG examples corpus missing (baseline expects ${expectedFiles} files)`;
+    stage2 = {
+      name: "Stage 2: OMG Examples, Training & Validation",
+      actualRate: null,
+      baselineRate: baseline.stage2Examples.parseCleanRate ?? null,
+      deltaRate: null,
+      cleanFiles: 0,
+      totalFiles: 0,
+      newFailures: [],
+      resolvedFailures: [],
+      regressed: true,
+      reasons: [reason],
+    };
+  }
+
+  let stage3Semantic: StageDelta | null = null;
+  if (semanticReport) {
+    const bSem = baseline.stage3Semantic;
+    const populated =
+      bSem !== undefined &&
+      bSem.populated !== false &&
+      bSem.semanticCleanRate !== null &&
+      bSem.semanticCleanRate !== undefined;
+    const baselineRate = populated ? Number(bSem!.semanticCleanRate) : null;
+    const deltaRate =
+      baselineRate !== null ? Number((semanticReport.semanticCleanRate - baselineRate).toFixed(2)) : null;
+    const actualFailures = semanticReport.failures.map((f) => f.file);
+    const actualSet = new Set(actualFailures);
+    const knownSet = new Set(bSem?.knownSemanticFailures ?? []);
+    const newFailures = populated ? actualFailures.filter((f) => !knownSet.has(f)) : [];
+    const resolvedFailures = populated ? [...knownSet].filter((f) => !actualSet.has(f)) : [];
+    const reasons: string[] = [];
+
+    if (baselineRate !== null && semanticReport.semanticCleanRate < baselineRate) {
+      reasons.push(
+        `Stage 3: semanticCleanRate dropped from ${baselineRate.toFixed(2)}% to ${semanticReport.semanticCleanRate.toFixed(2)}%`,
+      );
+    }
+    if (newFailures.length > 0) {
+      reasons.push(
+        `Stage 3: ${newFailures.length} new unlisted semantic failure(s): ${newFailures.slice(0, 10).join(", ")}${newFailures.length > 10 ? ` (+${newFailures.length - 10} more)` : ""}`,
+      );
+    }
+
+    stage3Semantic = {
+      name: "Stage 3: Semantic & Linter",
+      actualRate: semanticReport.semanticCleanRate,
+      baselineRate,
+      deltaRate,
+      cleanFiles: semanticReport.semanticCleanFiles,
+      totalFiles: semanticReport.filesChecked,
+      newFailures,
+      resolvedFailures,
+      regressed: reasons.length > 0,
+      reasons,
+    };
+  }
+
+  const reasons = [...stage1.reasons, ...(stage2?.reasons ?? []), ...(stage3Semantic?.reasons ?? [])];
+  return {
+    baselinePath,
+    omgReleaseTag: baseline.omgReleaseTag,
+    regressed: reasons.length > 0,
+    reasons,
+    stage1,
+    stage2,
+    stage3Semantic,
+  };
+}
+
+function formatDeltaCell(deltaRate: number | null): string {
+  if (deltaRate === null) return "—";
+  const sign = deltaRate > 0 ? "+" : "";
+  return `${sign}${deltaRate.toFixed(2)}%`;
+}
+
+function formatSummaryMarkdown(params: {
+  stdlibReport: StageReport;
+  examplesReport: StageReport | null;
+  semanticReport: SemanticStageReport | null;
+  normativeLint: { filesChecked: number; totalErrors: number; totalWarnings: number } | null;
+  parallelSummary: {
+    workerCount: number;
+    totalClean: number;
+    totalFiles: number;
+    totalWallMs: number;
+    totMBs: string;
+  } | null;
+  comparison: BaselineComparison | null;
+}): string {
+  const { stdlibReport, examplesReport, semanticReport, normativeLint, parallelSummary, comparison } = params;
+  const lines: string[] = [];
+  lines.push("## OMG SysML v2 Conformance Summary");
+  lines.push("");
+  if (comparison?.omgReleaseTag) {
+    lines.push(`- **Pinned OMG Release:** \`${comparison.omgReleaseTag}\``);
+  }
+  if (parallelSummary) {
+    lines.push(
+      `- **Parallel Parse (${parallelSummary.workerCount} workers):** ${parallelSummary.totalClean}/${parallelSummary.totalFiles} parse-clean in ${parallelSummary.totalWallMs.toFixed(1)}ms (${parallelSummary.totMBs} MB/s)`,
+    );
+  }
+  if (normativeLint) {
+    lines.push(
+      `- **Normative Static Validation:** ${normativeLint.filesChecked} files checked, ${normativeLint.totalErrors} error(s), ${normativeLint.totalWarnings} warning(s)`,
+    );
+  }
+  lines.push(`- **Gate Status:** ${comparison?.regressed ? "FAIL (Regression detected)" : "PASS"}`);
+  lines.push("");
+  lines.push("| Stage | Clean / Total | Rate | Baseline | Delta | Status |");
+  lines.push("| --- | ---: | ---: | ---: | ---: | --- |");
+
+  const addRow = (label: string, clean: number, total: number, rate: number | null, delta: StageDelta | null) => {
+    const rateStr = rate !== null ? `${rate.toFixed(2)}%` : "N/A";
+    const baseStr =
+      delta?.baselineRate !== null && delta?.baselineRate !== undefined ? `${delta.baselineRate.toFixed(2)}%` : "—";
+    const deltaStr = delta ? formatDeltaCell(delta.deltaRate) : "—";
+    const statusStr = delta?.regressed ? "REGRESSION" : "PASS";
+    lines.push(`| ${label} | ${clean} / ${total} | ${rateStr} | ${baseStr} | ${deltaStr} | ${statusStr} |`);
+  };
+
+  addRow(
+    "Stage 1: Stdlib (`sysml.library`)",
+    stdlibReport.cleanFiles,
+    stdlibReport.totalFiles,
+    stdlibReport.parseCleanRate,
+    comparison?.stage1 ?? null,
+  );
+
+  if (examplesReport) {
+    addRow(
+      "Stage 2: Examples, Training & Validation",
+      examplesReport.cleanFiles,
+      examplesReport.totalFiles,
+      examplesReport.parseCleanRate,
+      comparison?.stage2 ?? null,
+    );
+  } else {
+    addRow("Stage 2: Examples, Training & Validation", 0, 0, null, comparison?.stage2 ?? null);
+  }
+
+  if (semanticReport) {
+    addRow(
+      "Stage 3: Semantic & Linter",
+      semanticReport.semanticCleanFiles,
+      semanticReport.filesChecked,
+      semanticReport.semanticCleanRate,
+      comparison?.stage3Semantic ?? null,
+    );
+  }
+
+  if (comparison && comparison.reasons.length > 0) {
+    lines.push("");
+    lines.push("### Regressions Detected");
+    for (const r of comparison.reasons) {
+      lines.push(`- ${r}`);
+    }
+  }
+
+  const resolvedAll = [
+    ...(comparison?.stage1.resolvedFailures.map((f) => `Stage 1: \`${f}\``) ?? []),
+    ...(comparison?.stage2?.resolvedFailures.map((f) => `Stage 2: \`${f}\``) ?? []),
+    ...(comparison?.stage3Semantic?.resolvedFailures.map((f) => `Stage 3: \`${f}\``) ?? []),
+  ];
+  if (resolvedAll.length > 0) {
+    lines.push("");
+    lines.push("### Resolved Baseline Failures");
+    for (const f of resolvedAll) {
+      lines.push(`- ${f}`);
+    }
+  }
+
+  return `${lines.join("\n")}\n`;
+}
+
 async function main(): Promise<void> {
   const opts = parseCliArgs(process.argv.slice(2));
+  if (opts.failOnRegression && !opts.baselinePath) {
+    throw new Error("--fail-on-regression requires --baseline=<path>.");
+  }
+  const baseline = opts.baselinePath ? loadConformanceBaseline(opts.baselinePath) : null;
   if (!fs.existsSync(WASM_PATH)) {
     throw new Error(`Parser tables/WASM not found at ${WASM_PATH}. Run build:parser first.`);
   }
@@ -872,6 +1200,14 @@ async function main(): Promise<void> {
     }
   }
 
+  let parallelSummary: {
+    workerCount: number;
+    totalClean: number;
+    totalFiles: number;
+    totalWallMs: number;
+    totMBs: string;
+  } | null = null;
+
   if (opts.parallel) {
     const pool = await createParallelParserPool({ wasmPath: WASM_PATH, workers: opts.jobs });
     try {
@@ -897,6 +1233,13 @@ async function main(): Promise<void> {
       const s1MBs = p1.wallMs > 0 ? (p1.totalBytes / 1048576 / (p1.wallMs / 1000)).toFixed(2) : "0.00";
       const s2MBs = p2 && p2.wallMs > 0 ? (p2.totalBytes / 1048576 / (p2.wallMs / 1000)).toFixed(2) : "0.00";
       const totMBs = totalWallMs > 0 ? (totalBytes / 1048576 / (totalWallMs / 1000)).toFixed(2) : "0.00";
+      parallelSummary = {
+        workerCount: pool.workerCount,
+        totalClean,
+        totalFiles,
+        totalWallMs: Number(totalWallMs.toFixed(2)),
+        totMBs,
+      };
       console.log(`\n=== Parallel Multi-File Parse (${pool.workerCount} workers) ===`);
       console.log(
         `Files: ${totalClean}/${totalFiles} parse-clean | Lines: ${totalLines.toLocaleString()} | ` +
@@ -918,11 +1261,20 @@ async function main(): Promise<void> {
     examples: examplesReport,
   };
 
+  let semanticReport: SemanticStageReport | null = null;
   if (opts.semantic && examplesStage) {
-    const semanticReport = await runSemanticStage(examplesStage, parser);
+    semanticReport = await runSemanticStage(examplesStage, parser);
     payload["semantic"] = semanticReport;
     printSemanticStage(semanticReport, opts.verbose);
   }
+
+  let normativeLintSummary: {
+    filesChecked: number;
+    totalErrors: number;
+    totalWarnings: number;
+    byRule: Record<string, number>;
+    durationMs: number;
+  } | null = null;
 
   if ((opts.verifyCorpus || opts.lintCorpus) && exampleFiles.length > 0) {
     let totalSatisfied = 0;
@@ -1048,6 +1400,7 @@ async function main(): Promise<void> {
         byRule,
         durationMs: verifyDurationMs,
       };
+      normativeLintSummary = lintSummary;
       payload["normativeLint"] = lintSummary;
       console.log("\n=== Stage 4: OMG Corpus Normative Static Validation Gate ===");
       console.log(
@@ -1062,10 +1415,54 @@ async function main(): Promise<void> {
     }
   }
 
+  const comparison =
+    baseline && opts.baselinePath
+      ? evaluateBaselineComparison(opts.baselinePath, baseline, stdlibReport, examplesReport, semanticReport)
+      : null;
+
+  if (comparison) {
+    payload["baselineComparison"] = comparison;
+    console.log("\n=== Baseline Comparison ===");
+    console.log(
+      `Stage 1: ${comparison.stage1.actualRate?.toFixed(2)}% (baseline=${comparison.stage1.baselineRate !== null ? `${comparison.stage1.baselineRate.toFixed(2)}%` : "N/A"}, delta=${formatDeltaCell(comparison.stage1.deltaRate)}, newFailures=${comparison.stage1.newFailures.length})`,
+    );
+    if (comparison.stage2) {
+      console.log(
+        `Stage 2: ${comparison.stage2.actualRate !== null ? `${comparison.stage2.actualRate.toFixed(2)}%` : "N/A"} (baseline=${comparison.stage2.baselineRate !== null ? `${comparison.stage2.baselineRate.toFixed(2)}%` : "N/A"}, delta=${formatDeltaCell(comparison.stage2.deltaRate)}, newFailures=${comparison.stage2.newFailures.length})`,
+      );
+    }
+    if (comparison.stage3Semantic) {
+      console.log(
+        `Stage 3: ${comparison.stage3Semantic.actualRate?.toFixed(2)}% (baseline=${comparison.stage3Semantic.baselineRate !== null ? `${comparison.stage3Semantic.baselineRate.toFixed(2)}%` : "N/A"}, delta=${formatDeltaCell(comparison.stage3Semantic.deltaRate)}, newFailures=${comparison.stage3Semantic.newFailures.length})`,
+      );
+    }
+  }
+
   if (opts.jsonOut) {
     fs.mkdirSync(path.dirname(opts.jsonOut), { recursive: true });
     fs.writeFileSync(opts.jsonOut, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
     console.log(`\nWrote JSON report -> ${opts.jsonOut}`);
+  }
+
+  if (opts.summaryMdOut) {
+    const md = formatSummaryMarkdown({
+      stdlibReport,
+      examplesReport,
+      semanticReport,
+      normativeLint: normativeLintSummary,
+      parallelSummary,
+      comparison,
+    });
+    fs.mkdirSync(path.dirname(opts.summaryMdOut), { recursive: true });
+    fs.writeFileSync(opts.summaryMdOut, md, "utf8");
+    console.log(`Wrote Markdown summary -> ${opts.summaryMdOut}`);
+  }
+
+  if (opts.failOnRegression && comparison?.regressed) {
+    for (const reason of comparison.reasons) {
+      console.error(`FAIL (Regression): ${reason}`);
+    }
+    process.exit(1);
   }
 
   if (opts.minStdlibRate > 0 && stdlibReport.parseCleanRate < opts.minStdlibRate) {

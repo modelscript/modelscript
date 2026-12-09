@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getDefaultWasmExports } from "@modelscript/runtime";
+import { InvertedElementError } from "./tet4-types.js";
+
+export { InvertedElementError };
 
 const ALPHA = (5.0 + 3.0 * Math.sqrt(5.0)) / 20.0;
 const BETA = (5.0 - Math.sqrt(5.0)) / 20.0;
@@ -12,6 +15,30 @@ const GAUSS_POINTS: [number, number, number, number][] = [
   [BETA, ALPHA, BETA, BETA],
   [BETA, BETA, ALPHA, BETA],
   [BETA, BETA, BETA, ALPHA],
+];
+
+// 11-point degree-4 exact tetrahedral Gauss quadrature (Keast 1986) in barycentric coordinates [L0, L1, L2, L3, w]
+// Weights sum to 1/6 (the volume of the reference tetrahedron).
+const K11_W0 = -148.0 / (1875.0 * 6.0);
+const K11_W1 = 343.0 / (7500.0 * 6.0);
+const K11_W2 = 56.0 / (375.0 * 6.0);
+const K11_A1 = 11.0 / 14.0;
+const K11_B1 = 1.0 / 14.0;
+const K11_A2 = 0.25 + Math.sqrt(5.0 / 224.0);
+const K11_B2 = 0.25 - Math.sqrt(5.0 / 224.0);
+
+const GAUSS_POINTS_11: [number, number, number, number, number][] = [
+  [0.25, 0.25, 0.25, 0.25, K11_W0],
+  [K11_A1, K11_B1, K11_B1, K11_B1, K11_W1],
+  [K11_B1, K11_A1, K11_B1, K11_B1, K11_W1],
+  [K11_B1, K11_B1, K11_A1, K11_B1, K11_W1],
+  [K11_B1, K11_B1, K11_B1, K11_A1, K11_W1],
+  [K11_A2, K11_A2, K11_B2, K11_B2, K11_W2],
+  [K11_A2, K11_B2, K11_A2, K11_B2, K11_W2],
+  [K11_A2, K11_B2, K11_B2, K11_A2, K11_W2],
+  [K11_B2, K11_A2, K11_A2, K11_B2, K11_W2],
+  [K11_B2, K11_A2, K11_B2, K11_A2, K11_W2],
+  [K11_B2, K11_B2, K11_A2, K11_A2, K11_W2],
 ];
 
 interface Tet10WasmExports {
@@ -115,6 +142,41 @@ export class Tet10Element {
       throw new Error(`Tet10Element requires exactly 10 nodes, got ${nodes.length}`);
     }
 
+    // Validate element Jacobian sign at all 4 Gauss points before invoking WASM or TS assembly
+    for (let g = 0; g < 4; g++) {
+      const [L0, L1, L2, L3] = GAUSS_POINTS[g]!;
+      const { dNdr, dNds, dNdt } = this.computeNaturalDerivatives(L0, L1, L2, L3);
+      let J11 = 0,
+        J12 = 0,
+        J13 = 0;
+      let J21 = 0,
+        J22 = 0,
+        J23 = 0;
+      let J31 = 0,
+        J32 = 0,
+        J33 = 0;
+      for (let i = 0; i < 10; i++) {
+        const [x, y, z] = nodes[i]!;
+        J11 += dNdr[i]! * x;
+        J12 += dNdr[i]! * y;
+        J13 += dNdr[i]! * z;
+        J21 += dNds[i]! * x;
+        J22 += dNds[i]! * y;
+        J23 += dNds[i]! * z;
+        J31 += dNdt[i]! * x;
+        J32 += dNdt[i]! * y;
+        J33 += dNdt[i]! * z;
+      }
+      const detJ = J11 * (J22 * J33 - J23 * J32) - J12 * (J21 * J33 - J23 * J31) + J13 * (J21 * J32 - J22 * J31);
+      if (!Number.isFinite(detJ) || detJ <= 1e-18) {
+        throw new InvertedElementError(
+          `Inverted or degenerate Tet10 element at Gauss point ${g} (detJ = ${detJ}).`,
+          detJ,
+          g,
+        );
+      }
+    }
+
     const wasm = getDefaultWasmExports() as Partial<Tet10WasmExports> | null | undefined;
     if (wasm && typeof wasm.fea_compute_tet10_stiffness === "function" && typeof wasm.__new === "function") {
       const validWasm = wasm as Tet10WasmExports;
@@ -141,17 +203,21 @@ export class Tet10Element {
       }
       new Float64Array(validWasm.memory.buffer, s.dPtr, 36).set(D.subarray(0, 36));
       const volume: number = validWasm.fea_compute_tet10_stiffness(s.coordsPtr, s.dPtr, s.kePtr, s.bGaussPtr);
-      if (volume > 0) {
-        const Ke = new Float64Array(900);
-        Ke.set(new Float64Array(validWasm.memory.buffer, s.kePtr, 900));
-        const B_gauss: Float64Array[] = [];
-        for (let q = 0; q < 4; q++) {
-          const B = new Float64Array(180);
-          B.set(new Float64Array(validWasm.memory.buffer, s.bGaussPtr + q * 180 * 8, 180));
-          B_gauss.push(B);
-        }
-        return { Ke, B_gauss, volume };
+      if (volume <= 0) {
+        throw new InvertedElementError(
+          `Inverted or degenerate Tet10 element rejected by WASM kernel (volume = ${volume}).`,
+          volume,
+        );
       }
+      const Ke = new Float64Array(900);
+      Ke.set(new Float64Array(validWasm.memory.buffer, s.kePtr, 900));
+      const B_gauss: Float64Array[] = [];
+      for (let q = 0; q < 4; q++) {
+        const B = new Float64Array(180);
+        B.set(new Float64Array(validWasm.memory.buffer, s.bGaussPtr + q * 180 * 8, 180));
+        B_gauss.push(B);
+      }
+      return { Ke, B_gauss, volume };
     }
 
     const Ke = new Float64Array(900); // 30 x 30
@@ -189,9 +255,12 @@ export class Tet10Element {
 
       // det(J)
       const detJ = J11 * (J22 * J33 - J23 * J32) - J12 * (J21 * J33 - J23 * J31) + J13 * (J21 * J32 - J22 * J31);
-      if (detJ <= 1e-18) {
-        B_gauss.push(new Float64Array(180));
-        continue;
+      if (!Number.isFinite(detJ) || detJ <= 1e-18) {
+        throw new InvertedElementError(
+          `Inverted or degenerate Tet10 element at Gauss point ${g} (detJ = ${detJ}).`,
+          detJ,
+          g,
+        );
       }
 
       totalVolume += detJ * GAUSS_WEIGHT;
@@ -343,7 +412,7 @@ export class Tet10Element {
 
   /**
    * Computes the 30x30 consistent mass matrix Me for a quadratic 10-node tetrahedron (Tet10).
-   * Me = integral_Ve rho * N^T * N dV evaluated with 4-point Gauss quadrature.
+   * Me = integral_Ve rho * N^T * N dV evaluated with an 11-point (degree-4 exact) tetrahedral Gauss quadrature.
    */
   public static computeElementMass(
     nodes: [number, number, number][],
@@ -356,8 +425,8 @@ export class Tet10Element {
     const Me = new Float64Array(900); // 30 x 30
     let totalVolume = 0.0;
 
-    for (let g = 0; g < 4; g++) {
-      const [L0, L1, L2, L3] = GAUSS_POINTS[g]!;
+    for (let g = 0; g < GAUSS_POINTS_11.length; g++) {
+      const [L0, L1, L2, L3, w] = GAUSS_POINTS_11[g]!;
       const { dNdr, dNds, dNdt } = this.computeNaturalDerivatives(L0, L1, L2, L3);
       const N = this.computeShapeFunctions(L0, L1, L2, L3);
 
@@ -387,10 +456,14 @@ export class Tet10Element {
       }
 
       const detJ = J11 * (J22 * J33 - J23 * J32) - J12 * (J21 * J33 - J23 * J31) + J13 * (J21 * J32 - J22 * J31);
-      if (detJ <= 1e-18) {
-        continue;
+      if (!Number.isFinite(detJ) || detJ <= 1e-18) {
+        throw new InvertedElementError(
+          `Inverted or degenerate Tet10 element in mass at quadrature point ${g} (detJ = ${detJ}).`,
+          detJ,
+          g,
+        );
       }
-      const dV = GAUSS_WEIGHT * detJ;
+      const dV = w * detJ;
       totalVolume += dV;
 
       // Me += rho * dV * (N^T * N) tensor I_3

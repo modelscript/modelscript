@@ -154,7 +154,7 @@ export function computeCanBusUtilization(doc: DbcDocument, options?: DbcLintOpti
 }
 
 /**
- * Runs all CAN-DBC diagnostic checks (`M9601`–`M9610`) on a parsed `DbcDocument`.
+ * Runs all CAN-DBC diagnostic checks (`M9601`–`M9612`) on a parsed `DbcDocument`.
  */
 export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnostic[] {
   const diagnostics: DbcDiagnostic[] = [];
@@ -274,6 +274,45 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
           messageId: msg.id,
           signalName: sig.name,
         });
+      } else if (
+        Number.isInteger(sig.bitLength) &&
+        sig.bitLength > 0 &&
+        sig.bitLength <= 64 &&
+        Number.isFinite(sig.factor) &&
+        sig.factor > 0 &&
+        Number.isFinite(sig.offset) &&
+        Number.isFinite(sig.min) &&
+        Number.isFinite(sig.max) &&
+        !(sig.min === 0 && sig.max === 0)
+      ) {
+        // M9611: signal physical range exceeds representable bit-width
+        const bitMin = sig.isSigned ? -(2 ** (sig.bitLength - 1)) : 0;
+        const bitMax = sig.isSigned ? 2 ** (sig.bitLength - 1) - 1 : 2 ** sig.bitLength - 1;
+        const rawMin = (sig.min - sig.offset) / sig.factor;
+        const rawMax = (sig.max - sig.offset) / sig.factor;
+        if (rawMin < bitMin - 1e-6 || rawMax > bitMax + 1e-6) {
+          const def = CanDbcErrorCode.SIGNAL_BIT_WIDTH_OVERFLOW;
+          diagnostics.push({
+            code: def.code,
+            rule: def.rule,
+            severity: def.severity,
+            message: def.message(
+              sig.name,
+              msg.name,
+              sig.min,
+              sig.max,
+              sig.bitLength,
+              sig.isSigned ? "signed" : "unsigned",
+              rawMin.toFixed(1),
+              rawMax.toFixed(1),
+              bitMin,
+              bitMax,
+            ),
+            ...findDbcSpan(lines, sigLine, `${sig.startBit}|${sig.bitLength}`, sig.name),
+            messageId: msg.id,
+            signalName: sig.name,
+          });
+        }
       }
 
       // M9605: unknown receiver ECU nodes
@@ -381,6 +420,41 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
             if (!commonBits.has(bitPos)) commonBits.set(bitPos, sig.name);
           }
         }
+      }
+    }
+
+    // M9612: missing E2E protection (CRC/checksum + alive counter) on safety-critical messages
+    const safetyAttrs = doc.attributes.filter(
+      (a) =>
+        a.objectType === "BO_" &&
+        a.messageId === msg.id &&
+        (a.isExtended === undefined || a.isExtended === msg.isExtended) &&
+        (a.name === "E2EProfile" || a.name === "ASIL"),
+    );
+    const activeSafetyAttr = safetyAttrs.find((a) => {
+      const val = String(a.value ?? "").trim();
+      return val.length > 0 && !/^(?:none|qm|0)$/i.test(val);
+    });
+    if (activeSafetyAttr) {
+      const hasCrc = msg.signals.some((s) => /crc|checksum|e2e/i.test(s.name));
+      const hasAlive = msg.signals.some((s) => /alive|counter|cnt|rolling/i.test(s.name));
+      const missing: string[] = [];
+      if (!hasCrc) missing.push("CRC/checksum");
+      if (!hasAlive) missing.push("alive/rolling counter");
+      if (missing.length > 0) {
+        const def = CanDbcErrorCode.MISSING_E2E_PROTECTION;
+        diagnostics.push({
+          code: def.code,
+          rule: def.rule,
+          severity: def.severity,
+          message: def.message(
+            msg.name,
+            `${activeSafetyAttr.name}=${String(activeSafetyAttr.value)}`,
+            missing.join(" and "),
+          ),
+          ...findDbcSpan(lines, msg.line, msg.name, String(msg.rawId ?? msg.id)),
+          messageId: msg.id,
+        });
       }
     }
   }

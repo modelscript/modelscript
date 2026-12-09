@@ -128,7 +128,9 @@ type PendingWorkerEntry =
       onPass1?: ((snapshot: StudioTapeoutSnapshot) => void) | undefined;
     };
 
-class EdaTapeoutWorkerClient {
+const IDLE_TERMINATE_MS = 45_000;
+
+export class EdaTapeoutWorkerClient {
   private worker: Worker | null = null;
   private workerFailed = false;
   private cancelView: Int32Array | null = null;
@@ -136,6 +138,52 @@ class EdaTapeoutWorkerClient {
   private inThreadSeq = 0;
   private inThreadSession: TapeoutIncrementalSession | null = null;
   private readonly pending = new Map<number, PendingWorkerEntry>();
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private scheduleIdleTerminate(): void {
+    this.clearIdleTimer();
+    if (!this.worker || this.pending.size > 0) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (this.pending.size > 0) return;
+      if (this.worker) {
+        try {
+          this.worker.terminate();
+        } catch {
+          // Ignore worker termination errors
+        }
+        this.worker = null;
+        this.cancelView = null;
+      }
+    }, IDLE_TERMINATE_MS);
+    if (typeof (this.idleTimer as { unref?: () => void }).unref === "function") {
+      (this.idleTimer as { unref: () => void }).unref();
+    }
+  }
+
+  public dispose(): void {
+    this.clearIdleTimer();
+    for (const [, entry] of this.pending) {
+      entry.reject(createCancelledError());
+    }
+    this.pending.clear();
+    if (this.worker) {
+      try {
+        this.worker.terminate();
+      } catch {
+        // Ignore worker termination errors
+      }
+      this.worker = null;
+      this.cancelView = null;
+    }
+  }
 
   private ensureCancelBuffer(w: Worker): void {
     if (this.cancelView) return;
@@ -168,6 +216,9 @@ class EdaTapeoutWorkerClient {
           } else {
             entry.reject(new Error(res.error));
           }
+          if (this.pending.size === 0) {
+            this.scheduleIdleTerminate();
+          }
           return;
         }
 
@@ -188,6 +239,9 @@ class EdaTapeoutWorkerClient {
           }
           this.pending.delete(res.id);
           entry.resolve(snapshot);
+          if (this.pending.size === 0) {
+            this.scheduleIdleTerminate();
+          }
           return;
         }
 
@@ -197,9 +251,13 @@ class EdaTapeoutWorkerClient {
             components: unpackComponents(res.components),
             tour: res.tour as CameraTour | null,
           });
+          if (this.pending.size === 0) {
+            this.scheduleIdleTerminate();
+          }
         }
       });
       w.addEventListener("error", () => {
+        this.clearIdleTimer();
         this.workerFailed = true;
         this.worker?.terminate();
         this.worker = null;
@@ -230,6 +288,9 @@ class EdaTapeoutWorkerClient {
     if (cancelledAny && this.cancelView) {
       Atomics.add(this.cancelView, 0, 1);
     }
+    if (this.pending.size === 0 && this.worker) {
+      this.scheduleIdleTerminate();
+    }
     return this.cancelView ? Atomics.load(this.cancelView, 0) : undefined;
   }
 
@@ -253,6 +314,7 @@ class EdaTapeoutWorkerClient {
     }
 
     const cancelEpoch = this.cancelActiveRequests("scene3d");
+    this.clearIdleTimer();
     const w = this.ensureWorker();
     if (w) {
       try {
@@ -268,7 +330,15 @@ class EdaTapeoutWorkerClient {
             extraSources: opts.extraSources,
             clockPeriodNs: opts.clockPeriodNs,
           };
-          w.postMessage(req);
+          try {
+            w.postMessage(req);
+          } catch (err) {
+            this.pending.delete(id);
+            if (this.pending.size === 0) {
+              this.scheduleIdleTerminate();
+            }
+            reject(err instanceof Error ? err : new Error(String(err)));
+          }
         });
         rememberCachedResult(key, res);
         return res;
@@ -316,6 +386,7 @@ class EdaTapeoutWorkerClient {
     const cancelEpoch = this.cancelActiveRequests("studio");
 
     if (!opts.localProvider) {
+      this.clearIdleTimer();
       const w = this.ensureWorker();
       if (w) {
         try {
@@ -343,7 +414,15 @@ class EdaTapeoutWorkerClient {
               cornerId: opts.cornerId,
               customManifest: opts.customManifest,
             };
-            w.postMessage(req);
+            try {
+              w.postMessage(req);
+            } catch (err) {
+              this.pending.delete(id);
+              if (this.pending.size === 0) {
+                this.scheduleIdleTerminate();
+              }
+              reject(err instanceof Error ? err : new Error(String(err)));
+            }
           });
         } catch (err) {
           if (isCancelledError(err)) {
@@ -596,4 +675,9 @@ export function runStudioTapeoutInWorker(
   onPass1?: (snapshot: StudioTapeoutSnapshot) => void,
 ): Promise<StudioTapeoutSnapshot> {
   return studioClient.runStudio(opts, onPass1);
+}
+
+export function disposeEdaTapeoutWorkers(): void {
+  sceneClient.dispose();
+  studioClient.dispose();
 }

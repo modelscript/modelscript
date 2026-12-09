@@ -6,5 +6,6 @@ export * from "./indexing.js";
 export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp.js";
+export * from "./machining-adapter.js";
 export * from "./parser/index.js";
 export * from "./types.js";

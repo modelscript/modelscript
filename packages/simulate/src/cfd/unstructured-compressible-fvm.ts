@@ -13,9 +13,15 @@ import {
   MIN_PRESSURE,
   type PrimitiveState,
 } from "./compressible-arena.js";
-import { computeHllcFlux, computeRoeFlux, type RiemannFluxType } from "./compressible-fvm.js";
+import {
+  CompressibleDivergenceError,
+  computeHllcFlux,
+  computeRoeFlux,
+  sutherlandViscosity,
+  type RiemannFluxType,
+} from "./compressible-fvm.js";
 
-export type UnstructuredBcType = "farfield" | "slip_wall" | "inlet" | "outlet";
+export type UnstructuredBcType = "farfield" | "slip_wall" | "no_slip_wall" | "inlet" | "outlet";
 
 export interface UnstructuredPrimitiveState {
   rho: number;
@@ -91,7 +97,21 @@ export interface UnstructuredCompressibleFvmOptions extends UnstructuredBoundary
   inletState?: UnstructuredPrimitiveState | undefined;
   /** Optional prescribed subsonic outlet static pressure [Pa]. */
   outletPressure?: number | undefined;
+  /** Enable viscous Navier-Stokes fluxes with Sutherland viscosity (default false). */
+  viscous?: boolean | undefined;
+  /** Laminar Prandtl number (default 0.72). */
+  prandtl?: number | undefined;
+  /** Optional prescribed isothermal wall temperature [K] for `no_slip_wall` boundaries (default adiabatic). */
+  wallTempK?: number | undefined;
+  /** Sutherland reference viscosity mu_ref [Pa*s] (default 1.716e-5). */
+  sutherlandMuRef?: number | undefined;
+  /** Sutherland reference temperature T_ref [K] (default 273.15). */
+  sutherlandTRef?: number | undefined;
+  /** Sutherland constant S [K] (default 110.4). */
+  sutherlandS?: number | undefined;
 }
+
+export type UnstructuredFvmOptions = UnstructuredCompressibleFvmOptions;
 
 const NVARS = 5;
 const WASM_UNSTRUCTURED_CELL_THRESHOLD = 64;
@@ -127,6 +147,9 @@ function faceKey(a: number, b: number, c: number): string {
 
 function inferBcFromPatchName(patchName: string): UnstructuredBcType | undefined {
   const lower = patchName.toLowerCase();
+  if (lower === "no_slip_wall" || lower.includes("no_slip") || lower.includes("noslip")) {
+    return "no_slip_wall";
+  }
   if (lower === "slip_wall" || lower === "wall" || lower.includes("wall")) {
     return "slip_wall";
   }
@@ -456,6 +479,12 @@ export class UnstructuredCompressibleFvmSolver {
   public readonly reconstructionOrder: 1 | 2;
   public readonly defaultCfl: number;
   public readonly entropyFixDelta: number;
+  public readonly viscous: boolean;
+  public readonly prandtl: number;
+  public readonly wallTempK: number | undefined;
+  public readonly sutherlandMuRef: number;
+  public readonly sutherlandTRef: number;
+  public readonly sutherlandS: number;
 
   public readonly topology: UnstructuredFvmTopology;
   public readonly volumes: Float64Array;
@@ -497,8 +526,9 @@ export class UnstructuredCompressibleFvmSolver {
   private readonly bndCx: Float64Array;
   private readonly bndCy: Float64Array;
   private readonly bndCz: Float64Array;
-  /** 0 = farfield, 1 = slip_wall, 2 = inlet, 3 = outlet */
+  /** 0 = farfield, 1 = slip_wall, 2 = inlet, 3 = outlet, 4 = no_slip_wall */
   private readonly bndTypeCode: Uint8Array;
+  private readonly hasNoSlipWall: boolean;
 
   // Green-Gauss MUSCL scratch buffers (5 primitive variables: rho, u, v, w, p)
   private readonly primBuf: Float64Array;
@@ -508,6 +538,14 @@ export class UnstructuredCompressibleFvmSolver {
   private readonly primMin: Float64Array;
   private readonly primMax: Float64Array;
   private readonly limiterPhi: Float64Array;
+
+  // Viscous Green-Gauss scratch buffers (4 variables: u, v, w, T)
+  private readonly viscVal: Float64Array;
+  private readonly viscGradX: Float64Array;
+  private readonly viscGradY: Float64Array;
+  private readonly viscGradZ: Float64Array;
+  private readonly viscGradFace = new Float64Array(12);
+  private readonly bndVelTemp = new Float64Array(4);
 
   // Spectral radius scratch buffer for CFL
   private readonly spectralRadius: Float64Array;
@@ -531,6 +569,12 @@ export class UnstructuredCompressibleFvmSolver {
     this.reconstructionOrder = options.reconstructionOrder ?? 1;
     this.defaultCfl = options.cfl ?? 0.45;
     this.entropyFixDelta = options.entropyFixDelta ?? 0.1;
+    this.viscous = options.viscous ?? false;
+    this.prandtl = options.prandtl ?? 0.72;
+    this.wallTempK = options.wallTempK;
+    this.sutherlandMuRef = options.sutherlandMuRef ?? 1.716e-5;
+    this.sutherlandTRef = options.sutherlandTRef ?? 273.15;
+    this.sutherlandS = options.sutherlandS ?? 110.4;
 
     this.topology = buildUnstructuredFvmTopology(mesh, options);
     this.numCells = this.topology.numCells;
@@ -587,6 +631,7 @@ export class UnstructuredCompressibleFvmSolver {
     this.bndCz = new Float64Array(this.numBoundaryFaces);
     this.bndTypeCode = new Uint8Array(this.numBoundaryFaces);
 
+    let hasNoSlip = false;
     for (let f = 0; f < this.numBoundaryFaces; f++) {
       const face = this.boundaryFaces[f]!;
       this.bndCell[f] = face.cell;
@@ -597,9 +642,20 @@ export class UnstructuredCompressibleFvmSolver {
       this.bndCx[f] = face.centroid[0];
       this.bndCy[f] = face.centroid[1];
       this.bndCz[f] = face.centroid[2];
-      this.bndTypeCode[f] =
-        face.bcType === "slip_wall" ? 1 : face.bcType === "inlet" ? 2 : face.bcType === "outlet" ? 3 : 0;
+      const code =
+        face.bcType === "slip_wall"
+          ? 1
+          : face.bcType === "inlet"
+            ? 2
+            : face.bcType === "outlet"
+              ? 3
+              : face.bcType === "no_slip_wall"
+                ? 4
+                : 0;
+      if (code === 4) hasNoSlip = true;
+      this.bndTypeCode[f] = code;
     }
+    this.hasNoSlipWall = hasNoSlip;
 
     // Allocate MUSCL gradient / limiter buffers
     const totalVars = NVARS * this.numCells;
@@ -610,6 +666,12 @@ export class UnstructuredCompressibleFvmSolver {
     this.primMin = new Float64Array(totalVars);
     this.primMax = new Float64Array(totalVars);
     this.limiterPhi = new Float64Array(totalVars);
+
+    const viscTotal = this.viscous ? 4 * this.numCells : 0;
+    this.viscVal = new Float64Array(viscTotal);
+    this.viscGradX = new Float64Array(viscTotal);
+    this.viscGradY = new Float64Array(viscTotal);
+    this.viscGradZ = new Float64Array(viscTotal);
 
     this.spectralRadius = new Float64Array(this.numCells);
     if (
@@ -894,6 +956,242 @@ export class UnstructuredCompressibleFvmSolver {
     }
   }
 
+  private extractConservedVelTemp(cons: Float64Array, gm1: number, invR: number, out: Float64Array): void {
+    const rho = Math.max(cons[0] ?? MIN_DENSITY, MIN_DENSITY);
+    const invRho = 1.0 / rho;
+    const u = (cons[1] ?? 0) * invRho;
+    const v = (cons[2] ?? 0) * invRho;
+    const w = (cons[3] ?? 0) * invRho;
+    const ke = 0.5 * rho * (u * u + v * v + w * w);
+    const p = Math.max(gm1 * ((cons[4] ?? 0) - ke), MIN_PRESSURE);
+    out[0] = u;
+    out[1] = v;
+    out[2] = w;
+    out[3] = p * invRho * invR;
+  }
+
+  /**
+   * Compute cell-centered Green-Gauss gradients for viscous quantities `[u, v, w, T]`.
+   */
+  private computeViscousGradients(state: Float64Array): void {
+    const n = this.numCells;
+    const gm1 = this.gamma - 1.0;
+    const invR = 1.0 / this.gasConstantR;
+
+    for (let i = 0; i < n; i++) {
+      const rho = Math.max(state[i] ?? MIN_DENSITY, MIN_DENSITY);
+      const invRho = 1.0 / rho;
+      const u = (state[n + i] ?? 0) * invRho;
+      const v = (state[2 * n + i] ?? 0) * invRho;
+      const w = (state[3 * n + i] ?? 0) * invRho;
+      const rE = state[4 * n + i] ?? 0;
+      const p = Math.max(gm1 * (rE - 0.5 * rho * (u * u + v * v + w * w)), MIN_PRESSURE);
+      this.viscVal[i] = u;
+      this.viscVal[n + i] = v;
+      this.viscVal[2 * n + i] = w;
+      this.viscVal[3 * n + i] = p * invRho * invR;
+    }
+
+    this.viscGradX.fill(0.0);
+    this.viscGradY.fill(0.0);
+    this.viscGradZ.fill(0.0);
+
+    for (let f = 0; f < this.numInternalFaces; f++) {
+      const iL = this.intLeft[f]!;
+      const iR = this.intRight[f]!;
+      const area = this.intArea[f]!;
+      const sx = area * this.intNx[f]!;
+      const sy = area * this.intNy[f]!;
+      const sz = area * this.intNz[f]!;
+
+      for (let m = 0; m < 4; m++) {
+        const base = m * n;
+        const qF = 0.5 * (this.viscVal[base + iL]! + this.viscVal[base + iR]!);
+        this.viscGradX[base + iL] = (this.viscGradX[base + iL] ?? 0) + qF * sx;
+        this.viscGradY[base + iL] = (this.viscGradY[base + iL] ?? 0) + qF * sy;
+        this.viscGradZ[base + iL] = (this.viscGradZ[base + iL] ?? 0) + qF * sz;
+
+        this.viscGradX[base + iR] = (this.viscGradX[base + iR] ?? 0) - qF * sx;
+        this.viscGradY[base + iR] = (this.viscGradY[base + iR] ?? 0) - qF * sy;
+        this.viscGradZ[base + iR] = (this.viscGradZ[base + iR] ?? 0) - qF * sz;
+      }
+    }
+
+    for (let f = 0; f < this.numBoundaryFaces; f++) {
+      const iC = this.bndCell[f]!;
+      const area = this.bndArea[f]!;
+      const nx = this.bndNx[f]!;
+      const ny = this.bndNy[f]!;
+      const nz = this.bndNz[f]!;
+      const sx = area * nx;
+      const sy = area * ny;
+      const sz = area * nz;
+      const bcCode = this.bndTypeCode[f]!;
+
+      const uC = this.viscVal[iC]!;
+      const vC = this.viscVal[n + iC]!;
+      const wC = this.viscVal[2 * n + iC]!;
+      const tC = this.viscVal[3 * n + iC]!;
+
+      if (bcCode === 4) {
+        this.bndVelTemp[0] = 0.0;
+        this.bndVelTemp[1] = 0.0;
+        this.bndVelTemp[2] = 0.0;
+        this.bndVelTemp[3] = this.wallTempK ?? tC;
+      } else if (bcCode === 1) {
+        const qn = uC * nx + vC * ny + wC * nz;
+        this.bndVelTemp[0] = uC - qn * nx;
+        this.bndVelTemp[1] = vC - qn * ny;
+        this.bndVelTemp[2] = wC - qn * nz;
+        this.bndVelTemp[3] = tC;
+      } else if (bcCode === 2) {
+        const src = this.inletConserved ?? this.farfieldConserved;
+        if (src) {
+          this.extractConservedVelTemp(src, gm1, invR, this.bndVelTemp);
+        } else {
+          this.bndVelTemp[0] = uC;
+          this.bndVelTemp[1] = vC;
+          this.bndVelTemp[2] = wC;
+          this.bndVelTemp[3] = tC;
+        }
+      } else if (bcCode === 0 && this.farfieldConserved) {
+        this.extractConservedVelTemp(this.farfieldConserved, gm1, invR, this.bndVelTemp);
+      } else {
+        this.bndVelTemp[0] = uC;
+        this.bndVelTemp[1] = vC;
+        this.bndVelTemp[2] = wC;
+        this.bndVelTemp[3] = tC;
+      }
+
+      for (let m = 0; m < 4; m++) {
+        const base = m * n;
+        const qF = this.bndVelTemp[m]!;
+        this.viscGradX[base + iC] = (this.viscGradX[base + iC] ?? 0) + qF * sx;
+        this.viscGradY[base + iC] = (this.viscGradY[base + iC] ?? 0) + qF * sy;
+        this.viscGradZ[base + iC] = (this.viscGradZ[base + iC] ?? 0) + qF * sz;
+      }
+    }
+
+    for (let i = 0; i < n; i++) {
+      const invVol = 1.0 / this.volumes[i]!;
+      for (let m = 0; m < 4; m++) {
+        const idx = m * n + i;
+        this.viscGradX[idx] = (this.viscGradX[idx] ?? 0) * invVol;
+        this.viscGradY[idx] = (this.viscGradY[idx] ?? 0) * invVol;
+        this.viscGradZ[idx] = (this.viscGradZ[idx] ?? 0) * invVol;
+      }
+    }
+  }
+
+  private computeViscousTraction(
+    mu: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    gradFace: Float64Array,
+  ): [number, number, number] {
+    const duDx = gradFace[0]!;
+    const duDy = gradFace[1]!;
+    const duDz = gradFace[2]!;
+    const dvDx = gradFace[3]!;
+    const dvDy = gradFace[4]!;
+    const dvDz = gradFace[5]!;
+    const dwDx = gradFace[6]!;
+    const dwDy = gradFace[7]!;
+    const dwDz = gradFace[8]!;
+
+    const div = duDx + dvDy + dwDz;
+    const tauXX = mu * (2.0 * duDx - (2.0 / 3.0) * div);
+    const tauYY = mu * (2.0 * dvDy - (2.0 / 3.0) * div);
+    const tauZZ = mu * (2.0 * dwDz - (2.0 / 3.0) * div);
+    const tauXY = mu * (duDy + dvDx);
+    const tauXZ = mu * (duDz + dwDx);
+    const tauYZ = mu * (dvDz + dwDy);
+
+    return [
+      tauXX * nx + tauXY * ny + tauXZ * nz,
+      tauXY * nx + tauYY * ny + tauYZ * nz,
+      tauXZ * nx + tauYZ * ny + tauZZ * nz,
+    ];
+  }
+
+  /**
+   * Evaluate viscous stress tensor and Fourier heat flux on a face from face-evaluated gradients
+   * and subtract viscous flux from `this.fluxBuf[1..4]`.
+   */
+  private addViscousFaceFlux(
+    nx: number,
+    ny: number,
+    nz: number,
+    uF: number,
+    vF: number,
+    wF: number,
+    tF: number,
+    gradFace: Float64Array,
+    adiabatic: boolean,
+  ): [number, number, number] {
+    const mu = sutherlandViscosity(tF, this.sutherlandMuRef, this.sutherlandTRef, this.sutherlandS);
+    const cp = (this.gamma * this.gasConstantR) / (this.gamma - 1.0);
+    const k = (cp * mu) / this.prandtl;
+
+    const [tauX, tauY, tauZ] = this.computeViscousTraction(mu, nx, ny, nz, gradFace);
+    const qHeat = adiabatic ? 0.0 : -k * (gradFace[9]! * nx + gradFace[10]! * ny + gradFace[11]! * nz);
+
+    this.fluxBuf[1] = (this.fluxBuf[1] ?? 0) - tauX;
+    this.fluxBuf[2] = (this.fluxBuf[2] ?? 0) - tauY;
+    this.fluxBuf[3] = (this.fluxBuf[3] ?? 0) - tauZ;
+    this.fluxBuf[4] = (this.fluxBuf[4] ?? 0) - (uF * tauX + vF * tauY + wF * tauZ - qHeat);
+
+    return [tauX, tauY, tauZ];
+  }
+
+  /**
+   * Compute normal-corrected face gradients for `[u, v, w, T]` along unit vector `(ex, ey, ez)`
+   * between left cell `iL` and right cell `iR` (or boundary face with prescribed `bndVals` when `iR < 0`).
+   */
+  private fillNormalCorrectedFaceGrad(
+    iL: number,
+    iR: number,
+    ex: number,
+    ey: number,
+    ez: number,
+    dist: number,
+    bndVals: Float64Array | null,
+    zeroNormalGrad: boolean,
+  ): void {
+    const n = this.numCells;
+    const invD = 1.0 / Math.max(dist, 1e-15);
+    for (let m = 0; m < 4; m++) {
+      const base = m * n;
+      const gLX = this.viscGradX[base + iL]!;
+      const gLY = this.viscGradY[base + iL]!;
+      const gLZ = this.viscGradZ[base + iL]!;
+
+      let gAvgX: number;
+      let gAvgY: number;
+      let gAvgZ: number;
+      let dq: number;
+      if (iR >= 0) {
+        gAvgX = 0.5 * (gLX + this.viscGradX[base + iR]!);
+        gAvgY = 0.5 * (gLY + this.viscGradY[base + iR]!);
+        gAvgZ = 0.5 * (gLZ + this.viscGradZ[base + iR]!);
+        dq = this.viscVal[base + iR]! - this.viscVal[base + iL]!;
+      } else {
+        gAvgX = gLX;
+        gAvgY = gLY;
+        gAvgZ = gLZ;
+        dq = bndVals ? bndVals[m]! - this.viscVal[base + iL]! : 0.0;
+      }
+
+      const gDotE = gAvgX * ex + gAvgY * ey + gAvgZ * ez;
+      const corr = zeroNormalGrad ? -gDotE : dq * invD - gDotE;
+      const gOff = m * 3;
+      this.viscGradFace[gOff] = gAvgX + corr * ex;
+      this.viscGradFace[gOff + 1] = gAvgY + corr * ey;
+      this.viscGradFace[gOff + 2] = gAvgZ + corr * ez;
+    }
+  }
+
   /**
    * Compute the finite-volume spatial residual `R(U) = -(1/V_i) sum_f A_f F_f`
    * for all cells and conserved variables.
@@ -902,13 +1200,17 @@ export class UnstructuredCompressibleFvmSolver {
     const n = this.numCells;
     const gm1 = this.gamma - 1.0;
     const invGm1 = 1.0 / gm1;
+    const invR = 1.0 / this.gasConstantR;
     const useMuscl = this.reconstructionOrder === 2;
 
     if (useMuscl) {
       this.computeGreenGaussGradients(state);
     }
+    if (this.viscous) {
+      this.computeViscousGradients(state);
+    }
 
-    if (n >= WASM_UNSTRUCTURED_CELL_THRESHOLD) {
+    if (!this.viscous && !this.hasNoSlipWall && n >= WASM_UNSTRUCTURED_CELL_THRESHOLD) {
       let musclUL: Float64Array | null = null;
       let musclUR: Float64Array | null = null;
       if (useMuscl && this.musclUL && this.musclUR) {
@@ -989,6 +1291,21 @@ export class UnstructuredCompressibleFvmSolver {
 
       this.evalRiemannFlux(nx, ny, nz);
 
+      if (this.viscous) {
+        const dLRx = this.centroids[iR * 3]! - this.centroids[iL * 3]!;
+        const dLRy = this.centroids[iR * 3 + 1]! - this.centroids[iL * 3 + 1]!;
+        const dLRz = this.centroids[iR * 3 + 2]! - this.centroids[iL * 3 + 2]!;
+        const dLR = Math.max(Math.hypot(dLRx, dLRy, dLRz), 1e-15);
+        const invD = 1.0 / dLR;
+        this.fillNormalCorrectedFaceGrad(iL, iR, dLRx * invD, dLRy * invD, dLRz * invD, dLR, null, false);
+
+        const uF = 0.5 * (this.viscVal[iL]! + this.viscVal[iR]!);
+        const vF = 0.5 * (this.viscVal[n + iL]! + this.viscVal[n + iR]!);
+        const wF = 0.5 * (this.viscVal[2 * n + iL]! + this.viscVal[2 * n + iR]!);
+        const tF = 0.5 * (this.viscVal[3 * n + iL]! + this.viscVal[3 * n + iR]!);
+        this.addViscousFaceFlux(nx, ny, nz, uF, vF, wF, tF, this.viscGradFace, false);
+      }
+
       for (let m = 0; m < NVARS; m++) {
         const fluxA = this.fluxBuf[m]! * area;
         const base = m * n;
@@ -1023,6 +1340,13 @@ export class UnstructuredCompressibleFvmSolver {
         this.uRBuf[2] = rv - 2.0 * rqn * ny;
         this.uRBuf[3] = rw - 2.0 * rqn * nz;
         this.uRBuf[4] = rE;
+      } else if (bcCode === 4) {
+        // no_slip_wall: reflect all velocity components into ghost state (zero wall velocity)
+        this.uRBuf[0] = this.uLBuf[0]!;
+        this.uRBuf[1] = -this.uLBuf[1]!;
+        this.uRBuf[2] = -this.uLBuf[2]!;
+        this.uRBuf[3] = -this.uLBuf[3]!;
+        this.uRBuf[4] = this.uLBuf[4]!;
       } else if (bcCode === 2) {
         // inlet: use prescribed inlet state (fallback to farfield or interior)
         const src = this.inletConserved ?? this.farfieldConserved;
@@ -1064,6 +1388,58 @@ export class UnstructuredCompressibleFvmSolver {
       }
 
       this.evalRiemannFlux(nx, ny, nz);
+
+      if (this.viscous && bcCode !== 1) {
+        const dCFx = this.bndCx[f]! - this.centroids[iC * 3]!;
+        const dCFy = this.bndCy[f]! - this.centroids[iC * 3 + 1]!;
+        const dCFz = this.bndCz[f]! - this.centroids[iC * 3 + 2]!;
+        const dCF = Math.max(Math.hypot(dCFx, dCFy, dCFz), 1e-15);
+        const invD = 1.0 / dCF;
+        const ex = dCFx * invD;
+        const ey = dCFy * invD;
+        const ez = dCFz * invD;
+
+        const uC = this.viscVal[iC]!;
+        const vC = this.viscVal[n + iC]!;
+        const wC = this.viscVal[2 * n + iC]!;
+        const tC = this.viscVal[3 * n + iC]!;
+
+        if (bcCode === 4) {
+          const isAdiabatic = this.wallTempK === undefined;
+          const tWall = this.wallTempK ?? tC;
+          this.bndVelTemp[0] = 0.0;
+          this.bndVelTemp[1] = 0.0;
+          this.bndVelTemp[2] = 0.0;
+          this.bndVelTemp[3] = tWall;
+          this.fillNormalCorrectedFaceGrad(iC, -1, ex, ey, ez, dCF, this.bndVelTemp, false);
+          this.addViscousFaceFlux(nx, ny, nz, 0.0, 0.0, 0.0, tWall, this.viscGradFace, isAdiabatic);
+        } else {
+          const src =
+            bcCode === 2
+              ? (this.inletConserved ?? this.farfieldConserved)
+              : bcCode === 0
+                ? this.farfieldConserved
+                : null;
+          if (src) {
+            this.extractConservedVelTemp(src, gm1, invR, this.bndVelTemp);
+            this.fillNormalCorrectedFaceGrad(iC, -1, ex, ey, ez, dCF, this.bndVelTemp, false);
+            this.addViscousFaceFlux(
+              nx,
+              ny,
+              nz,
+              0.5 * (uC + this.bndVelTemp[0]!),
+              0.5 * (vC + this.bndVelTemp[1]!),
+              0.5 * (wC + this.bndVelTemp[2]!),
+              0.5 * (tC + this.bndVelTemp[3]!),
+              this.viscGradFace,
+              false,
+            );
+          } else {
+            this.fillNormalCorrectedFaceGrad(iC, -1, ex, ey, ez, dCF, null, true);
+            this.addViscousFaceFlux(nx, ny, nz, uC, vC, wC, tC, this.viscGradFace, true);
+          }
+        }
+      }
 
       for (let m = 0; m < NVARS; m++) {
         const fluxA = this.fluxBuf[m]! * area;
@@ -1108,7 +1484,8 @@ export class UnstructuredCompressibleFvmSolver {
     const gm1 = this.gamma - 1.0;
     this.spectralRadius.fill(0.0);
 
-    // Precompute cell velocities and sound speeds into primBuf[0..4*n]
+    // Precompute cell velocities, sound speeds, and (if viscous) effective kinematic diffusivity into primBuf[0..5*n]
+    const invR = 1.0 / this.gasConstantR;
     for (let i = 0; i < n; i++) {
       const rho = Math.max(this.rho[i] ?? MIN_DENSITY, MIN_DENSITY);
       const u = (this.rhoU[i] ?? 0) / rho;
@@ -1120,6 +1497,13 @@ export class UnstructuredCompressibleFvmSolver {
       this.primBuf[n + i] = v;
       this.primBuf[2 * n + i] = w;
       this.primBuf[3 * n + i] = c;
+      if (this.viscous) {
+        const T = (p / rho) * invR;
+        const mu = sutherlandViscosity(T, this.sutherlandMuRef, this.sutherlandTRef, this.sutherlandS);
+        const kEffTerm = (this.gamma * mu) / (this.prandtl * rho);
+        const momTerm = ((4.0 / 3.0) * mu) / rho;
+        this.primBuf[4 * n + i] = Math.max(kEffTerm, momTerm);
+      }
     }
 
     for (let f = 0; f < this.numInternalFaces; f++) {
@@ -1131,11 +1515,26 @@ export class UnstructuredCompressibleFvmSolver {
       const nz = this.intNz[f]!;
 
       const qnL = Math.abs(this.primBuf[iL]! * nx + this.primBuf[n + iL]! * ny + this.primBuf[2 * n + iL]! * nz);
-      const lamL = (qnL + this.primBuf[3 * n + iL]!) * area;
-      this.spectralRadius[iL] = (this.spectralRadius[iL] ?? 0) + lamL;
+      let lamL = (qnL + this.primBuf[3 * n + iL]!) * area;
 
       const qnR = Math.abs(this.primBuf[iR]! * nx + this.primBuf[n + iR]! * ny + this.primBuf[2 * n + iR]! * nz);
-      const lamR = (qnR + this.primBuf[3 * n + iR]!) * area;
+      let lamR = (qnR + this.primBuf[3 * n + iR]!) * area;
+
+      if (this.viscous) {
+        const dLR = Math.max(
+          Math.hypot(
+            this.centroids[iR * 3]! - this.centroids[iL * 3]!,
+            this.centroids[iR * 3 + 1]! - this.centroids[iL * 3 + 1]!,
+            this.centroids[iR * 3 + 2]! - this.centroids[iL * 3 + 2]!,
+          ),
+          1e-12,
+        );
+        const viscGeom = (2.0 * area) / dLR;
+        lamL += this.primBuf[4 * n + iL]! * viscGeom;
+        lamR += this.primBuf[4 * n + iR]! * viscGeom;
+      }
+
+      this.spectralRadius[iL] = (this.spectralRadius[iL] ?? 0) + lamL;
       this.spectralRadius[iR] = (this.spectralRadius[iR] ?? 0) + lamR;
     }
 
@@ -1147,7 +1546,18 @@ export class UnstructuredCompressibleFvmSolver {
       const nz = this.bndNz[f]!;
 
       const qn = Math.abs(this.primBuf[iC]! * nx + this.primBuf[n + iC]! * ny + this.primBuf[2 * n + iC]! * nz);
-      const lam = (qn + this.primBuf[3 * n + iC]!) * area;
+      let lam = (qn + this.primBuf[3 * n + iC]!) * area;
+      if (this.viscous) {
+        const dCF = Math.max(
+          Math.hypot(
+            this.bndCx[f]! - this.centroids[iC * 3]!,
+            this.bndCy[f]! - this.centroids[iC * 3 + 1]!,
+            this.bndCz[f]! - this.centroids[iC * 3 + 2]!,
+          ),
+          1e-12,
+        );
+        lam += (2.0 * this.primBuf[4 * n + iC]! * area) / dCF;
+      }
       this.spectralRadius[iC] = (this.spectralRadius[iC] ?? 0) + lam;
     }
 
@@ -1163,6 +1573,17 @@ export class UnstructuredCompressibleFvmSolver {
 
   private enforcePositivity(state: Float64Array): void {
     const n = this.numCells;
+    const varNames = ["rho", "rhoU", "rhoV", "rhoW", "rhoE"];
+    for (let m = 0; m < NVARS; m++) {
+      const base = m * n;
+      const vName = varNames[m] ?? `var${m}`;
+      for (let i = 0; i < n; i++) {
+        const val = state[base + i] ?? NaN;
+        if (!Number.isFinite(val)) {
+          throw new CompressibleDivergenceError(i, vName, val, "UnstructuredCompressibleFvmSolver.enforcePositivity");
+        }
+      }
+    }
     if (
       n >= WASM_UNSTRUCTURED_CELL_THRESHOLD &&
       wasmCfdEnforcePositivity(n, NVARS, this.gamma, MIN_DENSITY, MIN_PRESSURE, state)
@@ -1229,27 +1650,59 @@ export class UnstructuredCompressibleFvmSolver {
   }
 
   /**
-   * Integrate pressure force `sum_f (p_f * A_f * n_f)` across all `slip_wall`
-   * boundary faces and return `[Fx, Fy, Fz]` in Newtons.
+   * Integrate surface pressure (and viscous shear on `no_slip_wall` when `viscous: true`)
+   * forces across all `slip_wall` and `no_slip_wall` boundary faces and return `[Fx, Fy, Fz]` in Newtons.
    */
   public computeWallForces(): [number, number, number] {
     const gm1 = this.gamma - 1.0;
+    const n = this.numCells;
+    if (this.viscous && this.hasNoSlipWall) {
+      this.computeViscousGradients(this.state);
+    }
+
     let fx = 0.0;
     let fy = 0.0;
     let fz = 0.0;
 
     for (let f = 0; f < this.numBoundaryFaces; f++) {
-      if (this.bndTypeCode[f] !== 1) continue;
+      const bcCode = this.bndTypeCode[f]!;
+      if (bcCode !== 1 && bcCode !== 4) continue;
       const iC = this.bndCell[f]!;
       const rho = Math.max(this.rho[iC] ?? MIN_DENSITY, MIN_DENSITY);
       const u = (this.rhoU[iC] ?? 0) / rho;
       const v = (this.rhoV[iC] ?? 0) / rho;
       const w = (this.rhoW[iC] ?? 0) / rho;
       const p = Math.max(gm1 * ((this.rhoE[iC] ?? 0) - 0.5 * rho * (u * u + v * v + w * w)), MIN_PRESSURE);
-      const pA = p * this.bndArea[f]!;
-      fx += pA * this.bndNx[f]!;
-      fy += pA * this.bndNy[f]!;
-      fz += pA * this.bndNz[f]!;
+      const area = this.bndArea[f]!;
+      const nx = this.bndNx[f]!;
+      const ny = this.bndNy[f]!;
+      const nz = this.bndNz[f]!;
+      const pA = p * area;
+      fx += pA * nx;
+      fy += pA * ny;
+      fz += pA * nz;
+
+      if (this.viscous && bcCode === 4) {
+        const dCFx = this.bndCx[f]! - this.centroids[iC * 3]!;
+        const dCFy = this.bndCy[f]! - this.centroids[iC * 3 + 1]!;
+        const dCFz = this.bndCz[f]! - this.centroids[iC * 3 + 2]!;
+        const dCF = Math.max(Math.hypot(dCFx, dCFy, dCFz), 1e-15);
+        const invD = 1.0 / dCF;
+        const tC = this.viscVal[3 * n + iC]!;
+        const tWall = this.wallTempK ?? tC;
+        this.bndVelTemp[0] = 0.0;
+        this.bndVelTemp[1] = 0.0;
+        this.bndVelTemp[2] = 0.0;
+        this.bndVelTemp[3] = tWall;
+        this.fillNormalCorrectedFaceGrad(iC, -1, dCFx * invD, dCFy * invD, dCFz * invD, dCF, this.bndVelTemp, false);
+
+        const mu = sutherlandViscosity(tWall, this.sutherlandMuRef, this.sutherlandTRef, this.sutherlandS);
+        const [tauX, tauY, tauZ] = this.computeViscousTraction(mu, nx, ny, nz, this.viscGradFace);
+        // Fluid exerts traction -tau on outward-facing wall normal
+        fx -= tauX * area;
+        fy -= tauY * area;
+        fz -= tauZ * area;
+      }
     }
 
     return [fx, fy, fz];

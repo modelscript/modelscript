@@ -60,6 +60,12 @@ export const METRICS = {
   theoryOracles: platformMetricsData.theoryOracles,
   /** Engineering & SMT domain theory oracles (excluding humanities oracles). */
   engineeringTheoryOracles: platformMetricsData.engineeringTheoryOracles,
+  /** Clean-room IEEE/WECC PSS/E-compatible dynamic models in @modelscript/psse. */
+  psseModels: platformMetricsData.psseModels,
+  /** Clean-room Simulink-compatible blocks in @modelscript/simulink. */
+  simulinkBlocks: platformMetricsData.simulinkBlocks,
+  /** Clean-room Aspen-compatible unit operations in @modelscript/aspen. */
+  aspenUnitOps: platformMetricsData.aspenUnitOps,
   /** Total static lint rules across documented languages. */
   lintRules: totalLintRules,
   /** Locale-formatted static lint rule count (e.g. "2,381"). */
@@ -95,6 +101,9 @@ export const METRIC_TOKENS: Record<string, string> = {
   cleanroomStdlibs: String(METRICS.cleanroomStdlibs),
   theoryOracles: String(METRICS.theoryOracles),
   engineeringTheoryOracles: String(METRICS.engineeringTheoryOracles),
+  psseModels: String(METRICS.psseModels),
+  simulinkBlocks: String(METRICS.simulinkBlocks),
+  aspenUnitOps: String(METRICS.aspenUnitOps),
   tierBreakdown: `${METRICS.betaLanguages} Beta, ${METRICS.alphaLanguages} Alpha, ${METRICS.preAlphaLanguages} Pre-Alpha`,
   lintRules: METRICS.lintRulesFormatted,
   lintRulesRaw: String(METRICS.lintRules),

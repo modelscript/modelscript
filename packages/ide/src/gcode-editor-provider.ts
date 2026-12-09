@@ -26,7 +26,12 @@ export class GCodeEditorProvider extends BaseCustomEditorProvider {
       try {
         const text = document.getText();
         if (!disposed) {
-          webviewPanel.webview.postMessage({ type: "gcodeData", data: text });
+          webviewPanel.webview.postMessage({
+            type: "gcodeData",
+            data: text,
+            languageId: document.languageId,
+            fileName: document.uri.path.split("/").pop(),
+          });
         }
       } catch (e) {
         console.warn("[GCode Editor] Failed to get GCode:", e);

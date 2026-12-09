@@ -3,14 +3,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildPscadDiagram } from "../src/pscad-diagram-builder.js";
+import { buildVoltageContourField, extractIsoContours, renderVoltageContourSvg } from "../src/psse-contour.js";
 import {
   buildPsseCanvasScene,
   buildPsseDiagram,
+  buildPsseDiagramUnderlay,
   classifyGeneratorKind,
   getVoltageColor,
   renderPsseSvg,
   type PsseCaseLike,
 } from "../src/psse-diagram-builder.js";
+import { resolveDefaultGeoBackdrop } from "../src/psse-geo-basemaps.js";
 
 const sampleCase: PsseCaseLike = {
   title1: "Test Grid Case",
@@ -503,4 +506,113 @@ test("PSS/E Diagram: Dense geographic cluster resolves with zero node/generator/
     [],
     `Expected zero overlapping nodes in dense geographic cluster, found: ${overlaps.join(", ")}`,
   );
+});
+
+test("PSS/E SOTA 2D: IDW contour field, marching-squares isolines, and edge-case safety", () => {
+  const field = buildVoltageContourField(
+    [
+      { x: 100, y: 100, vm: 1.03 },
+      { x: 500, y: 300, vm: 0.94 },
+    ],
+    { minX: 0, minY: 0, width: 600, height: 400 },
+    { cols: 24, rows: 16 },
+  );
+  assert.ok(field);
+  const isolines = extractIsoContours(field, [0.95, 0.97, 1.0]);
+  assert.ok(isolines.length >= 2, "Expected isolines between 0.94 and 1.03 pu");
+  for (const iso of isolines) {
+    assert.ok(!iso.pathD.includes("NaN"), `Isoline ${iso.level} must not contain NaN`);
+  }
+
+  // Flat single-bus field should render cleanly with zero isolines and zero NaNs
+  const flatSvg = renderVoltageContourSvg([{ x: 200, y: 200, vm: 1.0 }], { minX: 0, minY: 0, width: 400, height: 400 });
+  assert.ok(flatSvg.includes('id="sld-voltage-heatmap-layer"'));
+  assert.ok(!flatSvg.includes("NaN"));
+});
+
+test("PSS/E SOTA 2D: Geographic basemap auto-detection, breakers, loading pies, split P/Q, dual-kV xfmr, and HUD legend", () => {
+  assert.ok(resolveDefaultGeoBackdrop(35.7, 42.1, 32.6, 37.0), "Syria bounding box should resolve basemap");
+  assert.equal(resolveDefaultGeoBackdrop(-122.5, -120.0, 36.5, 38.5), null, "Non-Syria coords should return null");
+
+  const syriaLikeCase: PsseCaseLike = {
+    title1: "SYRIA SOTA TEST",
+    buses: [
+      { i: 101, name: "ALEPPO_400", baseKv: 400, ide: 3, vm: 1.02 },
+      { i: 201, name: "HOMS_230", baseKv: 230, ide: 1, vm: 0.985 },
+      { i: 202, name: "DAMASCUS_230", baseKv: 230, ide: 1, vm: 0.935 },
+    ],
+    branches: [
+      { i: 201, j: 202, ckt: "1", r: 0.01, x: 0.06, b: 0.02, rateA: 300, st: 1 },
+      { i: 101, j: 202, ckt: "1", r: 0.02, x: 0.1, b: 0.02, rateA: 300, st: 0 },
+    ],
+    transformers: [{ i: 101, j: 201, ckt: "1", windv1: 1.025, ang1: 4.5, stat: 1 }],
+    generators: [{ i: 101, id: "1", pg: 420, qg: 45, stat: 1 }],
+    loads: [{ i: 202, id: "1", pl: 390, ql: 110, status: 1 }],
+    substations: [
+      { is: 1, name: "Aleppo", lati: 36.2, long: 37.16, nodes: [{ ni: 1, ibus: 101 }] },
+      { is: 2, name: "Homs", lati: 34.73, long: 36.72, nodes: [{ ni: 1, ibus: 201 }] },
+      { is: 3, name: "Damascus", lati: 33.51, long: 36.29, nodes: [{ ni: 1, ibus: 202 }] },
+    ],
+  };
+
+  const pf = {
+    converged: true,
+    iterations: 5,
+    totalGenMw: 425.2,
+    totalLoadMw: 390.0,
+    totalLossMw: 35.2,
+    buses: [
+      { busNumber: 101, vm: 1.02, va: 0 },
+      { busNumber: 201, vm: 0.985, va: -4.2 },
+      { busNumber: 202, vm: 0.935, va: -11.4 },
+    ],
+    branches: [
+      { fromBus: 201, toBus: 202, ckt: "1", pFromMw: 260, qFromMvar: 55, lossMw: 8.4, loadingPercent: 108 },
+      { fromBus: 101, toBus: 201, ckt: "1", pFromMw: 270, qFromMvar: 60, lossMw: 2.1, loadingPercent: 85 },
+    ],
+  };
+
+  const svg = renderPsseSvg(syriaLikeCase, pf, {
+    layoutMode: "geographic",
+    showVoltageHeatmap: true,
+    voltageContourStyle: "contour",
+    animateFlows: true,
+    showBreakers: true,
+    showLoadingPies: true,
+    showLegend: true,
+  });
+
+  assert.ok(!svg.includes("NaN"), "Rendered SVG must not contain NaN");
+  assert.ok(svg.includes('id="sld-geo-basemap-layer"'), "Should emit geographic basemap layer");
+  assert.ok(svg.includes('id="sld-geo-land-clip"'), "Should emit landmass clipPath");
+  assert.ok(svg.includes('clip-path="url(#sld-geo-land-clip)"'), "Contour layer should clip to landmass");
+  assert.ok(svg.includes('filter="url(#sld-contour-blur)"'), "Contour layer should use Gaussian blur");
+  const blurMatch = /<filter id="sld-contour-blur"[\s\S]*?<feGaussianBlur stdDeviation="(\d+)"/.exec(svg);
+  assert.ok(
+    blurMatch && Number(blurMatch[1]) >= 24,
+    `Expected smooth scaled contour blur >= 24, got ${blurMatch?.[1]}`,
+  );
+  assert.ok(svg.includes('data-breaker="closed"'), "In-service lines should emit closed breakers");
+  assert.ok(svg.includes('data-breaker="open"'), "Out-of-service branch (st=0) should emit open breaker");
+  assert.ok(
+    svg.includes("sld-loading-pie") && svg.includes("loading-overload"),
+    "Overloaded line should emit pulsing loading pie",
+  );
+  assert.ok(svg.includes('data-from-bus="201" data-to-bus="202"'), "Branch group should carry N-1 metadata");
+  assert.ok(svg.includes('id="sld-hud-legend"'), "Should emit HUD legend strip when showLegend=true");
+  assert.ok(svg.includes("AC-PF OK (5 it)"), "HUD should report solved PF status");
+
+  const svgNoLegend = renderPsseSvg(syriaLikeCase, pf, { showLegend: false });
+  assert.ok(!svgNoLegend.includes('id="sld-hud-legend"'), "showLegend=false must suppress HUD legend");
+
+  const underlay = buildPsseDiagramUnderlay(syriaLikeCase, pf, { layoutMode: "geographic" });
+  assert.ok(underlay, "Underlay should be produced for non-empty geographic case");
+  assert.equal(underlay.coordinateSystem.boundsStyle?.visible, false);
+  assert.ok(underlay.coordinateSystem.width >= 400 && underlay.coordinateSystem.height >= 300);
+  const bgJson = JSON.stringify(underlay.diagramBackground);
+  assert.ok(bgJson.includes("psse-canvas-graticule"), "Underlay should emit lat/lon graticule");
+  assert.ok(bgJson.includes("psse-canvas-basemap"), "Underlay should emit Syria landmass/waterways/cities");
+  assert.ok(bgJson.includes("psse-canvas-heatmap"), "Underlay should emit voltage heatmap layer");
+  assert.ok(bgJson.includes("psse-canvas-hub-labels"), "Underlay should emit zoomed-out hub watermark labels");
+  assert.ok(bgJson.includes("ALEPPO 400"), "Underlay hub labels should include ALEPPO 400");
 });

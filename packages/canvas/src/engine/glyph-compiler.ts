@@ -865,7 +865,12 @@ export function paintGlyphToCanvas2D(
     ) {
       return;
     }
-    if (options.lodMinimal && (tag === "text" || tag === "tspan")) return;
+    const hasAlwaysVisibleClass =
+      prim.className?.includes("ms-lod-always-visible") ||
+      String(prim.attrs["class"] ?? "").includes("ms-lod-always-visible");
+    if (options.lodMinimal && (tag === "text" || tag === "tspan") && !hasAlwaysVisibleClass) {
+      return;
+    }
 
     ctx.save();
     const attrs = prim.attrs;

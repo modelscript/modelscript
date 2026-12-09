@@ -306,23 +306,74 @@ function isPackageIsolationNone(pkgDir) {
   }
 }
 
-function runCommandAsync(cmd, args, options) {
+function runCommandAsync(cmd, args, options, timeoutMs = Number(process.env.TEST_TASK_TIMEOUT_MS) || 25 * 60 * 1000) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+    const isDetached = process.platform !== "win32";
+    const child = spawn(cmd, args, { ...options, detached: isDetached, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
+    let settled = false;
+
     const append = (chunk) => {
       output += chunk.toString();
       if (output.length > 512 * 1024) {
         output = output.slice(-512 * 1024);
       }
     };
+
+    const killChildTree = () => {
+      if (isDetached && typeof child.pid === "number" && child.pid > 0) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {}
+      }
+      try {
+        child.kill("SIGKILL");
+      } catch {}
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    };
+
+    const onParentSignal = (sig) => {
+      killChildTree();
+      process.off("SIGINT", onParentSignal);
+      process.off("SIGTERM", onParentSignal);
+      process.kill(process.pid, sig);
+    };
+    process.on("SIGINT", onParentSignal);
+    process.on("SIGTERM", onParentSignal);
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      process.off("SIGINT", onParentSignal);
+      process.off("SIGTERM", onParentSignal);
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      resolve(result);
+    };
+
+    const timer =
+      Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? setTimeout(() => {
+            killChildTree();
+            finish({
+              status: 124,
+              output: `${output}\n[test-coordinator] Timed out after ${Math.round(timeoutMs / 1000)}s`,
+            });
+          }, timeoutMs)
+        : null;
+    timer?.unref();
+
+    child.stdout?.on("error", () => {});
+    child.stderr?.on("error", () => {});
     child.stdout?.on("data", append);
     child.stderr?.on("data", append);
     child.on("error", (err) => {
-      resolve({ status: 1, output: `${output}\n${err.message}` });
+      finish({ status: 1, output: `${output}\n${err.message}` });
     });
     child.on("exit", (code, signal) => {
-      resolve({ status: code ?? (signal ? 1 : 0), output });
+      finish({ status: code ?? (signal ? 1 : 0), output });
     });
   });
 }
@@ -418,7 +469,12 @@ async function runItemsDirectPool(items, projectDirMap, concurrency, baseEnv) {
     }
 
     // Safety fallback: build package if it declares a build script and has no dist/ or build/ outputs yet
-    if (pkg.scripts?.build && !fs.existsSync(path.join(pkgDir, "dist")) && !fs.existsSync(path.join(pkgDir, "build"))) {
+    if (
+      pkg.scripts?.build &&
+      !fs.existsSync(path.join(pkgDir, "dist")) &&
+      !fs.existsSync(path.join(pkgDir, "build")) &&
+      !fs.existsSync(path.join(pkgDir, "docs", ".vitepress", "dist"))
+    ) {
       console.log(`[test-coordinator] 🔨 ${label}: missing build output, running pnpm run build...`);
       const buildRes = await runCommandAsync("pnpm", ["run", "build"], {
         cwd: pkgDir,

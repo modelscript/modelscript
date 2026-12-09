@@ -5,8 +5,23 @@ import { CompressibleFieldArena, MIN_DENSITY, MIN_PRESSURE } from "./compressibl
 
 export type RiemannFluxType = "hllc" | "roe";
 export type SlopeLimiterType = "minmod" | "venkatakrishnan" | "none";
-export type BoundaryConditionType = "extrapolation" | "periodic" | "reflective";
+export type BoundaryConditionType = "extrapolation" | "periodic" | "reflective" | "no_slip_wall";
 export type TurbulenceModelType = "none" | "spalart-allmaras" | "ddes";
+
+/** Structured error thrown when non-finite (NaN / ±Infinity) state values indicate solver divergence. */
+export class CompressibleDivergenceError extends Error {
+  public readonly cellIndex: number;
+  public readonly variable: string;
+  public readonly value: number;
+
+  constructor(cellIndex: number, variable: string, value: number, context: string = "CompressibleFvmSolver") {
+    super(`${context}: non-finite state detected (${variable}=${value} at cell ${cellIndex})`);
+    this.name = "CompressibleDivergenceError";
+    this.cellIndex = cellIndex;
+    this.variable = variable;
+    this.value = value;
+  }
+}
 
 export interface CompressibleFvmOptions {
   /** Approximate Riemann solver (default "hllc"). */
@@ -43,6 +58,8 @@ export interface CompressibleFvmOptions {
   entropyFixDelta?: number | undefined;
   /** Venkatakrishnan limiter constant K (default 1.0). */
   venkatK?: number | undefined;
+  /** Optional cell-wise solid obstacle mask of length totalCells (1 = solid cell, 0 = fluid cell). */
+  solidMask?: Uint8Array | undefined;
 }
 
 export interface GmresOptions {
@@ -99,16 +116,17 @@ export function minmod(a: number, b: number): number {
 }
 
 /**
- * Venkatakrishnan smooth slope limiter returning the limited slope factor phi in [0, 1].
+ * Venkatakrishnan-style smooth slope limiter returning the limited slope increment.
  * Given undivided differences deltaPlus (u_{i+1} - u_i) and deltaMinus (u_i - u_{i-1}),
- * returns limited increment suitable for MUSCL reconstruction.
+ * returns limited increment suitable for MUSCL reconstruction, preserving exact linear slopes
+ * (`deltaPlus === deltaMinus` evaluates to `deltaMinus`).
  */
 export function venkatakrishnanLimiter(deltaPlus: number, deltaMinus: number, epsSq: number = 1e-6): number {
   if (deltaPlus * deltaMinus <= 0.0) return 0.0;
   const dp2 = deltaPlus * deltaPlus;
   const dm2 = deltaMinus * deltaMinus;
   const num = (dp2 + epsSq) * deltaMinus + 2.0 * dm2 * deltaPlus;
-  const den = dp2 + 2.0 * dm2 + deltaPlus * deltaMinus + epsSq;
+  const den = dp2 + dm2 + deltaPlus * deltaMinus + epsSq;
   if (Math.abs(den) < 1e-30) return 0.0;
   return num / den;
 }
@@ -201,12 +219,15 @@ export function computeHllcFlux(
     const fL3 = rhoL * uLz * qnL + pL * nz;
     const fL4 = (rEL + pL) * qnL;
 
-    const factor = (rhoL * (sL - qnL)) / (sL - sStar);
+    const dSL = sL - sStar;
+    const dQnL = sL - qnL;
+    const factor = Math.abs(dSL) > 1e-30 ? (rhoL * dQnL) / dSL : rhoL;
+    const pTermL = Math.abs(dQnL) > 1e-30 ? pL / (rhoL * dQnL) : 0.0;
     const uStar0 = factor;
     const uStar1 = factor * (uLx + (sStar - qnL) * nx);
     const uStar2 = factor * (uLy + (sStar - qnL) * ny);
     const uStar3 = factor * (uLz + (sStar - qnL) * nz);
-    const uStar4 = factor * (rEL / rhoL + (sStar - qnL) * (sStar + pL / (rhoL * (sL - qnL))));
+    const uStar4 = factor * (rEL / rhoL + (sStar - qnL) * (sStar + pTermL));
 
     out[0] = fL0 + sL * (uStar0 - rhoL);
     out[1] = fL1 + sL * (uStar1 - rhoL * uLx);
@@ -224,12 +245,15 @@ export function computeHllcFlux(
     const fR3 = rhoR * uRz * qnR + pR * nz;
     const fR4 = (rER + pR) * qnR;
 
-    const factor = (rhoR * (sR - qnR)) / (sR - sStar);
+    const dSR = sR - sStar;
+    const dQnR = sR - qnR;
+    const factor = Math.abs(dSR) > 1e-30 ? (rhoR * dQnR) / dSR : rhoR;
+    const pTermR = Math.abs(dQnR) > 1e-30 ? pR / (rhoR * dQnR) : 0.0;
     const uStar0 = factor;
     const uStar1 = factor * (uRx + (sStar - qnR) * nx);
     const uStar2 = factor * (uRy + (sStar - qnR) * ny);
     const uStar3 = factor * (uRz + (sStar - qnR) * nz);
-    const uStar4 = factor * (rER / rhoR + (sStar - qnR) * (sStar + pR / (rhoR * (sR - qnR))));
+    const uStar4 = factor * (rER / rhoR + (sStar - qnR) * (sStar + pTermR));
 
     out[0] = fR0 + sR * (uStar0 - rhoR);
     out[1] = fR1 + sR * (uStar1 - rhoR * uRx);
@@ -304,7 +328,7 @@ export function computeRoeFlux(
   const cT = Math.sqrt(c2T);
   const qnT = uT * nx + vT * ny + wT * nz;
 
-  // Harten entropy fix on eigenvalues
+  // Harten entropy fix on genuinely nonlinear acoustic eigenvalues only (exclude linearly degenerate contact/shear wave qnT)
   const delta = entropyFixDelta * cT;
   const harten = (lam: number): number => {
     const a = Math.abs(lam);
@@ -312,7 +336,7 @@ export function computeRoeFlux(
   };
 
   const lam1 = harten(qnT - cT);
-  const lam2 = harten(qnT);
+  const lam2 = Math.abs(qnT);
   const lam5 = harten(qnT + cT);
 
   // Wave jumps
@@ -449,6 +473,18 @@ export function solveMatrixFreeGmres(
           w[idx] = (w[idx] ?? 0) - hij * (vi[idx] ?? 0);
         }
       }
+      // Second MGS pass (DGKS reorthogonalization)
+      for (let i = 0; i <= j; i++) {
+        const vi = V[i]!;
+        let dh = 0.0;
+        for (let idx = 0; idx < n; idx++) {
+          dh += (w[idx] ?? 0) * (vi[idx] ?? 0);
+        }
+        H[i * restart + j] = (H[i * restart + j] ?? 0.0) + dh;
+        for (let idx = 0; idx < n; idx++) {
+          w[idx] = (w[idx] ?? 0) - dh * (vi[idx] ?? 0);
+        }
+      }
 
       let hNext2 = 0.0;
       for (let idx = 0; idx < n; idx++) {
@@ -525,7 +561,17 @@ export function solveMatrixFreeGmres(
     }
 
     if (converged) {
-      break;
+      // Verify true residual before exiting so MGS drift does not falsely fail final check
+      matvec(x, z);
+      let chk2 = 0.0;
+      for (let i = 0; i < n; i++) {
+        const diff = (b[i] ?? 0.0) - (z[i] ?? 0.0);
+        chk2 += diff * diff;
+      }
+      if (Math.sqrt(chk2) <= Math.max(tol * bNorm, absTol)) {
+        break;
+      }
+      converged = false;
     }
   }
 
@@ -576,6 +622,7 @@ export class CompressibleFvmSolver {
   public readonly wallDistance: Float64Array | undefined;
   public readonly entropyFixDelta: number;
   public readonly venkatK: number;
+  public readonly solidMask: Uint8Array | undefined;
 
   private readonly u0: Float64Array;
   private readonly u1: Float64Array;
@@ -587,6 +634,8 @@ export class CompressibleFvmSolver {
   private readonly consL: Float64Array;
   private readonly consR: Float64Array;
   private readonly faceFlux: Float64Array;
+  private readonly tanM: Float64Array;
+  private readonly tanP: Float64Array;
 
   constructor(arena: CompressibleFieldArena, options: CompressibleFvmOptions = {}) {
     this.arena = arena;
@@ -607,6 +656,14 @@ export class CompressibleFvmSolver {
     this.wallDistance = options.wallDistance;
     this.entropyFixDelta = options.entropyFixDelta ?? 0.1;
     this.venkatK = options.venkatK ?? 1.0;
+    if (options.solidMask !== undefined) {
+      if (options.solidMask.length !== arena.totalCells) {
+        throw new Error(
+          `solidMask length (${options.solidMask.length}) must match arena.totalCells (${arena.totalCells})`,
+        );
+      }
+      this.solidMask = options.solidMask;
+    }
 
     const totalLen = arena.nVars * arena.totalCells;
     this.u0 = new Float64Array(totalLen);
@@ -621,11 +678,13 @@ export class CompressibleFvmSolver {
     this.consL = new Float64Array(nv);
     this.consR = new Float64Array(nv);
     this.faceFlux = new Float64Array(nv);
+    this.tanM = new Float64Array(nv);
+    this.tanP = new Float64Array(nv);
   }
 
-  /** Compute stable CFL timestep from maximum acoustic + convective wave speeds (and viscous diffusion). */
+  /** Compute stable CFL timestep from maximum acoustic + convective wave speeds (and viscous/turbulent diffusion). */
   public computeCflTimestep(state: Float64Array = this.arena.stateBuffer): number {
-    const { nx, ny, nz, dx, dy, dz, totalCells, gamma, gasConstantR } = this.arena;
+    const { nx, ny, nz, dx, dy, dz, totalCells, gamma, gasConstantR, nVars } = this.arena;
     const gm1 = gamma - 1.0;
     const invDx = nx > 1 ? 1.0 / dx : 0.0;
     const invDy = ny > 1 ? 1.0 / dy : 0.0;
@@ -634,7 +693,7 @@ export class CompressibleFvmSolver {
     const invDy2 = ny > 1 ? 1.0 / (dy * dy) : 0.0;
     const invDz2 = nz > 1 ? 1.0 / (dz * dz) : 0.0;
 
-    if (totalCells >= 64) {
+    if (!this.solidMask && totalCells >= 64 && (!this.viscous || this.turbulence === "none" || nVars < 6)) {
       const wasmRate = wasmCfdComputeMaxWaveSpeed(
         totalCells,
         invDx,
@@ -659,6 +718,7 @@ export class CompressibleFvmSolver {
 
     let maxRate = 1e-12;
     for (let idx = 0; idx < totalCells; idx++) {
+      if (this.solidMask && this.solidMask[idx] === 1) continue;
       const rho = Math.max(state[idx] ?? MIN_DENSITY, MIN_DENSITY);
       const u = (state[totalCells + idx] ?? 0) / rho;
       const v = (state[2 * totalCells + idx] ?? 0) / rho;
@@ -671,8 +731,21 @@ export class CompressibleFvmSolver {
 
       if (this.viscous) {
         const T = p / (rho * gasConstantR);
-        const mu = sutherlandViscosity(T, this.sutherlandMuRef, this.sutherlandTRef, this.sutherlandS);
-        const nuEff = (mu / rho) * (gamma / this.prandtl);
+        const muLam = sutherlandViscosity(T, this.sutherlandMuRef, this.sutherlandTRef, this.sutherlandS);
+        let muTurb = 0.0;
+        let nuSaDiff = 0.0;
+        if (this.turbulence !== "none" && nVars >= 6) {
+          const nuTilde = Math.max((state[5 * totalCells + idx] ?? 0) / rho, 0.0);
+          const nuLam = muLam / rho;
+          const chi = nuTilde / Math.max(nuLam, 1e-16);
+          const chi3 = chi * chi * chi;
+          const fv1 = chi3 / (chi3 + SA_CV1 * SA_CV1 * SA_CV1);
+          muTurb = rho * nuTilde * fv1;
+          nuSaDiff = (nuLam + nuTilde) / SA_SIGMA;
+        }
+        const kEffTerm = (gamma * (muLam / this.prandtl + muTurb / this.prandtlTurb)) / rho;
+        const momTerm = ((4.0 / 3.0) * (muLam + muTurb)) / rho;
+        const nuEff = Math.max(kEffTerm, momTerm, nuSaDiff);
         rate += 2.0 * nuEff * (invDx2 + invDy2 + invDz2);
       }
 
@@ -693,12 +766,20 @@ export class CompressibleFvmSolver {
     let flipU = 1.0;
     let flipV = 1.0;
     let flipW = 1.0;
+    let saWallZero = false;
 
     if (ci < 0 || ci >= nx) {
       if (this.bcX === "periodic") {
         ci = ((ci % nx) + nx) % nx;
       } else {
-        if (this.bcX === "reflective") flipU = -1.0;
+        if (this.bcX === "reflective") {
+          flipU = -1.0;
+        } else if (this.bcX === "no_slip_wall") {
+          flipU = -1.0;
+          flipV = -1.0;
+          flipW = -1.0;
+          saWallZero = true;
+        }
         ci = ci < 0 ? 0 : nx - 1;
       }
     }
@@ -706,7 +787,14 @@ export class CompressibleFvmSolver {
       if (this.bcY === "periodic") {
         cj = ((cj % ny) + ny) % ny;
       } else {
-        if (this.bcY === "reflective") flipV = -1.0;
+        if (this.bcY === "reflective") {
+          flipV = -1.0;
+        } else if (this.bcY === "no_slip_wall") {
+          flipU = -1.0;
+          flipV = -1.0;
+          flipW = -1.0;
+          saWallZero = true;
+        }
         cj = cj < 0 ? 0 : ny - 1;
       }
     }
@@ -714,7 +802,14 @@ export class CompressibleFvmSolver {
       if (this.bcZ === "periodic") {
         ck = ((ck % nz) + nz) % nz;
       } else {
-        if (this.bcZ === "reflective") flipW = -1.0;
+        if (this.bcZ === "reflective") {
+          flipW = -1.0;
+        } else if (this.bcZ === "no_slip_wall") {
+          flipU = -1.0;
+          flipV = -1.0;
+          flipW = -1.0;
+          saWallZero = true;
+        }
         ck = ck < 0 ? 0 : nz - 1;
       }
     }
@@ -734,7 +829,7 @@ export class CompressibleFvmSolver {
     out[3] = w * flipW;
     out[4] = p;
     if (nVars >= 6) {
-      out[5] = Math.max((state[5 * totalCells + idx] ?? 0) * invRho, 0.0);
+      out[5] = saWallZero ? 0.0 : Math.max((state[5 * totalCells + idx] ?? 0) * invRho, 0.0);
     }
   }
 
@@ -758,9 +853,12 @@ export class CompressibleFvmSolver {
     let pR = this.primR[4]!;
     let nuR = nVars >= 6 ? this.primR[5]! : 0.0;
 
-    if (this.reconstructionOrder === 2 && this.limiterType !== "none") {
-      const limit = (dp: number, dm: number): number =>
-        this.limiterType === "venkatakrishnan" ? venkatakrishnanLimiter(dp, dm, epsSq) : minmod(dp, dm);
+    if (this.reconstructionOrder === 2) {
+      const limit = (dp: number, dm: number): number => {
+        if (this.limiterType === "none") return 0.5 * (dp + dm);
+        if (this.limiterType === "venkatakrishnan") return venkatakrishnanLimiter(dp, dm, epsSq);
+        return minmod(dp, dm);
+      };
 
       const recL = (m: number): number =>
         this.primL[m]! + 0.5 * limit(this.primR[m]! - this.primL[m]!, this.primL[m]! - this.primLL[m]!);
@@ -797,9 +895,139 @@ export class CompressibleFvmSolver {
     if (nVars >= 6) this.consR[5] = rhoR * nuR;
   }
 
-  /** Add viscous Navier-Stokes flux (stress tensor + heat flux + SA diffusion) to `this.faceFlux`. */
-  private addViscousFaceFlux(nxDir: number, nyDir: number, nzDir: number, h: number): void {
-    const { gamma, gasConstantR, nVars } = this.arena;
+  private resolveGridCellIndex(i: number, j: number, k: number): number {
+    const { nx, ny, nz } = this.arena;
+    let ci = i;
+    let cj = j;
+    let ck = k;
+    if (ci < 0 || ci >= nx) {
+      if (this.bcX === "periodic") ci = ((ci % nx) + nx) % nx;
+      else return -1;
+    }
+    if (cj < 0 || cj >= ny) {
+      if (this.bcY === "periodic") cj = ((cj % ny) + ny) % ny;
+      else return -1;
+    }
+    if (ck < 0 || ck >= nz) {
+      if (this.bcZ === "periodic") ck = ((ck % nz) + nz) % nz;
+      else return -1;
+    }
+    return (ck * ny + cj) * nx + ci;
+  }
+
+  private reflectWallPrimitive(
+    src: Float64Array,
+    nxDir: number,
+    nyDir: number,
+    nzDir: number,
+    out: Float64Array,
+  ): void {
+    out[0] = src[0]!;
+    if (this.viscous) {
+      out[1] = -src[1]!;
+      out[2] = -src[2]!;
+      out[3] = -src[3]!;
+    } else {
+      out[1] = nxDir !== 0 ? -src[1]! : src[1]!;
+      out[2] = nyDir !== 0 ? -src[2]! : src[2]!;
+      out[3] = nzDir !== 0 ? -src[3]! : src[3]!;
+    }
+    out[4] = src[4]!;
+    if (this.arena.nVars >= 6) {
+      out[5] = this.viscous ? 0.0 : src[5]!;
+    }
+  }
+
+  /**
+   * Populate `primLL, primL, primR, primRR` for a face between `(iL, jL, kL)` and `(iR, jR, kR)`
+   * along `(nxDir, nyDir, nzDir)`. Returns `-1` to skip solid-solid/solid-boundary faces,
+   * `1` for a fluid-solid interface wall face, or `0` for a normal fluid face.
+   */
+  private loadFaceStencil4(
+    state: Float64Array,
+    iL: number,
+    jL: number,
+    kL: number,
+    iR: number,
+    jR: number,
+    kR: number,
+    nxDir: number,
+    nyDir: number,
+    nzDir: number,
+    leftCell: number,
+    rightCell: number,
+  ): number {
+    if (!this.solidMask) {
+      this.loadPrimitiveWithBc(state, iL - nxDir, jL - nyDir, kL - nzDir, this.primLL);
+      this.loadPrimitiveWithBc(state, iL, jL, kL, this.primL);
+      this.loadPrimitiveWithBc(state, iR, jR, kR, this.primR);
+      this.loadPrimitiveWithBc(state, iR + nxDir, jR + nyDir, kR + nzDir, this.primRR);
+      return 0;
+    }
+
+    const leftSolid = leftCell >= 0 && this.solidMask[leftCell] === 1;
+    const rightSolid = rightCell >= 0 && this.solidMask[rightCell] === 1;
+
+    if (leftSolid && rightSolid) return -1;
+    if ((leftSolid && rightCell < 0) || (rightSolid && leftCell < 0)) return -1;
+
+    if (!leftSolid && rightSolid) {
+      this.loadPrimitiveWithBc(state, iL, jL, kL, this.primL);
+      this.reflectWallPrimitive(this.primL, nxDir, nyDir, nzDir, this.primR);
+      this.primRR.set(this.primR);
+      const llIdx = this.resolveGridCellIndex(iL - nxDir, jL - nyDir, kL - nzDir);
+      if (llIdx >= 0 && this.solidMask[llIdx] === 1) {
+        this.reflectWallPrimitive(this.primL, nxDir, nyDir, nzDir, this.primLL);
+      } else {
+        this.loadPrimitiveWithBc(state, iL - nxDir, jL - nyDir, kL - nzDir, this.primLL);
+      }
+      return 1;
+    }
+
+    if (leftSolid && !rightSolid) {
+      this.loadPrimitiveWithBc(state, iR, jR, kR, this.primR);
+      this.reflectWallPrimitive(this.primR, nxDir, nyDir, nzDir, this.primL);
+      this.primLL.set(this.primL);
+      const rrIdx = this.resolveGridCellIndex(iR + nxDir, jR + nyDir, kR + nzDir);
+      if (rrIdx >= 0 && this.solidMask[rrIdx] === 1) {
+        this.reflectWallPrimitive(this.primR, nxDir, nyDir, nzDir, this.primRR);
+      } else {
+        this.loadPrimitiveWithBc(state, iR + nxDir, jR + nyDir, kR + nzDir, this.primRR);
+      }
+      return 1;
+    }
+
+    // Both sides are fluid (or one side is domain boundary)
+    this.loadPrimitiveWithBc(state, iL, jL, kL, this.primL);
+    this.loadPrimitiveWithBc(state, iR, jR, kR, this.primR);
+    const llIdx = this.resolveGridCellIndex(iL - nxDir, jL - nyDir, kL - nzDir);
+    if (llIdx >= 0 && this.solidMask[llIdx] === 1) {
+      this.reflectWallPrimitive(this.primL, nxDir, nyDir, nzDir, this.primLL);
+    } else {
+      this.loadPrimitiveWithBc(state, iL - nxDir, jL - nyDir, kL - nzDir, this.primLL);
+    }
+    const rrIdx = this.resolveGridCellIndex(iR + nxDir, jR + nyDir, kR + nzDir);
+    if (rrIdx >= 0 && this.solidMask[rrIdx] === 1) {
+      this.reflectWallPrimitive(this.primR, nxDir, nyDir, nzDir, this.primRR);
+    } else {
+      this.loadPrimitiveWithBc(state, iR + nxDir, jR + nyDir, kR + nzDir, this.primRR);
+    }
+    return 0;
+  }
+
+  /** Add viscous Navier-Stokes flux (full 3D stress tensor + heat flux + SA diffusion) to `this.faceFlux`. */
+  private addViscousFaceFlux(
+    state: Float64Array,
+    faceI: number,
+    faceJ: number,
+    faceK: number,
+    nxDir: number,
+    nyDir: number,
+    nzDir: number,
+    h: number,
+    isSolidWallFace: boolean = false,
+  ): void {
+    const { nx, ny, nz, dx, dy, dz, gamma, gasConstantR, nVars } = this.arena;
     const invH = 1.0 / h;
 
     const rhoL = this.primL[0]!;
@@ -846,11 +1074,92 @@ export class CompressibleFvmSolver {
     const dWn = (wR - wL) * invH;
     const dTn = (TR - TL) * invH;
 
-    // Stress tensor components projected onto face normal (thin-layer / orthogonal form)
-    const divN = dUn * nxDir + dVn * nyDir + dWn * nzDir;
-    const tauX = muEff * (dUn + (1.0 / 3.0) * divN * nxDir);
-    const tauY = muEff * (dVn + (1.0 / 3.0) * divN * nyDir);
-    const tauZ = muEff * (dWn + (1.0 / 3.0) * divN * nzDir);
+    // Tangential velocity derivatives averaged across the two adjacent face cells
+    const iCellL = faceI - (nxDir !== 0 ? 1 : 0);
+    const jCellL = faceJ - (nyDir !== 0 ? 1 : 0);
+    const kCellL = faceK - (nzDir !== 0 ? 1 : 0);
+
+    const loadTanNeighbor = (
+      ci: number,
+      cj: number,
+      ck: number,
+      di: number,
+      dj: number,
+      dk: number,
+      refPrim: Float64Array,
+      out: Float64Array,
+    ): void => {
+      if (this.solidMask) {
+        const nIdx = this.resolveGridCellIndex(ci, cj, ck);
+        if (nIdx >= 0 && this.solidMask[nIdx] === 1) {
+          this.reflectWallPrimitive(refPrim, di, dj, dk, out);
+          return;
+        }
+      }
+      this.loadPrimitiveWithBc(state, ci, cj, ck, out);
+    };
+
+    const evalTanGrad = (di: number, dj: number, dk: number, spacing: number): [number, number, number] => {
+      if (isSolidWallFace) return [0.0, 0.0, 0.0];
+      const inv4S = 0.25 / spacing;
+      loadTanNeighbor(iCellL - di, jCellL - dj, kCellL - dk, di, dj, dk, this.primL, this.tanM);
+      loadTanNeighbor(iCellL + di, jCellL + dj, kCellL + dk, di, dj, dk, this.primL, this.tanP);
+      let du = this.tanP[1]! - this.tanM[1]!;
+      let dv = this.tanP[2]! - this.tanM[2]!;
+      let dw = this.tanP[3]! - this.tanM[3]!;
+      loadTanNeighbor(faceI - di, faceJ - dj, faceK - dk, di, dj, dk, this.primR, this.tanM);
+      loadTanNeighbor(faceI + di, faceJ + dj, faceK + dk, di, dj, dk, this.primR, this.tanP);
+      du += this.tanP[1]! - this.tanM[1]!;
+      dv += this.tanP[2]! - this.tanM[2]!;
+      dw += this.tanP[3]! - this.tanM[3]!;
+      return [du * inv4S, dv * inv4S, dw * inv4S];
+    };
+
+    let duDx = 0.0;
+    let dvDx = 0.0;
+    let dwDx = 0.0;
+    if (nxDir !== 0) {
+      duDx = dUn;
+      dvDx = dVn;
+      dwDx = dWn;
+    } else if (nx > 1) {
+      [duDx, dvDx, dwDx] = evalTanGrad(1, 0, 0, dx);
+    }
+
+    let duDy = 0.0;
+    let dvDy = 0.0;
+    let dwDy = 0.0;
+    if (nyDir !== 0) {
+      duDy = dUn;
+      dvDy = dVn;
+      dwDy = dWn;
+    } else if (ny > 1) {
+      [duDy, dvDy, dwDy] = evalTanGrad(0, 1, 0, dy);
+    }
+
+    let duDz = 0.0;
+    let dvDz = 0.0;
+    let dwDz = 0.0;
+    if (nzDir !== 0) {
+      duDz = dUn;
+      dvDz = dVn;
+      dwDz = dWn;
+    } else if (nz > 1) {
+      [duDz, dvDz, dwDz] = evalTanGrad(0, 0, 1, dz);
+    }
+
+    // Full 3D Navier-Stokes viscous stress tensor projected onto face normal (nxDir, nyDir, nzDir)
+    const div = duDx + dvDy + dwDz;
+    const tauXX = muEff * (2.0 * duDx - (2.0 / 3.0) * div);
+    const tauYY = muEff * (2.0 * dvDy - (2.0 / 3.0) * div);
+    const tauZZ = muEff * (2.0 * dwDz - (2.0 / 3.0) * div);
+    const tauXY = muEff * (duDy + dvDx);
+    const tauXZ = muEff * (duDz + dwDx);
+    const tauYZ = muEff * (dvDz + dwDy);
+
+    const tauX = tauXX * nxDir + tauXY * nyDir + tauXZ * nzDir;
+    const tauY = tauXY * nxDir + tauYY * nyDir + tauYZ * nzDir;
+    const tauZ = tauXZ * nxDir + tauYZ * nyDir + tauZZ * nzDir;
     const qHeat = -kEff * dTn;
 
     // Subtract viscous flux from total convective flux F_total = F_inv - F_visc
@@ -867,7 +1176,7 @@ export class CompressibleFvmSolver {
     }
   }
 
-  /** Add Spalart-Allmaras / DDES turbulence production and destruction source terms. */
+  /** Add Spalart-Allmaras / DDES turbulence production, destruction, and cross-diffusion source terms. */
   private addSpalartAllmarasSources(state: Float64Array, rhs: Float64Array): void {
     const { nx, ny, nz, dx, dy, dz, totalCells, gamma, gasConstantR, nVars } = this.arena;
     if (this.turbulence === "none" || nVars < 6) return;
@@ -875,10 +1184,27 @@ export class CompressibleFvmSolver {
     const gm1 = gamma - 1.0;
     const deltaMax = Math.max(dx, ny > 1 ? dy : dx, nz > 1 ? dz : dx);
 
+    const axisGrad = (idxM: number, idxP: number, span: number): [number, number, number, number] => {
+      const rhoM = Math.max(state[idxM] ?? MIN_DENSITY, MIN_DENSITY);
+      const rhoP = Math.max(state[idxP] ?? MIN_DENSITY, MIN_DENSITY);
+      const invRM = 1.0 / rhoM;
+      const invRP = 1.0 / rhoP;
+      const invS = 1.0 / span;
+      return [
+        ((state[totalCells + idxP] ?? 0) * invRP - (state[totalCells + idxM] ?? 0) * invRM) * invS,
+        ((state[2 * totalCells + idxP] ?? 0) * invRP - (state[2 * totalCells + idxM] ?? 0) * invRM) * invS,
+        ((state[3 * totalCells + idxP] ?? 0) * invRP - (state[3 * totalCells + idxM] ?? 0) * invRM) * invS,
+        (Math.max((state[5 * totalCells + idxP] ?? 0) * invRP, 0.0) -
+          Math.max((state[5 * totalCells + idxM] ?? 0) * invRM, 0.0)) *
+          invS,
+      ];
+    };
+
     for (let k = 0; k < nz; k++) {
       for (let j = 0; j < ny; j++) {
         for (let i = 0; i < nx; i++) {
           const idx = (k * ny + j) * nx + i;
+          if (this.solidMask && this.solidMask[idx] === 1) continue;
           const rho = Math.max(state[idx] ?? MIN_DENSITY, MIN_DENSITY);
           const u = (state[totalCells + idx] ?? 0) / rho;
           const v = (state[2 * totalCells + idx] ?? 0) / rho;
@@ -890,36 +1216,90 @@ export class CompressibleFvmSolver {
           const nuLam = muLam / rho;
           const nuTilde = Math.max((state[5 * totalCells + idx] ?? 0) / rho, 1e-12);
 
-          // Approximate velocity gradient magnitude for vorticity/strain
-          const iL = Math.max(i - 1, 0);
-          const iR = Math.min(i + 1, nx - 1);
-          const idxL = (k * ny + j) * nx + iL;
-          const idxR = (k * ny + j) * nx + iR;
-          const spanX = Math.max(iR - iL, 1) * dx;
-          const duDx =
-            ((state[totalCells + idxR] ?? 0) / Math.max(state[idxR] ?? MIN_DENSITY, MIN_DENSITY) -
-              (state[totalCells + idxL] ?? 0) / Math.max(state[idxL] ?? MIN_DENSITY, MIN_DENSITY)) /
-            spanX;
-          const dvDx =
-            ((state[2 * totalCells + idxR] ?? 0) / Math.max(state[idxR] ?? MIN_DENSITY, MIN_DENSITY) -
-              (state[2 * totalCells + idxL] ?? 0) / Math.max(state[idxL] ?? MIN_DENSITY, MIN_DENSITY)) /
-            spanX;
-
-          let duDy = 0.0;
-          if (ny > 1) {
-            const jL = Math.max(j - 1, 0);
-            const jR = Math.min(j + 1, ny - 1);
-            const idxJL = (k * ny + jL) * nx + i;
-            const idxJR = (k * ny + jR) * nx + i;
-            const spanY = Math.max(jR - jL, 1) * dy;
-            duDy =
-              ((state[totalCells + idxJR] ?? 0) / Math.max(state[idxJR] ?? MIN_DENSITY, MIN_DENSITY) -
-                (state[totalCells + idxJL] ?? 0) / Math.max(state[idxJL] ?? MIN_DENSITY, MIN_DENSITY)) /
-              spanY;
+          // Full 9-component velocity gradient tensor grad(u) and 3D grad(nuTilde)
+          let duDx = 0.0;
+          let dvDx = 0.0;
+          let dwDx = 0.0;
+          let dNuDx = 0.0;
+          if (nx > 1) {
+            let iL = this.bcX === "periodic" ? (i - 1 + nx) % nx : Math.max(i - 1, 0);
+            let iR = this.bcX === "periodic" ? (i + 1) % nx : Math.min(i + 1, nx - 1);
+            let idxL = (k * ny + j) * nx + iL;
+            let idxR = (k * ny + j) * nx + iR;
+            let stepCount = this.bcX === "periodic" ? 2 : Math.max(iR - iL, 1);
+            if (this.solidMask) {
+              if (this.solidMask[idxL] === 1) {
+                idxL = idx;
+                iL = i;
+                stepCount = Math.max(iR - i, 1);
+              }
+              if (this.solidMask[idxR] === 1) {
+                idxR = idx;
+                iR = i;
+                stepCount = Math.max(i - iL, 1);
+              }
+            }
+            const spanX = stepCount * dx;
+            [duDx, dvDx, dwDx, dNuDx] = axisGrad(idxL, idxR, spanX);
           }
 
-          const omegaMag = Math.abs(dvDx - duDy);
-          const gradU = Math.hypot(duDx, duDy, dvDx);
+          let duDy = 0.0;
+          let dvDy = 0.0;
+          let dwDy = 0.0;
+          let dNuDy = 0.0;
+          if (ny > 1) {
+            let jL = this.bcY === "periodic" ? (j - 1 + ny) % ny : Math.max(j - 1, 0);
+            let jR = this.bcY === "periodic" ? (j + 1) % ny : Math.min(j + 1, ny - 1);
+            let idxL = (k * ny + jL) * nx + i;
+            let idxR = (k * ny + jR) * nx + i;
+            let stepCount = this.bcY === "periodic" ? 2 : Math.max(jR - jL, 1);
+            if (this.solidMask) {
+              if (this.solidMask[idxL] === 1) {
+                idxL = idx;
+                jL = j;
+                stepCount = Math.max(jR - j, 1);
+              }
+              if (this.solidMask[idxR] === 1) {
+                idxR = idx;
+                jR = j;
+                stepCount = Math.max(j - jL, 1);
+              }
+            }
+            const spanY = stepCount * dy;
+            [duDy, dvDy, dwDy, dNuDy] = axisGrad(idxL, idxR, spanY);
+          }
+
+          let duDz = 0.0;
+          let dvDz = 0.0;
+          let dwDz = 0.0;
+          let dNuDz = 0.0;
+          if (nz > 1) {
+            let kL = this.bcZ === "periodic" ? (k - 1 + nz) % nz : Math.max(k - 1, 0);
+            let kR = this.bcZ === "periodic" ? (k + 1) % nz : Math.min(k + 1, nz - 1);
+            let idxL = (kL * ny + j) * nx + i;
+            let idxR = (kR * ny + j) * nx + i;
+            let stepCount = this.bcZ === "periodic" ? 2 : Math.max(kR - kL, 1);
+            if (this.solidMask) {
+              if (this.solidMask[idxL] === 1) {
+                idxL = idx;
+                kL = k;
+                stepCount = Math.max(kR - k, 1);
+              }
+              if (this.solidMask[idxR] === 1) {
+                idxR = idx;
+                kR = k;
+                stepCount = Math.max(k - kL, 1);
+              }
+            }
+            const spanZ = stepCount * dz;
+            [duDz, dvDz, dwDz, dNuDz] = axisGrad(idxL, idxR, spanZ);
+          }
+
+          const omegaX = dwDy - dvDz;
+          const omegaY = duDz - dwDx;
+          const omegaZ = dvDx - duDy;
+          const omegaMag = Math.hypot(omegaX, omegaY, omegaZ);
+          const gradU = Math.hypot(duDx, duDy, duDz, dvDx, dvDy, dvDz, dwDx, dwDy, dwDz);
           const dWall = Math.max(this.wallDistance?.[idx] ?? (j + 0.5) * dy, 1e-6);
 
           let dTilde = dWall;
@@ -947,7 +1327,10 @@ export class CompressibleFvmSolver {
 
           const production = SA_CB1 * sTilde * nuTilde;
           const destruction = SA_CW1 * fw * (nuTilde / dTilde) * (nuTilde / dTilde);
-          rhs[5 * totalCells + idx] = (rhs[5 * totalCells + idx] ?? 0) + rho * (production - destruction);
+          const gradNuSq = dNuDx * dNuDx + dNuDy * dNuDy + dNuDz * dNuDz;
+          const crossDiffusion = (SA_CB2 / SA_SIGMA) * gradNuSq;
+          rhs[5 * totalCells + idx] =
+            (rhs[5 * totalCells + idx] ?? 0) + rho * (production - destruction + crossDiffusion);
         }
       }
     }
@@ -973,25 +1356,26 @@ export class CompressibleFvmSolver {
       for (let k = 0; k < nz; k++) {
         for (let j = 0; j < ny; j++) {
           for (let f = 0; f < fEnd; f++) {
-            this.loadPrimitiveWithBc(state, f - 2, j, k, this.primLL);
-            this.loadPrimitiveWithBc(state, f - 1, j, k, this.primL);
-            this.loadPrimitiveWithBc(state, f, j, k, this.primR);
-            this.loadPrimitiveWithBc(state, f + 1, j, k, this.primRR);
-            this.reconstructFaceStates(dx);
-            evalFlux(1.0, 0.0, 0.0);
-            if (this.viscous) this.addViscousFaceFlux(1.0, 0.0, 0.0, dx);
-
             const iL = f - 1;
             const iR = f;
             const leftCell =
               iL >= 0 ? (k * ny + j) * nx + iL : this.bcX === "periodic" ? (k * ny + j) * nx + (nx - 1) : -1;
             const rightCell = iR < nx ? (k * ny + j) * nx + iR : -1;
 
+            const faceKind = this.loadFaceStencil4(state, iL, j, k, iR, j, k, 1, 0, 0, leftCell, rightCell);
+            if (faceKind < 0) continue;
+
+            this.reconstructFaceStates(dx);
+            evalFlux(1.0, 0.0, 0.0);
+            if (this.viscous) this.addViscousFaceFlux(state, f, j, k, 1.0, 0.0, 0.0, dx, faceKind === 1);
+
+            const writeLeft = leftCell >= 0 && (!this.solidMask || this.solidMask[leftCell] === 0);
+            const writeRight = rightCell >= 0 && (!this.solidMask || this.solidMask[rightCell] === 0);
             for (let m = 0; m < nVars; m++) {
               const df = (this.faceFlux[m] ?? 0) * invDx;
               const base = m * totalCells;
-              if (leftCell >= 0) rhs[base + leftCell] = (rhs[base + leftCell] ?? 0) - df;
-              if (rightCell >= 0) rhs[base + rightCell] = (rhs[base + rightCell] ?? 0) + df;
+              if (writeLeft) rhs[base + leftCell] = (rhs[base + leftCell] ?? 0) - df;
+              if (writeRight) rhs[base + rightCell] = (rhs[base + rightCell] ?? 0) + df;
             }
           }
         }
@@ -1005,25 +1389,26 @@ export class CompressibleFvmSolver {
       for (let k = 0; k < nz; k++) {
         for (let f = 0; f < fEnd; f++) {
           for (let i = 0; i < nx; i++) {
-            this.loadPrimitiveWithBc(state, i, f - 2, k, this.primLL);
-            this.loadPrimitiveWithBc(state, i, f - 1, k, this.primL);
-            this.loadPrimitiveWithBc(state, i, f, k, this.primR);
-            this.loadPrimitiveWithBc(state, i, f + 1, k, this.primRR);
-            this.reconstructFaceStates(dy);
-            evalFlux(0.0, 1.0, 0.0);
-            if (this.viscous) this.addViscousFaceFlux(0.0, 1.0, 0.0, dy);
-
             const jL = f - 1;
             const jR = f;
             const leftCell =
               jL >= 0 ? (k * ny + jL) * nx + i : this.bcY === "periodic" ? (k * ny + (ny - 1)) * nx + i : -1;
             const rightCell = jR < ny ? (k * ny + jR) * nx + i : -1;
 
+            const faceKind = this.loadFaceStencil4(state, i, jL, k, i, jR, k, 0, 1, 0, leftCell, rightCell);
+            if (faceKind < 0) continue;
+
+            this.reconstructFaceStates(dy);
+            evalFlux(0.0, 1.0, 0.0);
+            if (this.viscous) this.addViscousFaceFlux(state, i, f, k, 0.0, 1.0, 0.0, dy, faceKind === 1);
+
+            const writeLeft = leftCell >= 0 && (!this.solidMask || this.solidMask[leftCell] === 0);
+            const writeRight = rightCell >= 0 && (!this.solidMask || this.solidMask[rightCell] === 0);
             for (let m = 0; m < nVars; m++) {
               const df = (this.faceFlux[m] ?? 0) * invDy;
               const base = m * totalCells;
-              if (leftCell >= 0) rhs[base + leftCell] = (rhs[base + leftCell] ?? 0) - df;
-              if (rightCell >= 0) rhs[base + rightCell] = (rhs[base + rightCell] ?? 0) + df;
+              if (writeLeft) rhs[base + leftCell] = (rhs[base + leftCell] ?? 0) - df;
+              if (writeRight) rhs[base + rightCell] = (rhs[base + rightCell] ?? 0) + df;
             }
           }
         }
@@ -1037,25 +1422,26 @@ export class CompressibleFvmSolver {
       for (let f = 0; f < fEnd; f++) {
         for (let j = 0; j < ny; j++) {
           for (let i = 0; i < nx; i++) {
-            this.loadPrimitiveWithBc(state, i, j, f - 2, this.primLL);
-            this.loadPrimitiveWithBc(state, i, j, f - 1, this.primL);
-            this.loadPrimitiveWithBc(state, i, j, f, this.primR);
-            this.loadPrimitiveWithBc(state, i, j, f + 1, this.primRR);
-            this.reconstructFaceStates(dz);
-            evalFlux(0.0, 0.0, 1.0);
-            if (this.viscous) this.addViscousFaceFlux(0.0, 0.0, 1.0, dz);
-
             const kL = f - 1;
             const kR = f;
             const leftCell =
               kL >= 0 ? (kL * ny + j) * nx + i : this.bcZ === "periodic" ? ((nz - 1) * ny + j) * nx + i : -1;
             const rightCell = kR < nz ? (kR * ny + j) * nx + i : -1;
 
+            const faceKind = this.loadFaceStencil4(state, i, j, kL, i, j, kR, 0, 0, 1, leftCell, rightCell);
+            if (faceKind < 0) continue;
+
+            this.reconstructFaceStates(dz);
+            evalFlux(0.0, 0.0, 1.0);
+            if (this.viscous) this.addViscousFaceFlux(state, i, j, f, 0.0, 0.0, 1.0, dz, faceKind === 1);
+
+            const writeLeft = leftCell >= 0 && (!this.solidMask || this.solidMask[leftCell] === 0);
+            const writeRight = rightCell >= 0 && (!this.solidMask || this.solidMask[rightCell] === 0);
             for (let m = 0; m < nVars; m++) {
               const df = (this.faceFlux[m] ?? 0) * invDz;
               const base = m * totalCells;
-              if (leftCell >= 0) rhs[base + leftCell] = (rhs[base + leftCell] ?? 0) - df;
-              if (rightCell >= 0) rhs[base + rightCell] = (rhs[base + rightCell] ?? 0) + df;
+              if (writeLeft) rhs[base + leftCell] = (rhs[base + leftCell] ?? 0) - df;
+              if (writeRight) rhs[base + rightCell] = (rhs[base + rightCell] ?? 0) + df;
             }
           }
         }
@@ -1067,14 +1453,31 @@ export class CompressibleFvmSolver {
     }
   }
 
-  /** Enforce density, internal energy, and SA positivity on a state buffer. */
+  /** Enforce density, internal energy, and SA positivity on a state buffer, throwing on non-finite values. */
   private enforcePositivity(state: Float64Array): void {
     const { totalCells, gamma, nVars } = this.arena;
-    if (totalCells >= 64 && wasmCfdEnforcePositivity(totalCells, nVars, gamma, MIN_DENSITY, MIN_PRESSURE, state)) {
+    const varNames = ["rho", "rhoU", "rhoV", "rhoW", "rhoE", "rhoNuTilde"];
+    for (let m = 0; m < nVars; m++) {
+      const base = m * totalCells;
+      const vName = varNames[m] ?? `var${m}`;
+      for (let idx = 0; idx < totalCells; idx++) {
+        if (this.solidMask && this.solidMask[idx] === 1) continue;
+        const val = state[base + idx] ?? NaN;
+        if (!Number.isFinite(val)) {
+          throw new CompressibleDivergenceError(idx, vName, val, "CompressibleFvmSolver.enforcePositivity");
+        }
+      }
+    }
+    if (
+      !this.solidMask &&
+      totalCells >= 64 &&
+      wasmCfdEnforcePositivity(totalCells, nVars, gamma, MIN_DENSITY, MIN_PRESSURE, state)
+    ) {
       return;
     }
     const invGm1 = 1.0 / (gamma - 1.0);
     for (let idx = 0; idx < totalCells; idx++) {
+      if (this.solidMask && this.solidMask[idx] === 1) continue;
       let rho = state[idx] ?? MIN_DENSITY;
       if (rho < MIN_DENSITY) {
         rho = MIN_DENSITY;
@@ -1097,35 +1500,73 @@ export class CompressibleFvmSolver {
   /** Advance one explicit 3-stage Strong-Stability-Preserving Runge-Kutta (SSP-RK3) step. */
   public stepSspRk3(dtOverride?: number | undefined): number {
     const state = this.arena.stateBuffer;
+    const { totalCells, nVars } = this.arena;
     const n = state.length;
     const dt = dtOverride ?? this.computeCflTimestep(state);
+    const useWasm = !this.solidMask && totalCells >= 64;
 
     this.u0.set(state);
 
     // Stage 1: u1 = u0 + dt * R(u0)
     this.computeResidual(this.u0, this.rhs);
-    if (this.arena.totalCells < 64 || !wasmCfdSspRk3Update(1, dt, this.u0, this.u1, state, this.rhs)) {
-      for (let i = 0; i < n; i++) {
-        this.u1[i] = (this.u0[i] ?? 0) + dt * (this.rhs[i] ?? 0);
+    if (!useWasm || !wasmCfdSspRk3Update(1, dt, this.u0, this.u1, state, this.rhs)) {
+      if (this.solidMask) {
+        for (let m = 0; m < nVars; m++) {
+          const base = m * totalCells;
+          for (let idx = 0; idx < totalCells; idx++) {
+            const k = base + idx;
+            this.u1[k] = this.solidMask[idx] === 1 ? this.u0[k]! : this.u0[k]! + dt * this.rhs[k]!;
+          }
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          this.u1[i] = (this.u0[i] ?? 0) + dt * (this.rhs[i] ?? 0);
+        }
       }
     }
     this.enforcePositivity(this.u1);
 
     // Stage 2: state = 3/4 u0 + 1/4 u1 + 1/4 dt * R(u1)
     this.computeResidual(this.u1, this.rhs);
-    if (this.arena.totalCells < 64 || !wasmCfdSspRk3Update(2, dt, this.u0, this.u1, state, this.rhs)) {
-      for (let i = 0; i < n; i++) {
-        state[i] = 0.75 * (this.u0[i] ?? 0) + 0.25 * (this.u1[i] ?? 0) + 0.25 * dt * (this.rhs[i] ?? 0);
+    if (!useWasm || !wasmCfdSspRk3Update(2, dt, this.u0, this.u1, state, this.rhs)) {
+      if (this.solidMask) {
+        for (let m = 0; m < nVars; m++) {
+          const base = m * totalCells;
+          for (let idx = 0; idx < totalCells; idx++) {
+            const k = base + idx;
+            state[k] =
+              this.solidMask[idx] === 1
+                ? this.u0[k]!
+                : 0.75 * this.u0[k]! + 0.25 * this.u1[k]! + 0.25 * dt * this.rhs[k]!;
+          }
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          state[i] = 0.75 * (this.u0[i] ?? 0) + 0.25 * (this.u1[i] ?? 0) + 0.25 * dt * (this.rhs[i] ?? 0);
+        }
       }
     }
     this.enforcePositivity(state);
 
     // Stage 3: state = 1/3 u0 + 2/3 state + 2/3 dt * R(state)
     this.computeResidual(state, this.rhs);
-    if (this.arena.totalCells < 64 || !wasmCfdSspRk3Update(3, dt, this.u0, this.u1, state, this.rhs)) {
-      for (let i = 0; i < n; i++) {
-        state[i] =
-          (1.0 / 3.0) * (this.u0[i] ?? 0) + (2.0 / 3.0) * (state[i] ?? 0) + (2.0 / 3.0) * dt * (this.rhs[i] ?? 0);
+    if (!useWasm || !wasmCfdSspRk3Update(3, dt, this.u0, this.u1, state, this.rhs)) {
+      if (this.solidMask) {
+        for (let m = 0; m < nVars; m++) {
+          const base = m * totalCells;
+          for (let idx = 0; idx < totalCells; idx++) {
+            const k = base + idx;
+            state[k] =
+              this.solidMask[idx] === 1
+                ? this.u0[k]!
+                : (1.0 / 3.0) * this.u0[k]! + (2.0 / 3.0) * state[k]! + (2.0 / 3.0) * dt * this.rhs[k]!;
+          }
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          state[i] =
+            (1.0 / 3.0) * (this.u0[i] ?? 0) + (2.0 / 3.0) * (state[i] ?? 0) + (2.0 / 3.0) * dt * (this.rhs[i] ?? 0);
+        }
       }
     }
     this.enforcePositivity(state);
@@ -1136,10 +1577,12 @@ export class CompressibleFvmSolver {
   /**
    * Perform one matrix-free implicit Euler pseudo-timestep:
    * solves `(I / dtPseudo - dR/dU) * dU = R(U^n)` via `solveMatrixFreeGmres`
-   * using directional finite-difference Jacobian-vector products.
+   * using component-wise scaled directional finite-difference Jacobian-vector products.
+   * Rejects the state update if GMRES fails to converge or produces non-finite residuals.
    */
   public stepImplicitPseudoTime(dtPseudo: number, gmresOptions: GmresOptions = {}): GmresResult {
     const state = this.arena.stateBuffer;
+    const { totalCells, nVars, gamma } = this.arena;
     const n = state.length;
     const invDt = 1.0 / Math.max(dtPseudo, 1e-15);
 
@@ -1150,12 +1593,44 @@ export class CompressibleFvmSolver {
 
     this.computeResidual(state, rBase);
 
-    let uNorm = 0.0;
-    for (let i = 0; i < n; i++) {
-      const ui = state[i] ?? 0;
-      uNorm += ui * ui;
+    // Compute per-variable physical scales for component-wise FD perturbation & Krylov scaling
+    let rhoMax = MIN_DENSITY;
+    let velMax = 1.0;
+    let eMax = MIN_PRESSURE;
+    let saMax = 1e-12;
+    const gm1 = gamma - 1.0;
+    for (let idx = 0; idx < totalCells; idx++) {
+      if (this.solidMask && this.solidMask[idx] === 1) continue;
+      const rho = Math.max(state[idx] ?? MIN_DENSITY, MIN_DENSITY);
+      if (rho > rhoMax) rhoMax = rho;
+      const u = (state[totalCells + idx] ?? 0) / rho;
+      const v = (state[2 * totalCells + idx] ?? 0) / rho;
+      const w = (state[3 * totalCells + idx] ?? 0) / rho;
+      const rE = state[4 * totalCells + idx] ?? 0;
+      if (Math.abs(rE) > eMax) eMax = Math.abs(rE);
+      const p = Math.max(gm1 * (rE - 0.5 * rho * (u * u + v * v + w * w)), MIN_PRESSURE);
+      const speed = Math.hypot(u, v, w) + Math.sqrt((gamma * p) / rho);
+      if (speed > velMax) velMax = speed;
+      if (nVars >= 6) {
+        const sa = Math.abs(state[5 * totalCells + idx] ?? 0);
+        if (sa > saMax) saMax = sa;
+      }
     }
-    uNorm = Math.sqrt(uNorm);
+    const varScale = [rhoMax, rhoMax * velMax, rhoMax * velMax, rhoMax * velMax, eMax, saMax];
+    const useScaledKrylov = !gmresOptions.preconditioner;
+
+    const rhsScaled = new Float64Array(n);
+    if (useScaledKrylov) {
+      for (let m = 0; m < nVars; m++) {
+        const base = m * totalCells;
+        const invSc = 1.0 / (varScale[m] ?? 1.0);
+        for (let idx = 0; idx < totalCells; idx++) {
+          rhsScaled[base + idx] = (rBase[base + idx] ?? 0) * invSc;
+        }
+      }
+    } else {
+      rhsScaled.set(rBase);
+    }
 
     const matvec = (v: Float64Array, out: Float64Array): void => {
       let vNorm = 0.0;
@@ -1168,28 +1643,155 @@ export class CompressibleFvmSolver {
         out.fill(0.0);
         return;
       }
-      const eps = (1e-6 * (1.0 + uNorm)) / vNorm;
-      for (let i = 0; i < n; i++) {
-        uPert[i] = (state[i] ?? 0) + eps * (v[i] ?? 0);
-      }
-      this.computeResidual(uPert, rPlus);
-      for (let i = 0; i < n; i++) {
-        uPert[i] = (state[i] ?? 0) - eps * (v[i] ?? 0);
-      }
-      this.computeResidual(uPert, rMinus);
-      const inv2Eps = 0.5 / eps;
-      for (let i = 0; i < n; i++) {
-        const jv = ((rPlus[i] ?? 0) - (rMinus[i] ?? 0)) * inv2Eps;
-        out[i] = invDt * (v[i] ?? 0) - jv;
+
+      let eps: number;
+      if (useScaledKrylov) {
+        eps = 1e-6 / vNorm;
+        for (let m = 0; m < nVars; m++) {
+          const base = m * totalCells;
+          const sc = varScale[m] ?? 1.0;
+          for (let idx = 0; idx < totalCells; idx++) {
+            uPert[base + idx] = (state[base + idx] ?? 0) + eps * sc * (v[base + idx] ?? 0);
+          }
+        }
+        this.computeResidual(uPert, rPlus);
+        for (let m = 0; m < nVars; m++) {
+          const base = m * totalCells;
+          const sc = varScale[m] ?? 1.0;
+          for (let idx = 0; idx < totalCells; idx++) {
+            uPert[base + idx] = (state[base + idx] ?? 0) - eps * sc * (v[base + idx] ?? 0);
+          }
+        }
+        this.computeResidual(uPert, rMinus);
+        const inv2Eps = 0.5 / eps;
+        for (let m = 0; m < nVars; m++) {
+          const base = m * totalCells;
+          const invSc = 1.0 / (varScale[m] ?? 1.0);
+          for (let idx = 0; idx < totalCells; idx++) {
+            const jvScaled = ((rPlus[base + idx] ?? 0) - (rMinus[base + idx] ?? 0)) * inv2Eps * invSc;
+            out[base + idx] = invDt * (v[base + idx] ?? 0) - jvScaled;
+          }
+        }
+      } else {
+        // Component-wise weighted directional perturbation for unscaled Krylov vectors
+        let weightedDot = 0.0;
+        for (let m = 0; m < nVars; m++) {
+          const base = m * totalCells;
+          const sc = varScale[m] ?? 1.0;
+          for (let idx = 0; idx < totalCells; idx++) {
+            const mag = Math.max(Math.abs(state[base + idx] ?? 0), sc);
+            weightedDot += Math.abs(v[base + idx] ?? 0) * mag;
+          }
+        }
+        eps = (1e-6 * weightedDot) / (vNorm * vNorm);
+        for (let i = 0; i < n; i++) {
+          uPert[i] = (state[i] ?? 0) + eps * (v[i] ?? 0);
+        }
+        this.computeResidual(uPert, rPlus);
+        for (let i = 0; i < n; i++) {
+          uPert[i] = (state[i] ?? 0) - eps * (v[i] ?? 0);
+        }
+        this.computeResidual(uPert, rMinus);
+        const inv2Eps = 0.5 / eps;
+        for (let i = 0; i < n; i++) {
+          const jv = ((rPlus[i] ?? 0) - (rMinus[i] ?? 0)) * inv2Eps;
+          out[i] = invDt * (v[i] ?? 0) - jv;
+        }
       }
     };
 
-    const result = solveMatrixFreeGmres(matvec, rBase, undefined, gmresOptions);
+    const rawResult = solveMatrixFreeGmres(matvec, rhsScaled, undefined, gmresOptions);
+    const dx = new Float64Array(n);
+    if (useScaledKrylov) {
+      for (let m = 0; m < nVars; m++) {
+        const base = m * totalCells;
+        const sc = varScale[m] ?? 1.0;
+        for (let idx = 0; idx < totalCells; idx++) {
+          dx[base + idx] = sc * (rawResult.x[base + idx] ?? 0);
+        }
+      }
+    } else {
+      dx.set(rawResult.x);
+    }
+
+    let dxFinite = true;
     for (let i = 0; i < n; i++) {
-      state[i] = (state[i] ?? 0) + (result.x[i] ?? 0);
+      if (!Number.isFinite(dx[i])) {
+        dxFinite = false;
+        break;
+      }
+    }
+
+    if (!rawResult.converged || !Number.isFinite(rawResult.residualNorm) || !dxFinite) {
+      return {
+        x: dx,
+        iterations: rawResult.iterations,
+        residualNorm: rawResult.residualNorm,
+        relativeResidual: rawResult.relativeResidual,
+        converged: false,
+      };
+    }
+
+    // Backtrack if full Newton-pseudo step would violate positivity
+    let alpha = 1.0;
+    let accepted = false;
+    for (let bt = 0; bt <= 10; bt++) {
+      let valid = true;
+      for (let i = 0; i < n; i++) {
+        uPert[i] = (state[i] ?? 0) + alpha * (dx[i] ?? 0);
+      }
+      for (let idx = 0; idx < totalCells; idx++) {
+        if (this.solidMask && this.solidMask[idx] === 1) continue;
+        const rho = uPert[idx] ?? 0;
+        const ru = uPert[totalCells + idx] ?? 0;
+        const rv = uPert[2 * totalCells + idx] ?? 0;
+        const rw = uPert[3 * totalCells + idx] ?? 0;
+        const rE = uPert[4 * totalCells + idx] ?? 0;
+        const p = gm1 * (rE - (0.5 * (ru * ru + rv * rv + rw * rw)) / Math.max(rho, MIN_DENSITY));
+        if (!Number.isFinite(rho) || !Number.isFinite(p) || rho < MIN_DENSITY || p < MIN_PRESSURE) {
+          valid = false;
+          break;
+        }
+      }
+      if (valid) {
+        accepted = true;
+        break;
+      }
+      alpha *= 0.5;
+    }
+
+    if (!accepted) {
+      return {
+        x: dx,
+        iterations: rawResult.iterations,
+        residualNorm: rawResult.residualNorm,
+        relativeResidual: rawResult.relativeResidual,
+        converged: false,
+      };
+    }
+
+    if (this.solidMask) {
+      for (let m = 0; m < nVars; m++) {
+        const base = m * totalCells;
+        for (let idx = 0; idx < totalCells; idx++) {
+          if (this.solidMask[idx] === 0) {
+            state[base + idx] = uPert[base + idx] ?? 0;
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        state[i] = uPert[i] ?? 0;
+      }
     }
     this.enforcePositivity(state);
-    return result;
+    return {
+      x: dx,
+      iterations: rawResult.iterations,
+      residualNorm: rawResult.residualNorm,
+      relativeResidual: rawResult.relativeResidual,
+      converged: true,
+    };
   }
 
   /** Advance solution explicitly using SSP-RK3 until physical time `tEnd`. */

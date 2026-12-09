@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import vm from "node:vm";
 import { buildPsseDiagram, renderPsseSvg } from "../../../packages/diagram/src/psse-diagram-builder.js";
-import { extractPsse3dScene } from "../src/cad.js";
+import { computeAdaptiveGridLayoutScales, extractPsse3dScene, pickFreeSectorAngles } from "../src/cad.js";
 import { createPsseDiagramBackend } from "../src/diagram-backend.js";
 import { lintPsseWorkspace } from "../src/lints/workspace.js";
 import { applyPsseDiagramWriteback, deletePsseDiagramComponents, getPsseDefinition, getPsseHover } from "../src/lsp.js";
@@ -392,14 +392,42 @@ describe("PSS/E Diagram & Parser Hardening", () => {
       "Q",
     ].join("\n");
     const scene = extractPsse3dScene(raw);
-    assert.ok(scene.components.some((c) => c.name === "GridBasePlate"));
-    assert.ok(scene.components.some((c) => c.name.startsWith("Bus_101_")));
+    const terrain = scene.components.find((c) => c.name === "GridTerrain");
+    assert.ok(terrain, "Expected GridTerrain component");
+    assert.ok(terrain.proceduralMesh.vertexColors, "Expected IDW vertexColors on GridTerrain");
+    assert.equal(terrain.proceduralMesh.vertexColors.length, terrain.proceduralMesh.vertices.length);
+    assert.ok(
+      scene.components.some((c) => c.name === "GridBorder"),
+      "Expected Syria GridBorder spline",
+    );
+    assert.ok(
+      scene.components.some((c) => c.name === "GridRiver"),
+      "Expected Euphrates GridRiver spline",
+    );
+
+    const bus101 = scene.components.find((c) => c.name.startsWith("Bus_101_"));
+    assert.ok(bus101);
+    assert.equal(bus101.defaults.isHubLabel, true);
+    assert.ok(Array.isArray(bus101.defaults.labelPos));
     assert.ok(scene.components.some((c) => c.name.startsWith("Voltage_202_")));
     assert.ok(scene.components.some((c) => c.name.startsWith("Gen_101_")));
-    assert.ok(scene.components.some((c) => c.name.startsWith("Line_201_202_")));
+    const line = scene.components.find((c) => c.name.startsWith("Line_201_202_"));
+    assert.ok(line);
+    assert.ok(Array.isArray(line.defaults.p1) && Array.isArray(line.defaults.p2));
+    assert.equal(typeof line.defaults.sag, "number");
     assert.ok(scene.components.some((c) => c.name.startsWith("Xfmr_101_201_")));
     assert.equal(scene.tour?.sourceFormat, "psse");
     assert.equal(scene.tour?.stops.length, 3);
+
+    for (const comp of scene.components) {
+      const m = comp.proceduralMesh;
+      assert.ok(m.vertices.every(Number.isFinite), `${comp.name} vertices must be finite`);
+      assert.ok(m.normals.every(Number.isFinite), `${comp.name} normals must be finite`);
+      if (m.vertexColors) {
+        assert.equal(m.vertexColors.length, m.vertices.length);
+        assert.ok(m.vertexColors.every(Number.isFinite), `${comp.name} vertexColors must be finite`);
+      }
+    }
   });
 
   it("deduplicates mirrored/alias .dyr URIs in lintPsseWorkspace to prevent false P5002 duplicates", () => {
@@ -451,6 +479,34 @@ describe("PSS/E Diagram & Parser Hardening", () => {
       assert.ok(psseExample, "Expected psse landing page example in language-examples.generated.json");
       const scene = extractPsse3dScene(psseExample.code);
       assert.ok(scene.components.length > 50, `Expected SyriaGrid400kV 3D components, got ${scene.components.length}`);
+      const syriaTerrain = scene.components.find((c) => c.name === "GridTerrain");
+      assert.ok(syriaTerrain?.proceduralMesh.vertexColors?.length, "Syria GridTerrain must include IDW vertexColors");
+      assert.ok(
+        scene.components.some((c) => c.name === "GridBorder"),
+        "Syria scene must include GridBorder",
+      );
+      assert.ok(
+        scene.components.some((c) => c.name === "GridRiver"),
+        "Syria scene must include GridRiver",
+      );
+      const hubCount = scene.components.filter((c) => c.defaults?.isHubLabel === true).length;
+      assert.ok(hubCount >= 3 && hubCount <= 7, `Expected 3..7 spaced hub labels, got ${hubCount}`);
+      const towers = scene.components.filter((c) => c.name.startsWith("Tower_"));
+      assert.ok(towers.length > 0, "Expected instanced lattice Tower_* components along Syria corridors");
+      assert.ok(
+        towers.every((t) => t.shapeType === "lattice_tower" && t.proceduralMesh.vertices.length > 0),
+        "Every Tower_* component must use non-empty lattice_tower geometry",
+      );
+      const busComps = scene.components.filter((c) => c.name.startsWith("Bus_"));
+      assert.ok(
+        busComps.every((b) => typeof b.defaults?.busScale === "number" && Number.isFinite(b.defaults.busScale)),
+        "Every Bus_* component must carry finite defaults.busScale",
+      );
+      const lineComps = scene.components.filter((c) => c.name.startsWith("Line_"));
+      assert.ok(
+        lineComps.every((l) => typeof l.defaults?.beadRadius === "number" && Number.isFinite(l.defaults.beadRadius)),
+        "Every Line_* component must carry finite defaults.beadRadius",
+      );
       assert.equal(scene.tour?.sourceFormat, "psse");
     }
 
@@ -472,5 +528,47 @@ describe("PSS/E Diagram & Parser Hardening", () => {
       sandbox,
     );
     assert.equal(sandbox.__resolved, "https://modelscript.org/lsp/server/dist/modelscript-core.wasm");
+  });
+
+  it("computes density-adaptive 3D scales and places equipment in widest unoccupied angular sectors", () => {
+    const busPos = new Map<number, { x: number; z: number }>([
+      [1, { x: 0, z: 0 }],
+      [2, { x: 1.5, z: 0.4 }],
+      [3, { x: 0.8, z: 1.3 }],
+      [4, { x: 2.0, z: 1.5 }],
+      [5, { x: 24, z: 20 }],
+    ]);
+    const equipmentCounts = new Map<number, number>([
+      [1, 3],
+      [2, 2],
+      [3, 2],
+      [4, 2],
+      [5, 1],
+    ]);
+    const { busScale, sceneScale } = computeAdaptiveGridLayoutScales(busPos, equipmentCounts, {
+      minX: 0,
+      maxX: 24,
+      minZ: 0,
+      maxZ: 20,
+    });
+    assert.ok(Number.isFinite(sceneScale) && sceneScale > 0, `Expected positive sceneScale, got ${sceneScale}`);
+    const denseScale = busScale.get(1)!;
+    const sparseScale = busScale.get(5)!;
+    assert.ok(Number.isFinite(denseScale) && denseScale > 0);
+    assert.ok(Number.isFinite(sparseScale) && sparseScale > 0);
+    assert.ok(
+      denseScale < sparseScale,
+      `Expected dense cluster busScale (${denseScale}) < sparse busScale (${sparseScale})`,
+    );
+
+    const occupied = [0, 0.2, -0.2];
+    const picked = pickFreeSectorAngles(occupied, 2);
+    assert.equal(picked.length, 2);
+    for (const angle of picked) {
+      for (const occ of occupied) {
+        const diff = Math.abs(Math.atan2(Math.sin(angle - occ), Math.cos(angle - occ)));
+        assert.ok(diff > 0.8, `Expected picked angle ${angle} away from occupied ${occ} (diff=${diff})`);
+      }
+    }
   });
 });

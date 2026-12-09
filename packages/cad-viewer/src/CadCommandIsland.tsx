@@ -51,6 +51,13 @@ export interface CadCommandIslandProps {
   hasGdt: boolean;
   showGdt: boolean;
   onToggleGdt: () => void;
+  hasSensorFov?: boolean | undefined;
+  showSensorFov?: boolean | undefined;
+  onToggleSensorFov?: (() => void) | undefined;
+  hasSpatialClashes?: boolean | undefined;
+  spatialClashCount?: number | undefined;
+  showSpatialClashes?: boolean | undefined;
+  onToggleSpatialClashes?: (() => void) | undefined;
   partCount: number;
   explosionFactor: number;
   onChangeExplosionFactor: (factor: number) => void;
@@ -319,6 +326,13 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
   hasGdt,
   showGdt,
   onToggleGdt,
+  hasSensorFov = false,
+  showSensorFov = true,
+  onToggleSensorFov,
+  hasSpatialClashes = false,
+  spatialClashCount = 0,
+  showSpatialClashes = true,
+  onToggleSpatialClashes,
   partCount,
   explosionFactor,
   onChangeExplosionFactor,
@@ -435,7 +449,12 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
 
   const isSectionActive = clipAxis !== "none";
   const activeDisplayCount =
-    (showEdges ? 1 : 0) + (enableSsao ? 1 : 0) + (autoTurntable ? 1 : 0) + (explosionFactor > 0 ? 1 : 0);
+    (showEdges ? 1 : 0) +
+    (enableSsao ? 1 : 0) +
+    (autoTurntable ? 1 : 0) +
+    (explosionFactor > 0 ? 1 : 0) +
+    (hasSensorFov && showSensorFov ? 1 : 0) +
+    (hasSpatialClashes && showSpatialClashes ? 1 : 0);
 
   const btnBase = (active: boolean): React.CSSProperties => ({
     display: "inline-flex",
@@ -635,6 +654,18 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
               { label: "Ambient Occlusion (SSAO)", active: enableSsao, onClick: onToggleSsao },
               { label: "Turntable Auto-Rotate", active: autoTurntable, onClick: onToggleTurntable },
               ...(hasGdt ? [{ label: "ASME Y14.5 GD&T Callouts", active: showGdt, onClick: onToggleGdt }] : []),
+              ...(hasSensorFov && onToggleSensorFov
+                ? [{ label: "Sensor FOV Cones", active: showSensorFov, onClick: onToggleSensorFov }]
+                : []),
+              ...(hasSpatialClashes && onToggleSpatialClashes
+                ? [
+                    {
+                      label: spatialClashCount > 0 ? `Spatial Clashes (${spatialClashCount})` : "Spatial Clashes",
+                      active: showSpatialClashes,
+                      onClick: onToggleSpatialClashes,
+                    },
+                  ]
+                : []),
             ] as Array<{ label: string; active: boolean; onClick: () => void }>
           ).map((item) => (
             <button
@@ -682,9 +713,9 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
               <input
                 type="range"
                 min="0"
-                max="2"
+                max="1"
                 step="0.05"
-                value={explosionFactor}
+                value={Math.min(1, Math.max(0, explosionFactor))}
                 onChange={(e) => onChangeExplosionFactor(parseFloat(e.target.value))}
                 aria-label="Assembly explode factor"
                 style={{ width: "100%", accentColor: "#0891b2", cursor: "pointer" }}
@@ -846,6 +877,41 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
             </span>
           )}
         </button>
+
+        {/* Quick SysML Sensor FOV & Spatial Clash toggles */}
+        {hasSensorFov && onToggleSensorFov && (
+          <button
+            type="button"
+            data-testid="cad-toggle-sensor-fov"
+            aria-pressed={showSensorFov}
+            title="Toggle Sensor FOV Cones & Frustums"
+            onClick={onToggleSensorFov}
+            style={btnBase(showSensorFov)}
+          >
+            <span>{compact ? "FOV" : "Sensor FOV"}</span>
+          </button>
+        )}
+        {hasSpatialClashes && onToggleSpatialClashes && (
+          <button
+            type="button"
+            data-testid="cad-toggle-spatial-clashes"
+            aria-pressed={showSpatialClashes}
+            title="Toggle Spatial Clash & Envelope Breach Overlays"
+            onClick={onToggleSpatialClashes}
+            style={{
+              ...btnBase(showSpatialClashes),
+              ...(showSpatialClashes
+                ? {
+                    background: "rgba(239, 68, 68, 0.18)",
+                    border: "1px solid rgba(248, 113, 113, 0.5)",
+                    color: dark ? "#fca5a5" : "#b91c1c",
+                  }
+                : {}),
+            }}
+          >
+            <span>{spatialClashCount > 0 ? `Clashes (${spatialClashCount})` : "Clashes"}</span>
+          </button>
+        )}
 
         {/* Unified Parts / Subsystems / CAE Drawer toggle */}
         {(partCount > 0 || hasCaeContext) && (

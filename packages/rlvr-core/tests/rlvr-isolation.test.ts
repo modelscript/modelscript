@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import {
   ContainerIsolationDriver,
+  defaultExecProbe,
   probeIsolationCapabilities,
   RlvrIsolationPathError,
   RlvrIsolationUnavailableError,
@@ -427,6 +428,35 @@ describe("rlvr-isolation", () => {
       assert.equal(mocked.wasmtimeVersion, "wasmtime-cli 24.0.1 (abc123)");
       assert.equal(mocked.containerRuntime, "docker");
       assert.equal(mocked.gvisorAvailable, true);
+    });
+
+    it("resolves promptly when a child spawns a detached grandchild holding inherited stdout/stderr pipes", async () => {
+      const script = [
+        'const { spawn } = require("node:child_process");',
+        'const gc = spawn(process.execPath, ["-e", "setTimeout(() => {}, 2500)"], { detached: true, stdio: ["ignore", 1, 2] });',
+        "gc.unref();",
+        'process.stdout.write("PID:" + gc.pid + "\\n");',
+      ].join(" ");
+
+      const start = performance.now();
+      const outcome = await defaultExecProbe(process.execPath, ["-e", script], 5000);
+      const elapsed = performance.now() - start;
+
+      const match = outcome.stdout.match(/PID:(\d+)/);
+      const grandchildPid = match ? Number.parseInt(match[1]!, 10) : 0;
+      try {
+        assert.equal(outcome.ok, true);
+        assert.ok(grandchildPid > 0, `Expected grandchild PID in stdout, got ${JSON.stringify(outcome.stdout)}`);
+        assert.ok(elapsed < 1000, `Expected probe to resolve promptly after child exit, took ${elapsed.toFixed(1)}ms`);
+      } finally {
+        if (grandchildPid > 0) {
+          try {
+            process.kill(grandchildPid, "SIGKILL");
+          } catch {
+            // Already exited
+          }
+        }
+      }
     });
   });
 });

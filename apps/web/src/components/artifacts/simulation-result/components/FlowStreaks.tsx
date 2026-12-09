@@ -14,6 +14,17 @@ export interface FlowStreaksProps {
   scale?: number | undefined;
   animate?: boolean | undefined;
   downsampleFactor?: number | undefined;
+  clipPlane?: [number, number, number, number] | null | undefined;
+}
+
+function createDeterministicPrng(seed = 0x9e3779b9): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 export const FlowStreaks: React.FC<FlowStreaksProps> = ({
@@ -26,8 +37,10 @@ export const FlowStreaks: React.FC<FlowStreaksProps> = ({
   scale = 1.0,
   animate = true,
   downsampleFactor = 1,
+  clipPlane = null,
 }) => {
   const meshRef = useRef<THREE.InstancedMesh>(null);
+  const clipPlaneRef = useRef(clipPlane);
 
   // Compute model scale to size the streaks relative to the model
   const modelScale = useMemo(() => {
@@ -65,12 +78,12 @@ export const FlowStreaks: React.FC<FlowStreaksProps> = ({
 
     // Streak thickness relative to the overall model scale
     const thickness = modelScale * 0.0045;
+    const rng = createDeterministicPrng(0x9e3779b9);
 
     for (let i = 0; i < count; i++) {
       const idx = Math.min(i * downsampleFactor, totalCount - 1);
 
-      // eslint-disable-next-line react-hooks/purity
-      randoms[i] = Math.random();
+      randoms[i] = rng();
 
       let px: number, py: number, pz: number;
       if (isCellData && indices && idx * 3 + 2 < indices.length) {
@@ -129,6 +142,12 @@ export const FlowStreaks: React.FC<FlowStreaksProps> = ({
         colormap: { value: colormapTexture },
         vMin: { value: vMin },
         vMax: { value: vMax },
+        clipPlane: {
+          value: clipPlane
+            ? new THREE.Vector4(clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3])
+            : new THREE.Vector4(0, 0, -1, 0),
+        },
+        clipEnabled: { value: clipPlane ? 1.0 : 0.0 },
       },
       vertexShader: `
         attribute float randoms;
@@ -143,6 +162,7 @@ export const FlowStreaks: React.FC<FlowStreaksProps> = ({
         
         varying float vAlpha;
         varying float vColorT;
+        varying vec3 vWorldPosition;
 
         void main() {
           float t = mod(time + randoms * maxTime, maxTime);
@@ -165,15 +185,23 @@ export const FlowStreaks: React.FC<FlowStreaksProps> = ({
           
           vColorT = (vMax > vMin) ? clamp((velocityMag - vMin) / (vMax - vMin), 0.0, 1.0) : 0.5;
           
-          vec4 mvPosition = viewMatrix * modelMatrix * instanceMatrix * vec4(localPos, 1.0);
+          vec4 worldPos = modelMatrix * instanceMatrix * vec4(localPos, 1.0);
+          vWorldPosition = worldPos.xyz;
+          vec4 mvPosition = viewMatrix * worldPos;
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
       fragmentShader: `
         uniform sampler2D colormap;
+        uniform vec4 clipPlane;
+        uniform float clipEnabled;
         varying float vAlpha;
         varying float vColorT;
+        varying vec3 vWorldPosition;
         void main() {
+          if (clipEnabled > 0.5 && dot(vWorldPosition, clipPlane.xyz) + clipPlane.w < 0.0) {
+            discard;
+          }
           vec4 color = texture2D(colormap, vec2(vColorT, 0.5));
           gl_FragColor = vec4(color.rgb, vAlpha);
         }
@@ -182,7 +210,12 @@ export const FlowStreaks: React.FC<FlowStreaksProps> = ({
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scale, modelScale, colormapTexture, vMin, vMax]);
+
+  useEffect(() => {
+    clipPlaneRef.current = clipPlane;
+  }, [clipPlane]);
 
   useEffect(() => {
     return () => {
@@ -197,10 +230,18 @@ export const FlowStreaks: React.FC<FlowStreaksProps> = ({
   }, [material]);
 
   useFrame((state) => {
-    if (!animate) return;
     const mat = meshRef.current?.material as THREE.ShaderMaterial | undefined;
-    if (mat?.uniforms?.time) {
-      mat.uniforms.time.value = state.clock.elapsedTime * 0.5;
+    if (mat?.uniforms) {
+      const cp = clipPlaneRef.current;
+      if (mat.uniforms.clipPlane && cp) {
+        mat.uniforms.clipPlane.value.set(cp[0], cp[1], cp[2], cp[3]);
+      }
+      if (mat.uniforms.clipEnabled) {
+        mat.uniforms.clipEnabled.value = cp ? 1.0 : 0.0;
+      }
+      if (animate && mat.uniforms.time) {
+        mat.uniforms.time.value = state.clock.elapsedTime * 0.5;
+      }
     }
   });
 

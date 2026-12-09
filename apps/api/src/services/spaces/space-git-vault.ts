@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type Database from "better-sqlite3";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -7,8 +8,40 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { applyHardenedRepoConfig, gitSubprocessEnv } from "../../util/git-hardening.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl } from "../../util/ssrf.js";
 import { getSpaceDomainPreset } from "./domain-presets.js";
+
+/**
+ * Returns true when bare local Git vaults (`<slug>.git` / `<slug>.space.git`) are permitted.
+ * Always disabled on Flagship Public-Database Mode (`MSX_EDITION=fe`), and disabled by
+ * default outside tests unless the `git_repositories` feature flag is enabled.
+ */
+export function isBareGitVaultEnabled(db?: Database.Database): boolean {
+  if (isPublicDbModeEnabled()) {
+    return false;
+  }
+  const envOverride = process.env["FEATURE_FLAG_GIT_REPOSITORIES"]?.trim().toLowerCase();
+  if (envOverride === "false") {
+    return false;
+  }
+  if (envOverride === "true") {
+    return true;
+  }
+  if (process.env["NODE_ENV"] === "test") {
+    return true;
+  }
+  if (db) {
+    try {
+      const row = db.prepare(`SELECT is_enabled FROM feature_flags WHERE flag_key = 'git_repositories'`).get() as
+        { is_enabled?: number } | undefined;
+      return row?.is_enabled === 1;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 const execFileAsync = promisify(execFile);
 const spaceGitRepoLocks = new Map<string, Promise<void>>();

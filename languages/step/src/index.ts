@@ -17,4 +17,5 @@ export * from "./physical-data.js";
 export * from "./schema.js";
 export * from "./semantic-tokens.js";
 export * from "./step-multibody-mapper.js";
+export * from "./step-nc-extractor.js";
 export * from "./step-utils.js";

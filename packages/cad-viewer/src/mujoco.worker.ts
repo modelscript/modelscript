@@ -27,7 +27,7 @@ import {
 } from "@modelscript/simulate";
 import { buildMujocoGhostSamples, toMujocoVerification3DOverlay, type MujocoGhostCornerInput } from "./mujoco-animator";
 
-export type MujocoWasmLoadStatus = "downloading" | "initializing" | "ready" | "fallback";
+export type MujocoWasmLoadStatus = "downloading" | "initializing" | "ready" | "fallback" | "worker_failed";
 
 export interface MujocoArm6DofPolicySpec {
   mode: "untrained" | "trained";
@@ -110,8 +110,14 @@ export type MujocoWorkerRequest =
       forkTimeSec: number;
       bodyName: string;
       force: [number, number, number];
+      torque?: [number, number, number] | undefined;
       wrenchDurationSec?: number | undefined;
       mujocoWasmUrl?: string | undefined;
+    }
+  | {
+      id: string;
+      type: "cancel";
+      targetId: string;
     };
 
 export type MujocoWorkerResponse =
@@ -167,16 +173,33 @@ export type MujocoWorkerResponse =
 let registeredWorkerWasmUrl: string | null = null;
 let cachedWorkerWasmPromise: Promise<MujocoWasmModule> | null = null;
 let workerWasmReady = false;
+let activeWasmReqId: string | null = null;
+const activeAbortControllers = new Map<string, AbortController>();
 
-function postWasmStatus(reqId: string, status: MujocoWasmLoadStatus): void {
-  const msg: MujocoWorkerResponse = { id: reqId, type: "wasm_status", ok: true, status };
+function createWorkerAbortError(message = "MuJoCo worker request aborted"): Error {
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}
+
+function throwIfWorkerAborted(signal: AbortSignal): void {
+  if (signal.aborted) {
+    throw signal.reason instanceof Error ? signal.reason : createWorkerAbortError();
+  }
+}
+
+function postWasmStatus(status: MujocoWasmLoadStatus, reqIdOverride?: string): void {
+  const id = reqIdOverride ?? activeWasmReqId;
+  if (!id) return;
+  const msg: MujocoWorkerResponse = { id, type: "wasm_status", ok: true, status };
   self.postMessage(msg);
 }
 
 function ensureWorkerMujocoWasmUrl(reqId: string, url?: string): void {
+  activeWasmReqId = reqId;
   if (!url) return;
   if (registeredWorkerWasmUrl === url) {
-    if (workerWasmReady) postWasmStatus(reqId, "ready");
+    if (workerWasmReady) postWasmStatus("ready", reqId);
     return;
   }
   registeredWorkerWasmUrl = url;
@@ -184,23 +207,25 @@ function ensureWorkerMujocoWasmUrl(reqId: string, url?: string): void {
   workerWasmReady = false;
   registerMujocoWasmLoader(async () => {
     if (!cachedWorkerWasmPromise) {
-      postWasmStatus(reqId, "downloading");
-      try {
-        const mod = (await import(/* @vite-ignore */ url)) as {
-          default?: () => Promise<MujocoWasmModule>;
-        } & Partial<MujocoWasmModule>;
-        postWasmStatus(reqId, "initializing");
-        const initPromise =
-          typeof mod.default === "function" ? mod.default() : Promise.resolve(mod as MujocoWasmModule);
-        cachedWorkerWasmPromise = initPromise.then((loaded) => {
+      cachedWorkerWasmPromise = (async () => {
+        postWasmStatus("downloading");
+        try {
+          const mod = (await import(/* @vite-ignore */ url)) as {
+            default?: () => Promise<MujocoWasmModule>;
+          } & Partial<MujocoWasmModule>;
+          postWasmStatus("initializing");
+          const loaded = typeof mod.default === "function" ? await mod.default() : (mod as MujocoWasmModule);
           workerWasmReady = true;
-          postWasmStatus(reqId, "ready");
+          postWasmStatus("ready");
           return loaded;
-        });
-      } catch (err) {
-        postWasmStatus(reqId, "fallback");
-        throw err;
-      }
+        } catch (err) {
+          cachedWorkerWasmPromise = null;
+          registeredWorkerWasmUrl = null;
+          workerWasmReady = false;
+          postWasmStatus("fallback");
+          throw err;
+        }
+      })();
     }
     return cachedWorkerWasmPromise;
   });
@@ -209,15 +234,33 @@ function ensureWorkerMujocoWasmUrl(reqId: string, url?: string): void {
 if (typeof self !== "undefined" && typeof self.postMessage === "function") {
   self.onmessage = async (ev: MessageEvent<MujocoWorkerRequest>) => {
     const req = ev.data;
+    if (!req) return;
+    if (req.type === "cancel") {
+      const ctrl = activeAbortControllers.get(req.targetId);
+      if (ctrl) {
+        ctrl.abort(createWorkerAbortError("MuJoCo worker request cancelled"));
+        activeAbortControllers.delete(req.targetId);
+      }
+      return;
+    }
+
+    activeWasmReqId = req.id;
+    const abortController = new AbortController();
+    activeAbortControllers.set(req.id, abortController);
+    const { signal } = abortController;
+
     try {
+      throwIfWorkerAborted(signal);
       ensureWorkerMujocoWasmUrl(req.id, req.mujocoWasmUrl);
 
       if (req.type === "run_rollout") {
         const result = await runMujocoRollout(resolveRolloutConfigWithPolicySpec(req.config, req.policySpec));
+        throwIfWorkerAborted(signal);
         const cornerResults: Array<{ id: string; result: MujocoRolloutResult }> = [];
         const ghostInputs: MujocoGhostCornerInput[] = [];
 
         for (const corner of req.corners ?? []) {
+          throwIfWorkerAborted(signal);
           const cornerCfg = resolveRolloutConfigWithPolicySpec(req.config, req.policySpec);
           const cRes = await runMujocoRollout({
             ...cornerCfg,
@@ -226,6 +269,7 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function") {
               ...corner.randomization,
             },
           });
+          throwIfWorkerAborted(signal);
           cornerResults.push({ id: corner.id, result: cRes });
           ghostInputs.push({
             label: corner.id,
@@ -248,9 +292,11 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function") {
       }
 
       if (req.type === "train_policy") {
-        const bundle = await trainMujocoReluPolicy({
+        const trainOptions: PolicyTrainOptions & { signal?: AbortSignal } = {
           ...(req.options ?? {}),
+          signal,
           onProgress: (metric) => {
+            throwIfWorkerAborted(signal);
             const prog: MujocoWorkerResponse = {
               id: req.id,
               type: "train_progress",
@@ -259,7 +305,9 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function") {
             };
             self.postMessage(prog);
           },
-        });
+        };
+        const bundle = await trainMujocoReluPolicy(trainOptions);
+        throwIfWorkerAborted(signal);
         const done: MujocoWorkerResponse = {
           id: req.id,
           type: "train_done",
@@ -282,6 +330,7 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function") {
           keepOutMax: req.keepOutMax,
           thresholds: req.thresholds,
         });
+        throwIfWorkerAborted(signal);
         const ghostInputs: MujocoGhostCornerInput[] = verification.corners.map((c) => ({
           label: c.label,
           rollout: c.rollout,
@@ -303,6 +352,7 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function") {
         const duration = req.wrenchDurationSec ?? 0.25;
         const cornerId = `poke_${req.bodyName}_${Math.round(req.forkTimeSec * 1000)}ms`;
         const nominal = await runMujocoRollout(resolveRolloutConfigWithPolicySpec(req.config, req.policySpec));
+        throwIfWorkerAborted(signal);
         const forkedCfg = resolveRolloutConfigWithPolicySpec(req.config, req.policySpec);
         const forked = await runMujocoRollout({
           ...forkedCfg,
@@ -313,9 +363,11 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function") {
               startSec: req.forkTimeSec,
               endSec: req.forkTimeSec + duration,
               force: req.force,
+              ...(req.torque ? { torque: req.torque } : {}),
             },
           ],
         });
+        throwIfWorkerAborted(signal);
         const cornerInputs: MujocoGhostCornerInput[] = [
           {
             label: cornerId,
@@ -351,6 +403,8 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function") {
         error: err instanceof Error ? err.message : String(err),
       };
       self.postMessage(response);
+    } finally {
+      activeAbortControllers.delete(req.id);
     }
   };
 }

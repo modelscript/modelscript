@@ -4,7 +4,7 @@ import { LockIcon, XIcon } from "@primer/octicons-react";
 import { Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import type { ProbeData } from "./ProbeTooltip";
 
@@ -229,6 +229,7 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
   const [probeLabel, setProbeLabel] = useState<string>("");
   const [portName, setPortName] = useState<string>("flange_1");
   const [portType, setPortType] = useState<string>("mechanical_flange");
+  const [bcFormError, setBcFormError] = useState<string | null>(null);
 
   // Main raycast proxy geometry
   const { geometry, markerRadius } = useMemo(() => {
@@ -273,6 +274,18 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
     if (selectedFaces.length === 0) return null;
     return computeAggregateSelection(positions, indices, selectedFaces);
   }, [selectedFaces, positions, indices]);
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
+
+  useEffect(() => {
+    return () => {
+      selectionGeometry?.dispose();
+    };
+  }, [selectionGeometry]);
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
@@ -707,10 +720,26 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const fx = parseFloat(forceX) || 0;
-                      const fy = parseFloat(forceY) || 0;
-                      const fz = parseFloat(forceZ) || 0;
-                      const mag = Math.hypot(fx, fy, fz) || 1;
+                      const fx = Number(forceX.trim());
+                      const fy = Number(forceY.trim());
+                      const fz = Number(forceZ.trim());
+                      if (
+                        forceX.trim() === "" ||
+                        forceY.trim() === "" ||
+                        forceZ.trim() === "" ||
+                        !Number.isFinite(fx) ||
+                        !Number.isFinite(fy) ||
+                        !Number.isFinite(fz)
+                      ) {
+                        setBcFormError("Force components (Fx, Fy, Fz) must be finite numbers.");
+                        return;
+                      }
+                      const mag = Math.hypot(fx, fy, fz);
+                      if (mag === 0) {
+                        setBcFormError("Force vector cannot be zero (|F| must be > 0 N).");
+                        return;
+                      }
+                      setBcFormError(null);
                       onSelectBoundary({
                         kind: "force_load",
                         targetId: effectiveFaces.length > 1 ? patchTargetId : activeMenu.nodeId,
@@ -754,14 +783,22 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                     <input
                       type="number"
                       value={pressurePa}
-                      onChange={(e) => setPressurePa(e.target.value)}
+                      onChange={(e) => {
+                        setPressurePa(e.target.value);
+                        setBcFormError(null);
+                      }}
                       style={inputStyle}
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => {
-                      const pVal = parseFloat(pressurePa) || 0;
+                      const pVal = Number(pressurePa.trim());
+                      if (pressurePa.trim() === "" || !Number.isFinite(pVal)) {
+                        setBcFormError("Pressure must be a finite number (Pa).");
+                        return;
+                      }
+                      setBcFormError(null);
                       onSelectBoundary({
                         kind: "pressure_load",
                         targetId: patchTargetId,
@@ -807,7 +844,10 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                       type="number"
                       step="0.0001"
                       value={dispX}
-                      onChange={(e) => setDispX(e.target.value)}
+                      onChange={(e) => {
+                        setDispX(e.target.value);
+                        setBcFormError(null);
+                      }}
                       placeholder="ux"
                       style={inputStyle}
                     />
@@ -815,7 +855,10 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                       type="number"
                       step="0.0001"
                       value={dispY}
-                      onChange={(e) => setDispY(e.target.value)}
+                      onChange={(e) => {
+                        setDispY(e.target.value);
+                        setBcFormError(null);
+                      }}
                       placeholder="uy"
                       style={inputStyle}
                     />
@@ -823,7 +866,10 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                       type="number"
                       step="0.0001"
                       value={dispZ}
-                      onChange={(e) => setDispZ(e.target.value)}
+                      onChange={(e) => {
+                        setDispZ(e.target.value);
+                        setBcFormError(null);
+                      }}
                       placeholder="uz"
                       style={inputStyle}
                     />
@@ -831,9 +877,21 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const ux = parseFloat(dispX) || 0;
-                      const uy = parseFloat(dispY) || 0;
-                      const uz = parseFloat(dispZ) || 0;
+                      const ux = Number(dispX.trim());
+                      const uy = Number(dispY.trim());
+                      const uz = Number(dispZ.trim());
+                      if (
+                        dispX.trim() === "" ||
+                        dispY.trim() === "" ||
+                        dispZ.trim() === "" ||
+                        !Number.isFinite(ux) ||
+                        !Number.isFinite(uy) ||
+                        !Number.isFinite(uz)
+                      ) {
+                        setBcFormError("Displacement components (ux, uy, uz) must be finite numbers.");
+                        return;
+                      }
+                      setBcFormError(null);
                       onSelectBoundary({
                         kind: "prescribed_displacement",
                         targetId: effectiveFaces.length > 1 ? patchTargetId : activeMenu.nodeId,
@@ -860,6 +918,11 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                     ↔ Prescribe Displacement
                   </button>
                 </div>
+                {bcFormError && (
+                  <div role="alert" style={{ fontSize: 10, color: "#f87171", lineHeight: 1.3 }}>
+                    {bcFormError}
+                  </div>
+                )}
               </div>
             )}
 
@@ -978,6 +1041,33 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    const vel = Number(inletVelocity.trim());
+                    const pres = Number(outletPressure.trim());
+                    const temp = Number(wallTempK.trim());
+                    const qflux = Number(heatFluxWm2.trim());
+                    if (
+                      (cfdKind === "fluid_inlet" || cfdKind === "farfield") &&
+                      (inletVelocity.trim() === "" || !Number.isFinite(vel))
+                    ) {
+                      setBcFormError("Velocity magnitude must be a finite number (m/s).");
+                      return;
+                    }
+                    if (
+                      (cfdKind === "fluid_outlet" || cfdKind === "farfield") &&
+                      (outletPressure.trim() === "" || !Number.isFinite(pres) || pres <= 0)
+                    ) {
+                      setBcFormError("Static pressure must be > 0 Pa.");
+                      return;
+                    }
+                    if (cfdKind === "isothermal" && (wallTempK.trim() === "" || !Number.isFinite(temp) || temp <= 0)) {
+                      setBcFormError("Wall temperature must be > 0 K.");
+                      return;
+                    }
+                    if (cfdKind === "heatflux" && (heatFluxWm2.trim() === "" || !Number.isFinite(qflux))) {
+                      setBcFormError("Wall heat flux must be a finite number (W/m²).");
+                      return;
+                    }
+                    setBcFormError(null);
                     onSelectBoundary({
                       kind: cfdKind,
                       targetId: patchTargetId,
@@ -985,16 +1075,10 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                       area: effectiveArea,
                       normal: effectiveNormal,
                       worldPos: activeMenu.worldPos,
-                      velocityMs:
-                        cfdKind === "fluid_inlet" || cfdKind === "farfield"
-                          ? parseFloat(inletVelocity) || 0
-                          : undefined,
-                      pressurePa:
-                        cfdKind === "fluid_outlet" || cfdKind === "farfield"
-                          ? parseFloat(outletPressure) || 101325
-                          : undefined,
-                      temperatureK: cfdKind === "isothermal" ? parseFloat(wallTempK) || 300 : undefined,
-                      heatFluxWm2: cfdKind === "heatflux" ? parseFloat(heatFluxWm2) || 0 : undefined,
+                      velocityMs: cfdKind === "fluid_inlet" || cfdKind === "farfield" ? vel : undefined,
+                      pressurePa: cfdKind === "fluid_outlet" || cfdKind === "farfield" ? pres : undefined,
+                      temperatureK: cfdKind === "isothermal" ? temp : undefined,
+                      heatFluxWm2: cfdKind === "heatflux" ? qflux : undefined,
                       wallCondition: cfdKind === "wall" ? wallSlip : undefined,
                     });
                     closeMenu();
@@ -1013,6 +1097,11 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                   🌊 Assign {cfdKind.replace("_", " ")} ({effectiveFaces.length} face
                   {effectiveFaces.length === 1 ? "" : "s"})
                 </button>
+                {bcFormError && (
+                  <div role="alert" style={{ fontSize: 10, color: "#f87171", lineHeight: 1.3 }}>
+                    {bcFormError}
+                  </div>
+                )}
               </div>
             )}
 

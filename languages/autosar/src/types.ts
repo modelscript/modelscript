@@ -149,6 +149,11 @@ export interface AutosarPackage {
   shortName: string;
   elements: Map<string, AutosarElement>;
   subPackages: Map<string, AutosarPackage>;
+  duplicateShortNames?: Array<{
+    shortName: string;
+    range?: SourceRange | undefined;
+    prevRange?: SourceRange | undefined;
+  }>;
   range?: SourceRange | undefined;
 }
 

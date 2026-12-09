@@ -2447,39 +2447,362 @@ end RC;`,
 
   autosar: {
     filename: "TorqueVectoringComposition.arxml",
-    title: "AUTOSAR R4.x Torque Vectoring SWC & Virtual Function Bus",
+    title: "800V EV Dual-Motor Torque Vectoring ECU — AUTOSAR + CAN-FD + Modelica + SysML v2",
     description:
-      "AUTOSAR Classic XML defining Sensor, Controller, and Inverter Actuator Software Components connected across Sender-Receiver ports.",
-    viewLabel: "AUTOSAR SWC Composition & Port Topology",
+      "4-file automotive digital thread binding AUTOSAR R4.x SWCs, 10 ms TimingEvents, COMPU-METHOD/DATA-CONSTR scaling, 5 Mbps CAN-FD DBC frames, Modelica split-mu yaw dynamics, and ISO 26262 ASIL-D SysML v2 contracts.",
+    viewLabel: "AUTOSAR SWC Composition, Timing & Cross-Domain Contracts",
     code: `<?xml version="1.0" encoding="UTF-8"?>
 <AUTOSAR xmlns="http://autosar.org/schema/r4.0">
   <AR-PACKAGES>
     <AR-PACKAGE>
       <SHORT-NAME>ChassisControl</SHORT-NAME>
       <ELEMENTS>
+        <SENDER-RECEIVER-INTERFACE>
+          <SHORT-NAME>YawRateIf</SHORT-NAME>
+          <DATA-ELEMENTS>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>YawRateRadS</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/Float32</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+          </DATA-ELEMENTS>
+        </SENDER-RECEIVER-INTERFACE>
+        <SENDER-RECEIVER-INTERFACE>
+          <SHORT-NAME>RearTorqueSplitIf</SHORT-NAME>
+          <DATA-ELEMENTS>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>TorqueCmdL</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueNmType</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>TorqueCmdR</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueNmType</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+          </DATA-ELEMENTS>
+        </SENDER-RECEIVER-INTERFACE>
+        <COMPU-METHOD>
+          <SHORT-NAME>CM_TorqueCmd</SHORT-NAME>
+          <COMPU-INTERNAL-TO-PHYS>
+            <COMPU-SCALES>
+              <COMPU-SCALE>
+                <COMPU-RATIONAL-COEFFS>
+                  <COMPU-NUMERATOR>
+                    <V>-500</V>
+                    <V>0.25</V>
+                  </COMPU-NUMERATOR>
+                  <COMPU-DENOMINATOR>
+                    <V>1</V>
+                  </COMPU-DENOMINATOR>
+                </COMPU-RATIONAL-COEFFS>
+              </COMPU-SCALE>
+            </COMPU-SCALES>
+          </COMPU-INTERNAL-TO-PHYS>
+        </COMPU-METHOD>
+        <DATA-CONSTR>
+          <SHORT-NAME>DC_TorqueCmd</SHORT-NAME>
+          <DATA-CONSTR-RULES>
+            <DATA-CONSTR-RULE>
+              <PHYS-CONSTRS>
+                <LOWER-LIMIT>-450</LOWER-LIMIT>
+                <UPPER-LIMIT>450</UPPER-LIMIT>
+              </PHYS-CONSTRS>
+            </DATA-CONSTR-RULE>
+          </DATA-CONSTR-RULES>
+        </DATA-CONSTR>
+        <I-SIGNAL>
+          <SHORT-NAME>ISig_TorqueCmdL</SHORT-NAME>
+          <LENGTH>12</LENGTH>
+        </I-SIGNAL>
         <SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
           <SHORT-NAME>YawRateSensorSwc</SHORT-NAME>
           <PORTS>
-            <P-PORT-PROTOTYPE><SHORT-NAME>YawRateOut</SHORT-NAME></P-PORT-PROTOTYPE>
+            <P-PORT-PROTOTYPE>
+              <SHORT-NAME>YawRateOut</SHORT-NAME>
+              <PROVIDED-INTERFACE-TREF>/ChassisControl/YawRateIf</PROVIDED-INTERFACE-TREF>
+            </P-PORT-PROTOTYPE>
           </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>YawRateSensor_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_YawSample_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.001</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_Yaw_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_YawSample_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
         </SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
         <APPLICATION-SW-COMPONENT-TYPE>
           <SHORT-NAME>TorqueVectoringSwc</SHORT-NAME>
           <PORTS>
-            <R-PORT-PROTOTYPE><SHORT-NAME>YawRateIn</SHORT-NAME></R-PORT-PROTOTYPE>
-            <P-PORT-PROTOTYPE><SHORT-NAME>RearTorqueSplitOut</SHORT-NAME></P-PORT-PROTOTYPE>
+            <R-PORT-PROTOTYPE>
+              <SHORT-NAME>YawRateIn</SHORT-NAME>
+              <REQUIRED-INTERFACE-TREF>/ChassisControl/YawRateIf</REQUIRED-INTERFACE-TREF>
+            </R-PORT-PROTOTYPE>
+            <P-PORT-PROTOTYPE>
+              <SHORT-NAME>RearTorqueSplitOut</SHORT-NAME>
+              <PROVIDED-INTERFACE-TREF>/ChassisControl/RearTorqueSplitIf</PROVIDED-INTERFACE-TREF>
+            </P-PORT-PROTOTYPE>
           </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>TorqueVectoring_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_TorqueVectoring_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.002</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_TV_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_TorqueVectoring_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
         </APPLICATION-SW-COMPONENT-TYPE>
         <SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
           <SHORT-NAME>DualInverterActuatorSwc</SHORT-NAME>
           <PORTS>
-            <R-PORT-PROTOTYPE><SHORT-NAME>RearTorqueSplitIn</SHORT-NAME></R-PORT-PROTOTYPE>
+            <R-PORT-PROTOTYPE>
+              <SHORT-NAME>RearTorqueSplitIn</SHORT-NAME>
+              <REQUIRED-INTERFACE-TREF>/ChassisControl/RearTorqueSplitIf</REQUIRED-INTERFACE-TREF>
+            </R-PORT-PROTOTYPE>
           </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>DualInverter_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_InverterCmd_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.001</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_Inv_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_InverterCmd_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
         </SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+        <COMPOSITION-SW-COMPONENT-TYPE>
+          <SHORT-NAME>EvChassisComposition</SHORT-NAME>
+          <COMPONENTS>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>YawSensor</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/YawRateSensorSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>TvCtrl</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueVectoringSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>DualInverter</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/DualInverterActuatorSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+          </COMPONENTS>
+          <CONNECTORS>
+            <ASSEMBLY-SW-CONNECTOR>
+              <SHORT-NAME>Conn_Yaw</SHORT-NAME>
+              <PROVIDER-IREF>
+                <CONTEXT-COMPONENT-REF>YawSensor</CONTEXT-COMPONENT-REF>
+                <TARGET-P-PORT-REF>YawRateOut</TARGET-P-PORT-REF>
+              </PROVIDER-IREF>
+              <REQUESTER-IREF>
+                <CONTEXT-COMPONENT-REF>TvCtrl</CONTEXT-COMPONENT-REF>
+                <TARGET-R-PORT-REF>YawRateIn</TARGET-R-PORT-REF>
+              </REQUESTER-IREF>
+            </ASSEMBLY-SW-CONNECTOR>
+            <ASSEMBLY-SW-CONNECTOR>
+              <SHORT-NAME>Conn_Torque</SHORT-NAME>
+              <PROVIDER-IREF>
+                <CONTEXT-COMPONENT-REF>TvCtrl</CONTEXT-COMPONENT-REF>
+                <TARGET-P-PORT-REF>RearTorqueSplitOut</TARGET-P-PORT-REF>
+              </PROVIDER-IREF>
+              <REQUESTER-IREF>
+                <CONTEXT-COMPONENT-REF>DualInverter</CONTEXT-COMPONENT-REF>
+                <TARGET-R-PORT-REF>RearTorqueSplitIn</TARGET-R-PORT-REF>
+              </REQUESTER-IREF>
+            </ASSEMBLY-SW-CONNECTOR>
+          </CONNECTORS>
+        </COMPOSITION-SW-COMPONENT-TYPE>
       </ELEMENTS>
     </AR-PACKAGE>
   </AR-PACKAGES>
 </AUTOSAR>`,
+    companionFiles: [
+      {
+        filename: "ev_chassis_fd.dbc",
+        langSlug: "can-dbc",
+        code: `VERSION ""
+NS_ :
+BS_:
+
+BU_: VCU Inverter BMS
+
+BA_DEF_ "Baudrate" INT 10000 5000000;
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_ BO_ "E2EProfile" STRING ;
+BA_ "Baudrate" 5000000;
+
+BO_ 256 TORQUE_CMD_FD: 16 VCU
+ SG_ TorqueCmdL : 0|12@1+ (0.25,-500) [-450|450] "Nm" Inverter
+ SG_ TorqueCmdR : 12|12@1+ (0.25,-500) [-450|450] "Nm" Inverter
+ SG_ DriveEnable : 24|1@1+ (1,0) [0|1] "" Inverter
+ SG_ AliveCounter : 32|4@1+ (1,0) [0|15] "" Inverter
+ SG_ CRC8_E2E : 40|8@1+ (1,0) [0|255] "" Inverter
+
+BO_ 384 INV_STATUS_FD: 16 Inverter
+ SG_ YawRate_rad_s : 0|16@1- (0.001,0) [-32.768|32.767] "rad/s" VCU
+ SG_ InverterTemp_C : 16|8@1+ (1,-40) [-40|215] "degC" VCU
+ SG_ DcBusVoltage_V : 24|16@1+ (0.1,0) [0|1000] "V" VCU,BMS
+
+BA_ "GenMsgCycleTime" BO_ 256 10;
+BA_ "E2EProfile" BO_ 256 "Profile05";
+BA_ "GenMsgCycleTime" BO_ 384 10;`,
+      },
+      {
+        filename: "EvTorqueVectoring.mo",
+        langSlug: "modelica",
+        code: `model EvTorqueVectoring "800V Dual-Motor EV Torque Vectoring & Split-Mu Yaw Dynamics"
+  parameter Real tau_max = 450.0 "Peak rear motor torque command limit [Nm]";
+  parameter Real Ts_ctrl = 0.01 "AUTOSAR runnable control sample period [s]";
+  parameter Real V_dc = 800.0 "800V HV battery DC bus voltage [V]";
+  parameter Real T_inv_max = 115.0 "SiC inverter junction temperature limit [degC]";
+  parameter Real I_z = 2650.0 "Vehicle yaw inertia [kg*m2]";
+  parameter Real m_veh = 2180.0 "Curb mass [kg]";
+  parameter Real v_x = 22.0 "Longitudinal speed [m/s]";
+  parameter Real l_f = 1.42 "CG to front axle [m]";
+  parameter Real l_r = 1.53 "CG to rear axle [m]";
+  parameter Real C_f = 95000.0 "Front axle cornering stiffness [N/rad]";
+  parameter Real C_r = 105000.0 "Rear axle cornering stiffness [N/rad]";
+  parameter Real track_w = 1.62 "Rear track width [m]";
+  parameter Real r_wheel = 0.34 "Tire rolling radius [m]";
+  parameter Real gear_ratio = 9.2 "Single-speed reduction gear ratio";
+  parameter Real K_yaw = 420.0 "Yaw-rate feedback proportional gain [Nm*s/rad]";
+  parameter Real C_th = 420.0 "Inverter heatsink thermal capacitance [J/K]";
+  parameter Real G_th = 18.5 "Liquid-cooled cold-plate conductance [W/K]";
+  parameter Real T_coolant = 35.0 "Glycol coolant inlet temperature [degC]";
+
+  Real steer_cmd "Driver steering angle input [rad]";
+  Real yaw_ref "Reference bicycle-model yaw rate [rad/s]";
+  Real yaw_rate(start = 0.0) "Actual vehicle yaw rate [rad/s]";
+  Real v_y(start = 0.0) "Lateral body velocity [m/s]";
+  Real delta_tau "Left-right torque vectoring split [Nm]";
+  Real tau_L "Left rear motor torque command [Nm]";
+  Real tau_R "Right rear motor torque command [Nm]";
+  Real M_tv "Direct yaw moment from torque vectoring [N*m]";
+  Real F_yf "Front lateral tire force [N]";
+  Real F_yr "Rear lateral tire force (split-mu reduction) [N]";
+  Real mu_scale "Split-mu wet-ice surface factor";
+  Real P_inv_loss "Dual SiC inverter switching + conduction loss [W]";
+  Real T_inv(start = 42.0) "Inverter junction temperature [degC]";
+equation
+  steer_cmd = if time < 0.5 then 0.0 else if time < 2.5 then 0.045 * sin(3.14159 * (time - 0.5) / 2.0) else 0.0;
+  mu_scale = if time > 1.2 and time < 3.2 then 0.55 else 1.0;
+  yaw_ref = (v_x / (l_f + l_r)) * steer_cmd;
+  delta_tau = K_yaw * (yaw_ref - yaw_rate);
+  tau_L = max(-tau_max, min(tau_max, 0.45 * tau_max - delta_tau));
+  tau_R = max(-tau_max, min(tau_max, 0.45 * tau_max + delta_tau));
+  M_tv = ((tau_R - tau_L) * gear_ratio / r_wheel) * (0.5 * track_w);
+  F_yf = C_f * mu_scale * (steer_cmd - (v_y + l_f * yaw_rate) / v_x);
+  F_yr = C_r * mu_scale * (-(v_y - l_r * yaw_rate) / v_x);
+  m_veh * (der(v_y) + v_x * yaw_rate) = F_yf + F_yr;
+  I_z * der(yaw_rate) = l_f * F_yf - l_r * F_yr + M_tv;
+  P_inv_loss = 420.0 + 0.0045 * (tau_L * tau_L + tau_R * tau_R) * (1.0 + 0.25 * (800.0 / V_dc));
+  C_th * der(T_inv) = P_inv_loss - G_th * (T_inv - T_coolant);
+  annotation(
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-120,-90},{120,90}})),
+    experiment(StartTime = 0.0, StopTime = 6.0, Interval = 0.02));
+end EvTorqueVectoring;`,
+      },
+      {
+        filename: "ev_torque_safety.sysml",
+        langSlug: "sysml2",
+        code: `package EvTorqueVectoringSafety {
+  private import ScalarValues::*;
+
+  part def EvChassisSafetySystem {
+    // @thread: maxTorqueNm <-> Modelica::EvTorqueVectoring.tau_max
+    // @thread: maxTorqueNm <-> ev_chassis_fd.dbc::TorqueCmdL_max
+    // @thread: maxTorqueNm <-> TorqueVectoringComposition.arxml::DC_TorqueCmd_max
+    // @thread: canTorqueScale <-> ev_chassis_fd.dbc::TorqueCmdL_scale
+    // @thread: canTorqueScale <-> TorqueVectoringComposition.arxml::CM_TorqueCmd_scale
+    // @thread: canTorqueOffset <-> ev_chassis_fd.dbc::TorqueCmdL_offset
+    // @thread: canTorqueOffset <-> TorqueVectoringComposition.arxml::CM_TorqueCmd_offset
+    // @thread: canBitWidth <-> ev_chassis_fd.dbc::TorqueCmdL_bits
+    // @thread: canBitWidth <-> TorqueVectoringComposition.arxml::ISig_TorqueCmdL_bits
+    // @thread: controlPeriodS <-> TorqueVectoringComposition.arxml::TE_TV_10ms_period
+    // @thread: controlPeriodS <-> Modelica::EvTorqueVectoring.Ts_ctrl
+    attribute maxTorqueNm : Real = 450.0;
+    attribute canTorqueScale : Real = 0.25;
+    attribute canTorqueOffset : Real = -500.0;
+    attribute canBitWidth : Real = 12.0;
+    attribute controlPeriodS : Real = 0.01;
+    attribute maxInverterTempC : Real = 98.5;
+  }
+
+  requirement def PeakTorqueEnvelopeReq {
+    subject sys : EvChassisSafetySystem;
+    require constraint { sys.maxTorqueNm <= 450.0 }
+  }
+
+  requirement def ControlLoopLatencyReq {
+    subject sys : EvChassisSafetySystem;
+    require constraint { sys.controlPeriodS <= 0.01 }
+  }
+
+  requirement def CanBitWidthParityReq {
+    subject sys : EvChassisSafetySystem;
+    require constraint { sys.canBitWidth >= 12.0 }
+  }
+
+  requirement def InverterThermalLimitReq {
+    subject sys : EvChassisSafetySystem;
+    require constraint { sys.maxInverterTempC <= 115.0 }
+  }
+
+  satisfy PeakTorqueEnvelopeReq by EvChassisSafetySystem;
+  satisfy ControlLoopLatencyReq by EvChassisSafetySystem;
+  satisfy CanBitWidthParityReq by EvChassisSafetySystem;
+  satisfy InverterThermalLimitReq by EvChassisSafetySystem;
+}`,
+      },
+      {
+        filename: "README.md",
+        langSlug: "markdown",
+        code: `# 800V EV Dual-Motor Torque Vectoring ECU — Automotive Digital Thread
+
+4-file automotive systems engineering workspace verifying **AUTOSAR R4.x**, **5 Mbps CAN-FD DBC**, **Modelica split-mu vehicle yaw & thermal dynamics**, and **ISO 26262 ASIL-D SysML v2** contracts together in WebAssembly.
+
+## Workspace Files
+
+1. \`TorqueVectoringComposition.arxml\` — AUTOSAR Classic SWCs (\`YawRateSensorSwc\`, \`TorqueVectoringSwc\`, \`DualInverterActuatorSwc\`), 10 ms \`TIMING-EVENT\` runnables, \`COMPU-METHOD\` scaling (\`0.25 Nm/LSB\`, offset \`-500\`), \`DATA-CONSTR\` (\`[-450, 450] Nm\`), and \`I-SIGNAL\` (\`12\` bits).
+2. \`ev_chassis_fd.dbc\` — 5 Mbps CAN-FD signal database with E2E Profile 05 (\`AliveCounter\`, \`CRC8_E2E\`) and 12-bit \`TorqueCmdL\` / \`TorqueCmdR\`.
+3. \`EvTorqueVectoring.mo\` — Self-contained 800V dual-motor yaw-rate controller + bicycle vehicle dynamics + SiC inverter thermal DAE.
+4. \`ev_torque_safety.sysml\` — SysML v2 ASIL-D contracts (\`PeakTorqueEnvelopeReq\`, \`ControlLoopLatencyReq\`, \`CanBitWidthParityReq\`, \`InverterThermalLimitReq\`).
+
+## Break the Digital Thread (Dropdown or Manual Edit)
+
+- **CAN-FD Bit Truncation:** Use **Inject Fault → Truncate TorqueCmdL bit-width (12 → 10 bits)** or manually edit \`0|12@1+\` to \`0|10@1+\` in \`ev_chassis_fd.dbc\` to trigger \`M9611\` + \`BITVECTOR_DBC_OVERFLOW\` + SysML v2 / AUTOSAR parity failure.
+- **E2E Protection Loss:** Use **Inject Fault → Remove ASIL-D E2E CRC8_E2E signal** or delete the \`CRC8_E2E\` line in \`ev_chassis_fd.dbc\` to trigger \`M9612\`.
+- **Runnable Overrun / WCET Breach:** In \`TorqueVectoringComposition.arxml\`, inject **Runnable period overrun (10 ms → 25 ms)** or **WCET exceeds 10 ms period**, or manually edit \`<PERIOD>0.01</PERIOD>\` to \`<PERIOD>0.025</PERIOD>\`.
+- **Torque Envelope Drift:** In \`EvTorqueVectoring.mo\`, inject **Unclamped peak rear torque (450 → 620 Nm)** or edit \`tau_max = 450.0\` to \`620.0\`.
+`,
+      },
+    ],
   },
 
   simulink: {
@@ -2688,26 +3011,363 @@ CONNECTIONS:
   },
 
   "can-dbc": {
-    filename: "PowertrainBus.dbc",
-    title: "Vector CAN / CAN-FD Powertrain Signal Database",
+    filename: "ev_chassis_fd.dbc",
+    title: "800V EV CAN-FD Chassis Bus — CAN-FD + AUTOSAR + Modelica + SysML v2",
     description:
-      "CAN bus specification defining inverter torque command, motor speed, and battery pack telemetry frames for DAE lowering and AUTOSAR export.",
-    viewLabel: "CAN DBC Frame Layout & Signal Packing",
+      "5 Mbps CAN-FD chassis signal database with E2E Profile 05 CRC/AliveCounter protection, paired live with AUTOSAR R4.x SWCs, Modelica vehicle yaw dynamics, and ASIL-D SysML v2 contracts.",
+    viewLabel: "CAN-FD Frame Layout, Bit-Packing & Digital Thread",
     code: `VERSION ""
 NS_ :
 BS_:
 
 BU_: VCU Inverter BMS
 
-BO_ 256 VCU_TorqueCmd: 8 VCU
- SG_ TargetTorque_Nm : 0|16@1- (0.1,0) [-400|400] "Nm" Inverter
- SG_ DriveEnable : 16|1@1+ (1,0) [0|1] "" Inverter
- SG_ AliveCounter : 24|4@1+ (1,0) [0|15] "" Inverter
+BA_DEF_ "Baudrate" INT 10000 5000000;
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_ BO_ "E2EProfile" STRING ;
+BA_ "Baudrate" 5000000;
 
-BO_ 512 Inverter_Status: 8 Inverter
- SG_ MotorSpeed_rpm : 0|16@1- (1,0) [-18000|18000] "rpm" VCU
- SG_ DCBusVoltage_V : 16|16@1+ (0.1,0) [0|1000] "V" VCU,BMS
- SG_ IGBT_Temp_C : 32|8@1+ (1,-40) [-40|215] "degC" VCU`,
+BO_ 256 TORQUE_CMD_FD: 16 VCU
+ SG_ TorqueCmdL : 0|12@1+ (0.25,-500) [-450|450] "Nm" Inverter
+ SG_ TorqueCmdR : 12|12@1+ (0.25,-500) [-450|450] "Nm" Inverter
+ SG_ DriveEnable : 24|1@1+ (1,0) [0|1] "" Inverter
+ SG_ AliveCounter : 32|4@1+ (1,0) [0|15] "" Inverter
+ SG_ CRC8_E2E : 40|8@1+ (1,0) [0|255] "" Inverter
+
+BO_ 384 INV_STATUS_FD: 16 Inverter
+ SG_ YawRate_rad_s : 0|16@1- (0.001,0) [-32.768|32.767] "rad/s" VCU
+ SG_ InverterTemp_C : 16|8@1+ (1,-40) [-40|215] "degC" VCU
+ SG_ DcBusVoltage_V : 24|16@1+ (0.1,0) [0|1000] "V" VCU,BMS
+
+BA_ "GenMsgCycleTime" BO_ 256 10;
+BA_ "E2EProfile" BO_ 256 "Profile05";
+BA_ "GenMsgCycleTime" BO_ 384 10;`,
+    companionFiles: [
+      {
+        filename: "TorqueVectoringComposition.arxml",
+        langSlug: "autosar",
+        code: `<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES>
+    <AR-PACKAGE>
+      <SHORT-NAME>ChassisControl</SHORT-NAME>
+      <ELEMENTS>
+        <SENDER-RECEIVER-INTERFACE>
+          <SHORT-NAME>YawRateIf</SHORT-NAME>
+          <DATA-ELEMENTS>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>YawRateRadS</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/Float32</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+          </DATA-ELEMENTS>
+        </SENDER-RECEIVER-INTERFACE>
+        <SENDER-RECEIVER-INTERFACE>
+          <SHORT-NAME>RearTorqueSplitIf</SHORT-NAME>
+          <DATA-ELEMENTS>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>TorqueCmdL</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueNmType</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+            <VARIABLE-DATA-PROTOTYPE>
+              <SHORT-NAME>TorqueCmdR</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueNmType</TYPE-TREF>
+            </VARIABLE-DATA-PROTOTYPE>
+          </DATA-ELEMENTS>
+        </SENDER-RECEIVER-INTERFACE>
+        <COMPU-METHOD>
+          <SHORT-NAME>CM_TorqueCmd</SHORT-NAME>
+          <COMPU-INTERNAL-TO-PHYS>
+            <COMPU-SCALES>
+              <COMPU-SCALE>
+                <COMPU-RATIONAL-COEFFS>
+                  <COMPU-NUMERATOR>
+                    <V>-500</V>
+                    <V>0.25</V>
+                  </COMPU-NUMERATOR>
+                  <COMPU-DENOMINATOR>
+                    <V>1</V>
+                  </COMPU-DENOMINATOR>
+                </COMPU-RATIONAL-COEFFS>
+              </COMPU-SCALE>
+            </COMPU-SCALES>
+          </COMPU-INTERNAL-TO-PHYS>
+        </COMPU-METHOD>
+        <DATA-CONSTR>
+          <SHORT-NAME>DC_TorqueCmd</SHORT-NAME>
+          <DATA-CONSTR-RULES>
+            <DATA-CONSTR-RULE>
+              <PHYS-CONSTRS>
+                <LOWER-LIMIT>-450</LOWER-LIMIT>
+                <UPPER-LIMIT>450</UPPER-LIMIT>
+              </PHYS-CONSTRS>
+            </DATA-CONSTR-RULE>
+          </DATA-CONSTR-RULES>
+        </DATA-CONSTR>
+        <I-SIGNAL>
+          <SHORT-NAME>ISig_TorqueCmdL</SHORT-NAME>
+          <LENGTH>12</LENGTH>
+        </I-SIGNAL>
+        <SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+          <SHORT-NAME>YawRateSensorSwc</SHORT-NAME>
+          <PORTS>
+            <P-PORT-PROTOTYPE>
+              <SHORT-NAME>YawRateOut</SHORT-NAME>
+              <PROVIDED-INTERFACE-TREF>/ChassisControl/YawRateIf</PROVIDED-INTERFACE-TREF>
+            </P-PORT-PROTOTYPE>
+          </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>YawRateSensor_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_YawSample_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.001</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_Yaw_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_YawSample_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
+        </SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+        <APPLICATION-SW-COMPONENT-TYPE>
+          <SHORT-NAME>TorqueVectoringSwc</SHORT-NAME>
+          <PORTS>
+            <R-PORT-PROTOTYPE>
+              <SHORT-NAME>YawRateIn</SHORT-NAME>
+              <REQUIRED-INTERFACE-TREF>/ChassisControl/YawRateIf</REQUIRED-INTERFACE-TREF>
+            </R-PORT-PROTOTYPE>
+            <P-PORT-PROTOTYPE>
+              <SHORT-NAME>RearTorqueSplitOut</SHORT-NAME>
+              <PROVIDED-INTERFACE-TREF>/ChassisControl/RearTorqueSplitIf</PROVIDED-INTERFACE-TREF>
+            </P-PORT-PROTOTYPE>
+          </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>TorqueVectoring_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_TorqueVectoring_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.002</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_TV_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_TorqueVectoring_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
+        </APPLICATION-SW-COMPONENT-TYPE>
+        <SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+          <SHORT-NAME>DualInverterActuatorSwc</SHORT-NAME>
+          <PORTS>
+            <R-PORT-PROTOTYPE>
+              <SHORT-NAME>RearTorqueSplitIn</SHORT-NAME>
+              <REQUIRED-INTERFACE-TREF>/ChassisControl/RearTorqueSplitIf</REQUIRED-INTERFACE-TREF>
+            </R-PORT-PROTOTYPE>
+          </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>DualInverter_IB</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>Run_InverterCmd_10ms</SHORT-NAME>
+                  <MINIMUM-START-INTERVAL>0.001</MINIMUM-START-INTERVAL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+              <EVENTS>
+                <TIMING-EVENT>
+                  <SHORT-NAME>TE_Inv_10ms</SHORT-NAME>
+                  <START-ON-EVENT-REF>Run_InverterCmd_10ms</START-ON-EVENT-REF>
+                  <PERIOD>0.01</PERIOD>
+                </TIMING-EVENT>
+              </EVENTS>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
+        </SENSOR-ACTUATOR-SW-COMPONENT-TYPE>
+        <COMPOSITION-SW-COMPONENT-TYPE>
+          <SHORT-NAME>EvChassisComposition</SHORT-NAME>
+          <COMPONENTS>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>YawSensor</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/YawRateSensorSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>TvCtrl</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/TorqueVectoringSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+            <SW-COMPONENT-PROTOTYPE>
+              <SHORT-NAME>DualInverter</SHORT-NAME>
+              <TYPE-TREF>/ChassisControl/DualInverterActuatorSwc</TYPE-TREF>
+            </SW-COMPONENT-PROTOTYPE>
+          </COMPONENTS>
+          <CONNECTORS>
+            <ASSEMBLY-SW-CONNECTOR>
+              <SHORT-NAME>Conn_Yaw</SHORT-NAME>
+              <PROVIDER-IREF>
+                <CONTEXT-COMPONENT-REF>YawSensor</CONTEXT-COMPONENT-REF>
+                <TARGET-P-PORT-REF>YawRateOut</TARGET-P-PORT-REF>
+              </PROVIDER-IREF>
+              <REQUESTER-IREF>
+                <CONTEXT-COMPONENT-REF>TvCtrl</CONTEXT-COMPONENT-REF>
+                <TARGET-R-PORT-REF>YawRateIn</TARGET-R-PORT-REF>
+              </REQUESTER-IREF>
+            </ASSEMBLY-SW-CONNECTOR>
+            <ASSEMBLY-SW-CONNECTOR>
+              <SHORT-NAME>Conn_Torque</SHORT-NAME>
+              <PROVIDER-IREF>
+                <CONTEXT-COMPONENT-REF>TvCtrl</CONTEXT-COMPONENT-REF>
+                <TARGET-P-PORT-REF>RearTorqueSplitOut</TARGET-P-PORT-REF>
+              </PROVIDER-IREF>
+              <REQUESTER-IREF>
+                <CONTEXT-COMPONENT-REF>DualInverter</CONTEXT-COMPONENT-REF>
+                <TARGET-R-PORT-REF>RearTorqueSplitIn</TARGET-R-PORT-REF>
+              </REQUESTER-IREF>
+            </ASSEMBLY-SW-CONNECTOR>
+          </CONNECTORS>
+        </COMPOSITION-SW-COMPONENT-TYPE>
+      </ELEMENTS>
+    </AR-PACKAGE>
+  </AR-PACKAGES>
+</AUTOSAR>`,
+      },
+      {
+        filename: "EvTorqueVectoring.mo",
+        langSlug: "modelica",
+        code: `model EvTorqueVectoring "800V Dual-Motor EV Torque Vectoring & Split-Mu Yaw Dynamics"
+  parameter Real tau_max = 450.0 "Peak rear motor torque command limit [Nm]";
+  parameter Real Ts_ctrl = 0.01 "AUTOSAR runnable control sample period [s]";
+  parameter Real V_dc = 800.0 "800V HV battery DC bus voltage [V]";
+  parameter Real T_inv_max = 115.0 "SiC inverter junction temperature limit [degC]";
+  parameter Real I_z = 2650.0 "Vehicle yaw inertia [kg*m2]";
+  parameter Real m_veh = 2180.0 "Curb mass [kg]";
+  parameter Real v_x = 22.0 "Longitudinal speed [m/s]";
+  parameter Real l_f = 1.42 "CG to front axle [m]";
+  parameter Real l_r = 1.53 "CG to rear axle [m]";
+  parameter Real C_f = 95000.0 "Front axle cornering stiffness [N/rad]";
+  parameter Real C_r = 105000.0 "Rear axle cornering stiffness [N/rad]";
+  parameter Real track_w = 1.62 "Rear track width [m]";
+  parameter Real r_wheel = 0.34 "Tire rolling radius [m]";
+  parameter Real gear_ratio = 9.2 "Single-speed reduction gear ratio";
+  parameter Real K_yaw = 420.0 "Yaw-rate feedback proportional gain [Nm*s/rad]";
+  parameter Real C_th = 420.0 "Inverter heatsink thermal capacitance [J/K]";
+  parameter Real G_th = 18.5 "Liquid-cooled cold-plate conductance [W/K]";
+  parameter Real T_coolant = 35.0 "Glycol coolant inlet temperature [degC]";
+
+  Real steer_cmd "Driver steering angle input [rad]";
+  Real yaw_ref "Reference bicycle-model yaw rate [rad/s]";
+  Real yaw_rate(start = 0.0) "Actual vehicle yaw rate [rad/s]";
+  Real v_y(start = 0.0) "Lateral body velocity [m/s]";
+  Real delta_tau "Left-right torque vectoring split [Nm]";
+  Real tau_L "Left rear motor torque command [Nm]";
+  Real tau_R "Right rear motor torque command [Nm]";
+  Real M_tv "Direct yaw moment from torque vectoring [N*m]";
+  Real F_yf "Front lateral tire force [N]";
+  Real F_yr "Rear lateral tire force (split-mu reduction) [N]";
+  Real mu_scale "Split-mu wet-ice surface factor";
+  Real P_inv_loss "Dual SiC inverter switching + conduction loss [W]";
+  Real T_inv(start = 42.0) "Inverter junction temperature [degC]";
+equation
+  steer_cmd = if time < 0.5 then 0.0 else if time < 2.5 then 0.045 * sin(3.14159 * (time - 0.5) / 2.0) else 0.0;
+  mu_scale = if time > 1.2 and time < 3.2 then 0.55 else 1.0;
+  yaw_ref = (v_x / (l_f + l_r)) * steer_cmd;
+  delta_tau = K_yaw * (yaw_ref - yaw_rate);
+  tau_L = max(-tau_max, min(tau_max, 0.45 * tau_max - delta_tau));
+  tau_R = max(-tau_max, min(tau_max, 0.45 * tau_max + delta_tau));
+  M_tv = ((tau_R - tau_L) * gear_ratio / r_wheel) * (0.5 * track_w);
+  F_yf = C_f * mu_scale * (steer_cmd - (v_y + l_f * yaw_rate) / v_x);
+  F_yr = C_r * mu_scale * (-(v_y - l_r * yaw_rate) / v_x);
+  m_veh * (der(v_y) + v_x * yaw_rate) = F_yf + F_yr;
+  I_z * der(yaw_rate) = l_f * F_yf - l_r * F_yr + M_tv;
+  P_inv_loss = 420.0 + 0.0045 * (tau_L * tau_L + tau_R * tau_R) * (1.0 + 0.25 * (800.0 / V_dc));
+  C_th * der(T_inv) = P_inv_loss - G_th * (T_inv - T_coolant);
+  annotation(
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-120,-90},{120,90}})),
+    experiment(StartTime = 0.0, StopTime = 6.0, Interval = 0.02));
+end EvTorqueVectoring;`,
+      },
+      {
+        filename: "ev_torque_safety.sysml",
+        langSlug: "sysml2",
+        code: `package EvTorqueVectoringSafety {
+  private import ScalarValues::*;
+
+  part def EvChassisSafetySystem {
+    // @thread: maxTorqueNm <-> Modelica::EvTorqueVectoring.tau_max
+    // @thread: maxTorqueNm <-> ev_chassis_fd.dbc::TorqueCmdL_max
+    // @thread: maxTorqueNm <-> TorqueVectoringComposition.arxml::DC_TorqueCmd_max
+    // @thread: canTorqueScale <-> ev_chassis_fd.dbc::TorqueCmdL_scale
+    // @thread: canTorqueScale <-> TorqueVectoringComposition.arxml::CM_TorqueCmd_scale
+    // @thread: canTorqueOffset <-> ev_chassis_fd.dbc::TorqueCmdL_offset
+    // @thread: canTorqueOffset <-> TorqueVectoringComposition.arxml::CM_TorqueCmd_offset
+    // @thread: canBitWidth <-> ev_chassis_fd.dbc::TorqueCmdL_bits
+    // @thread: canBitWidth <-> TorqueVectoringComposition.arxml::ISig_TorqueCmdL_bits
+    // @thread: controlPeriodS <-> TorqueVectoringComposition.arxml::TE_TV_10ms_period
+    // @thread: controlPeriodS <-> Modelica::EvTorqueVectoring.Ts_ctrl
+    attribute maxTorqueNm : Real = 450.0;
+    attribute canTorqueScale : Real = 0.25;
+    attribute canTorqueOffset : Real = -500.0;
+    attribute canBitWidth : Real = 12.0;
+    attribute controlPeriodS : Real = 0.01;
+    attribute maxInverterTempC : Real = 98.5;
+  }
+
+  requirement def PeakTorqueEnvelopeReq {
+    subject sys : EvChassisSafetySystem;
+    require constraint { sys.maxTorqueNm <= 450.0 }
+  }
+
+  requirement def ControlLoopLatencyReq {
+    subject sys : EvChassisSafetySystem;
+    require constraint { sys.controlPeriodS <= 0.01 }
+  }
+
+  requirement def CanBitWidthParityReq {
+    subject sys : EvChassisSafetySystem;
+    require constraint { sys.canBitWidth >= 12.0 }
+  }
+
+  requirement def InverterThermalLimitReq {
+    subject sys : EvChassisSafetySystem;
+    require constraint { sys.maxInverterTempC <= 115.0 }
+  }
+
+  satisfy PeakTorqueEnvelopeReq by EvChassisSafetySystem;
+  satisfy ControlLoopLatencyReq by EvChassisSafetySystem;
+  satisfy CanBitWidthParityReq by EvChassisSafetySystem;
+  satisfy InverterThermalLimitReq by EvChassisSafetySystem;
+}`,
+      },
+      {
+        filename: "README.md",
+        langSlug: "markdown",
+        code: `# 800V EV Dual-Motor Torque Vectoring ECU — Automotive Digital Thread
+
+4-file automotive systems engineering workspace verifying **5 Mbps CAN-FD DBC**, **AUTOSAR R4.x**, **Modelica split-mu vehicle yaw & thermal dynamics**, and **ISO 26262 ASIL-D SysML v2** contracts together in WebAssembly.
+
+## Workspace Files
+
+1. \`ev_chassis_fd.dbc\` — 5 Mbps CAN-FD signal database with E2E Profile 05 (\`AliveCounter\`, \`CRC8_E2E\`) and 12-bit \`TorqueCmdL\` / \`TorqueCmdR\`.
+2. \`TorqueVectoringComposition.arxml\` — AUTOSAR Classic SWCs (\`YawRateSensorSwc\`, \`TorqueVectoringSwc\`, \`DualInverterActuatorSwc\`), 10 ms \`TIMING-EVENT\` runnables, \`COMPU-METHOD\` scaling (\`0.25 Nm/LSB\`, offset \`-500\`), \`DATA-CONSTR\` (\`[-450, 450] Nm\`), and \`I-SIGNAL\` (\`12\` bits).
+3. \`EvTorqueVectoring.mo\` — Self-contained 800V dual-motor yaw-rate controller + bicycle vehicle dynamics + SiC inverter thermal DAE.
+4. \`ev_torque_safety.sysml\` — SysML v2 ASIL-D contracts (\`PeakTorqueEnvelopeReq\`, \`ControlLoopLatencyReq\`, \`CanBitWidthParityReq\`, \`InverterThermalLimitReq\`).
+
+## Break the Digital Thread (Dropdown or Manual Edit)
+
+- **CAN-FD Bit Truncation:** Use **Inject Fault → Truncate TorqueCmdL bit-width (12 → 10 bits)** or manually edit \`0|12@1+\` to \`0|10@1+\` in \`ev_chassis_fd.dbc\` to trigger \`M9611\` + \`BITVECTOR_DBC_OVERFLOW\` + SysML v2 / AUTOSAR parity failure.
+- **E2E Protection Loss:** Use **Inject Fault → Remove ASIL-D E2E CRC8_E2E signal** or delete the \`CRC8_E2E\` line in \`ev_chassis_fd.dbc\` to trigger \`M9612\`.
+- **Runnable Overrun / WCET Breach:** In \`TorqueVectoringComposition.arxml\`, inject **Runnable period overrun (10 ms → 25 ms)** or **WCET exceeds 10 ms period**, or manually edit \`<PERIOD>0.01</PERIOD>\` to \`<PERIOD>0.025</PERIOD>\`.
+- **Torque Envelope Drift:** In \`EvTorqueVectoring.mo\`, inject **Unclamped peak rear torque (450 → 620 Nm)** or edit \`tau_max = 450.0\` to \`620.0\`.
+`,
+      },
+    ],
   },
 
   mcap: {
@@ -6164,23 +6824,349 @@ EOF`,
 
   gcode: {
     filename: "PocketMilling.gcode",
-    title: "ISO 6983 G-Code 3-Axis CNC Pocket Toolpath",
+    title: "3-Axis Sensor Bracket VMC Multi-Operation Toolpath (NIST ASTM E3012 UMP)",
     description:
-      "CNC milling toolpath with rapid positioning (G00), linear feed cuts (G01), and circular arc corner fillets (G03).",
-    viewLabel: "3-Axis CNC Toolpath & Feed Envelope",
-    code: `O9001 (ROUNDED RECTANGLE POCKET)
+      "5-file NIST ASTM E3012 Unit Manufacturing Process (UMP) workspace on a 146x96x28 mm 6061-T6 billet: 4-tool VMC milling (PocketMilling.gcode), SysML v2 sustainability requirements, AMPL feed/speed Cost + CO2e optimization, Modelica spindle mechatronics, and OpenDSS 480V plant microgrid load.",
+    viewLabel: "3-Axis CNC Toolpath & Material Removal",
+    code: `O9001 (3-AXIS SENSOR BRACKET VMC)
+(STOCK 146 96 28)
 G21 G90 G17 G54
-S10000 M03
-G00 X10 Y0 Z5
-G01 Z-3 F300
-G01 X70 Y0 F600
-G03 X80 Y10 I0 J10
-G01 X80 Y50
-G03 X70 Y60 I-10 J0
-G01 X10 Y60
-G00 Z5
+
+T01 M06
+(OP: Face Top Surface)
+(TOOL D=50 TYPE=FACE)
+S4500 M03
+G00 X-90.0 Y-30.0 Z15.0
+G00 Z2.0
+G01 Z-1.0 F600
+G01 X90.0 F1400
+G00 Y0.0
+G01 X-90.0
+G00 Y30.0
+G01 X90.0
+G00 Z20.0
+M05
+
+T02 M06
+(OP: Rough Central Pocket & Island)
+(TOOL D=12)
+S9000 M03
+G00 X-37.0 Y-23.0 Z15.0
+G00 Z2.0
+G01 Z-4.0 F360
+G01 X37.0 Y-23.0 F960
+G03 X41.0 Y-19.0 I0.0 J4.0
+G01 X41.0 Y19.0
+G03 X37.0 Y23.0 I-4.0 J0.0
+G01 X-37.0 Y23.0
+G03 X-41.0 Y19.0 I0.0 J-4.0
+G01 X-41.0 Y-19.0
+G03 X-37.0 Y-23.0 I4.0 J0.0
+G00 Z2.0
+G00 X-22.0 Y0.0
+G01 Z-4.0 F360
+G02 X-22.0 Y0.0 I22.0 J0.0 F900
+G00 Z2.0
+G00 X-31.0 Y-15.0
+G01 Z-4.0 F360
+G01 Y15.0 F960
+G00 Z2.0
+G00 X31.0 Y-15.0
+G01 Z-4.0 F360
+G01 Y15.0 F960
+G00 Z2.0
+G00 X-37.0 Y-23.0
+G01 Z-8.0 F360
+G01 X37.0 Y-23.0 F960
+G03 X41.0 Y-19.0 I0.0 J4.0
+G01 X41.0 Y19.0
+G03 X37.0 Y23.0 I-4.0 J0.0
+G01 X-37.0 Y23.0
+G03 X-41.0 Y19.0 I0.0 J-4.0
+G01 X-41.0 Y-19.0
+G03 X-37.0 Y-23.0 I4.0 J0.0
+G00 Z2.0
+G00 X-22.0 Y0.0
+G01 Z-8.0 F360
+G02 X-22.0 Y0.0 I22.0 J0.0 F900
+G00 Z2.0
+G00 X-31.0 Y-15.0
+G01 Z-8.0 F360
+G01 Y15.0 F960
+G00 Z2.0
+G00 X31.0 Y-15.0
+G01 Z-8.0 F360
+G01 Y15.0 F960
+G00 Z2.0
+G00 X-37.0 Y-23.0
+G01 Z-12.0 F360
+G01 X37.0 Y-23.0 F960
+G03 X41.0 Y-19.0 I0.0 J4.0
+G01 X41.0 Y19.0
+G03 X37.0 Y23.0 I-4.0 J0.0
+G01 X-37.0 Y23.0
+G03 X-41.0 Y19.0 I0.0 J-4.0
+G01 X-41.0 Y-19.0
+G03 X-37.0 Y-23.0 I4.0 J0.0
+G00 Z2.0
+G00 X-22.0 Y0.0
+G01 Z-12.0 F360
+G02 X-22.0 Y0.0 I22.0 J0.0 F900
+G00 Z2.0
+G00 X-31.0 Y-15.0
+G01 Z-12.0 F360
+G01 Y15.0 F960
+G00 Z2.0
+G00 X31.0 Y-15.0
+G01 Z-12.0 F360
+G01 Y15.0 F960
+G00 Z20.0
+M05
+
+T03 M06
+(OP: Finish Pocket Walls)
+(TOOL D=6)
+S12000 M03
+G00 X-38.0 Y-27.0 Z15.0
+G00 Z2.0
+G01 Z-12.0 F320
+G01 X38.0 Y-27.0 F720
+G03 X45.0 Y-20.0 I0.0 J7.0
+G01 X45.0 Y20.0
+G03 X38.0 Y27.0 I-7.0 J0.0
+G01 X-38.0 Y27.0
+G03 X-45.0 Y20.0 I0.0 J-7.0
+G01 X-45.0 Y-20.0
+G03 X-38.0 Y-27.0 I7.0 J0.0
+G00 Z2.0
+G00 X-18.0 Y0.0
+G01 Z-12.0 F320
+G02 X-18.0 Y0.0 I18.0 J0.0 F680
+G00 Z20.0
+M05
+
+T04 M06
+(OP: Drill 4x M6 Mounting Holes)
+(TOOL D=6 TYPE=DRILL)
+S3200 M03
+G00 X-60.0 Y-36.0 Z15.0
+G81 X-60.0 Y-36.0 Z-22.0 R2.0 F220
+G81 X60.0 Y-36.0 Z-22.0 R2.0 F220
+G81 X60.0 Y36.0 Z-22.0 R2.0 F220
+G81 X-60.0 Y36.0 Z-22.0 R2.0 F220
+G80
+G00 Z30.0
 M05
 M30`,
+    companionFiles: [
+      {
+        filename: "SustainabilityRequirements.sysml",
+        langSlug: "sysml2",
+        code: `package SensorBracketUMP {
+  private import ScalarValues::*;
+
+  part def MachiningUMP {
+    doc /* NIST ASTM E3012-20 Unit Manufacturing Process (UMP) model for 6061-T6 Sensor Bracket VMC. */
+    attribute materialId : String = "6061-T6";
+    attribute stockMassKg : Real = 1.0596;
+    attribute swarfMassKg : Real = 0.1807;
+    attribute finalPartMassKg : Real = 0.8789;
+    attribute energy_kWh : Real = 0.0903;
+    attribute co2_kg : Real = 0.0349;
+    attribute cycle_time_s : Real = 116.07;
+    attribute unit_cost_usd : Real = 26.41;
+  }
+
+  action def FaceAndPocket {
+    doc /* 4-tool VMC sequence: T01 Face Mill -> T02 Rough Pocket & Boss -> T03 Finish Contour -> T04 Drill 4x M6. */
+    in rawStockKg : Real;
+    out finishedPartKg : Real;
+    action faceTop;
+    action roughPocketAndIsland;
+    action finishContourAndBoss;
+    action drillBoltPattern;
+  }
+
+  requirement <'UMP-REQ-01'> EnergyBudgetReq {
+    doc /* Electrical energy per bracket shall not exceed 0.45 kWh. */
+    subject ump : MachiningUMP;
+    require constraint { ump.energy_kWh <= 0.45 }
+  }
+
+  requirement <'UMP-REQ-02'> CarbonBudgetReq {
+    doc /* Scope 2 machining carbon emissions shall not exceed 0.25 kg CO2e. */
+    subject ump : MachiningUMP;
+    require constraint { ump.co2_kg <= 0.25 }
+  }
+
+  requirement <'UMP-REQ-03'> CycleTimeReq {
+    doc /* Total VMC cycle time shall not exceed 120 seconds. */
+    subject ump : MachiningUMP;
+    require constraint { ump.cycle_time_s <= 120 }
+  }
+
+  requirement <'UMP-REQ-04'> UnitCostReq {
+    doc /* Amortized unit manufacturing cost shall not exceed 50 USD. */
+    subject ump : MachiningUMP;
+    require constraint { ump.unit_cost_usd <= 50 }
+  }
+
+  part sensorBracketProcess : MachiningUMP;
+
+  satisfy EnergyBudgetReq by sensorBracketProcess;
+  satisfy CarbonBudgetReq by sensorBracketProcess;
+  satisfy CycleTimeReq by sensorBracketProcess;
+  satisfy UnitCostReq by sensorBracketProcess;
+}`,
+      },
+      {
+        filename: "OptimizeMachining.mod",
+        langSlug: "ampl",
+        code: `# ASTM E3012-20 NIST UMP Machining Feed & Speed Optimization (AMPL)
+# Optimizes spindle speeds S[op] (RPM) and feedrates F[op] (mm/min) to minimize Cost + CO2e.
+set OPS := {"T1_Face", "T2_Rough", "T3_Finish", "T4_Drill"};
+
+param tool_d {OPS} > 0 :=
+  "T1_Face" 50.0, "T2_Rough" 12.0, "T3_Finish" 6.0, "T4_Drill" 6.0;
+param cut_len_mm {OPS} > 0 :=
+  "T1_Face" 588.0, "T2_Rough" 1420.0, "T3_Finish" 520.0, "T4_Drill" 168.0;
+param mrr_base_kw {OPS} >= 0 :=
+  "T1_Face" 1.15, "T2_Rough" 1.28, "T3_Finish" 0.42, "T4_Drill" 0.58;
+param S_min {OPS} > 0 :=
+  "T1_Face" 1200, "T2_Rough" 4500, "T3_Finish" 6500, "T4_Drill" 2800;
+param S_max {OPS} > 0 :=
+  "T1_Face" 3600, "T2_Rough" 9000, "T3_Finish" 12000, "T4_Drill" 6000;
+param F_min {OPS} > 0 :=
+  "T1_Face" 800.0, "T2_Rough" 700.0, "T3_Finish" 500.0, "T4_Drill" 220.0;
+param F_max {OPS} > 0 :=
+  "T1_Face" 2400.0, "T2_Rough" 2000.0, "T3_Finish" 1600.0, "T4_Drill" 650.0;
+param S_nom {OPS} > 0 :=
+  "T1_Face" 2000, "T2_Rough" 6800, "T3_Finish" 9600, "T4_Drill" 4500;
+param F_nom {OPS} > 0 :=
+  "T1_Face" 2000.0, "T2_Rough" 1550.0, "T3_Finish" 1100.0, "T4_Drill" 450.0;
+
+param machine_rate_usd_s := 85.0 / 3600.0;
+param elec_rate_usd_kwh := 0.16;
+param grid_co2_kg_kwh := 0.386;
+param carbon_weight_usd_kg := 0.085;
+param idle_power_kw := 1.40;
+param spindle_tare_kw := 0.60;
+param tool_cost_usd := 42.0;
+param taylor_c := 420.0;
+param taylor_n := 0.35;
+param pi := 3.141592653589793;
+
+var S {op in OPS} >= S_min[op], <= S_max[op];
+var F {op in OPS} >= F_min[op], <= F_max[op];
+var cut_time_s {op in OPS} >= 1.0;
+var energy_kwh {op in OPS} >= 0.0;
+var co2_kg {op in OPS} >= 0.0;
+var op_cost_usd {op in OPS} >= 0.0;
+
+minimize Total_Cost_And_CO2e:
+  sum {op in OPS} (op_cost_usd[op] + carbon_weight_usd_kg * co2_kg[op]);
+
+subject to Cutting_Time_Def {op in OPS}:
+  cut_time_s[op] * F[op] = 60.0 * cut_len_mm[op];
+
+subject to Energy_Def {op in OPS}:
+  energy_kwh[op] =
+    (idle_power_kw + spindle_tare_kw * (S[op] / S_nom[op])
+      + mrr_base_kw[op] * (F[op] / F_nom[op])) * (cut_time_s[op] / 3600.0);
+
+subject to Carbon_Def {op in OPS}:
+  co2_kg[op] = grid_co2_kg_kwh * energy_kwh[op];
+
+subject to Cost_Def {op in OPS}:
+  op_cost_usd[op] =
+    machine_rate_usd_s * cut_time_s[op]
+    + elec_rate_usd_kwh * energy_kwh[op]
+    + tool_cost_usd * (cut_time_s[op] / 60.0)
+      * ((pi * tool_d[op] * S[op] / 1000.0) / taylor_c) ^ (1.0 / taylor_n);
+
+subject to Cycle_Time_Limit:
+  sum {op in OPS} cut_time_s[op] <= 120.0;
+
+subject to Energy_Limit:
+  sum {op in OPS} energy_kwh[op] <= 0.45;
+
+subject to Carbon_Limit:
+  sum {op in OPS} co2_kg[op] <= 0.25;`,
+      },
+      {
+        filename: "SpindleMechatronics.mo",
+        langSlug: "modelica",
+        code: `model SpindleMechatronics "3-axis VMC servo drive, spindle power & thermal balance (ASTM E3012 UMP)"
+  parameter Real m_table = 145.0 "X/Y saddle + workpiece moving mass [kg]";
+  parameter Real m_head = 95.0 "Z spindle head mass [kg]";
+  parameter Real eta_servo = 0.88 "3-axis ballscrew/servo efficiency [-]";
+  parameter Real eta_spindle = 0.90 "Spindle VFD + motor efficiency [-]";
+  parameter Real P_idle = 1400.0 "Controller, lube, and coolant pump idle load [W]";
+  parameter Real P_tare = 600.0 "Spindle no-load bearing tare at nominal RPM [W]";
+  parameter Real omega_nom = 628.3185 "Nominal spindle speed [rad/s]";
+  parameter Real C_th = 42000.0 "Spindle housing thermal capacitance [J/K]";
+  parameter Real G_th = 48.0 "Spindle chiller + ambient conductance [W/K]";
+  parameter Real T_amb = 295.15 "Shop-floor ambient temperature [K]";
+  parameter Real grid_co2_kg_kwh = 0.386 "Grid emission factor [kgCO2e/kWh]";
+
+  Real omega_spindle "Spindle angular velocity [rad/s]";
+  Real tau_cut "Kienzle cutting torque load [N.m]";
+  Real v_x "X-axis table feed velocity [m/s]";
+  Real v_y "Y-axis saddle feed velocity [m/s]";
+  Real v_z "Z-axis quill feed velocity [m/s]";
+  Real P_servo "3-axis servo drive electrical power [W]";
+  Real P_spindle "Spindle electrical power [W]";
+  Real P_loss "Spindle + drive thermal dissipation [W]";
+  Real P_total "Total VMC electrical power [W]";
+  Real T_spindle(start = 295.15) "Spindle bearing housing temperature [K]";
+  Real E_kWh(start = 0.0) "Cumulative machining electrical energy [kWh]";
+  Real CO2_kg "Cumulative Scope 2 carbon footprint [kg]";
+equation
+  omega_spindle = if time < 22.0 then 209.44
+                  elseif time < 84.0 then 712.09
+                  elseif time < 105.0 then 1005.31
+                  else 471.24;
+  tau_cut = if time < 22.0 then 3.14
+            elseif time < 84.0 then 1.82
+            elseif time < 105.0 then 0.60
+            else 0.64;
+  v_x = if time < 22.0 then 0.0333 elseif time < 84.0 then 0.025 else 0.018;
+  v_y = if time < 84.0 then 0.015 else 0.012;
+  v_z = if time >= 105.0 then 0.0075 else 0.002;
+
+  P_servo = (320.0 * abs(v_x) + 280.0 * abs(v_y) + (m_head * 9.81 + 180.0) * abs(v_z)
+             + 180.0 * (abs(v_x) + abs(v_y) + abs(v_z)) / 0.05) / eta_servo;
+  P_spindle = (tau_cut * omega_spindle + P_tare * (omega_spindle / omega_nom)) / eta_spindle;
+  P_total = P_idle + P_servo + P_spindle;
+  P_loss = (1.0 - eta_spindle) * P_spindle + 0.35 * P_tare * (omega_spindle / omega_nom) + 0.12 * P_servo;
+
+  C_th * der(T_spindle) = P_loss - G_th * (T_spindle - T_amb);
+  der(E_kWh) = P_total / 3.6e6;
+  CO2_kg = E_kWh * grid_co2_kg_kwh;
+
+  annotation(experiment(StartTime = 0.0, StopTime = 116.1, Interval = 0.1));
+end SpindleMechatronics;`,
+      },
+      {
+        filename: "PlantMicrogrid.dss",
+        langSlug: "opendss",
+        code: `! ASTM E3012-20 NIST UMP Plant Microgrid & 480V VMC Feeder (OpenDSS)
+Clear
+
+New Circuit.PlantMicrogrid480V basekv=12.47 pu=1.01 phases=3 bus1=UtilitySub
+
+New Transformer.PlantStepDown Phases=3 Windings=2 buses=[UtilitySub, Plant480V] kvs=[12.47, 0.48] kvas=[500, 500] %loadloss=1.1 XHL=4.5
+New Line.ShopFeederBusway bus1=Plant480V bus2=VmcPanel480V phases=3 R1=0.012 X1=0.024 Length=0.05 units=km
+
+New LoadShape.CncMilling_LS npts=6 minterval=0.3333 mult=(0.35, 0.85, 1.00, 0.92, 0.78, 0.40)
+New Load.VMC_SensorBracket bus1=VmcPanel480V phases=3 kv=0.48 kw=4.55 pf=0.92 daily=CncMilling_LS
+New PVSystem.PlantRoofPV bus1=Plant480V phases=3 kv=0.48 kVA=50 Pmpp=45 irradiance=0.85
+
+Set VoltageBases=[12.47, 0.48]
+CalcVoltageBases
+Solve`,
+      },
+    ],
   },
 
   gridlabd: {
@@ -7005,23 +7991,98 @@ S0000001G0000003D0000010P0000005                                        T      1
 
   apt: {
     filename: "PocketContour.apt",
-    title: "ISO 4342 APT Multi-Axis NC Toolpath",
+    title: "ISO 4342 APT Multi-Depth Pocket & Island Contour",
     description:
-      "Automatically Programmed Tool cutter-location definition computing pocket motion across planar points and circles.",
+      "Automatically Programmed Tool cutter-location program executing stepped Z-level pocket roughing, central circular boss island contouring, wall finishing, and 4-corner flange drilling.",
     viewLabel: "APT Cutter Location (CLDATA) Trajectory",
-    code: `PARTNO MILL_BRACKET_01
+    code: `PARTNO SENSOR_HOUSING_POCKET
+MACHIN/MILL, 1
 UNITS/MM
-P0 = POINT/0.0, 0.0, 25.0
-P1 = POINT/20.0, 15.0, -5.0
-P2 = POINT/80.0, 15.0, -5.0
+INTOL/0.01
+OUTTOL/0.01
+CUTTER/10.0, 1.0
+SPINDL/8500, CLW
+FEDRAT/650.0, MMPM
+COOLNT/ON
+
+$$ Canonical bracket pocket & central island geometry
+P0 = POINT/0.0, 0.0, 30.0
+P1 = POINT/15.0, 15.0, -4.0
+P2 = POINT/105.0, 15.0, -4.0
+P3 = POINT/105.0, 75.0, -4.0
+P4 = POINT/15.0, 75.0, -4.0
 L1 = LINE/P1, P2
-C1 = CIRCLE/80.0, 35.0, -5.0, 20.0
-CUTTER/10.0
-SPINDL/8000, CLW
-FEDRAT/450.0, MMPM
-FROM/P0
-GOTO/P1
-GOTO/P2
+C1 = CIRCLE/60.0, 45.0, -10.0, 14.0
+
+$$ Depth pass 1: Z = -4.0 mm rough outer pocket & central island
+FROM/0.0, 0.0, 30.0
+RAPID
+GOTO/15.0, 15.0, 3.0
+GODLTA/0.0, 0.0, -7.0
+GOTO/105.0, 15.0, -4.0
+GOTO/105.0, 75.0, -4.0
+GOTO/15.0, 75.0, -4.0
+GOTO/15.0, 15.0, -4.0
+RAPID
+GOTO/35.0, 45.0, 3.0
+GODLTA/0.0, 0.0, -7.0
+GOTO/42.3, 27.3, -4.0
+GOTO/60.0, 20.0, -4.0
+GOTO/77.7, 27.3, -4.0
+GOTO/85.0, 45.0, -4.0
+GOTO/77.7, 62.7, -4.0
+GOTO/60.0, 70.0, -4.0
+GOTO/42.3, 62.7, -4.0
+GOTO/35.0, 45.0, -4.0
+
+$$ Depth pass 2: Z = -8.0 mm step-down & Z = -10.0 mm finish contour
+RAPID
+GOTO/15.0, 15.0, 3.0
+GODLTA/0.0, 0.0, -11.0
+GOTO/105.0, 15.0, -8.0
+GOTO/105.0, 75.0, -8.0
+GOTO/15.0, 75.0, -8.0
+GOTO/15.0, 15.0, -8.0
+GODLTA/0.0, 0.0, -2.0
+GOTO/105.0, 15.0, -10.0
+GOTO/105.0, 75.0, -10.0
+GOTO/15.0, 75.0, -10.0
+GOTO/15.0, 15.0, -10.0
+RAPID
+GOTO/38.0, 45.0, 3.0
+GODLTA/0.0, 0.0, -13.0
+GOTO/44.4, 29.4, -10.0
+GOTO/60.0, 23.0, -10.0
+GOTO/75.6, 29.4, -10.0
+GOTO/82.0, 45.0, -10.0
+GOTO/75.6, 60.6, -10.0
+GOTO/60.0, 67.0, -10.0
+GOTO/44.4, 60.6, -10.0
+GOTO/38.0, 45.0, -10.0
+
+$$ 4-corner flange mounting plunges
+RAPID
+GOTO/6.0, 6.0, 3.0
+GOTO/6.0, 6.0, -14.0
+RAPID
+GOTO/6.0, 6.0, 3.0
+RAPID
+GOTO/114.0, 6.0, 3.0
+GOTO/114.0, 6.0, -14.0
+RAPID
+GOTO/114.0, 6.0, 3.0
+RAPID
+GOTO/114.0, 84.0, 3.0
+GOTO/114.0, 84.0, -14.0
+RAPID
+GOTO/114.0, 84.0, 3.0
+RAPID
+GOTO/6.0, 84.0, 3.0
+GOTO/6.0, 84.0, -14.0
+RAPID
+GOTO/0.0, 0.0, 30.0
+COOLNT/OFF
+SPINDL/OFF
 FINI`,
   },
 
@@ -8565,24 +9626,58 @@ endin`,
 
   excellon: {
     filename: "pcb_vias.drl",
-    title: "Excellon NC PCB Via & Mounting Hole Drill Program",
+    title: "Excellon NC Multi-Tool PCB Via Grid & Mounting Slots",
     description:
-      "Excellon numerical-control drill file declaring imperial trailing-zero format, 15 mil via and 35 mil mounting tools, and absolute coordinate hits.",
-    viewLabel: "Excellon CNC Drill Toolpath",
-    code: `; Excellon NC Drill File
+      "Excellon numerical-control drill program defining metric 3-tool tables (0.35 mm vias, 0.80 mm header pins, 3.20 mm mounts), 4x4 BGA via array, dual-row header hits, and G85 routed chassis slots.",
+    viewLabel: "Excellon CNC Drill & Slot Toolpath",
+    code: `; Multi-Tool Controller PCB Drill & Slot Program
 M48
-INCH,TZ
+METRIC,TZ
 FMAT,2
-T01C0.015
-T02C0.035
+T01C0.350
+T02C0.800
+T03C3.200
 %
 G90
 G05
+; T01: 0.35 mm BGA thermal & signal via grid (4x4)
 T01
-X01250Y02500
-X01750Y02500
+X020.000Y020.000
+X022.540Y020.000
+X025.080Y020.000
+X027.620Y020.000
+X020.000Y022.540
+X022.540Y022.540
+X025.080Y022.540
+X027.620Y022.540
+X020.000Y025.080
+X022.540Y025.080
+X025.080Y025.080
+X027.620Y025.080
+X020.000Y027.620
+X022.540Y027.620
+X025.080Y027.620
+X027.620Y027.620
+; T02: 0.80 mm dual-row 2x5 expansion header pins
 T02
-X00500Y00500
+X045.000Y018.000
+X047.540Y018.000
+X050.080Y018.000
+X052.620Y018.000
+X055.160Y018.000
+X045.000Y020.540
+X047.540Y020.540
+X050.080Y020.540
+X052.620Y020.540
+X055.160Y020.540
+; T03: 3.20 mm M3 mounting holes & G85 alignment slots
+T03
+X006.000Y006.000
+X074.000Y006.000
+X074.000Y044.000
+X006.000Y044.000
+X032.000Y008.000G85X040.000Y008.000
+X032.000Y042.000G85X040.000Y042.000
 M30`,
   },
 
@@ -8671,24 +9766,43 @@ H  1.0  0.00000  0.75720 -0.46920
 
   hpgl: {
     filename: "bode_grid.hpgl",
-    title: "HP-GL Bode Magnitude Grid & Frequency Plot",
+    title: "HP-GL Multi-Pen PCB & Enclosure Panel Cutout Stream",
     description:
-      "Hewlett-Packard Graphics Language vector plotter stream configuring velocity, isotropic scaling, coordinate axes, gain rolloff trace, and labels.",
-    viewLabel: "HP-GL Vector Plotter Path",
+      "Hewlett-Packard Graphics Language multi-pen vector plotter and CNC engraving stream cutting a 100x70 mm enclosure perimeter (Pen 1), internal connector & sensor bays (Pen 2), and silkscreen alignment markings (Pen 3).",
+    viewLabel: "HP-GL Multi-Pen Vector & Engraving Path",
     code: `IN;
-VS10;
+VS12;
+PA;
 SP1;
-IP0,0,10000,7500;
-SC0,100,-60,20;
-PU0,0;
-PD100,0;
-PU0,-60;
-PD0,20;
+PW0.40;
+PU200,0;
+PD3800,0,4000,200,4000,2600,3800,2800,200,2800,0,2600,0,200,200,0;
+PU280,280;
+CI120;
+PU3720,280;
+CI120;
+PU3720,2520;
+CI120;
+PU280,2520;
+CI120;
 SP2;
-PU0,0;
-PD20,0,40,-6,60,-18,80,-34,100,-52;
-PU10,12;
-LBGAIN (dB);
+PW0.25;
+PU600,600;
+PD1800,600,1800,2200,600,2200,600,600;
+PU2200,900;
+PD3400,900,3400,1900,2200,1900,2200,900;
+PU2800,1400;
+CI280;
+PU700,400;
+PD1600,400,2000,700,3400,700;
+SP3;
+PW0.15;
+PU650,2350;
+LBJ1 SENSOR BAY;
+PU2250,2050;
+LBJ2 OPTIC PORT;
+PU1500,180;
+LBREV 2.4 PANEL;
 SP0;
 PG;`,
   },
@@ -11414,7 +12528,11 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           theme: "dark",
           layoutMode: hasGeo ? "geographic" : "auto",
           showVoltageHeatmap: true,
+          voltageContourStyle: "contour",
           animateFlows: true,
+          showBreakers: true,
+          showLoadingPies: true,
+          showLegend: true,
         },
       );
       const svgLight = renderPsseSvg(
@@ -11424,7 +12542,11 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           theme: "light",
           layoutMode: hasGeo ? "geographic" : "auto",
           showVoltageHeatmap: true,
+          voltageContourStyle: "contour",
           animateFlows: true,
+          showBreakers: true,
+          showLoadingPies: true,
+          showLegend: true,
         },
       );
       return { svgDark, svgLight };
@@ -13026,16 +14148,20 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e5: "generate CAM",
         },
         gcode: {
-          n1: ["O9001 Header", "«ISO 6983 Setup»", ["G21 mm, G90 abs, G54", "S10000 RPM M03"]],
-          n2: ["Plunge & Feed G01", "«Linear Pocket Cut»", ["Z = -3.0 mm @ F300", "Feed F600 mm/min"]],
-          n3: ["Circular Arcs G03", "«Radius R = 10 mm»", ["I/J center offsets", "Corner fillet blends"]],
-          n4: ["Kinematics DAE", "«Trajectory Profiler»", ["Cycle time & jerk", "Feed-rate envelope"]],
-          n5: ["Toolpath Plot / STEP", "«Digital Twin CNC»", ["Bounds [0..80, 0..60]", "Zero collision path"]],
-          e1: "modal init",
-          e2: "linear cut",
-          e3: "helical/arc",
-          e4: "time integrate",
-          e5: "G-code verify",
+          n1: [
+            "O9001 Sensor Bracket",
+            "«STOCK 146x96x28 mm»",
+            ["T01 D=50 Face, T02 D=12", "T03 D=6 Fin, T04 M6 Drill"],
+          ],
+          n2: ["Pocket & Island Rough", "«Stepped Z-4 / Z-8 / Z-12»", ["G03 corner fillets", "Central circular boss"]],
+          n3: ["Finish & G81 Bolt Grid", "«T03 Finish + T04 Drill»", ["S12000 finish walls", "4x M6 holes @ Z-22"]],
+          n4: ["Heightfield Milling", "«Material Removal DAE»", ["MRR & cutting power", "Tool-change envelope"]],
+          n5: ["3D VMC / STEP Twin", "«Digital Twin CNC»", ["Bounds [-73..73, -48..48]", "Zero gouge / collision"]],
+          e1: "face & rough",
+          e2: "step Z / arcs",
+          e3: "finish & drill",
+          e4: "MRR & power",
+          e5: "verify stock",
         },
         gridlabd: {
           n1: ["bus_source (SWING)", "«GridLAB-D Powerflow»", ["Phases ABCN, 7.2 kV", "Conductor ACSR"]],
@@ -13458,16 +14584,20 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e5: "export STEP",
         },
         apt: {
-          n1: ["PARTNO & P0, P1", "«ISO 4342 APT»", ["UNITS/MM, CUTTER/10", "P0=(0,0,25)"]],
-          n2: ["Geometric Surfaces", "«LINE L1, CIRCLE C1»", ["L1 -> (80,15,-5)", "C1 center (80,35)"]],
-          n3: ["Motion & Spindle", "«FROM/P0, GOTO/P1»", ["8000 RPM CLW", "FEDRAT 450 mm/min"]],
-          n4: ["CLDATA Kinematix", "«Toolpath Verifier»", ["Cutter offset R=5mm", "Gouge & limit check"]],
-          n5: ["ISO G-Code / STEP", "«5-Axis Post»", ["Collision-free path", "Cycle time est"]],
+          n1: ["SENSOR_HOUSING_POCKET", "«ISO 4342 APT»", ["UNITS/MM, CUTTER/10,1", "SPINDL 8500 RPM CLW"]],
+          n2: [
+            "Multi-Depth & Island",
+            "«Z-4 / Z-8 / Z-10 Passes»",
+            ["Pocket [15..105, 15..75]", "Boss C1 @ (60, 45) R14"],
+          ],
+          n3: ["Flange Mounting Drills", "«4-Corner Plunges»", ["Z = -14.0 mm corners", "RAPID retract Z = 30"]],
+          n4: ["CLDATA Kinematics", "«Toolpath Verifier»", ["GODLTA & GOTO motion", "Gouge & stock check"]],
+          n5: ["3D Milling / G-Code", "«CNC Post-Processor»", ["Collision-free path", "Heightfield MRR sim"]],
           e1: "define geom",
-          e2: "gen CLDATA",
-          e3: "offset cutter",
-          e4: "check gouge",
-          e5: "post G-Code",
+          e2: "step Z & boss",
+          e3: "drill flange",
+          e4: "verify CLDATA",
+          e5: "post & sim",
         },
         lsdyna: {
           n1: ["*PART SteelBar", "«LS-DYNA Keyword»", ["PID=1, SECID=1, MID=1", "*SECTION_BEAM 1"]],
@@ -13842,16 +14972,16 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e5: "verify safety",
         },
         "can-dbc": {
-          n1: ["PowertrainBus.dbc", "«Vector CAN / FD»", ["VCU, Inverter, BMS", "BO_ 256 / BO_ 512"]],
-          n2: ["Signal Bit Matrix", "«Intel / Motorola»", ["TargetTorque_Nm", "DCBusVoltage_V"]],
-          n3: ["Bit & DLC Linter", "«Frame Integrity»", ["Zero bit overlaps", "DLC <= 8 / 64 B"]],
-          n4: ["AUTOSAR / Modelica", "«Cross-Projection»", ["ARXML system spec", "Bus connectors"]],
-          n5: ["DAE Signal Bindings", "«HIL Ready»", ["Physical scaling", "Simulation verified"]],
+          n1: ["ev_chassis_fd.dbc", "«Vector CAN-FD»", ["VCU, Inverter, BMS", "TORQUE_CMD_FD (5 Mbps)"]],
+          n2: ["Signal Bit Matrix", "«12-bit + E2E»", ["TorqueCmdL / R", "AliveCounter + CRC8_E2E"]],
+          n3: ["Bit & E2E Linter", "«M9601–M9612»", ["Zero bit overlaps", "Bit-width & CRC verified"]],
+          n4: ["AUTOSAR / Modelica", "«Digital Thread»", ["ARXML COMPU-METHOD", "Split-mu yaw DAE"]],
+          n5: ["SysML v2 ASIL-D", "«Contracts SAT»", ["450 Nm envelope", "10 ms loop verified"]],
           e1: "parse DBC",
           e2: "check bit layout",
-          e3: "pack/unpack",
-          e4: "export ARXML/MO",
-          e5: "lower to DAE",
+          e3: "verify E2E & bits",
+          e4: "sync ARXML/MO",
+          e5: "prove ASIL-D",
         },
         mcap: {
           n1: ["AutonomyDriveLog", "«MCAP Container»", ["ros2msg schemas", "/ego/odom, /ego/imu"]],
@@ -14044,6 +15174,30 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e3: "validate units",
           e4: "reconstruct signal",
           e5: "lower channels",
+        },
+        excellon: {
+          n1: ["M48 Metric Tool Table", "«Excellon NC Drill»", ["T01 C0.35, T02 C0.80", "T03 C3.20 M3 Mounts"]],
+          n2: ["BGA Via & Pin Arrays", "«4x4 Grid + 2x5 Header»", ["16x 0.35 mm vias", "10x 0.80 mm pin holes"]],
+          n3: ["G85 Alignment Slots", "«T03 Routed Slots»", ["4x M3 corner holes", "2x 8 mm G85 slots"]],
+          n4: ["DFM & Tool Sequencing", "«EXC Linter & Adapter»", ["All tools defined", "Board Z = -1.6 mm"]],
+          n5: ["3D PCB Drill / Gerber", "«CAM Fabrication Twin»", ["30+ drill/slot ops", "Heightfield stock sim"]],
+          e1: "load tools",
+          e2: "drill via grid",
+          e3: "route G85 slots",
+          e4: "check DFM",
+          e5: "export CAM",
+        },
+        hpgl: {
+          n1: ["IN; VS12; PA; Setup", "«HP-GL / HP-GL/2»", ["SP1 0.40, SP2 0.25", "SP3 0.15 Engraver"]],
+          n2: ["Enclosure Perimeter", "«Pen 1 (100x70 mm)»", ["Chamfered outer cut", "4x corner CI120 holes"]],
+          n3: ["Bays & Silkscreen", "«Pen 2 & Pen 3»", ["Sensor & optic cutouts", "LB panel labels & trace"]],
+          n4: ["Vector Kinematic Sim", "«HPGL Linter & Milling»", ["Pen up/down Z transitions", "40 units/mm scale"]],
+          n5: ["3D Engrave / DXF", "«Panel Fabrication»", ["Multi-pen toolpath", "Zero syntax warnings"]],
+          e1: "select pen",
+          e2: "cut perimeter",
+          e3: "engrave bays",
+          e4: "lower vector Z",
+          e5: "export plot",
         },
         physicell: {
           n1: ["Domain [-500..500] um", "«PhysiCell XML»", ["dx=dy=dz = 20 um", "dt_diff = 0.01 min"]],

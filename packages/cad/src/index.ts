@@ -552,7 +552,43 @@ export {
   type IfcFloorplanSliceLike,
   type IfcFloorplanSpaceLike,
 } from "./ifc-floorplan.js";
+export {
+  HeightfieldMillingEngine,
+  inferStockFromSegments,
+  parseMachiningSource,
+  simulateMachiningTelemetry,
+  type HeightfieldMillingOptions,
+  type MachiningFormat,
+  type MachiningProgram,
+  type MachiningSegment,
+  type MachiningSegmentKind,
+  type MachiningStock,
+  type MachiningTelemetryOptions,
+  type MachiningTelemetryPoint,
+  type MachiningTool,
+  type MachiningToolType,
+  type MillingFrameState,
+} from "./milling-simulator.js";
+export {
+  SdfMillingEngine,
+  type FiveAxisSegment,
+  type SdfMillingMeshResult,
+  type SdfMillingOptions,
+} from "./sdf-milling-engine.js";
 export * from "./sheet-metal.js";
 export * from "./surfacing.js";
 export * from "./topological-naming.js";
+export {
+  UMP_MATERIAL_PRESETS,
+  detectRapidStockCollisions,
+  evaluateUmpFromMachiningProgram,
+  exportHeightfieldToMesh,
+  type AstmE3012UmpResult,
+  type HeightfieldMeshExport,
+  type UmpCollisionWitness,
+  type UmpCostAndGridConfig,
+  type UmpMaterialId,
+  type UmpMaterialPreset,
+  type UmpOperationSummary,
+} from "./ump-astm-e3012.js";
 export * from "./usd-simready.js";

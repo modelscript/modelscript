@@ -4825,6 +4825,16 @@ export class UnifiedWorkspace implements IWorkspaceIndex {
     UnifiedWorkspace.globalParsers.set(ext, parser);
   }
 
+  /** Unregisters all global extension entries bound to `parser`. */
+  static unregisterGlobalParserInstance(parser: unknown): void {
+    if (!parser) return;
+    for (const [ext, entry] of UnifiedWorkspace.globalParsers.entries()) {
+      if ((entry as unknown) === parser) {
+        UnifiedWorkspace.globalParsers.delete(ext);
+      }
+    }
+  }
+
   /** Retrieves the globally registered WASM GLR parser for `extname`, if any. */
   static getGlobalParser(extname: string): WorkspaceParser | undefined {
     const ext = extname.startsWith(".") ? extname : `.${extname}`;
@@ -4836,6 +4846,17 @@ export class UnifiedWorkspace implements IWorkspaceIndex {
     const ext = extname.startsWith(".") ? extname : `.${extname}`;
     this.parsers.set(ext, parser);
     UnifiedWorkspace.registerGlobalParser(ext, parser);
+  }
+
+  /** Unregisters all extension entries bound to `parser` on this workspace and the global parser registry. */
+  unregisterParserInstance(parser: unknown): void {
+    if (!parser) return;
+    for (const [ext, entry] of this.parsers.entries()) {
+      if ((entry as unknown) === parser) {
+        this.parsers.delete(ext);
+      }
+    }
+    UnifiedWorkspace.unregisterGlobalParserInstance(parser);
   }
 
   /** Returns the parser registered for `extname` (checking instance parsers first, then global parsers). */

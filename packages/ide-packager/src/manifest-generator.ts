@@ -1220,7 +1220,19 @@ export function generatePackageJson(
     {
       viewType: "modelscript.gcodeViewer",
       displayName: "3D G-Code Toolpath Viewer",
-      selector: [{ filenamePattern: "*.gcode" }, { filenamePattern: "*.nc" }],
+      selector: [
+        { filenamePattern: "*.gcode" },
+        { filenamePattern: "*.nc" },
+        { filenamePattern: "*.cnc" },
+        { filenamePattern: "*.tap" },
+        { filenamePattern: "*.apt" },
+        { filenamePattern: "*.drl" },
+        { filenamePattern: "*.xln" },
+        { filenamePattern: "*.hpgl" },
+        { filenamePattern: "*.plt" },
+        { filenamePattern: "*.step" },
+        { filenamePattern: "*.stp" },
+      ],
       priority: "option",
     },
   );
