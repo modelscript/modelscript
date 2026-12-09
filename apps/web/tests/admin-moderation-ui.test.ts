@@ -528,57 +528,57 @@ describe("Admin Console & Moderation UI Components Suite", () => {
       lockedByEnv: [],
     };
     const presets = {
-      local: {
-        id: "local" as const,
-        label: "Tier 0: ModelScript Local (Offline Developer Sandbox)",
-        description: "Open local registration with zero federation or internet dependencies.",
-        registrationMode: "open" as const,
-        federationMode: "disabled" as const,
-        autoQuarantineReportThreshold: 10,
-        backupRetentionCount: 3,
-        instanceName: "ModelScript Local",
-        instanceBadge: "Local",
-        instanceTagline: "Offline Workstation Modeling",
-        showPoweredBy: false,
-      },
-      federated: {
-        id: "federated" as const,
-        label: "Tier 1: Independent Federated Node",
-        description: "Invite-only registration with open ActivityPub S2S federation.",
+      community: {
+        id: "community" as const,
+        label: "Community (Self-Hosted)",
+        description:
+          "Invite-only self-hosted hub with ActivityPub federation disabled by default (configurable in env or Admin UI).",
         registrationMode: "invite_only" as const,
-        federationMode: "open" as const,
-        autoQuarantineReportThreshold: 3,
+        federationMode: "disabled" as const,
+        autoQuarantineReportThreshold: 5,
         backupRetentionCount: 7,
-        instanceName: "ModelScript",
-        instanceBadge: "Lab",
-        instanceTagline: "Federated Scientific & Engineering Node",
-        showPoweredBy: true,
+        defaultInstanceName: "ModelScript Community",
+        defaultInstanceBadge: "Community",
+        defaultDocsBaseUrl: "https://modelscript.org",
+        defaultShowPoweredBy: true,
+        waitlistEnabled: false,
+        userInvitesEnabled: true,
+        onboardingWizardEnabled: true,
+        academicFastTrackEnabled: true,
       },
       enterprise: {
         id: "enterprise" as const,
-        label: "Tier 2: ModelScript Enterprise (Corporate Intranet / Air-Gapped Appliance)",
-        description: "Email domain allowlist registration with outbound ActivityPub federation disabled.",
+        label: "Enterprise (Corporate Intranet / Air-Gapped Appliance)",
+        description: "Email domain allowlist with outbound federation locked off for internal R&D intranets.",
         registrationMode: "domain_allowlist" as const,
         federationMode: "disabled" as const,
         autoQuarantineReportThreshold: 5,
         backupRetentionCount: 14,
-        instanceName: "ModelScript Enterprise",
-        instanceBadge: "Enterprise",
-        instanceTagline: "Private Multiphysics Modeling & Simulation Appliance",
-        showPoweredBy: true,
+        defaultInstanceName: "ModelScript Enterprise",
+        defaultInstanceBadge: "Enterprise",
+        defaultDocsBaseUrl: "/docs",
+        defaultShowPoweredBy: true,
+        waitlistEnabled: false,
+        userInvitesEnabled: false,
+        onboardingWizardEnabled: false,
+        academicFastTrackEnabled: false,
       },
       flagship: {
         id: "flagship" as const,
-        label: "Tier 3: Public Flagship Hub",
-        description: "Open registration with anti-Sybil verification.",
+        label: "ModelScript Network (Public Community Hub)",
+        description: "Open public registration with ActivityPub federation, waitlist, and peer invites.",
         registrationMode: "open" as const,
         federationMode: "open" as const,
         autoQuarantineReportThreshold: 5,
         backupRetentionCount: 30,
-        instanceName: "ModelScript",
-        instanceBadge: "",
-        instanceTagline: "The Federated Scientific & Engineering Network",
-        showPoweredBy: true,
+        defaultInstanceName: "ModelScript Network",
+        defaultInstanceBadge: "",
+        defaultDocsBaseUrl: "https://modelscript.org",
+        defaultShowPoweredBy: true,
+        waitlistEnabled: true,
+        userInvitesEnabled: true,
+        onboardingWizardEnabled: true,
+        academicFastTrackEnabled: true,
       },
     };
 
@@ -602,9 +602,9 @@ describe("Admin Console & Moderation UI Components Suite", () => {
     );
 
     assert.ok(wizardHtml.includes("ModelScript Network First-Run Install Wizard"));
-    assert.ok(wizardHtml.includes("Tier 1: Independent Federated Node"));
-    assert.ok(wizardHtml.includes("Tier 2: ModelScript Enterprise (Corporate Intranet / Air-Gapped Appliance)"));
-    assert.ok(wizardHtml.includes("Tier 3: Public Flagship Hub"));
+    assert.ok(wizardHtml.includes("Community (Self-Hosted)"));
+    assert.ok(wizardHtml.includes("Enterprise (Corporate Intranet / Air-Gapped Appliance)"));
+    assert.ok(wizardHtml.includes("ModelScript Network (Public Community Hub)"));
     assert.ok(wizardHtml.includes("Upload Bundle (.json)"));
 
     const lockedHtml = renderToStaticMarkup(

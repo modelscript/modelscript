@@ -1346,8 +1346,8 @@ export class ValidationService {
       // Index/validate newly-opened peers that have not been validated yet BEFORE revalidating
       // already-indexed peers so every peer sees the complete workspace symbol table.
       peers.sort((a, b) => {
-        const aIndexed = this.documentRevisions.has(a.uri) ? 1 : 0;
-        const bIndexed = this.documentRevisions.has(b.uri) ? 1 : 0;
+        const aIndexed = this.lastIndexedText.has(a.uri) || this.lastIndexedText.has(normUri(a.uri)) ? 1 : 0;
+        const bIndexed = this.lastIndexedText.has(b.uri) || this.lastIndexedText.has(normUri(b.uri)) ? 1 : 0;
         return aIndexed - bIndexed;
       });
       for (const peerDoc of peers) {

@@ -15,8 +15,7 @@ process.env["NODE_ENV"] = "test";
 import { LibraryDatabase } from "../src/database.js";
 import { clearPublicKeyCache, setCachedPublicKey } from "../src/middleware/activitypub.js";
 import { JWT_SECRET, setAuthDatabase } from "../src/middleware/auth-middleware.js";
-import { openCommonsNoPrivateContentMigration } from "../src/migrations/0009_open_commons_no_private_content.js";
-import { SqliteMigrationRunner } from "../src/migrations/runner.js";
+import { baselineMigration } from "../src/migrations/0001_baseline.js";
 import { createInboxRouter } from "../src/routes/federation/inbox.js";
 import { socialRouter } from "../src/routes/social.js";
 import { usersRouter } from "../src/routes/users.js";
@@ -322,7 +321,7 @@ test("Open Commons: No Private/Direct/Followers Posts, DMs, or Default Visibilit
   );
 
   await t.test(
-    "5. Migration 0009_open_commons_no_private_content normalizes legacy private/direct/followers rows to open-read",
+    "5. Consolidated baseline migration normalizes legacy private/direct/followers rows to open-read",
     () => {
       // Seed legacy private/direct/followers posts, private/internal spaces, private space channels, and user defaults
       const legacyPrivatePost = db.createPost(
@@ -429,12 +428,9 @@ test("Open Commons: No Private/Direct/Followers Posts, DMs, or Default Visibilit
       db.db.prepare(`UPDATE users SET default_post_visibility = 'followers' WHERE id = ?`).run(bob.id);
       db.db.prepare(`UPDATE users SET default_post_visibility = 'unlisted' WHERE id = ?`).run(admin.id);
 
-      // Re-run migration 0009 by clearing its ledger entry and invoking SqliteMigrationRunner
-      db.db
-        .prepare(`DELETE FROM _modelscript_migrations WHERE name = ?`)
-        .run(openCommonsNoPrivateContentMigration.name);
-      const runner = new SqliteMigrationRunner(db.db);
-      const res = runner.runPendingSync([openCommonsNoPrivateContentMigration], { skipBackup: true, silent: true });
+      // Re-run baselineMigration by clearing its ledger entry and invoking db.migrationRunner
+      db.db.prepare(`DELETE FROM _modelscript_migrations WHERE name = ?`).run(baselineMigration.name);
+      const res = db.migrationRunner.runPendingSync([baselineMigration], { skipBackup: true, silent: true });
       assert.equal(res.appliedCount, 1);
 
       const postVis = (id: number | string) =>

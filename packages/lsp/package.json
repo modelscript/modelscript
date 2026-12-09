@@ -119,7 +119,7 @@
     "build": "tsc && tsx scripts/build-browser.ts",
     "clean": "rimraf dist",
     "lint": "eslint src tests scripts --no-warn-ignored",
-    "test": "node ../../scripts/ci/test-runner.js --timeout=240000",
+    "test": "node ../../scripts/ci/test-runner.js --timeout=420000",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

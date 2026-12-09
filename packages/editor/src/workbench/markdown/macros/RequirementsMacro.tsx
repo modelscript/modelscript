@@ -32,7 +32,7 @@ const tdStyle: React.CSSProperties = {
 };
 
 function statusBadgeStyle(status?: string): React.CSSProperties {
-  const s = (status ?? "").toLowerCase();
+  const s = String(status ?? "").toLowerCase();
   if (s === "satisfied" || s === "pass" || s === "passed" || s === "verified") {
     return {
       background: "rgba(34, 197, 94, 0.16)",
@@ -62,9 +62,15 @@ export function RequirementsMacro(props: RequirementsMacroProps) {
       ? allReqs.filter((r) => {
           const t = target.toLowerCase();
           return (
-            (r.reqId ?? "").toLowerCase().includes(t) ||
-            (r.id ?? "").toLowerCase().includes(t) ||
-            (r.name ?? "").toLowerCase().includes(t)
+            String(r.reqId ?? "")
+              .toLowerCase()
+              .includes(t) ||
+            String(r.id ?? "")
+              .toLowerCase()
+              .includes(t) ||
+            String(r.name ?? "")
+              .toLowerCase()
+              .includes(t)
           );
         })
       : allReqs;

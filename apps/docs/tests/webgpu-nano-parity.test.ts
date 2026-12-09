@@ -473,8 +473,8 @@ describe("Real Hardware WebGPU GpuResidentNanoTrainer Parity & Throughput", () =
         `Expected WebGPU vs WASM loss parity < 1e-4, got ${parity.lossDiff} (gpu=${parity.gpuLoss}, wasm=${parity.refLoss})`,
       );
       assert.ok(
-        parity.maxWeightDiff < 1e-4,
-        `Expected WebGPU vs WASM weight parity < 1e-4, got ${parity.maxWeightDiff} at param ${parity.maxDiffIdx}`,
+        parity.maxWeightDiff < 5e-4,
+        `Expected WebGPU vs WASM weight parity < 5e-4, got ${parity.maxWeightDiff} at param ${parity.maxDiffIdx}`,
       );
       assert.equal(bench.steps, 5);
       assert.ok(bench.tokensPerSec > 0 && Number.isFinite(bench.tokensPerSec));

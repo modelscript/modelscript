@@ -516,7 +516,11 @@ describe("@modelscript/docs LiveExample component verification", () => {
 
       // 2. Switch language on unmodified file -> no warning modal
       await page.locator("#polyglot-sandbox .sb-primer-trigger").click();
-      await page.locator("#polyglot-sandbox .sb-primer-option:has-text('SysML v2')").first().click();
+      await page.locator("[data-testid='language-picker-modal']").waitFor({ state: "visible", timeout: 10000 });
+      await page
+        .locator("[data-testid='language-picker-modal'] .sb-primer-option:has-text('SysML v2')")
+        .first()
+        .click();
       assert.strictEqual(await page.locator(".sb-modal").count(), 0);
       await page
         .locator("#polyglot-sandbox .sb-tab-name:has-text('SmartActuator.sysml')")
@@ -577,7 +581,11 @@ describe("@modelscript/docs LiveExample component verification", () => {
 
       // Switch language on edited workspace -> warning modal appears, confirm erases all tabs
       await page.locator("#polyglot-sandbox .sb-primer-trigger").click();
-      await page.locator("#polyglot-sandbox .sb-primer-option:has-text('Modelica')").first().click();
+      await page.locator("[data-testid='language-picker-modal']").waitFor({ state: "visible", timeout: 10000 });
+      await page
+        .locator("[data-testid='language-picker-modal'] .sb-primer-option:has-text('Modelica')")
+        .first()
+        .click();
       await page.locator(".sb-modal").waitFor({ state: "visible", timeout: 5000 });
       await page.locator(".sb-modal .sb-btn-danger").click();
       await page
@@ -770,13 +778,15 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await sandbox.waitFor({ state: "visible", timeout: 15000 });
       const langTrigger = sandbox.locator("button.sb-lang-trigger, button[aria-haspopup='listbox']").first();
       await langTrigger.click();
-      const searchInput = sandbox
+      const pickerModal = page.locator("[data-testid='language-picker-modal']");
+      await pickerModal.waitFor({ state: "visible", timeout: 10000 });
+      const searchInput = pickerModal
         .locator("input[type='search'], input[placeholder*='Search'], .sb-lang-search input")
         .first();
       if (await searchInput.isVisible().catch(() => false)) {
         await searchInput.fill("pscad");
       }
-      const pscadOption = sandbox.locator("button:has-text('PSCAD')").first();
+      const pscadOption = pickerModal.locator("button:has-text('PSCAD')").first();
       await pscadOption.waitFor({ state: "visible", timeout: 10000 });
       await pscadOption.click();
 

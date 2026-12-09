@@ -86,6 +86,15 @@ export function reconcileCrossLanguageWasmDiagnosticsImpl(
       if (parts.length > 0) importedLeafMap.set(parts[parts.length - 1]!, parts);
     }
   }
+  if (normLang === "modelica" || normLang === "modelscript") {
+    const withinMatch = /(?:^|\n)\s*within\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;/.exec(text);
+    if (withinMatch?.[1]) {
+      const withinParts = splitQualifiedPath(withinMatch[1]);
+      for (let k = withinParts.length; k >= 1; k--) {
+        importedPrefixes.push(withinParts.slice(0, k));
+      }
+    }
+  }
 
   const resolvePathInUnified = (
     parts: string[],

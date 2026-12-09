@@ -498,34 +498,31 @@ function evaluatePolicyEpisode(
     forwardReluFlat(theta, ARCH, obs, nnOut);
 
     const ctrl = new Array<number>(6);
-    const clampedTargets = new Array<number>(6);
+    let tauPen = 0;
     let duSq = 0;
     for (let j = 0; j < 6; j++) {
       const rawTarget = nnOut[j]! * actionScale;
       const lo = uMin[j]!;
       const hi = uMax[j]!;
       const clampedTarget = Math.max(lo, Math.min(hi, rawTarget));
-      clampedTargets[j] = clampedTarget;
       if (k > 0) duSq += (clampedTarget - prevCmd[j]!) ** 2;
       prevCmd[j] = clampedTarget;
+      const tauCmd = ARM6DOF_KP[j]! * (clampedTarget - curQ[j]!) - ARM6DOF_KD[j]! * curDq[j]!;
+      const tauAbs = Math.abs(tauCmd);
+      peakTau = Math.max(peakTau, tauAbs);
+      const ex = Math.max(0, tauAbs - 38.0);
+      if (ex > 0) tauPen += 0.02 * ex;
       if (session.backendUsed === "wasm" && session.hasPositionActuators) {
         ctrl[j] = clampedTarget;
       } else {
-        ctrl[j] = ARM6DOF_KP[j]! * (clampedTarget - curQ[j]!) - ARM6DOF_KD[j]! * curDq[j]!;
+        ctrl[j] = tauCmd;
       }
     }
 
     const out = session.step(ctrl, substeps);
-    let tauPen = 0;
     for (let j = 0; j < 6; j++) {
-      const qVal = out.qpos[qOff + j] ?? 0;
-      const dqVal = out.qvel[vOff + j] ?? 0;
-      curQ[j] = qVal;
-      curDq[j] = dqVal;
-      const tauAbs = Math.abs(ARM6DOF_KP[j]! * (clampedTargets[j]! - qVal) - ARM6DOF_KD[j]! * dqVal);
-      peakTau = Math.max(peakTau, tauAbs);
-      const ex = Math.max(0, tauAbs - 38.0);
-      if (ex > 0) tauPen += 0.02 * ex;
+      curQ[j] = out.qpos[qOff + j] ?? 0;
+      curDq[j] = out.qvel[vOff + j] ?? 0;
     }
 
     const fk = computeArm6DofFkAndJacobian(curQ);

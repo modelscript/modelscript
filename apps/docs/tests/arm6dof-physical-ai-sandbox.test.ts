@@ -103,6 +103,9 @@ describe("@modelscript/docs 6-DOF Physical AI landing sandbox E2E", () => {
         timeout: 30_000,
       });
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await page.route("https://api.github.com/**", (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: '{"stargazers_count":0}' }),
+      );
       const pageErrors: string[] = [];
       const consoleErrors: string[] = [];
       page.on("pageerror", (err) => {
@@ -329,6 +332,9 @@ describe("@modelscript/docs 6-DOF Physical AI landing sandbox E2E", () => {
       // Reduced-motion media preference starts playback paused and does not auto-advance
       const reducedPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       try {
+        await reducedPage.route("https://api.github.com/**", (route) =>
+          route.fulfill({ status: 200, contentType: "application/json", body: '{"stargazers_count":0}' }),
+        );
         reducedPage.on("pageerror", (err) => {
           pageErrors.push(err.message || String(err));
         });

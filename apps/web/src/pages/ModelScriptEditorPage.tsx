@@ -1911,6 +1911,10 @@ export const ModelScriptEditorPage: React.FC = () => {
         });
       return;
     }
+    if (!isDirty && projectFiles === null) {
+      applySelectedExample(ex);
+      return;
+    }
     const { files: incomingFiles, activeFile: incomingActiveFile } = resolveTemplateFiles(ex);
     const baseFiles: Record<string, string> =
       projectFiles !== null

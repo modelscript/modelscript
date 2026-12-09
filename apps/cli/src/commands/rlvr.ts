@@ -968,6 +968,7 @@ export function createRlvrHttpServer(options: CreateRlvrHttpServerOptions): http
 interface RlvrArgs {
   action: string;
   envDir?: string | undefined;
+  host: string;
   port: number;
   socket?: string | undefined;
   workers: number;
@@ -1009,6 +1010,11 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
       .positional("envDir", {
         type: "string",
         description: "Path to RLVR environment directory containing modelscript.yaml",
+      })
+      .option("host", {
+        type: "string",
+        default: "127.0.0.1",
+        description: "Bind address for 'msx rlvr serve' (ignored if --socket is specified)",
       })
       .option("port", {
         type: "number",
@@ -1136,7 +1142,7 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
       if (args.action === "serve") {
         if (args.unified) {
           const started = await startRlvrHttpServer({
-            host: "127.0.0.1",
+            host: args.host,
             port: args.port,
             workers: args.workers,
             isolationTrust: args.isolationTrust,
@@ -1165,8 +1171,8 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
             console.log(`RLVR headless daemon listening on unix://${sockPath} (workers=${args.workers})`);
           });
         } else {
-          server.listen(args.port, "127.0.0.1", () => {
-            console.log(`RLVR headless daemon listening on http://127.0.0.1:${args.port} (workers=${args.workers})`);
+          server.listen(args.port, args.host, () => {
+            console.log(`RLVR headless daemon listening on http://${args.host}:${args.port} (workers=${args.workers})`);
           });
         }
         return;
