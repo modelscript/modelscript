@@ -312,8 +312,12 @@ describe("Workstream 1: PC-SAFT EOS, UV Flash, WASM Thermo & WebGPU Batched Shad
     assert.ok(asBioChemSrc.includes("export function solveRachfordRiceWasm"));
     assert.ok(asBioChemSrc.includes("export function prCompressibilityFactorWasm"));
 
-    const wasmPath = path.join(simulateRoot, "build", "simulate.wasm");
-    assert.ok(fs.existsSync(wasmPath), `Expected compiled simulate.wasm at ${wasmPath}`);
+    const wasmPathCandidates = [
+      path.join(simulateRoot, "dist", "wasm", "simulate.wasm"),
+      path.join(simulateRoot, "build", "simulate.wasm"),
+    ];
+    const wasmPath = wasmPathCandidates.find((p) => fs.existsSync(p));
+    assert.ok(wasmPath, `Expected compiled simulate.wasm at one of: ${wasmPathCandidates.join(", ")}`);
     const mod = new WebAssembly.Module(fs.readFileSync(wasmPath));
     const inst = new WebAssembly.Instance(mod, {
       env: {

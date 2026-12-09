@@ -1,7 +1,7 @@
 [
   {
     "slug": "modelica",
-    "name": "Modelica",
+    "name": "Modelica-compat",
     "packageName": "@modelscript/modelica",
     "sources": [
       "languages/modelica/src/errors.ts"
@@ -2016,7 +2016,7 @@
   },
   {
     "slug": "ampl",
-    "name": "AMPL",
+    "name": "AMPL-compat",
     "packageName": "@modelscript/ampl",
     "sources": [
       "languages/ampl/src/errors.ts"
@@ -2141,7 +2141,7 @@
   },
   {
     "slug": "sysml2",
-    "name": "SysML v2 / KerML",
+    "name": "SysML v2-compat / KerML",
     "packageName": "@modelscript/sysml2",
     "sources": [
       "languages/sysml2/src/errors.ts"
@@ -2967,7 +2967,7 @@
   },
   {
     "slug": "magicdraw",
-    "name": "MagicDraw / Cameo",
+    "name": "MagicDraw / Cameo-compat",
     "packageName": "@modelscript/magicdraw",
     "sources": [
       "languages/magicdraw/src/lints/rules.ts"
@@ -3882,7 +3882,7 @@
   },
   {
     "slug": "cfd",
-    "name": "CFD (SU2 / OpenFOAM)",
+    "name": "CFD (SU2 / OpenFOAM-compat)",
     "packageName": "@modelscript/cfd",
     "sources": [
       "languages/cfd/src/errors.ts"
@@ -3965,7 +3965,7 @@
   },
   {
     "slug": "fea",
-    "name": "FEA (CalculiX / Abaqus / NASTRAN)",
+    "name": "FEA (CalculiX / Abaqus / NASTRAN-compat)",
     "packageName": "@modelscript/fea",
     "sources": [
       "languages/fea/src/errors.ts"
@@ -4048,7 +4048,7 @@
   },
   {
     "slug": "usd",
-    "name": "OpenUSD",
+    "name": "OpenUSD-compat",
     "packageName": "@modelscript/usd",
     "sources": [
       "languages/usd/src/errors.ts"
@@ -4809,7 +4809,7 @@
   },
   {
     "slug": "easy5",
-    "name": "EASY5",
+    "name": "EASY5-compat",
     "packageName": "@modelscript/easy5",
     "sources": [
       "languages/easy5/src/lints/index.ts"
@@ -4892,7 +4892,7 @@
   },
   {
     "slug": "twentysim",
-    "name": "20-sim",
+    "name": "20-sim-compat",
     "packageName": "@modelscript/twentysim",
     "sources": [
       "languages/twentysim/src/errors.ts"
@@ -4951,7 +4951,7 @@
   },
   {
     "slug": "autosar",
-    "name": "AUTOSAR",
+    "name": "AUTOSAR-compat",
     "packageName": "@modelscript/autosar",
     "sources": [
       "languages/autosar/src/errors.ts"
@@ -5052,7 +5052,7 @@
   },
   {
     "slug": "simulink",
-    "name": "Simulink",
+    "name": "Simulink-compat",
     "packageName": "@modelscript/simulink",
     "sources": [
       "languages/simulink/src/lints/rules.ts"
@@ -5123,7 +5123,7 @@
   },
   {
     "slug": "gtsuite",
-    "name": "GT-SUITE",
+    "name": "GT-SUITE-compat",
     "packageName": "@modelscript/gtsuite",
     "sources": [
       "languages/gtsuite/src/lints/index.ts"
@@ -5461,7 +5461,7 @@
   },
   {
     "slug": "can-dbc",
-    "name": "CAN DBC",
+    "name": "CAN DBC-compat",
     "packageName": "@modelscript/can-dbc",
     "sources": [
       "languages/can-dbc/src/errors.ts"
@@ -5727,7 +5727,7 @@
   },
   {
     "slug": "gensys",
-    "name": "GENSYS",
+    "name": "GENSYS-compat",
     "packageName": "@modelscript/gensys",
     "sources": [
       "languages/gensys/src/errors.ts"
@@ -5798,7 +5798,7 @@
   },
   {
     "slug": "simpack",
-    "name": "SIMPACK",
+    "name": "SIMPACK-compat",
     "packageName": "@modelscript/simpack",
     "sources": [
       "languages/simpack/src/errors.ts"
@@ -5869,7 +5869,7 @@
   },
   {
     "slug": "pscad",
-    "name": "PSCAD / EMTDC",
+    "name": "PSCAD-compat / EMTDC",
     "packageName": "@modelscript/pscad",
     "sources": [
       "languages/pscad/src/lints/index.ts"
@@ -6210,7 +6210,7 @@
   },
   {
     "slug": "psse",
-    "name": "PSS/E",
+    "name": "PSS/E-compat",
     "packageName": "@modelscript/psse",
     "sources": [
       "languages/psse/src/errors.ts"
@@ -6761,7 +6761,7 @@
   },
   {
     "slug": "powerfactory",
-    "name": "PowerFactory",
+    "name": "PowerFactory-compat",
     "packageName": "@modelscript/powerfactory",
     "sources": [
       "languages/powerfactory/src/lints/index.ts"
@@ -6808,7 +6808,7 @@
   },
   {
     "slug": "pslf",
-    "name": "PSLF",
+    "name": "PSLF-compat",
     "packageName": "@modelscript/pslf",
     "sources": [
       "languages/pslf/src/lints/index.ts"
@@ -7385,7 +7385,7 @@
   },
   {
     "slug": "oneliner",
-    "name": "OneLiner / CAPE",
+    "name": "OneLiner / CAPE-compat",
     "packageName": "@modelscript/oneliner",
     "sources": [
       "languages/oneliner/src/errors.ts"
@@ -7420,7 +7420,7 @@
   },
   {
     "slug": "sel",
-    "name": "SEL Relay Settings",
+    "name": "SEL-compat Relay Settings",
     "packageName": "@modelscript/sel",
     "sources": [
       "languages/sel/src/errors.ts"
@@ -7502,7 +7502,7 @@
   },
   {
     "slug": "cyme",
-    "name": "CYME",
+    "name": "CYME-compat",
     "packageName": "@modelscript/cyme",
     "sources": [
       "languages/cyme/src/errors.ts"
@@ -7673,7 +7673,7 @@
   },
   {
     "slug": "plscadd",
-    "name": "PLS-CADD",
+    "name": "PLS-CADD-compat",
     "packageName": "@modelscript/plscadd",
     "sources": [
       "languages/plscadd/src/errors.ts"
@@ -7720,7 +7720,7 @@
   },
   {
     "slug": "powerworld",
-    "name": "PowerWorld Simulator",
+    "name": "PowerWorld-compat",
     "packageName": "@modelscript/powerworld",
     "sources": [
       "languages/powerworld/src/errors.ts"
@@ -7826,7 +7826,7 @@
   },
   {
     "slug": "rtds",
-    "name": "RTDS / RSCAD",
+    "name": "RTDS / RSCAD-compat",
     "packageName": "@modelscript/rtds",
     "sources": [
       "languages/rtds/src/errors.ts"
@@ -7873,7 +7873,7 @@
   },
   {
     "slug": "olga",
-    "name": "OLGA",
+    "name": "OLGA-compat",
     "packageName": "@modelscript/olga",
     "sources": [
       "languages/olga/src/errors.ts"
@@ -7962,7 +7962,7 @@
   },
   {
     "slug": "lps",
-    "name": "PipelineStudio",
+    "name": "PipelineStudio-compat",
     "packageName": "@modelscript/lps",
     "sources": [
       "languages/lps/src/errors.ts"
@@ -8045,7 +8045,7 @@
   },
   {
     "slug": "eclipse",
-    "name": "ECLIPSE",
+    "name": "ECLIPSE-compat",
     "packageName": "@modelscript/eclipse",
     "sources": [
       "languages/eclipse/src/errors.ts"
@@ -8169,7 +8169,7 @@
   },
   {
     "slug": "relap5",
-    "name": "RELAP5-3D",
+    "name": "RELAP5-3D-compat",
     "packageName": "@modelscript/relap5",
     "sources": [
       "languages/relap5/src/errors.ts"
@@ -8240,7 +8240,7 @@
   },
   {
     "slug": "sima",
-    "name": "SIMA / SIMO / RIFLEX",
+    "name": "SIMA / SIMO / RIFLEX-compat",
     "packageName": "@modelscript/sima",
     "sources": [
       "languages/sima/src/lints/error-codes.ts"
@@ -8661,7 +8661,7 @@
   },
   {
     "slug": "verilog-a",
-    "name": "Verilog-A / AMS",
+    "name": "Verilog-A / AMS-compat",
     "packageName": "@modelscript/verilog-a",
     "sources": [
       "languages/verilog-a/src/lints/rules.ts"
@@ -8868,7 +8868,7 @@
   },
   {
     "slug": "optical",
-    "name": "OpenROADM & Telcordia .sor",
+    "name": "OpenROADM & OTDR (.sor)",
     "packageName": "@modelscript/optical",
     "sources": [
       "languages/optical/src/errors.ts"
@@ -8921,7 +8921,7 @@
   },
   {
     "slug": "ran",
-    "name": "NSMA WG16 & Planet Antenna",
+    "name": "NSMA WG16 & RAN Antenna",
     "packageName": "@modelscript/ran",
     "sources": [
       "languages/ran/src/errors.ts"
@@ -9104,7 +9104,7 @@
   },
   {
     "slug": "plcopen",
-    "name": "PLCopen / IEC 61131-3",
+    "name": "PLCopen-compat / IEC 61131-3",
     "packageName": "@modelscript/plcopen",
     "sources": [
       "languages/plcopen/src/lints/rules.ts"
@@ -9193,7 +9193,7 @@
   },
   {
     "slug": "automationml",
-    "name": "AutomationML (IEC 62714)",
+    "name": "AutomationML-compat (IEC 62714)",
     "packageName": "@modelscript/automationml",
     "sources": [
       "languages/automationml/src/lints/rules.ts"
@@ -9276,7 +9276,7 @@
   },
   {
     "slug": "adams",
-    "name": "Adams",
+    "name": "Adams-compat",
     "packageName": "@modelscript/adams",
     "sources": [
       "languages/adams/src/errors.ts"
@@ -9830,7 +9830,7 @@
   },
   {
     "slug": "aspen",
-    "name": "Aspen Plus / HYSYS",
+    "name": "Aspen-compat",
     "packageName": "@modelscript/aspen",
     "sources": [
       "languages/aspen/src/errors.ts"
@@ -9949,7 +9949,7 @@
   },
   {
     "slug": "gproms",
-    "name": "gPROMS / PML",
+    "name": "gPROMS / PML-compat",
     "packageName": "@modelscript/gproms",
     "sources": [
       "languages/gproms/src/errors.ts"
@@ -11031,7 +11031,7 @@
   },
   {
     "slug": "nmtran",
-    "name": "NMTRAN (NONMEM)",
+    "name": "NMTRAN (NONMEM-compat)",
     "packageName": "@modelscript/nmtran",
     "sources": [
       "languages/nmtran/src/errors.ts"
@@ -11102,7 +11102,7 @@
   },
   {
     "slug": "mlxtran",
-    "name": "MLXTRAN (Monolix)",
+    "name": "MLXTRAN (Monolix-compat)",
     "packageName": "@modelscript/mlxtran",
     "sources": [
       "languages/mlxtran/src/errors.ts"
@@ -12764,7 +12764,7 @@
   },
   {
     "slug": "simscript",
-    "name": "SIMSCRIPT II.5",
+    "name": "SIMSCRIPT II.5-compat",
     "packageName": "@modelscript/simscript",
     "sources": [
       "languages/simscript/src/errors.ts"
@@ -12853,7 +12853,7 @@
   },
   {
     "slug": "slam",
-    "name": "SLAM II",
+    "name": "SLAM II-compat",
     "packageName": "@modelscript/slam",
     "sources": [
       "languages/slam/src/errors.ts"
@@ -13055,7 +13055,7 @@
   },
   {
     "slug": "verilog",
-    "name": "Verilog (IEEE 1364)",
+    "name": "Verilog-compat (IEEE 1364)",
     "packageName": "@modelscript/verilog",
     "sources": [
       "languages/verilog/src/errors.ts"
@@ -14244,7 +14244,7 @@
   },
   {
     "slug": "sinda",
-    "name": "SINDA / FLUINT",
+    "name": "SINDA / FLUINT-compat",
     "packageName": "@modelscript/sinda",
     "sources": [
       "languages/sinda/src/errors.ts"
@@ -14791,7 +14791,7 @@
   },
   {
     "slug": "gams",
-    "name": "GAMS",
+    "name": "GAMS-compat",
     "packageName": "@modelscript/gams",
     "sources": [
       "languages/gams/src/errors.ts"
@@ -14892,7 +14892,7 @@
   },
   {
     "slug": "mps",
-    "name": "IBM MPS",
+    "name": "MPS-compat",
     "packageName": "@modelscript/mps",
     "sources": [
       "languages/mps/src/errors.ts"
@@ -15023,7 +15023,7 @@
   },
   {
     "slug": "cplex-lp",
-    "name": "CPLEX LP / LINDO",
+    "name": "CPLEX LP / LINDO-compat",
     "packageName": "@modelscript/cplex-lp",
     "sources": [
       "languages/cplex-lp/src/errors.ts"
@@ -15237,7 +15237,7 @@
   },
   {
     "slug": "dxf",
-    "name": "AutoCAD DXF",
+    "name": "DXF-compat",
     "packageName": "@modelscript/dxf",
     "sources": [
       "languages/dxf/src/errors.ts"
@@ -15546,7 +15546,7 @@
   },
   {
     "slug": "lsdyna",
-    "name": "LS-DYNA / DYNA3D",
+    "name": "LS-DYNA / DYNA3D-compat",
     "packageName": "@modelscript/lsdyna",
     "sources": [
       "languages/lsdyna/src/errors.ts"
@@ -15695,7 +15695,7 @@
   },
   {
     "slug": "apdl",
-    "name": "APDL",
+    "name": "APDL-compat",
     "packageName": "@modelscript/apdl",
     "sources": [
       "languages/apdl/src/errors.ts"
@@ -15909,7 +15909,7 @@
   },
   {
     "slug": "trnsys",
-    "name": "TRNSYS",
+    "name": "TRNSYS-compat",
     "packageName": "@modelscript/trnsys",
     "sources": [
       "languages/trnsys/src/errors.ts"
@@ -16099,7 +16099,7 @@
   },
   {
     "slug": "chemkin",
-    "name": "CHEMKIN",
+    "name": "CHEMKIN-compat",
     "packageName": "@modelscript/chemkin",
     "sources": [
       "languages/chemkin/src/errors.ts"
@@ -16182,7 +16182,7 @@
   },
   {
     "slug": "molfile",
-    "name": "MDL Molfile / SDF",
+    "name": "Molfile / SDF-compat",
     "packageName": "@modelscript/molfile",
     "sources": [
       "languages/molfile/src/errors.ts"
@@ -16271,7 +16271,7 @@
   },
   {
     "slug": "gaussian",
-    "name": "Gaussian Input",
+    "name": "Gaussian-compat Input",
     "packageName": "@modelscript/gaussian",
     "sources": [
       "languages/gaussian/src/errors.ts"
@@ -18196,7 +18196,7 @@
   },
   {
     "slug": "stl",
-    "name": "3D Systems STL",
+    "name": "STL-compat (3D Mesh)",
     "packageName": "@modelscript/stl",
     "sources": [
       "languages/stl/src/errors.ts"
@@ -18285,7 +18285,7 @@
   },
   {
     "slug": "obj",
-    "name": "Wavefront OBJ / MTL",
+    "name": "OBJ / MTL-compat",
     "packageName": "@modelscript/obj",
     "sources": [
       "languages/obj/src/errors.ts"
@@ -18356,7 +18356,7 @@
   },
   {
     "slug": "ihex",
-    "name": "Intel HEX",
+    "name": "HEX-compat (Intel HEX)",
     "packageName": "@modelscript/ihex",
     "sources": [
       "languages/ihex/src/errors.ts"
@@ -18469,7 +18469,7 @@
   },
   {
     "slug": "srec",
-    "name": "Motorola S-Record",
+    "name": "S-Record-compat",
     "packageName": "@modelscript/srec",
     "sources": [
       "languages/srec/src/errors.ts"
@@ -19723,7 +19723,7 @@
   },
   {
     "slug": "lef-def",
-    "name": "Cadence LEF / DEF",
+    "name": "LEF / DEF-compat",
     "packageName": "@modelscript/lef-def",
     "sources": [
       "languages/lef-def/src/errors.ts"
@@ -19847,7 +19847,7 @@
   },
   {
     "slug": "matlab",
-    "name": "MATLAB / Octave",
+    "name": "MATLAB / Octave-compat",
     "packageName": "@modelscript/matlab",
     "sources": [
       "languages/matlab/src/errors.ts"
@@ -20284,7 +20284,7 @@
   },
   {
     "slug": "sap",
-    "name": "SAP IV / SAP2000",
+    "name": "SAP IV / SAP2000-compat",
     "packageName": "@modelscript/sap",
     "sources": [
       "languages/sap/src/errors.ts"
@@ -20834,7 +20834,7 @@
   },
   {
     "slug": "zemax",
-    "name": "Zemax ZMX",
+    "name": "Zemax ZMX-compat",
     "packageName": "@modelscript/zemax",
     "sources": [
       "languages/zemax/src/errors.ts"

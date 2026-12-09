@@ -1997,13 +1997,20 @@ function simulatePsseTransientDae(psseCase: PsseCase, options: PsseTransientOpti
           }
         }
       }
+      const segOutputIdSet = new Set<number>();
+      for (let v = 0; v < dae.varCount; v++) {
+        if (dae.getVarVariability(v) === Variability.Continuous) {
+          segOutputIdSet.add(dae.getVarNameId(v));
+        }
+      }
 
       const segRes = simulateArena(dae, {
         startTime: t0,
         stopTime: t1,
         step: dt,
-        solver: "bdf",
+        solver: "radau5",
         skipPantelides: true,
+        ...(segOutputIdSet.size > 0 ? { outputStringIds: Array.from(segOutputIdSet) } : {}),
       });
 
       if (seg === 0) {
@@ -2133,10 +2140,14 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
   const stopTime = options.stopTime ?? 5.0;
   const dt = options.timeStep ?? 0.01;
   const sortedEvents = [...(options.events ?? [])].sort((a, b) => a.timeSec - b.timeSec);
+  const hasExplicitEvents = sortedEvents.length > 0;
   const firstFaultEvt = sortedEvents.find((e) => e.type === "bus_fault");
   const firstClearEvt = sortedEvents.find((e) => e.type === "clear_fault");
-  const faultStart = options.faultStartSec ?? firstFaultEvt?.timeSec ?? 0.25;
-  const faultClear = options.faultClearSec ?? firstClearEvt?.timeSec ?? 0.4;
+  const faultStart = options.faultStartSec ?? firstFaultEvt?.timeSec ?? (hasExplicitEvents ? stopTime + 1 : 0.25);
+  const faultClear =
+    options.faultClearSec ??
+    firstClearEvt?.timeSec ??
+    (firstFaultEvt ? stopTime + 1 : hasExplicitEvents ? stopTime + 1 : 0.4);
   const faultB = options.faultSusceptancePu ?? 4.0;
 
   // Map solved bus voltages

@@ -442,8 +442,8 @@ function evaluatePolicyEpisode(
     for (let j = 0; j < 6; j++) velSq += curDq[j]! * curDq[j]!;
 
     const dPen = Math.max(0, safeMarginTarget - clr);
-    const clearancePenalty = dPen > 0 ? 95.0 * dPen + 480.0 * dPen * dPen : 0;
-    const stepReward = -3.2 * goalDist - clearancePenalty - 0.015 * velSq;
+    const clearancePenalty = dPen > 0 ? 70.0 * dPen + 360.0 * dPen * dPen : 0;
+    const stepReward = -3.8 * goalDist - clearancePenalty - 0.015 * velSq;
     totalReward += stepReward;
   }
 

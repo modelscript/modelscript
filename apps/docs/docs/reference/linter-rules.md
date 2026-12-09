@@ -28,262 +28,262 @@ The **CLI** column below shows which command reports each language's rules.
 
 ## Rule index
 
-| Language                                  | Package                      | Rules | CLI                     |
-| :---------------------------------------- | :--------------------------- | ----: | :---------------------- |
-| [Modelica](#modelica)                     | `@modelscript/modelica`      |   334 | `msx lint`              |
-| [AMPL](#ampl)                             | `@modelscript/ampl`          |    19 | `msx lint`              |
-| [SysML v2 / KerML](#sysml2)               | `@modelscript/sysml2`        |   121 | `msx lint`              |
-| [ReqIF](#reqif)                           | `@modelscript/reqif`         |    13 | `msx reqif lint`        |
-| [MagicDraw / Cameo](#magicdraw)           | `@modelscript/magicdraw`     |    14 | `msx magicdraw lint`    |
-| [NIST OSCAL](#oscal)                      | `@modelscript/oscal`         |    13 | `msx oscal`             |
-| [SSP](#ssp)                               | `@modelscript/ssp`           |    18 | `msx lint`              |
-| [OWL2](#owl2)                             | `@modelscript/owl2`          |    24 | `msx lint`              |
-| [SPARQL 1.1](#sparql)                     | `@modelscript/sparql`        |     5 | Language server / API   |
-| [STEP (ISO 10303)](#step)                 | `@modelscript/step`          |    14 | `msx lint`              |
-| [IFC (ISO 16739)](#ifc)                   | `@modelscript/ifc`           |    22 | `msx lint`              |
-| [QIF (ISO 23952)](#qif)                   | `@modelscript/qif`           |    13 | `msx qif validate`      |
-| [OpenSCAD](#scad)                         | `@modelscript/scad`          |    13 | `msx lint`              |
-| [CFD (SU2 / OpenFOAM)](#cfd)              | `@modelscript/cfd`           |    12 | `msx lint`              |
-| [FEA (CalculiX / Abaqus / NASTRAN)](#fea) | `@modelscript/fea`           |    12 | `msx lint`              |
-| [OpenUSD](#usd)                           | `@modelscript/usd`           |     7 | Language server / API   |
-| [CSV](#csv)                               | `@modelscript/csv`           |     7 | `msx lint`              |
-| [C](#c)                                   | `@modelscript/c`             |    34 | `msx lint`              |
-| [Fortran](#fortran)                       | `@modelscript/fortran`       |    34 | `msx lint`              |
-| [JSBSim](#jsbsim)                         | `@modelscript/jsbsim`        |    10 | `msx jsbsim lint`       |
-| [NASA ROCETS](#rocets)                    | `@modelscript/rocets`        |    14 | `msx lint`              |
-| [CCSDS](#ccsds)                           | `@modelscript/ccsds`         |     8 | `msx ccsds lint`        |
-| [EASY5](#easy5)                           | `@modelscript/easy5`         |    12 | `msx lint`              |
-| [20-sim](#twentysim)                      | `@modelscript/twentysim`     |     8 | `msx twentysim lint`    |
-| [AUTOSAR](#autosar)                       | `@modelscript/autosar`       |    15 | `msx autosar lint`      |
-| [Simulink](#simulink)                     | `@modelscript/simulink`      |    10 | `msx simulink lint`     |
-| [GT-SUITE](#gtsuite)                      | `@modelscript/gtsuite`       |    15 | `msx lint`              |
-| [ASAM OpenDRIVE](#opendrive)              | `@modelscript/opendrive`     |    11 | `msx opendrive lint`    |
-| [ASAM OpenSCENARIO](#openscenario)        | `@modelscript/openscenario`  |    13 | `msx openscenario lint` |
-| [ASAM OSI](#asam-osi)                     | `@modelscript/asam-osi`      |    10 | Language server / API   |
-| [CAN DBC](#can-dbc)                       | `@modelscript/can-dbc`       |    10 | Language server / API   |
-| [MCAP](#mcap)                             | `@modelscript/mcap`          |    10 | `msx mcap lint`         |
-| [ASAM MDF4](#mdf4)                        | `@modelscript/mdf4`          |    10 | `msx mdf4 lint`         |
-| [GTFS](#gtfs)                             | `@modelscript/gtfs`          |     7 | `msx lint`              |
-| [GENSYS](#gensys)                         | `@modelscript/gensys`        |    10 | `msx gensys lint`       |
-| [SIMPACK](#simpack)                       | `@modelscript/simpack`       |    10 | `msx simpack lint`      |
-| [PSCAD / EMTDC](#pscad)                   | `@modelscript/pscad`         |    55 | `msx lint`              |
-| [PSS/E](#psse)                            | `@modelscript/psse`          |    90 | `msx lint`              |
-| [PowerFactory](#powerfactory)             | `@modelscript/powerfactory`  |     6 | `msx powerfactory`      |
-| [PSLF](#pslf)                             | `@modelscript/pslf`          |    10 | `msx pslf lint`         |
-| [CIM / CGMES](#cgmes)                     | `@modelscript/cgmes`         |    10 | `msx cgmes lint`        |
-| [OpenDSS](#opendss)                       | `@modelscript/opendss`       |    13 | `msx opendss lint`      |
-| [OCPP](#ocpp)                             | `@modelscript/ocpp`          |     5 | `msx lint`              |
-| [OpenADR](#openadr)                       | `@modelscript/openadr`       |     4 | `msx lint`              |
-| [LBNL TOUGH](#tough)                      | `@modelscript/tough`         |     5 | `msx lint`              |
-| [MATPOWER](#matpower)                     | `@modelscript/matpower`      |    10 | `msx matpower lint`     |
-| [IEEE COMTRADE](#comtrade)                | `@modelscript/comtrade`      |     5 | `msx comtrade lint`     |
-| [IEC 61850 SCL](#scl)                     | `@modelscript/scl`           |     6 | `msx scl lint`          |
-| [ATP-EMTP](#atp)                          | `@modelscript/atp`           |     4 | `msx atp lint`          |
-| [IEEE 1815 / DNP3](#dnp3)                 | `@modelscript/dnp3`          |     4 | `msx dnp3 lint`         |
-| [OneLiner / CAPE](#oneliner)              | `@modelscript/oneliner`      |     4 | `msx oneliner lint`     |
-| [SEL Relay Settings](#sel)                | `@modelscript/sel`           |     4 | `msx sel lint`          |
-| [IEEE C37.118 Synchrophasor](#c37118)     | `@modelscript/c37118`        |     6 | Language server / API   |
-| [CYME](#cyme)                             | `@modelscript/cyme`          |     6 | Language server / API   |
-| [GridLAB-D](#gridlabd)                    | `@modelscript/gridlabd`      |    10 | Language server / API   |
-| [IEC 60870-5-104](#iec104)                | `@modelscript/iec104`        |     7 | Language server / API   |
-| [PLS-CADD](#plscadd)                      | `@modelscript/plscadd`       |     6 | Language server / API   |
-| [PowerWorld Simulator](#powerworld)       | `@modelscript/powerworld`    |     7 | Language server / API   |
-| [PyPSA](#pypsa)                           | `@modelscript/pypsa`         |     7 | Language server / API   |
-| [RTDS / RSCAD](#rtds)                     | `@modelscript/rtds`          |     6 | Language server / API   |
-| [OLGA](#olga)                             | `@modelscript/olga`          |    13 | `msx olga lint`         |
-| [PipelineStudio](#lps)                    | `@modelscript/lps`           |    12 | `msx lint`              |
-| [ECLIPSE](#eclipse)                       | `@modelscript/eclipse`       |    10 | `msx eclipse lint`      |
-| [CWLS LAS Well Logs](#las)                | `@modelscript/las`           |     7 | `msx lint`              |
-| [RELAP5-3D](#relap5)                      | `@modelscript/relap5`        |    10 | `msx relap5 lint`       |
-| [SIMA / SIMO / RIFLEX](#sima)             | `@modelscript/sima`          |    15 | `msx lint`              |
-| [SPICE](#spice)                           | `@modelscript/spice`         |    13 | `msx lint`              |
-| [atopile](#atopile)                       | `@modelscript/atopile`       |     4 | `msx atopile lint`      |
-| [Zener](#zener)                           | `@modelscript/zener`         |     8 | Language server / API   |
-| [KiCad ECAD](#kicad)                      | `@modelscript/kicad`         |    21 | `msx kicad lint`        |
-| [Verilog-A / AMS](#verilog-a)             | `@modelscript/verilog-a`     |    10 | `msx verilog-a lint`    |
-| [IBIS](#ibis)                             | `@modelscript/ibis`          |     9 | `msx ibis lint`         |
-| [Touchstone](#touchstone)                 | `@modelscript/touchstone`    |    10 | `msx touchstone lint`   |
-| [OpenROADM & Telcordia .sor](#optical)    | `@modelscript/optical`       |     7 | `msx optical lint`      |
-| [NSMA WG16 & Planet Antenna](#ran)        | `@modelscript/ran`           |     5 | `msx ran`               |
-| [TIA-598-D Outside Plant](#fiber)         | `@modelscript/fiber`         |     6 | `msx fiber`             |
-| [URDF / Xacro](#urdf)                     | `@modelscript/urdf`          |    14 | `msx lint`              |
-| [PLCopen / IEC 61131-3](#plcopen)         | `@modelscript/plcopen`       |    13 | `msx plcopen lint`      |
-| [AutomationML (IEC 62714)](#automationml) | `@modelscript/automationml`  |    12 | `msx aml lint`          |
-| [Adams](#adams)                           | `@modelscript/adams`         |     9 | `msx adams lint`        |
-| [EnergyPlus](#energyplus)                 | `@modelscript/energyplus`    |     8 | `msx energyplus lint`   |
-| [EPANET](#epanet)                         | `@modelscript/epanet`        |     8 | `msx epanet lint`       |
-| [EPA SWMM](#swmm)                         | `@modelscript/swmm`          |    13 | `msx swmm lint`         |
-| [USACE HEC-RAS](#hec-ras)                 | `@modelscript/hec-ras`       |     8 | `msx lint`              |
-| [USGS MODFLOW](#modflow)                  | `@modelscript/modflow`       |     6 | `msx lint`              |
-| [EPA LandGEM](#landgem)                   | `@modelscript/landgem`       |     6 | `msx lint`              |
-| [USACE HEC-HMS](#hec-hms)                 | `@modelscript/hec-hms`       |     6 | `msx hec-hms lint`      |
-| [OGC WaterML 2.0](#waterml)               | `@modelscript/waterml`       |     5 | `msx waterml lint`      |
-| [IWA Activated Sludge Models](#asm)       | `@modelscript/asm`           |     5 | `msx asm lint`          |
-| [Aspen Plus / HYSYS](#aspen)              | `@modelscript/aspen`         |    18 | `msx aspen lint`        |
-| [gPROMS / PML](#gproms)                   | `@modelscript/gproms`        |    10 | Language server / API   |
-| [Cantera](#cantera)                       | `@modelscript/cantera`       |    13 | Language server / API   |
-| [PHREEQC](#phreeqc)                       | `@modelscript/phreeqc`       |    10 | Language server / API   |
-| [SMILES / SDF](#smiles)                   | `@modelscript/smiles`        |    10 | Language server / API   |
-| [DEXPI / Proteus XML](#dexpi)             | `@modelscript/dexpi`         |     8 | Language server / API   |
-| [ISA-88 BatchML](#batchml)                | `@modelscript/batchml`       |     8 | Language server / API   |
-| [DWSIM](#dwsim)                           | `@modelscript/dwsim`         |     8 | Language server / API   |
-| [ThermoML](#thermoml)                     | `@modelscript/thermoml`      |     8 | Language server / API   |
-| [LAMMPS](#lammps)                         | `@modelscript/lammps`        |     7 | Language server / API   |
-| [GROMACS](#gromacs)                       | `@modelscript/gromacs`       |     8 | Language server / API   |
-| [InChI / SMARTS / SMIRKS](#inchi)         | `@modelscript/inchi`         |     8 | Language server / API   |
-| [SBML](#sbml)                             | `@modelscript/sbml`          |    13 | `msx sbml lint`         |
-| [Antimony](#antimony)                     | `@modelscript/antimony`      |    10 | Language server / API   |
-| [BioNetGen (BNGL)](#bngl)                 | `@modelscript/bngl`          |    10 | Language server / API   |
-| [SBOL3](#sbol)                            | `@modelscript/sbol`          |    10 | Language server / API   |
-| [SED-ML](#sedml)                          | `@modelscript/sedml`         |    10 | Language server / API   |
-| [NMTRAN (NONMEM)](#nmtran)                | `@modelscript/nmtran`        |    10 | Language server / API   |
-| [MLXTRAN (Monolix)](#mlxtran)             | `@modelscript/mlxtran`       |    10 | Language server / API   |
-| [PharmML](#pharmml)                       | `@modelscript/pharmml`       |     7 | Language server / API   |
-| [PDB / mmCIF](#pdb)                       | `@modelscript/pdb`           |    10 | Language server / API   |
-| [PDBx / mmCIF](#mmcif)                    | `@modelscript/mmcif`         |     7 | Language server / API   |
-| [COBRA / Escher](#cobra)                  | `@modelscript/cobra`         |     8 | Language server / API   |
-| [Kappa](#kappa)                           | `@modelscript/kappa`         |     8 | Language server / API   |
-| [Autoprotocol](#autoprotocol)             | `@modelscript/autoprotocol`  |     7 | Language server / API   |
-| [Allotrope ASM](#allotrope)               | `@modelscript/allotrope`     |     8 | Language server / API   |
-| [PhysiCell / MultiCellDS](#physicell)     | `@modelscript/physicell`     |     8 | Language server / API   |
-| [GenBank / FASTA](#genbank)               | `@modelscript/genbank`       |    10 | Language server / API   |
-| [CellML](#cellml)                         | `@modelscript/cellml`        |    10 | `msx cellml validate`   |
-| [NMODL (NEURON)](#nmodl)                  | `@modelscript/nmodl`         |    10 | Language server / API   |
-| [OpenSim](#opensim)                       | `@modelscript/opensim`       |    10 | `msx opensim validate`  |
-| [FEBio / SOFA](#febio)                    | `@modelscript/febio`         |    10 | `msx febio validate`    |
-| [DICOM-RT](#dicom-rt)                     | `@modelscript/dicom-rt`      |    10 | `msx dicom-rt validate` |
-| [TOPAS / GATE](#topas)                    | `@modelscript/topas`         |    10 | `msx topas validate`    |
-| [NIfTI / NRRD](#nifti)                    | `@modelscript/nifti`         |    10 | `msx nifti validate`    |
-| [3MF Medical](#three-mf)                  | `@modelscript/three-mf`      |    10 | `msx three-mf validate` |
-| [OpenIGTLink / PLUS](#igtl)               | `@modelscript/igtl`          |    10 | `msx igtl validate`     |
-| [ACSL](#acsl)                             | `@modelscript/acsl`          |    14 | Language server / API   |
-| [CSMP / CSSL-67](#csmp)                   | `@modelscript/csmp`          |    15 | Language server / API   |
-| [DYNAMO](#dynamo)                         | `@modelscript/dynamo`        |     7 | Language server / API   |
-| [ESL](#esl)                               | `@modelscript/esl`           |     7 | Language server / API   |
-| [GPSS](#gpss)                             | `@modelscript/gpss`          |    17 | Language server / API   |
-| [SIMSCRIPT II.5](#simscript)              | `@modelscript/simscript`     |    13 | Language server / API   |
-| [SLAM II](#slam)                          | `@modelscript/slam`          |    14 | Language server / API   |
-| [VHDL (IEEE 1076)](#vhdl)                 | `@modelscript/vhdl`          |    16 | Language server / API   |
-| [Verilog (IEEE 1364)](#verilog)           | `@modelscript/verilog`       |     9 | Language server / API   |
-| [Lustre](#lustre)                         | `@modelscript/lustre`        |    16 | Language server / API   |
-| [Esterel](#esterel)                       | `@modelscript/esterel`       |    18 | Language server / API   |
-| [SDL-88](#sdl)                            | `@modelscript/sdl`           |    16 | Language server / API   |
-| [EDIF 2.0.0](#edif)                       | `@modelscript/edif`          |    21 | Language server / API   |
-| [GDSII](#gdsii)                           | `@modelscript/gdsii`         |    12 | Language server / API   |
-| [CIF 2.0](#cif)                           | `@modelscript/cif`           |    16 | Language server / API   |
-| [Gerber RS-274-D/X](#gerber)              | `@modelscript/gerber`        |    14 | Language server / API   |
-| [MCNP](#mcnp)                             | `@modelscript/mcnp`          |    20 | Language server / API   |
-| [MELCOR](#melcor)                         | `@modelscript/melcor`        |    18 | Language server / API   |
-| [SCALE / KENO / ORIGEN](#scale)           | `@modelscript/scale`         |    18 | Language server / API   |
-| [SINDA / FLUINT](#sinda)                  | `@modelscript/sinda`         |    14 | Language server / API   |
-| [TRASYS](#trasys)                         | `@modelscript/trasys`        |    14 | Language server / API   |
-| [NEC-2](#nec2)                            | `@modelscript/nec2`          |    16 | Language server / API   |
-| [USAF Digital DATCOM](#datcom)            | `@modelscript/datcom`        |    18 | Language server / API   |
-| [NASA CEA](#cea)                          | `@modelscript/cea`           |    20 | Language server / API   |
-| [GAMS](#gams)                             | `@modelscript/gams`          |    15 | Language server / API   |
-| [IBM MPS](#mps)                           | `@modelscript/mps`           |    20 | Language server / API   |
-| [CPLEX LP / LINDO](#cplex-lp)             | `@modelscript/cplex-lp`      |    12 | Language server / API   |
-| [IGES 5.3](#iges)                         | `@modelscript/iges`          |    20 | Language server / API   |
-| [AutoCAD DXF](#dxf)                       | `@modelscript/dxf`           |    20 | Language server / API   |
-| [G-code / RS-274](#gcode)                 | `@modelscript/gcode`         |    12 | Language server / API   |
-| [APT (ISO 4342)](#apt)                    | `@modelscript/apt`           |    14 | Language server / API   |
-| [LS-DYNA / DYNA3D](#lsdyna)               | `@modelscript/lsdyna`        |    23 | Language server / API   |
-| [APDL](#apdl)                             | `@modelscript/apdl`          |    18 | Language server / API   |
-| [NASA PLOT3D](#plot3d)                    | `@modelscript/plot3d`        |    14 | Language server / API   |
-| [TRNSYS](#trnsys)                         | `@modelscript/trnsys`        |    13 | Language server / API   |
-| [DOE-2 BDL](#doe2)                        | `@modelscript/doe2`          |    15 | Language server / API   |
-| [CHEMKIN](#chemkin)                       | `@modelscript/chemkin`       |    12 | Language server / API   |
-| [MDL Molfile / SDF](#molfile)             | `@modelscript/molfile`       |    13 | Language server / API   |
-| [Gaussian Input](#gaussian)               | `@modelscript/gaussian`      |    19 | Language server / API   |
-| [IEEE CDF & BPA IPF](#ieee-cdf)           | `@modelscript/ieee-cdf`      |    15 | Language server / API   |
-| [USACE HEC-1](#hec1)                      | `@modelscript/hec1`          |    16 | Language server / API   |
-| [USACE HEC-2](#hec2)                      | `@modelscript/hec2`          |    12 | Language server / API   |
-| [SEG-Y](#segy)                            | `@modelscript/segy`          |    12 | Language server / API   |
-| [FITS 4.0](#fits)                         | `@modelscript/fits`          |    16 | Language server / API   |
-| [NetCDF Classic / CDL](#netcdf)           | `@modelscript/netcdf`        |    18 | Language server / API   |
-| [NASA CDF](#nasa-cdf)                     | `@modelscript/nasa-cdf`      |    19 | Language server / API   |
-| [WMO GRIB Ed. 1](#grib)                   | `@modelscript/grib`          |    17 | Language server / API   |
-| [WMO BUFR](#bufr)                         | `@modelscript/bufr`          |    14 | Language server / API   |
-| [USGS DEM](#usgs-dem)                     | `@modelscript/usgs-dem`      |    13 | Language server / API   |
-| [NCSA HDF4](#hdf4)                        | `@modelscript/hdf4`          |    17 | Language server / API   |
-| [ARINC 429](#arinc429)                    | `@modelscript/arinc429`      |    13 | Language server / API   |
-| [NMEA 0183](#nmea0183)                    | `@modelscript/nmea0183`      |    14 | Language server / API   |
-| [RINEX v2](#rinex)                        | `@modelscript/rinex`         |    13 | Language server / API   |
-| [IRIG 106 / TMATS](#irig106)              | `@modelscript/irig106`       |    11 | Language server / API   |
-| [ENDF-6](#endf6)                          | `@modelscript/endf6`         |    18 | Language server / API   |
-| [JCAMP-DX](#jcamp-dx)                     | `@modelscript/jcamp-dx`      |    15 | Language server / API   |
-| [IUCr Crystallographic CIF](#iucr-cif)    | `@modelscript/iucr-cif`      |    14 | Language server / API   |
-| [3D Systems STL](#stl)                    | `@modelscript/stl`           |    13 | Language server / API   |
-| [Wavefront OBJ / MTL](#obj)               | `@modelscript/obj`           |    10 | Language server / API   |
-| [Intel HEX](#ihex)                        | `@modelscript/ihex`          |    17 | Language server / API   |
-| [Motorola S-Record](#srec)                | `@modelscript/srec`          |     9 | Language server / API   |
-| [JEDEC JESD3](#jedec)                     | `@modelscript/jedec`         |    16 | Language server / API   |
-| [ASN.1 (X.208 / X.680)](#asn1)            | `@modelscript/asn1`          |    17 | Language server / API   |
-| [Ada 83/2012](#ada)                       | `@modelscript/ada`           |    10 | Language server / API   |
-| [ALGOL 60](#algol60)                      | `@modelscript/algol60`       |     8 | Language server / API   |
-| [APL](#apl)                               | `@modelscript/apl`           |     7 | Language server / API   |
-| [ASCEND](#ascend)                         | `@modelscript/ascend`        |     8 | Language server / API   |
-| [MIT AVL](#avl)                           | `@modelscript/avl`           |    12 | Language server / API   |
-| [Berkeley BLIF](#blif)                    | `@modelscript/blif`          |    11 | Language server / API   |
-| [Bond Graph](#bondgraph)                  | `@modelscript/bondgraph`     |     8 | Language server / API   |
-| [Csound](#csound)                         | `@modelscript/csound`        |     8 | Language server / API   |
-| [Excellon NC Drill](#excellon)            | `@modelscript/excellon`      |     9 | Language server / API   |
-| [FASTA](#fasta)                           | `@modelscript/fasta`         |    11 | Language server / API   |
-| [ANS Forth](#forth)                       | `@modelscript/forth`         |     7 | Language server / API   |
-| [GAMESS-US](#gamess)                      | `@modelscript/gamess`        |     8 | Language server / API   |
-| [GASP IV](#gasp4)                         | `@modelscript/gasp4`         |     7 | Language server / API   |
-| [HP-GL / HP-GL/2](#hpgl)                  | `@modelscript/hpgl`          |    12 | Language server / API   |
-| [OMG IDL / Interactive Data](#idl)        | `@modelscript/idl`           |     8 | Language server / API   |
-| [Cadence LEF / DEF](#lef-def)             | `@modelscript/lef-def`       |     8 | Language server / API   |
-| [Common Lisp](#lisp)                      | `@modelscript/lisp`          |     9 | Language server / API   |
-| [MATLAB / Octave](#matlab)                | `@modelscript/matlab`        |    10 | Language server / API   |
-| [MIMIC](#mimic)                           | `@modelscript/mimic`         |     7 | Language server / API   |
-| [Omola](#omola)                           | `@modelscript/omola`         |     9 | Language server / API   |
-| [ORNL ORIGEN](#origen)                    | `@modelscript/origen`        |     8 | Language server / API   |
-| [PALASM](#palasm)                         | `@modelscript/palasm`        |     8 | Language server / API   |
-| [NASA PDS3](#pds3)                        | `@modelscript/pds3`          |    10 | Language server / API   |
-| [Plankalkül](#plankalkul)                 | `@modelscript/plankalkul`    |     8 | Language server / API   |
-| [SAP IV / SAP2000](#sap)                  | `@modelscript/sap`           |    13 | Language server / API   |
-| [SCPI (IEEE 488.2)](#scpi)                | `@modelscript/scpi`          |     9 | Language server / API   |
-| [SDFormat (Gazebo)](#sdf)                 | `@modelscript/sdf`           |     9 | Language server / API   |
-| [Simula 67](#simula67)                    | `@modelscript/simula67`      |    11 | Language server / API   |
-| [NAIF SPICE Kernels](#spice-kernels)      | `@modelscript/spice-kernels` |     9 | Language server / API   |
-| [ICES STRUDL](#strudl)                    | `@modelscript/strudl`        |    10 | Language server / API   |
-| [NORAD TLE / 3LE](#tle)                   | `@modelscript/tle`           |     8 | Language server / API   |
-| [VTK Legacy](#vtk)                        | `@modelscript/vtk`           |     8 | Language server / API   |
-| [Zemax ZMX](#zemax)                       | `@modelscript/zemax`         |    10 | Language server / API   |
-| [OGC CityGML](#citygml)                   | `@modelscript/citygml`       |     6 | Language server / API   |
-| [CIDOC-CRM](#cidoc-crm)                   | `@modelscript/cidoc-crm`     |     9 | Language server / API   |
-| [CoNLL-U](#conllu)                        | `@modelscript/conllu`        |     7 | Language server / API   |
-| [TEI P5 / EpiDoc](#tei)                   | `@modelscript/tei`           |     7 | Language server / API   |
-| [MEI XML](#mei)                           | `@modelscript/mei`           |     8 | Language server / API   |
-| [ABC Notation](#abc)                      | `@modelscript/abc`           |     5 | Language server / API   |
-| [Humdrum **kern](#humdrum)                | `@modelscript/humdrum`       |     5 | Language server / API   |
-| [GNU LilyPond](#lilypond)                 | `@modelscript/lilypond`      |     5 | Language server / API   |
-| [MusicXML](#musicxml)                     | `@modelscript/musicxml`      |     6 | Language server / API   |
-| [ANNIS Query Language](#annisql)          | `@modelscript/annisql`       |     4 | Language server / API   |
-| [CQP Corpus Query](#cqp)                  | `@modelscript/cqp`           |     5 | Language server / API   |
-| [CLDF](#cldf)                             | `@modelscript/cldf`          |     5 | Language server / API   |
-| [ELAN EAF](#elan)                         | `@modelscript/elan`          |     8 | Language server / API   |
-| [Praat TextGrid](#textgrid)               | `@modelscript/textgrid`      |     5 | Language server / API   |
-| [OntoLex-Lemon](#ontolex)                 | `@modelscript/ontolex`       |     6 | Language server / API   |
-| [LMNL](#lmnl)                             | `@modelscript/lmnl`          |     4 | Language server / API   |
-| [TAGML](#tagml)                           | `@modelscript/tagml`         |     6 | Language server / API   |
-| [CITE / CTS Exchange](#cts)               | `@modelscript/cts`           |     5 | Language server / API   |
-| [BibTeX / BibLaTeX](#bibtex)              | `@modelscript/bibtex`        |     5 | Language server / API   |
-| [RIS Citations](#ris)                     | `@modelscript/ris`           |     5 | Language server / API   |
-| [LOC MODS XML](#mods)                     | `@modelscript/mods`          |     5 | Language server / API   |
-| [EAC-CPF](#eac-cpf)                       | `@modelscript/eac-cpf`       |     7 | Language server / API   |
-| [EAD3](#ead3)                             | `@modelscript/ead3`          |     7 | Language server / API   |
-| [ISO 8601-2 EDTF](#edtf)                  | `@modelscript/edtf`          |     5 | Language server / API   |
-| [Fountain](#fountain)                     | `@modelscript/fountain`      |     4 | Language server / API   |
-| [GEDCOM 5.5/7.0](#gedcom)                 | `@modelscript/gedcom`        |     5 | Language server / API   |
-| [Harris Matrix](#harris-matrix)           | `@modelscript/harris-matrix` |     6 | Language server / API   |
-| [IIIF Presentation](#iiif)                | `@modelscript/iiif`          |     7 | Language server / API   |
-| [Linked Places (LPF)](#lpf)               | `@modelscript/lpf`           |     5 | Language server / API   |
-| [modelscript](#modelscript)               | `@modelscript/modelscript`   |    13 | `msx hub`               |
+| Language                                         | Package                      | Rules | CLI                     |
+| :----------------------------------------------- | :--------------------------- | ----: | :---------------------- |
+| [Modelica-compat](#modelica)                     | `@modelscript/modelica`      |   334 | `msx lint`              |
+| [AMPL-compat](#ampl)                             | `@modelscript/ampl`          |    19 | `msx lint`              |
+| [SysML v2-compat / KerML](#sysml2)               | `@modelscript/sysml2`        |   121 | `msx lint`              |
+| [ReqIF](#reqif)                                  | `@modelscript/reqif`         |    13 | `msx reqif lint`        |
+| [MagicDraw / Cameo-compat](#magicdraw)           | `@modelscript/magicdraw`     |    14 | `msx magicdraw lint`    |
+| [NIST OSCAL](#oscal)                             | `@modelscript/oscal`         |    13 | `msx oscal`             |
+| [SSP](#ssp)                                      | `@modelscript/ssp`           |    18 | `msx lint`              |
+| [OWL2](#owl2)                                    | `@modelscript/owl2`          |    24 | `msx lint`              |
+| [SPARQL 1.1](#sparql)                            | `@modelscript/sparql`        |     5 | Language server / API   |
+| [STEP (ISO 10303)](#step)                        | `@modelscript/step`          |    14 | `msx lint`              |
+| [IFC (ISO 16739)](#ifc)                          | `@modelscript/ifc`           |    22 | `msx lint`              |
+| [QIF (ISO 23952)](#qif)                          | `@modelscript/qif`           |    13 | `msx qif validate`      |
+| [OpenSCAD](#scad)                                | `@modelscript/scad`          |    13 | `msx lint`              |
+| [CFD (SU2 / OpenFOAM-compat)](#cfd)              | `@modelscript/cfd`           |    12 | `msx lint`              |
+| [FEA (CalculiX / Abaqus / NASTRAN-compat)](#fea) | `@modelscript/fea`           |    12 | `msx lint`              |
+| [OpenUSD-compat](#usd)                           | `@modelscript/usd`           |     7 | Language server / API   |
+| [CSV](#csv)                                      | `@modelscript/csv`           |     7 | `msx lint`              |
+| [C](#c)                                          | `@modelscript/c`             |    34 | `msx lint`              |
+| [Fortran](#fortran)                              | `@modelscript/fortran`       |    34 | `msx lint`              |
+| [JSBSim](#jsbsim)                                | `@modelscript/jsbsim`        |    10 | `msx jsbsim lint`       |
+| [NASA ROCETS](#rocets)                           | `@modelscript/rocets`        |    14 | `msx lint`              |
+| [CCSDS](#ccsds)                                  | `@modelscript/ccsds`         |     8 | `msx ccsds lint`        |
+| [EASY5-compat](#easy5)                           | `@modelscript/easy5`         |    12 | `msx lint`              |
+| [20-sim-compat](#twentysim)                      | `@modelscript/twentysim`     |     8 | `msx twentysim lint`    |
+| [AUTOSAR-compat](#autosar)                       | `@modelscript/autosar`       |    15 | `msx autosar lint`      |
+| [Simulink-compat](#simulink)                     | `@modelscript/simulink`      |    10 | `msx simulink lint`     |
+| [GT-SUITE-compat](#gtsuite)                      | `@modelscript/gtsuite`       |    15 | `msx lint`              |
+| [ASAM OpenDRIVE](#opendrive)                     | `@modelscript/opendrive`     |    11 | `msx opendrive lint`    |
+| [ASAM OpenSCENARIO](#openscenario)               | `@modelscript/openscenario`  |    13 | `msx openscenario lint` |
+| [ASAM OSI](#asam-osi)                            | `@modelscript/asam-osi`      |    10 | Language server / API   |
+| [CAN DBC-compat](#can-dbc)                       | `@modelscript/can-dbc`       |    10 | Language server / API   |
+| [MCAP](#mcap)                                    | `@modelscript/mcap`          |    10 | `msx mcap lint`         |
+| [ASAM MDF4](#mdf4)                               | `@modelscript/mdf4`          |    10 | `msx mdf4 lint`         |
+| [GTFS](#gtfs)                                    | `@modelscript/gtfs`          |     7 | `msx lint`              |
+| [GENSYS-compat](#gensys)                         | `@modelscript/gensys`        |    10 | `msx gensys lint`       |
+| [SIMPACK-compat](#simpack)                       | `@modelscript/simpack`       |    10 | `msx simpack lint`      |
+| [PSCAD-compat / EMTDC](#pscad)                   | `@modelscript/pscad`         |    55 | `msx lint`              |
+| [PSS/E-compat](#psse)                            | `@modelscript/psse`          |    90 | `msx lint`              |
+| [PowerFactory-compat](#powerfactory)             | `@modelscript/powerfactory`  |     6 | `msx powerfactory`      |
+| [PSLF-compat](#pslf)                             | `@modelscript/pslf`          |    10 | `msx pslf lint`         |
+| [CIM / CGMES](#cgmes)                            | `@modelscript/cgmes`         |    10 | `msx cgmes lint`        |
+| [OpenDSS](#opendss)                              | `@modelscript/opendss`       |    13 | `msx opendss lint`      |
+| [OCPP](#ocpp)                                    | `@modelscript/ocpp`          |     5 | `msx lint`              |
+| [OpenADR](#openadr)                              | `@modelscript/openadr`       |     4 | `msx lint`              |
+| [LBNL TOUGH](#tough)                             | `@modelscript/tough`         |     5 | `msx lint`              |
+| [MATPOWER](#matpower)                            | `@modelscript/matpower`      |    10 | `msx matpower lint`     |
+| [IEEE COMTRADE](#comtrade)                       | `@modelscript/comtrade`      |     5 | `msx comtrade lint`     |
+| [IEC 61850 SCL](#scl)                            | `@modelscript/scl`           |     6 | `msx scl lint`          |
+| [ATP-EMTP](#atp)                                 | `@modelscript/atp`           |     4 | `msx atp lint`          |
+| [IEEE 1815 / DNP3](#dnp3)                        | `@modelscript/dnp3`          |     4 | `msx dnp3 lint`         |
+| [OneLiner / CAPE-compat](#oneliner)              | `@modelscript/oneliner`      |     4 | `msx oneliner lint`     |
+| [SEL-compat Relay Settings](#sel)                | `@modelscript/sel`           |     4 | `msx sel lint`          |
+| [IEEE C37.118 Synchrophasor](#c37118)            | `@modelscript/c37118`        |     6 | Language server / API   |
+| [CYME-compat](#cyme)                             | `@modelscript/cyme`          |     6 | Language server / API   |
+| [GridLAB-D](#gridlabd)                           | `@modelscript/gridlabd`      |    10 | Language server / API   |
+| [IEC 60870-5-104](#iec104)                       | `@modelscript/iec104`        |     7 | Language server / API   |
+| [PLS-CADD-compat](#plscadd)                      | `@modelscript/plscadd`       |     6 | Language server / API   |
+| [PowerWorld-compat](#powerworld)                 | `@modelscript/powerworld`    |     7 | Language server / API   |
+| [PyPSA](#pypsa)                                  | `@modelscript/pypsa`         |     7 | Language server / API   |
+| [RTDS / RSCAD-compat](#rtds)                     | `@modelscript/rtds`          |     6 | Language server / API   |
+| [OLGA-compat](#olga)                             | `@modelscript/olga`          |    13 | `msx olga lint`         |
+| [PipelineStudio-compat](#lps)                    | `@modelscript/lps`           |    12 | `msx lint`              |
+| [ECLIPSE-compat](#eclipse)                       | `@modelscript/eclipse`       |    10 | `msx eclipse lint`      |
+| [CWLS LAS Well Logs](#las)                       | `@modelscript/las`           |     7 | `msx lint`              |
+| [RELAP5-3D-compat](#relap5)                      | `@modelscript/relap5`        |    10 | `msx relap5 lint`       |
+| [SIMA / SIMO / RIFLEX-compat](#sima)             | `@modelscript/sima`          |    15 | `msx lint`              |
+| [SPICE](#spice)                                  | `@modelscript/spice`         |    13 | `msx lint`              |
+| [atopile](#atopile)                              | `@modelscript/atopile`       |     4 | `msx atopile lint`      |
+| [Zener](#zener)                                  | `@modelscript/zener`         |     8 | Language server / API   |
+| [KiCad ECAD](#kicad)                             | `@modelscript/kicad`         |    21 | `msx kicad lint`        |
+| [Verilog-A / AMS-compat](#verilog-a)             | `@modelscript/verilog-a`     |    10 | `msx verilog-a lint`    |
+| [IBIS](#ibis)                                    | `@modelscript/ibis`          |     9 | `msx ibis lint`         |
+| [Touchstone](#touchstone)                        | `@modelscript/touchstone`    |    10 | `msx touchstone lint`   |
+| [OpenROADM & OTDR (.sor)](#optical)              | `@modelscript/optical`       |     7 | `msx optical lint`      |
+| [NSMA WG16 & RAN Antenna](#ran)                  | `@modelscript/ran`           |     5 | `msx ran`               |
+| [TIA-598-D Outside Plant](#fiber)                | `@modelscript/fiber`         |     6 | `msx fiber`             |
+| [URDF / Xacro](#urdf)                            | `@modelscript/urdf`          |    14 | `msx lint`              |
+| [PLCopen-compat / IEC 61131-3](#plcopen)         | `@modelscript/plcopen`       |    13 | `msx plcopen lint`      |
+| [AutomationML-compat (IEC 62714)](#automationml) | `@modelscript/automationml`  |    12 | `msx aml lint`          |
+| [Adams-compat](#adams)                           | `@modelscript/adams`         |     9 | `msx adams lint`        |
+| [EnergyPlus](#energyplus)                        | `@modelscript/energyplus`    |     8 | `msx energyplus lint`   |
+| [EPANET](#epanet)                                | `@modelscript/epanet`        |     8 | `msx epanet lint`       |
+| [EPA SWMM](#swmm)                                | `@modelscript/swmm`          |    13 | `msx swmm lint`         |
+| [USACE HEC-RAS](#hec-ras)                        | `@modelscript/hec-ras`       |     8 | `msx lint`              |
+| [USGS MODFLOW](#modflow)                         | `@modelscript/modflow`       |     6 | `msx lint`              |
+| [EPA LandGEM](#landgem)                          | `@modelscript/landgem`       |     6 | `msx lint`              |
+| [USACE HEC-HMS](#hec-hms)                        | `@modelscript/hec-hms`       |     6 | `msx hec-hms lint`      |
+| [OGC WaterML 2.0](#waterml)                      | `@modelscript/waterml`       |     5 | `msx waterml lint`      |
+| [IWA Activated Sludge Models](#asm)              | `@modelscript/asm`           |     5 | `msx asm lint`          |
+| [Aspen-compat](#aspen)                           | `@modelscript/aspen`         |    18 | `msx aspen lint`        |
+| [gPROMS / PML-compat](#gproms)                   | `@modelscript/gproms`        |    10 | Language server / API   |
+| [Cantera](#cantera)                              | `@modelscript/cantera`       |    13 | Language server / API   |
+| [PHREEQC](#phreeqc)                              | `@modelscript/phreeqc`       |    10 | Language server / API   |
+| [SMILES / SDF](#smiles)                          | `@modelscript/smiles`        |    10 | Language server / API   |
+| [DEXPI / Proteus XML](#dexpi)                    | `@modelscript/dexpi`         |     8 | Language server / API   |
+| [ISA-88 BatchML](#batchml)                       | `@modelscript/batchml`       |     8 | Language server / API   |
+| [DWSIM](#dwsim)                                  | `@modelscript/dwsim`         |     8 | Language server / API   |
+| [ThermoML](#thermoml)                            | `@modelscript/thermoml`      |     8 | Language server / API   |
+| [LAMMPS](#lammps)                                | `@modelscript/lammps`        |     7 | Language server / API   |
+| [GROMACS](#gromacs)                              | `@modelscript/gromacs`       |     8 | Language server / API   |
+| [InChI / SMARTS / SMIRKS](#inchi)                | `@modelscript/inchi`         |     8 | Language server / API   |
+| [SBML](#sbml)                                    | `@modelscript/sbml`          |    13 | `msx sbml lint`         |
+| [Antimony](#antimony)                            | `@modelscript/antimony`      |    10 | Language server / API   |
+| [BioNetGen (BNGL)](#bngl)                        | `@modelscript/bngl`          |    10 | Language server / API   |
+| [SBOL3](#sbol)                                   | `@modelscript/sbol`          |    10 | Language server / API   |
+| [SED-ML](#sedml)                                 | `@modelscript/sedml`         |    10 | Language server / API   |
+| [NMTRAN (NONMEM-compat)](#nmtran)                | `@modelscript/nmtran`        |    10 | Language server / API   |
+| [MLXTRAN (Monolix-compat)](#mlxtran)             | `@modelscript/mlxtran`       |    10 | Language server / API   |
+| [PharmML](#pharmml)                              | `@modelscript/pharmml`       |     7 | Language server / API   |
+| [PDB / mmCIF](#pdb)                              | `@modelscript/pdb`           |    10 | Language server / API   |
+| [PDBx / mmCIF](#mmcif)                           | `@modelscript/mmcif`         |     7 | Language server / API   |
+| [COBRA / Escher](#cobra)                         | `@modelscript/cobra`         |     8 | Language server / API   |
+| [Kappa](#kappa)                                  | `@modelscript/kappa`         |     8 | Language server / API   |
+| [Autoprotocol](#autoprotocol)                    | `@modelscript/autoprotocol`  |     7 | Language server / API   |
+| [Allotrope ASM](#allotrope)                      | `@modelscript/allotrope`     |     8 | Language server / API   |
+| [PhysiCell / MultiCellDS](#physicell)            | `@modelscript/physicell`     |     8 | Language server / API   |
+| [GenBank / FASTA](#genbank)                      | `@modelscript/genbank`       |    10 | Language server / API   |
+| [CellML](#cellml)                                | `@modelscript/cellml`        |    10 | `msx cellml validate`   |
+| [NMODL (NEURON)](#nmodl)                         | `@modelscript/nmodl`         |    10 | Language server / API   |
+| [OpenSim](#opensim)                              | `@modelscript/opensim`       |    10 | `msx opensim validate`  |
+| [FEBio / SOFA](#febio)                           | `@modelscript/febio`         |    10 | `msx febio validate`    |
+| [DICOM-RT](#dicom-rt)                            | `@modelscript/dicom-rt`      |    10 | `msx dicom-rt validate` |
+| [TOPAS / GATE](#topas)                           | `@modelscript/topas`         |    10 | `msx topas validate`    |
+| [NIfTI / NRRD](#nifti)                           | `@modelscript/nifti`         |    10 | `msx nifti validate`    |
+| [3MF Medical](#three-mf)                         | `@modelscript/three-mf`      |    10 | `msx three-mf validate` |
+| [OpenIGTLink / PLUS](#igtl)                      | `@modelscript/igtl`          |    10 | `msx igtl validate`     |
+| [ACSL](#acsl)                                    | `@modelscript/acsl`          |    14 | Language server / API   |
+| [CSMP / CSSL-67](#csmp)                          | `@modelscript/csmp`          |    15 | Language server / API   |
+| [DYNAMO](#dynamo)                                | `@modelscript/dynamo`        |     7 | Language server / API   |
+| [ESL](#esl)                                      | `@modelscript/esl`           |     7 | Language server / API   |
+| [GPSS](#gpss)                                    | `@modelscript/gpss`          |    17 | Language server / API   |
+| [SIMSCRIPT II.5-compat](#simscript)              | `@modelscript/simscript`     |    13 | Language server / API   |
+| [SLAM II-compat](#slam)                          | `@modelscript/slam`          |    14 | Language server / API   |
+| [VHDL (IEEE 1076)](#vhdl)                        | `@modelscript/vhdl`          |    16 | Language server / API   |
+| [Verilog-compat (IEEE 1364)](#verilog)           | `@modelscript/verilog`       |     9 | Language server / API   |
+| [Lustre](#lustre)                                | `@modelscript/lustre`        |    16 | Language server / API   |
+| [Esterel](#esterel)                              | `@modelscript/esterel`       |    18 | Language server / API   |
+| [SDL-88](#sdl)                                   | `@modelscript/sdl`           |    16 | Language server / API   |
+| [EDIF 2.0.0](#edif)                              | `@modelscript/edif`          |    21 | Language server / API   |
+| [GDSII](#gdsii)                                  | `@modelscript/gdsii`         |    12 | Language server / API   |
+| [CIF 2.0](#cif)                                  | `@modelscript/cif`           |    16 | Language server / API   |
+| [Gerber RS-274-D/X](#gerber)                     | `@modelscript/gerber`        |    14 | Language server / API   |
+| [MCNP](#mcnp)                                    | `@modelscript/mcnp`          |    20 | Language server / API   |
+| [MELCOR](#melcor)                                | `@modelscript/melcor`        |    18 | Language server / API   |
+| [SCALE / KENO / ORIGEN](#scale)                  | `@modelscript/scale`         |    18 | Language server / API   |
+| [SINDA / FLUINT-compat](#sinda)                  | `@modelscript/sinda`         |    14 | Language server / API   |
+| [TRASYS](#trasys)                                | `@modelscript/trasys`        |    14 | Language server / API   |
+| [NEC-2](#nec2)                                   | `@modelscript/nec2`          |    16 | Language server / API   |
+| [USAF Digital DATCOM](#datcom)                   | `@modelscript/datcom`        |    18 | Language server / API   |
+| [NASA CEA](#cea)                                 | `@modelscript/cea`           |    20 | Language server / API   |
+| [GAMS-compat](#gams)                             | `@modelscript/gams`          |    15 | Language server / API   |
+| [MPS-compat](#mps)                               | `@modelscript/mps`           |    20 | Language server / API   |
+| [CPLEX LP / LINDO-compat](#cplex-lp)             | `@modelscript/cplex-lp`      |    12 | Language server / API   |
+| [IGES 5.3](#iges)                                | `@modelscript/iges`          |    20 | Language server / API   |
+| [DXF-compat](#dxf)                               | `@modelscript/dxf`           |    20 | Language server / API   |
+| [G-code / RS-274](#gcode)                        | `@modelscript/gcode`         |    12 | Language server / API   |
+| [APT (ISO 4342)](#apt)                           | `@modelscript/apt`           |    14 | Language server / API   |
+| [LS-DYNA / DYNA3D-compat](#lsdyna)               | `@modelscript/lsdyna`        |    23 | Language server / API   |
+| [APDL-compat](#apdl)                             | `@modelscript/apdl`          |    18 | Language server / API   |
+| [NASA PLOT3D](#plot3d)                           | `@modelscript/plot3d`        |    14 | Language server / API   |
+| [TRNSYS-compat](#trnsys)                         | `@modelscript/trnsys`        |    13 | Language server / API   |
+| [DOE-2 BDL](#doe2)                               | `@modelscript/doe2`          |    15 | Language server / API   |
+| [CHEMKIN-compat](#chemkin)                       | `@modelscript/chemkin`       |    12 | Language server / API   |
+| [Molfile / SDF-compat](#molfile)                 | `@modelscript/molfile`       |    13 | Language server / API   |
+| [Gaussian-compat Input](#gaussian)               | `@modelscript/gaussian`      |    19 | Language server / API   |
+| [IEEE CDF & BPA IPF](#ieee-cdf)                  | `@modelscript/ieee-cdf`      |    15 | Language server / API   |
+| [USACE HEC-1](#hec1)                             | `@modelscript/hec1`          |    16 | Language server / API   |
+| [USACE HEC-2](#hec2)                             | `@modelscript/hec2`          |    12 | Language server / API   |
+| [SEG-Y](#segy)                                   | `@modelscript/segy`          |    12 | Language server / API   |
+| [FITS 4.0](#fits)                                | `@modelscript/fits`          |    16 | Language server / API   |
+| [NetCDF Classic / CDL](#netcdf)                  | `@modelscript/netcdf`        |    18 | Language server / API   |
+| [NASA CDF](#nasa-cdf)                            | `@modelscript/nasa-cdf`      |    19 | Language server / API   |
+| [WMO GRIB Ed. 1](#grib)                          | `@modelscript/grib`          |    17 | Language server / API   |
+| [WMO BUFR](#bufr)                                | `@modelscript/bufr`          |    14 | Language server / API   |
+| [USGS DEM](#usgs-dem)                            | `@modelscript/usgs-dem`      |    13 | Language server / API   |
+| [NCSA HDF4](#hdf4)                               | `@modelscript/hdf4`          |    17 | Language server / API   |
+| [ARINC 429](#arinc429)                           | `@modelscript/arinc429`      |    13 | Language server / API   |
+| [NMEA 0183](#nmea0183)                           | `@modelscript/nmea0183`      |    14 | Language server / API   |
+| [RINEX v2](#rinex)                               | `@modelscript/rinex`         |    13 | Language server / API   |
+| [IRIG 106 / TMATS](#irig106)                     | `@modelscript/irig106`       |    11 | Language server / API   |
+| [ENDF-6](#endf6)                                 | `@modelscript/endf6`         |    18 | Language server / API   |
+| [JCAMP-DX](#jcamp-dx)                            | `@modelscript/jcamp-dx`      |    15 | Language server / API   |
+| [IUCr Crystallographic CIF](#iucr-cif)           | `@modelscript/iucr-cif`      |    14 | Language server / API   |
+| [STL-compat (3D Mesh)](#stl)                     | `@modelscript/stl`           |    13 | Language server / API   |
+| [OBJ / MTL-compat](#obj)                         | `@modelscript/obj`           |    10 | Language server / API   |
+| [HEX-compat (Intel HEX)](#ihex)                  | `@modelscript/ihex`          |    17 | Language server / API   |
+| [S-Record-compat](#srec)                         | `@modelscript/srec`          |     9 | Language server / API   |
+| [JEDEC JESD3](#jedec)                            | `@modelscript/jedec`         |    16 | Language server / API   |
+| [ASN.1 (X.208 / X.680)](#asn1)                   | `@modelscript/asn1`          |    17 | Language server / API   |
+| [Ada 83/2012](#ada)                              | `@modelscript/ada`           |    10 | Language server / API   |
+| [ALGOL 60](#algol60)                             | `@modelscript/algol60`       |     8 | Language server / API   |
+| [APL](#apl)                                      | `@modelscript/apl`           |     7 | Language server / API   |
+| [ASCEND](#ascend)                                | `@modelscript/ascend`        |     8 | Language server / API   |
+| [MIT AVL](#avl)                                  | `@modelscript/avl`           |    12 | Language server / API   |
+| [Berkeley BLIF](#blif)                           | `@modelscript/blif`          |    11 | Language server / API   |
+| [Bond Graph](#bondgraph)                         | `@modelscript/bondgraph`     |     8 | Language server / API   |
+| [Csound](#csound)                                | `@modelscript/csound`        |     8 | Language server / API   |
+| [Excellon NC Drill](#excellon)                   | `@modelscript/excellon`      |     9 | Language server / API   |
+| [FASTA](#fasta)                                  | `@modelscript/fasta`         |    11 | Language server / API   |
+| [ANS Forth](#forth)                              | `@modelscript/forth`         |     7 | Language server / API   |
+| [GAMESS-US](#gamess)                             | `@modelscript/gamess`        |     8 | Language server / API   |
+| [GASP IV](#gasp4)                                | `@modelscript/gasp4`         |     7 | Language server / API   |
+| [HP-GL / HP-GL/2](#hpgl)                         | `@modelscript/hpgl`          |    12 | Language server / API   |
+| [OMG IDL / Interactive Data](#idl)               | `@modelscript/idl`           |     8 | Language server / API   |
+| [LEF / DEF-compat](#lef-def)                     | `@modelscript/lef-def`       |     8 | Language server / API   |
+| [Common Lisp](#lisp)                             | `@modelscript/lisp`          |     9 | Language server / API   |
+| [MATLAB / Octave-compat](#matlab)                | `@modelscript/matlab`        |    10 | Language server / API   |
+| [MIMIC](#mimic)                                  | `@modelscript/mimic`         |     7 | Language server / API   |
+| [Omola](#omola)                                  | `@modelscript/omola`         |     9 | Language server / API   |
+| [ORNL ORIGEN](#origen)                           | `@modelscript/origen`        |     8 | Language server / API   |
+| [PALASM](#palasm)                                | `@modelscript/palasm`        |     8 | Language server / API   |
+| [NASA PDS3](#pds3)                               | `@modelscript/pds3`          |    10 | Language server / API   |
+| [Plankalkül](#plankalkul)                        | `@modelscript/plankalkul`    |     8 | Language server / API   |
+| [SAP IV / SAP2000-compat](#sap)                  | `@modelscript/sap`           |    13 | Language server / API   |
+| [SCPI (IEEE 488.2)](#scpi)                       | `@modelscript/scpi`          |     9 | Language server / API   |
+| [SDFormat (Gazebo)](#sdf)                        | `@modelscript/sdf`           |     9 | Language server / API   |
+| [Simula 67](#simula67)                           | `@modelscript/simula67`      |    11 | Language server / API   |
+| [NAIF SPICE Kernels](#spice-kernels)             | `@modelscript/spice-kernels` |     9 | Language server / API   |
+| [ICES STRUDL](#strudl)                           | `@modelscript/strudl`        |    10 | Language server / API   |
+| [NORAD TLE / 3LE](#tle)                          | `@modelscript/tle`           |     8 | Language server / API   |
+| [VTK Legacy](#vtk)                               | `@modelscript/vtk`           |     8 | Language server / API   |
+| [Zemax ZMX-compat](#zemax)                       | `@modelscript/zemax`         |    10 | Language server / API   |
+| [OGC CityGML](#citygml)                          | `@modelscript/citygml`       |     6 | Language server / API   |
+| [CIDOC-CRM](#cidoc-crm)                          | `@modelscript/cidoc-crm`     |     9 | Language server / API   |
+| [CoNLL-U](#conllu)                               | `@modelscript/conllu`        |     7 | Language server / API   |
+| [TEI P5 / EpiDoc](#tei)                          | `@modelscript/tei`           |     7 | Language server / API   |
+| [MEI XML](#mei)                                  | `@modelscript/mei`           |     8 | Language server / API   |
+| [ABC Notation](#abc)                             | `@modelscript/abc`           |     5 | Language server / API   |
+| [Humdrum **kern](#humdrum)                       | `@modelscript/humdrum`       |     5 | Language server / API   |
+| [GNU LilyPond](#lilypond)                        | `@modelscript/lilypond`      |     5 | Language server / API   |
+| [MusicXML](#musicxml)                            | `@modelscript/musicxml`      |     6 | Language server / API   |
+| [ANNIS Query Language](#annisql)                 | `@modelscript/annisql`       |     4 | Language server / API   |
+| [CQP Corpus Query](#cqp)                         | `@modelscript/cqp`           |     5 | Language server / API   |
+| [CLDF](#cldf)                                    | `@modelscript/cldf`          |     5 | Language server / API   |
+| [ELAN EAF](#elan)                                | `@modelscript/elan`          |     8 | Language server / API   |
+| [Praat TextGrid](#textgrid)                      | `@modelscript/textgrid`      |     5 | Language server / API   |
+| [OntoLex-Lemon](#ontolex)                        | `@modelscript/ontolex`       |     6 | Language server / API   |
+| [LMNL](#lmnl)                                    | `@modelscript/lmnl`          |     4 | Language server / API   |
+| [TAGML](#tagml)                                  | `@modelscript/tagml`         |     6 | Language server / API   |
+| [CITE / CTS Exchange](#cts)                      | `@modelscript/cts`           |     5 | Language server / API   |
+| [BibTeX / BibLaTeX](#bibtex)                     | `@modelscript/bibtex`        |     5 | Language server / API   |
+| [RIS Citations](#ris)                            | `@modelscript/ris`           |     5 | Language server / API   |
+| [LOC MODS XML](#mods)                            | `@modelscript/mods`          |     5 | Language server / API   |
+| [EAC-CPF](#eac-cpf)                              | `@modelscript/eac-cpf`       |     7 | Language server / API   |
+| [EAD3](#ead3)                                    | `@modelscript/ead3`          |     7 | Language server / API   |
+| [ISO 8601-2 EDTF](#edtf)                         | `@modelscript/edtf`          |     5 | Language server / API   |
+| [Fountain](#fountain)                            | `@modelscript/fountain`      |     4 | Language server / API   |
+| [GEDCOM 5.5/7.0](#gedcom)                        | `@modelscript/gedcom`        |     5 | Language server / API   |
+| [Harris Matrix](#harris-matrix)                  | `@modelscript/harris-matrix` |     6 | Language server / API   |
+| [IIIF Presentation](#iiif)                       | `@modelscript/iiif`          |     7 | Language server / API   |
+| [Linked Places (LPF)](#lpf)                      | `@modelscript/lpf`           |     5 | Language server / API   |
+| [modelscript](#modelscript)                      | `@modelscript/modelscript`   |    13 | `msx hub`               |
 
-## Modelica {#modelica}
+## Modelica-compat {#modelica}
 
 Acausal multi-domain physics. **334 rules** · `@modelscript/modelica` · Source: `languages/modelica/src/errors.ts` · [Language guide](../languages/modelica.md)
 
@@ -656,7 +656,7 @@ Acausal multi-domain physics. **334 rules** · `@modelscript/modelica` · Source
 | <span id="modelica-m7807"></span>`M7807` | `chc-algorithm-loop-unbounded`               | <Badge type="warning" text="warning" /> | CHC inductive loop verifier flagged while-loop in '<code>&lt;funcName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                           |
 | <span id="modelica-m7808"></span>`M7808` | `hji-disturbance-barrier-breach`             | <Badge type="warning" text="warning" /> | HJI/Stochastic disturbance barrier indicates '<code>&lt;varName&gt;</code>' can breach safety bounds: <code>&lt;detail&gt;</code>.                                                                                                        |
 
-## AMPL {#ampl}
+## AMPL-compat {#ampl}
 
 Mathematical programming & optimization (LP, MILP, NLP). **19 rules** · `@modelscript/ampl` · Source: `languages/ampl/src/errors.ts` · [Language guide](../languages/ampl.md)
 
@@ -682,7 +682,7 @@ Mathematical programming & optimization (LP, MILP, NLP). **19 rules** · `@model
 | <span id="ampl-m9525"></span>`M9525` | `robust-infeasibility`              | <Badge type="danger" text="error" />    | Constraint '<code>&lt;conName&gt;</code>' fails robust feasibility under parameter uncertainty: <code>&lt;reason&gt;</code>.                                             |
 | <span id="ampl-m9526"></span>`M9526` | `dimensional-mismatch`              | <Badge type="danger" text="error" />    | Dimensional mismatch in '<code>&lt;context&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                     |
 
-## SysML v2 / KerML {#sysml2}
+## SysML v2-compat / KerML {#sysml2}
 
 Systems architecture & requirements. **121 rules** · `@modelscript/sysml2` · Source: `languages/sysml2/src/errors.ts` · [Language guide](../languages/sysml2.md)
 
@@ -862,7 +862,7 @@ Requirements interchange & contract entailment. **13 rules** · `@modelscript/re
 | <span id="reqif-m7012"></span>`M7012` | `spec-object-empty-description`  | <Badge type="warning" text="warning" /> | Safety-critical SpecObject '<code>&lt;reqId&gt;</code>' has empty text description.                                                            |
 | <span id="reqif-m7013"></span>`M7013` | `spec-hierarchy-level-excessive` | <Badge type="warning" text="warning" /> | SpecHierarchy nesting level (<code>&lt;level&gt;</code>) exceeds recommended maximum (7).                                                      |
 
-## MagicDraw / Cameo {#magicdraw}
+## MagicDraw / Cameo-compat {#magicdraw}
 
 SysML 1.x / UML 2.x archive inspection, diagrams & SysML v2 migration. **14 rules** · `@modelscript/magicdraw` · Source: `languages/magicdraw/src/lints/rules.ts` · [Language guide](../languages/magicdraw.md)
 
@@ -1061,7 +1061,7 @@ Parametric constructive solid geometry. **13 rules** · `@modelscript/scad` · S
 | <span id="scad-k1012"></span>`K1012` | `SCAD_UNRESOLVED_USE_INCLUDE`     | <Badge type="danger" text="error" />    | Included OpenSCAD library file '<code>&lt;path&gt;</code>' cannot be resolved.                                                                  |
 | <span id="scad-k1013"></span>`K1013` | `SCAD_NON_POSITIVE_RADIUS`        | <Badge type="danger" text="error" />    | Radius '<code>&lt;param&gt;</code>' in '<code>&lt;primitive&gt;</code>' must be strictly positive (found <code>&lt;val&gt;</code>).             |
 
-## CFD (SU2 / OpenFOAM) {#cfd}
+## CFD (SU2 / OpenFOAM-compat) {#cfd}
 
 Computational fluid dynamics meshes. **12 rules** · `@modelscript/cfd` · Source: `languages/cfd/src/errors.ts` · [Language guide](../languages/cfd.md)
 
@@ -1080,7 +1080,7 @@ Computational fluid dynamics meshes. **12 rules** · `@modelscript/cfd` · Sourc
 | <span id="cfd-c1011"></span>`C1011` | `wall-yplus-aspect-ratio`          | <Badge type="warning" text="warning" /> | Boundary layer wall y+ (<code>&lt;yplus&gt;</code>) on '<code>&lt;patch&gt;</code>' exceeds recommended limit for resolving viscous sublayer. |
 | <span id="cfd-c1012"></span>`C1012` | `mass-flux-divergence`             | <Badge type="danger" text="error" />    | Net mass flux balance across domain boundaries violates conservation of mass.                                                                 |
 
-## FEA (CalculiX / Abaqus / NASTRAN) {#fea}
+## FEA (CalculiX / Abaqus / NASTRAN-compat) {#fea}
 
 Finite-element structural analysis. **12 rules** · `@modelscript/fea` · Source: `languages/fea/src/errors.ts` · [Language guide](../languages/fea.md)
 
@@ -1099,7 +1099,7 @@ Finite-element structural analysis. **12 rules** · `@modelscript/fea` · Source
 | <span id="fea-f1011"></span>`F1011` | `singular-stiffness-matrix`   | <Badge type="danger" text="error" />    | Global structural stiffness matrix has zero diagonal or unconstrained mechanism modes.                                                                |
 | <span id="fea-f1012"></span>`F1012` | `negative-thermal-expansion`  | <Badge type="warning" text="warning" /> | Thermal expansion coefficient alpha for '<code>&lt;mat&gt;</code>' is negative (<code>&lt;val&gt;</code> 1/K).                                        |
 
-## OpenUSD {#usd}
+## OpenUSD-compat {#usd}
 
 Universal Scene Description 3D stages & UsdPhysics digital twins. **7 rules** · `@modelscript/usd` · Source: `languages/usd/src/errors.ts` · [Language guide](../languages/usd.md)
 
@@ -1262,7 +1262,7 @@ Astrodynamics & spacecraft telemetry. **8 rules** · `@modelscript/ccsds` · Sou
 | <span id="ccsds-m8207"></span>`M8207` | `duplicate-parameter-name`       | <Badge type="danger" text="error" />    | Duplicate telemetry parameter declaration for '<code>&lt;paramName&gt;</code>'.                                                                                                                                                                                      |
 | <span id="ccsds-m8208"></span>`M8208` | `negative-spacecraft-mass`       | <Badge type="danger" text="error" />    | Spacecraft mass <code>&lt;massKg&gt;</code> kg must be strictly positive.                                                                                                                                                                                            |
 
-## EASY5 {#easy5}
+## EASY5-compat {#easy5}
 
 Dynamic simulation & linear control. **12 rules** · `@modelscript/easy5` · Source: `languages/easy5/src/lints/index.ts` · [Language guide](../languages/easy5.md)
 
@@ -1281,7 +1281,7 @@ Dynamic simulation & linear control. **12 rules** · `@modelscript/easy5` · Sou
 | <span id="easy5-m7011"></span>`M7011` | `unstable-linear-pole`       | <Badge type="warning" text="warning" /> | Component '<code>&lt;comp&gt;</code>' has open-loop pole in right-half plane (Re = +<code>&lt;value&gt;</code>), indicating open-loop instability.                                |
 | <span id="easy5-m7012"></span>`M7012` | `table-extrapolation-hazard` | <Badge type="warning" text="warning" /> | Component '<code>&lt;comp&gt;</code>' references table '<code>&lt;tableName&gt;</code>' without bounded extrapolation protection.                                                 |
 
-## 20-sim {#twentysim}
+## 20-sim-compat {#twentysim}
 
 Multi-domain Bond Graphs & SIDOPS simulation. **8 rules** · `@modelscript/twentysim` · Source: `languages/twentysim/src/errors.ts` · [Language guide](../languages/twentysim.md)
 
@@ -1296,7 +1296,7 @@ Multi-domain Bond Graphs & SIDOPS simulation. **8 rules** · `@modelscript/twent
 | <span id="twentysim-m4003"></span>`M4003` | `algebraic-loop`       | <Badge type="warning" text="warning" /> | Algebraic loop detected in causal signal graph: <code>&lt;cycle&gt;</code>.                                                                    |
 | <span id="twentysim-m5001"></span>`M5001` | `unconnected-port`     | <Badge type="warning" text="warning" /> | Power port '<code>&lt;element&gt;</code>.<code>&lt;port&gt;</code>' is unconnected.                                                            |
 
-## AUTOSAR {#autosar}
+## AUTOSAR-compat {#autosar}
 
 Classic & Adaptive software architecture. **15 rules** · `@modelscript/autosar` · Source: `languages/autosar/src/errors.ts` · [Language guide](../languages/autosar.md)
 
@@ -1318,7 +1318,7 @@ Classic & Adaptive software architecture. **15 rules** · `@modelscript/autosar`
 | <span id="autosar-m7414"></span>`M7414` | `missing-software-address-method`       | <Badge type="warning" text="warning" /> | Variable data prototype '<code>&lt;variable&gt;</code>' lacks a declared SwAddrMethod memory section mapping.                                                                                                                          |
 | <span id="autosar-m7415"></span>`M7415` | `incompatible-port-interface-direction` | <Badge type="danger" text="error" />    | Port '<code>&lt;portName&gt;</code>' interface direction violation: <code>&lt;reason&gt;</code>.                                                                                                                                       |
 
-## Simulink {#simulink}
+## Simulink-compat {#simulink}
 
 Block diagrams & control systems. **10 rules** · `@modelscript/simulink` · Source: `languages/simulink/src/lints/rules.ts` · [Language guide](../languages/simulink.md)
 
@@ -1335,7 +1335,7 @@ Block diagrams & control systems. **10 rules** · `@modelscript/simulink` · Sou
 | <span id="simulink-m7209"></span>`M7209` | `divide-by-zero-risk`                  | <Badge type="warning" text="warning" /> | Product/Divide block '<code>&lt;blockName&gt;</code>' performs division operations with inputs '<code>&lt;inputs&gt;</code>'; ensure denominator signal is protected against division by zero.                                                                      |
 | <span id="simulink-m7210"></span>`M7210` | `missing-integrator-initial-condition` | <Badge type="info" text="info" />       | Integrator block '<code>&lt;blockName&gt;</code>' does not specify an explicit 'InitialCondition'; defaulting to 0.0.                                                                                                                                               |
 
-## GT-SUITE {#gtsuite}
+## GT-SUITE-compat {#gtsuite}
 
 Engine, powertrain & thermal flow. **15 rules** · `@modelscript/gtsuite` · Source: `languages/gtsuite/src/lints/index.ts` · [Language guide](../languages/gtsuite.md)
 
@@ -1412,7 +1412,7 @@ Open Simulation Interface sensor & ground-truth streams. **10 rules** · `@model
 | <span id="asam-osi-m9759"></span>`M9759` | `unreferenced-lane-id`             | <Badge type="warning" text="warning" /> | MovingObject <code>&lt;objectId&gt;</code> at frame <code>&lt;frameIndex&gt;</code> references unknown lane ID <code>&lt;laneId&gt;</code>.                                                                           |
 | <span id="asam-osi-m9760"></span>`M9760` | `empty-osi-trace`                  | <Badge type="warning" text="warning" /> | OSI trace contains 0 frames.                                                                                                                                                                                          |
 
-## CAN DBC {#can-dbc}
+## CAN DBC-compat {#can-dbc}
 
 CAN & CAN-FD bus frames, signals & DAE lowering. **10 rules** · `@modelscript/can-dbc` · Source: `languages/can-dbc/src/errors.ts` · [Language guide](../languages/can-dbc.md)
 
@@ -1477,7 +1477,7 @@ Transit schedules & fleet electrification power. **7 rules** · `@modelscript/gt
 | <span id="gtfs-m4001"></span>`M4001` | `gtfs-battery-depletion`      | <Badge type="danger" text="error" />    | Electric bus battery SOC drops to <code>&lt;value&gt;</code>% on trip '<code>&lt;tripId&gt;</code>', breaching 10% critical reserve limit. |
 | <span id="gtfs-m4002"></span>`M4002` | `gtfs-time-reversal`          | <Badge type="danger" text="error" />    | Trip '<code>&lt;tripId&gt;</code>' sequence <code>&lt;stopSeq&gt;</code> has arrival time before preceding departure time.                 |
 
-## GENSYS {#gensys}
+## GENSYS-compat {#gensys}
 
 Railway vehicle dynamics & track. **10 rules** · `@modelscript/gensys` · Source: `languages/gensys/src/errors.ts` · [Language guide](../languages/gensys.md)
 
@@ -1494,7 +1494,7 @@ Railway vehicle dynamics & track. **10 rules** · `@modelscript/gensys` · Sourc
 | <span id="gensys-g1009"></span>`G1009` | `discontinuous-track-cant` | <Badge type="danger" text="error" />    | Track cant superelevation transition specifies discontinuous curvature gradient.                                                   |
 | <span id="gensys-g1010"></span>`G1010` | `zero-axle-load`           | <Badge type="danger" text="error" />    | Wheelset axle nominal vertical load must be strictly positive (<code>&lt;load&gt;</code> kN).                                      |
 
-## SIMPACK {#simpack}
+## SIMPACK-compat {#simpack}
 
 Spatial multibody dynamics. **10 rules** · `@modelscript/simpack` · Source: `languages/simpack/src/errors.ts` · [Language guide](../languages/simpack.md)
 
@@ -1511,7 +1511,7 @@ Spatial multibody dynamics. **10 rules** · `@modelscript/simpack` · Source: `l
 | <span id="simpack-k7009"></span>`K7009` | `unconnected-subsystem-marker` | <Badge type="warning" text="warning" /> | Subsystem marker '<code>&lt;markerId&gt;</code>' has no connecting joint or constraint.                                                                      |
 | <span id="simpack-k7010"></span>`K7010` | `degenerate-inertia-tensor`    | <Badge type="danger" text="error" />    | Body '<code>&lt;id&gt;</code>' principal inertia tensor is not positive-definite.                                                                            |
 
-## PSCAD / EMTDC {#pscad}
+## PSCAD-compat / EMTDC {#pscad}
 
 Electromagnetic transients (EMT). **55 rules** · `@modelscript/pscad` · Source: `languages/pscad/src/lints/index.ts` · [Language guide](../languages/pscad.md)
 
@@ -1573,7 +1573,7 @@ Electromagnetic transients (EMT). **55 rules** · `@modelscript/pscad` · Source
 | <span id="pscad-m6082"></span>`M6082` | `converter-overcurrent-overvoltage-flowpipe`       | <Badge type="warning" text="warning" /> | Converter '<code>&lt;unitId&gt;</code>' zonotope reachable flowpipe breached safety envelope: <code>&lt;detail&gt;</code>.                                                                                                                                                |
 | <span id="pscad-m6083"></span>`M6083` | `ieee2800-stl-specification-synthesis`             | <Badge type="warning" text="warning" /> | IEEE 2800 STL specification '<code>&lt;clause&gt;</code>' failed with robustness &#92;u03C1=<code>&lt;value&gt;</code>.                                                                                                                                                   |
 
-## PSS/E {#psse}
+## PSS/E-compat {#psse}
 
 Transmission power flow & transient stability. **90 rules** · `@modelscript/psse` · Source: `languages/psse/src/errors.ts` · [Language guide](../languages/psse.md)
 
@@ -1670,7 +1670,7 @@ Transmission power flow & transient stability. **90 rules** · `@modelscript/pss
 | <span id="psse-p8022"></span>`P8022` | `transient-dae-sos-cct-barrier`                   | <Badge type="warning" text="warning" /> | Lowered DAE SOS/Lyapunov energy barrier gives certified CCT lower bound <code>&lt;value&gt;</code> ms &lt; clearing time <code>&lt;value&gt;</code> ms for '<code>&lt;genKey&gt;</code>'.                                                                     |
 | <span id="psse-p8023"></span>`P8023` | `relay-coordination-ic3-stl-selectivity`          | <Badge type="danger" text="error" />    | Relay coordination IC3/STL selectivity proof failed for <code>&lt;relayDesc&gt;</code>: <code>&lt;detail&gt;</code>.                                                                                                                                          |
 
-## PowerFactory {#powerfactory}
+## PowerFactory-compat {#powerfactory}
 
 Node-breaker power flow, IEC 60909 short-circuit & RMS/EMT. **6 rules** · `@modelscript/powerfactory` · Source: `languages/powerfactory/src/lints/index.ts` · [Language guide](../languages/powerfactory.md)
 
@@ -1683,7 +1683,7 @@ Node-breaker power flow, IEC 60909 short-circuit & RMS/EMT. **6 rules** · `@mod
 | <span id="powerfactory-pf1005"></span>`PF1005` | `generator-power-exceeds-mbase`     | <Badge type="warning" text="warning" /> | Generator '<code>&lt;genName&gt;</code>' scheduled active power exceeds rated apparent power MVA.                    |
 | <span id="powerfactory-pf1008"></span>`PF1008` | `unresolved-terminal-reference`     | <Badge type="danger" text="error" />    | Element '<code>&lt;elementName&gt;</code>' references unknown terminal '<code>&lt;terminalId&gt;</code>'.            |
 
-## PSLF {#pslf}
+## PSLF-compat {#pslf}
 
 WECC bulk transmission power flow & dynamic models. **10 rules** · `@modelscript/pslf` · Source: `languages/pslf/src/lints/index.ts` · [Language guide](../languages/pslf.md)
 
@@ -1836,7 +1836,7 @@ Utility digital twin & SCADA deadband telemetry. **4 rules** · `@modelscript/dn
 | <span id="dnp3-dnp3001"></span>`DNP3001` | `invalid-scaling-deadband` | <Badge type="danger" text="error" /> | Analog input '<code>&lt;pointName&gt;</code>' &#91;index <code>&lt;index&gt;</code>&#93; has invalid deadband (<code>&lt;deadband&gt;</code>) or zero scaling multiplier.            |
 | <span id="dnp3-dnp4001"></span>`DNP4001` | `inverted-limits`          | <Badge type="danger" text="error" /> | Analog input '<code>&lt;pointName&gt;</code>' &#91;index <code>&lt;index&gt;</code>&#93; has minVal (<code>&lt;minVal&gt;</code>) greater than maxVal (<code>&lt;maxVal&gt;</code>). |
 
-## OneLiner / CAPE {#oneliner}
+## OneLiner / CAPE-compat {#oneliner}
 
 Short-circuit fault currents & TOC protection coordination. **4 rules** · `@modelscript/oneliner` · Source: `languages/oneliner/src/errors.ts` · [Language guide](../languages/oneliner.md)
 
@@ -1847,9 +1847,9 @@ Short-circuit fault currents & TOC protection coordination. **4 rules** · `@mod
 | <span id="oneliner-olx3001"></span>`OLX3001` | `invalid-impedance`     | <Badge type="danger" text="error" /> | Branch '<code>&lt;branchId&gt;</code>' has non-positive positive-sequence reactance X1=<code>&lt;x1&gt;</code>.                     |
 | <span id="oneliner-olx4001"></span>`OLX4001` | `invalid-relay-setting` | <Badge type="danger" text="error" /> | Relay '<code>&lt;relayId&gt;</code>' has invalid pickup, time dial, or inverted distance zone reach (<code>&lt;setting&gt;</code>). |
 
-## SEL Relay Settings {#sel}
+## SEL-compat Relay Settings {#sel}
 
-Schweitzer relay settings, SELogic & 50/51/21 protection. **4 rules** · `@modelscript/sel` · Source: `languages/sel/src/errors.ts` · [Language guide](../languages/sel.md)
+Protective relay settings, SELogic & 50/51/21 protection. **4 rules** · `@modelscript/sel` · Source: `languages/sel/src/errors.ts` · [Language guide](../languages/sel.md)
 
 | Code                                    | Rule                          | Severity                                | Message                                                                                                                                         |
 | :-------------------------------------- | :---------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1871,7 +1871,7 @@ Synchrophasor PMU streaming telemetry & wide-area monitoring. **6 rules** · `@m
 | <span id="c37118-c37_2002"></span>`C37_2002` | `non-positive-scale-factor` | <Badge type="danger" text="error" />    | Phasor channel '<code>&lt;channelName&gt;</code>' has non-positive scaleFactor (<code>&lt;scaleFactor&gt;</code>).                           |
 | <span id="c37118-c37_3002"></span>`C37_3002` | `rocof-threshold-exceeded`  | <Badge type="warning" text="warning" /> | Frame '<code>&lt;timestamp&gt;</code>' ROCOF (<code>&lt;rocofHzPerSec&gt;</code> Hz/s) exceeds ±10 Hz/s threshold.                           |
 
-## CYME {#cyme}
+## CYME-compat {#cyme}
 
 Distribution network load flow, hosting capacity & protection. **6 rules** · `@modelscript/cyme` · Source: `languages/cyme/src/errors.ts` · [Language guide](../languages/cyme.md)
 
@@ -1915,7 +1915,7 @@ Substation telecontrol & SCADA protocol telemetry. **7 rules** · `@modelscript/
 | <span id="iec104-iec104_3002"></span>`IEC104_3002` | `negative-deadband`      | <Badge type="danger" text="error" />    | Point '<code>&lt;pointName&gt;</code>' (IOA <code>&lt;ioa&gt;</code>) has negative deadband (<code>&lt;deadband&gt;</code>).     |
 | <span id="iec104-iec104_3001"></span>`IEC104_3001` | `zero-scale-factor`      | <Badge type="warning" text="warning" /> | Point '<code>&lt;pointName&gt;</code>' (IOA <code>&lt;ioa&gt;</code>) has zero scale factor.                                     |
 
-## PLS-CADD {#plscadd}
+## PLS-CADD-compat {#plscadd}
 
 Overhead transmission line sag-tension & structure clearances. **6 rules** · `@modelscript/plscadd` · Source: `languages/plscadd/src/errors.ts` · [Language guide](../languages/plscadd.md)
 
@@ -1928,7 +1928,7 @@ Overhead transmission line sag-tension & structure clearances. **6 rules** · `@
 | <span id="plscadd-plscadd4001"></span>`PLSCADD4001` | `clearance-violation`    | <Badge type="danger" text="error" />    | Span '<code>&lt;spanId&gt;</code>' ground clearance (<code>&lt;clearanceM&gt;</code> m) is below minimum required (<code>&lt;minClearanceM&gt;</code> m).                           |
 | <span id="plscadd-plscadd4002"></span>`PLSCADD4002` | `rated-tension-exceeded` | <Badge type="danger" text="error" />    | Span '<code>&lt;spanId&gt;</code>' tension (<code>&lt;tensionN&gt;</code> N) exceeds conductor '<code>&lt;conductorName&gt;</code>' rated strength (<code>&lt;ratedN&gt;</code> N). |
 
-## PowerWorld Simulator {#powerworld}
+## PowerWorld-compat {#powerworld}
 
 Transmission power flow, contingency screening & OPF. **7 rules** · `@modelscript/powerworld` · Source: `languages/powerworld/src/errors.ts` · [Language guide](../languages/powerworld.md)
 
@@ -1956,7 +1956,7 @@ Sector-coupled power & energy system capacity expansion. **7 rules** · `@models
 | <span id="pypsa-pypsa3003"></span>`PYPSA3003` | `zero-impedance-line`        | <Badge type="warning" text="warning" /> | Line '<code>&lt;lineName&gt;</code>' has zero impedance (r=0, x=0).                                      |
 | <span id="pypsa-pypsa3004"></span>`PYPSA3004` | `invalid-storage-efficiency` | <Badge type="danger" text="error" />    | StorageUnit '<code>&lt;storageName&gt;</code>' efficiencies must be in (0, 1&#93;.                       |
 
-## RTDS / RSCAD {#rtds}
+## RTDS / RSCAD-compat {#rtds}
 
 Real-time digital simulator EMT drafts & HIL models. **6 rules** · `@modelscript/rtds` · Source: `languages/rtds/src/errors.ts` · [Language guide](../languages/rtds.md)
 
@@ -1969,7 +1969,7 @@ Real-time digital simulator EMT drafts & HIL models. **6 rules** · `@modelscrip
 | <span id="rtds-rtds3001"></span>`RTDS3001` | `negative-rlc-parameter`    | <Badge type="danger" text="error" />    | Component '<code>&lt;componentName&gt;</code>' has negative R/L/C parameter.                          |
 | <span id="rtds-rtds4001"></span>`RTDS4001` | `missing-excitation-source` | <Badge type="warning" text="warning" /> | No SOURCE or IBR excitation component found in RTDS draft.                                            |
 
-## OLGA {#olga}
+## OLGA-compat {#olga}
 
 Transient multiphase flow assurance. **13 rules** · `@modelscript/olga` · Source: `languages/olga/src/errors.ts` · [Language guide](../languages/olga.md)
 
@@ -1989,7 +1989,7 @@ Transient multiphase flow assurance. **13 rules** · `@modelscript/olga` · Sour
 | <span id="olga-m7012"></span>`M7012` | `asphaltene-precipitation-hazard`   | <Badge type="warning" text="warning" /> | Operating pressure (<code>&lt;value&gt;</code> bar) on flowpath '<code>&lt;flowpath&gt;</code>' enters Asphaltene Onset Pressure envelope (<code>&lt;value&gt;</code> bar).       |
 | <span id="olga-m7013"></span>`M7013` | `heatexchanger-parameter-violation` | <Badge type="danger" text="error" />    | Heat exchanger '<code>&lt;hxName&gt;</code>' parameter violation: <code>&lt;detail&gt;</code>.                                                                                    |
 
-## PipelineStudio {#lps}
+## PipelineStudio-compat {#lps}
 
 Gas & liquid pipeline hydraulics. **12 rules** · `@modelscript/lps` · Source: `languages/lps/src/errors.ts` · [Language guide](../languages/lps.md)
 
@@ -2008,7 +2008,7 @@ Gas & liquid pipeline hydraulics. **12 rules** · `@modelscript/lps` · Source: 
 | <span id="lps-m8011"></span>`M8011` | `pump-npsh-deficit`           | <Badge type="danger" text="error" />    | Pump '<code>&lt;pumpName&gt;</code>' net positive suction head available (<code>&lt;value&gt;</code> m) is below required NPSHr (<code>&lt;value&gt;</code> m).                     |
 | <span id="lps-m8012"></span>`M8012` | `line-pack-depletion-risk`    | <Badge type="warning" text="warning" /> | Network total line pack is depleting rapidly: <code>&lt;detail&gt;</code>.                                                                                                          |
 
-## ECLIPSE {#eclipse}
+## ECLIPSE-compat {#eclipse}
 
 Reservoir engineering. **10 rules** · `@modelscript/eclipse` · Source: `languages/eclipse/src/errors.ts` · [Language guide](../languages/eclipse.md)
 
@@ -2039,7 +2039,7 @@ Petrophysical wireline well-log curves & formation evaluation. **7 rules** · `@
 | <span id="las-las1006"></span>`LAS1006` | `las-duplicate-curve`       | <Badge type="danger" text="error" />    | Duplicate curve mnemonic '<code>&lt;mnemonic&gt;</code>' in ~C section (already defined on line <code>&lt;prevLine&gt;</code>).                    |
 | <span id="las-las1007"></span>`LAS1007` | `las-non-monotonic-index`   | <Badge type="warning" text="warning" /> | Non-monotonic index value <code>&lt;val&gt;</code> at record <code>&lt;row&gt;</code> (previous value was <code>&lt;prevVal&gt;</code>).           |
 
-## RELAP5-3D {#relap5}
+## RELAP5-3D-compat {#relap5}
 
 Reactor thermal-hydraulics & kinetics. **10 rules** · `@modelscript/relap5` · Source: `languages/relap5/src/errors.ts` · [Language guide](../languages/relap5.md)
 
@@ -2056,7 +2056,7 @@ Reactor thermal-hydraulics & kinetics. **10 rules** · `@modelscript/relap5` · 
 | <span id="relap5-m8609"></span>`M8609` | `invalid-time-step-bounds`           | <Badge type="danger" text="error" />    | Minimum time step (<code>&lt;minDt&gt;</code> s) exceeds maximum time step (<code>&lt;maxDt&gt;</code> s).                                                        |
 | <span id="relap5-m8610"></span>`M8610` | `negative-pressure-state`            | <Badge type="danger" text="error" />    | Volume '<code>&lt;volId&gt;</code>' specifies non-positive thermodynamic pressure (<code>&lt;p&gt;</code> Pa).                                                    |
 
-## SIMA / SIMO / RIFLEX {#sima}
+## SIMA / SIMO / RIFLEX-compat {#sima}
 
 Marine operations & riser dynamics. **15 rules** · `@modelscript/sima` · Source: `languages/sima/src/lints/error-codes.ts` · [Language guide](../languages/sima.md)
 
@@ -2152,7 +2152,7 @@ PCB layouts, schematics, footprints & DRC/DFM verification. **21 rules** · `@mo
 | <span id="kicad-k5002"></span>`K5002` | `kicad-diff-pair-skew`             | <Badge type="warning" text="warning" /> | Differential pair '<code>&lt;pairName&gt;</code>' length skew <code>&lt;value&gt;</code> mm exceeds maximum <code>&lt;value&gt;</code> mm.                                                                  |
 | <span id="kicad-k5003"></span>`K5003` | `kicad-unpoured-copper-zone`       | <Badge type="warning" text="warning" /> | Copper zone on '<code>&lt;layer&gt;</code>' (net '<code>&lt;netName&gt;</code>') has no filled polygons (unpoured).                                                                                         |
 
-## Verilog-A / AMS {#verilog-a}
+## Verilog-A / AMS-compat {#verilog-a}
 
 Analog compact device models. **10 rules** · `@modelscript/verilog-a` · Source: `languages/verilog-a/src/lints/rules.ts` · [Language guide](../languages/verilog-a.md)
 
@@ -2202,7 +2202,7 @@ RF & signal-integrity S-parameters. **10 rules** · `@modelscript/touchstone` ·
 | <span id="touchstone-m8311"></span>`M8311` | `no-frequency-points`           | <Badge type="danger" text="error" />    | Touchstone file contains no valid frequency parameter points.                                                                                                                                         |
 | <span id="touchstone-m8312"></span>`M8312` | `duplicate-frequency-point`     | <Badge type="danger" text="error" />    | Duplicate frequency sample point '<code>&lt;freq&gt;</code>' encountered in sweep.                                                                                                                    |
 
-## OpenROADM & Telcordia .sor {#optical}
+## OpenROADM & OTDR (.sor) {#optical}
 
 OTDR trace analytics & DWDM transmission. **7 rules** · `@modelscript/optical` · Source: `languages/optical/src/errors.ts` · [Language guide](../languages/optical.md)
 
@@ -2216,7 +2216,7 @@ OTDR trace analytics & DWDM transmission. **7 rules** · `@modelscript/optical` 
 | <span id="optical-m1006"></span>`M1006` | `otdr-high-loss-event`               | <Badge type="danger" text="error" />    | OTDR Event #<code>&lt;evNum&gt;</code> at NaNm specifies high loss (<code>&lt;lossDb&gt;</code> dB), exceeding max allowable (<code>&lt;maxDb&gt;</code> dB).                                            |
 | <span id="optical-m1007"></span>`M1007` | `srlg-diversity-violation`           | <Badge type="danger" text="error" />    | Protection pair '<code>&lt;ch1&gt;</code>' and '<code>&lt;ch2&gt;</code>' share common-risk conduit/trench '<code>&lt;srlgId&gt;</code>'.                                                                |
 
-## NSMA WG16 & Planet Antenna {#ran}
+## NSMA WG16 & RAN Antenna {#ran}
 
 Antenna 3D patterns, RF MPE safety & microwave links. **5 rules** · `@modelscript/ran` · Source: `languages/ran/src/errors.ts` · [Language guide](../languages/ran.md)
 
@@ -2262,7 +2262,7 @@ Robot kinematics & dynamics. **14 rules** · `@modelscript/urdf` · Source: `lan
 | <span id="urdf-m7513"></span>`M7513` | `unresolved-child-link`         | <Badge type="danger" text="error" />    | Joint '<code>&lt;jointName&gt;</code>' references non-existent child link '<code>&lt;linkName&gt;</code>'.                                 |
 | <span id="urdf-m7514"></span>`M7514` | `duplicate-joint-name`          | <Badge type="danger" text="error" />    | Joint identifier '<code>&lt;jointName&gt;</code>' is declared multiple times in robot model.                                               |
 
-## PLCopen / IEC 61131-3 {#plcopen}
+## PLCopen-compat / IEC 61131-3 {#plcopen}
 
 PLC control software. **13 rules** · `@modelscript/plcopen` · Source: `languages/plcopen/src/lints/rules.ts` · [Language guide](../languages/plcopen.md)
 
@@ -2282,7 +2282,7 @@ PLC control software. **13 rules** · `@modelscript/plcopen` · Source: `languag
 | <span id="plcopen-m7712"></span>`M7712` | `division-by-zero-in-expression`      | <Badge type="danger" text="error" />    | Constant expression in POU '<code>&lt;pouName&gt;</code>' evaluates to division by zero.                                                                                 |
 | <span id="plcopen-m7713"></span>`M7713` | `unresolved-function-block`           | <Badge type="danger" text="error" />    | Function block instance '<code>&lt;fbName&gt;</code>' in '<code>&lt;pouName&gt;</code>' does not resolve to a declared FunctionBlock.                                    |
 
-## AutomationML (IEC 62714) {#automationml}
+## AutomationML-compat (IEC 62714) {#automationml}
 
 CAEX mechatronic plant hierarchy & virtual commissioning. **12 rules** · `@modelscript/automationml` · Source: `languages/automationml/src/lints/rules.ts` · [Language guide](../languages/automationml.md)
 
@@ -2301,7 +2301,7 @@ CAEX mechatronic plant hierarchy & virtual commissioning. **12 rules** · `@mode
 | <span id="automationml-m8311"></span>`M8311` | `aml-duplicate-caex-id`            | <Badge type="danger" text="error" />    | Duplicate CAEX ID '<code>&lt;id&gt;</code>' declared on '<code>&lt;elementName&gt;</code>'.                                                                          |
 | <span id="automationml-m8312"></span>`M8312` | `aml-empty-system-unit-family`     | <Badge type="warning" text="warning" /> | SystemUnitClassLib '<code>&lt;libName&gt;</code>' contains empty SystemUnitFamily with no child elements.                                                            |
 
-## Adams {#adams}
+## Adams-compat {#adams}
 
 Mechanical system dynamics. **9 rules** · `@modelscript/adams` · Source: `languages/adams/src/errors.ts` · [Language guide](../languages/adams.md)
 
@@ -2445,7 +2445,7 @@ Biokinetics, Petersen matrix & Takács clarifier settling. **5 rules** · `@mode
 | <span id="asm-asm3001"></span>`ASM3001` | `negative-concentration`     | <Badge type="danger" text="error" />    | Influent component '<code>&lt;component&gt;</code>' has negative concentration (<code>&lt;value&gt;</code> g/m3).                                           |
 | <span id="asm-asm4001"></span>`ASM4001` | `invalid-clarifier-geometry` | <Badge type="danger" text="error" />    | Clarifier '<code>&lt;clarifierName&gt;</code>' has non-positive dimensions (area=<code>&lt;areaM2&gt;</code> m2, depth=<code>&lt;heightM&gt;</code> m).     |
 
-## Aspen Plus / HYSYS {#aspen}
+## Aspen-compat {#aspen}
 
 Chemical process flowsheets. **18 rules** · `@modelscript/aspen` · Source: `languages/aspen/src/errors.ts` · [Language guide](../languages/aspen.md)
 
@@ -2470,7 +2470,7 @@ Chemical process flowsheets. **18 rules** · `@modelscript/aspen` · Source: `la
 | <span id="aspen-m8117"></span>`M8117` | `heat-exchanger-temperature-cross`   | <Badge type="warning" text="warning" /> | Heat exchanger '<code>&lt;blockName&gt;</code>' has temperature cross: cold stream outlet exceeds hot stream inlet.                                  |
 | <span id="aspen-m8118"></span>`M8118` | `compressor-pressure-ratio-subunity` | <Badge type="danger" text="error" />    | Compressor '<code>&lt;blockName&gt;</code>' specifies outlet pressure below inlet pressure.                                                          |
 
-## gPROMS / PML {#gproms}
+## gPROMS / PML-compat {#gproms}
 
 Equation-oriented dynamic process & distributed PDEs. **10 rules** · `@modelscript/gproms` · Source: `languages/gproms/src/errors.ts` · [Language guide](../languages/gproms.md)
 
@@ -2733,7 +2733,7 @@ COMBINE reproducible simulation experiment protocols. **10 rules** · `@modelscr
 | <span id="sedml-m9159"></span>`M9159` | `empty-sedml-experiment`                 | <Badge type="warning" text="warning" /> | SED-ML document defines an empty experiment with no simulations or tasks.                                                                                                   |
 | <span id="sedml-m9160"></span>`M9160` | `duplicate-sedml-id`                     | <Badge type="danger" text="error" />    | SED-ML identifier '<code>&lt;id&gt;</code>' on '<code>&lt;elementKind&gt;</code>' is declared multiple times within the document.                                           |
 
-## NMTRAN (NONMEM) {#nmtran}
+## NMTRAN (NONMEM-compat) {#nmtran}
 
 Clinical PK/PD compartmental dosing & exposure. **10 rules** · `@modelscript/nmtran` · Source: `languages/nmtran/src/errors.ts` · [Language guide](../languages/nmtran.md)
 
@@ -2750,9 +2750,9 @@ Clinical PK/PD compartmental dosing & exposure. **10 rules** · `@modelscript/nm
 | <span id="nmtran-m9409"></span>`M9409` | `missing-required-trans-parameter`    | <Badge type="danger" text="error" /> | Subroutine '<code>&lt;advan&gt;</code>' with '<code>&lt;trans&gt;</code>' requires pharmacokinetic parameter '<code>&lt;paramName&gt;</code>' in '&#36;PK'.                         |
 | <span id="nmtran-m9410"></span>`M9410` | `negative-dosing-amount`              | <Badge type="danger" text="error" /> | Dosing record specifies a negative '<code>&lt;field&gt;</code>' value ('<code>&lt;value&gt;</code>').                                                                               |
 
-## MLXTRAN (Monolix) {#mlxtran}
+## MLXTRAN (Monolix-compat) {#mlxtran}
 
-Monolix PK/PD longitudinal & compartmental models. **10 rules** · `@modelscript/mlxtran` · Source: `languages/mlxtran/src/errors.ts` · [Language guide](../languages/mlxtran.md)
+Monolix-compatible PK/PD longitudinal & compartmental models. **10 rules** · `@modelscript/mlxtran` · Source: `languages/mlxtran/src/errors.ts` · [Language guide](../languages/mlxtran.md)
 
 | Code                                    | Rule                              | Severity                                | Message                                                                                                                                                              |
 | :-------------------------------------- | :-------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -3151,7 +3151,7 @@ IBM General Purpose Simulation System transaction-flow DES. **17 rules** · `@mo
 | <span id="gpss-m5005"></span>`M5005` | `invalid-transfer-probability`  | <Badge type="danger" text="error" />    | Invalid TRANSFER statistical probability '<code>&lt;prob&gt;</code>' (must satisfy 0 &lt; p &lt; 1).                                               |
 | <span id="gpss-m5006"></span>`M5006` | `unreachable-block`             | <Badge type="warning" text="warning" /> | Unreachable '<code>&lt;opcode&gt;</code>' block at line <code>&lt;line&gt;</code> following unconditional transfer or termination without a label. |
 
-## SIMSCRIPT II.5 {#simscript}
+## SIMSCRIPT II.5-compat {#simscript}
 
 RAND process/entity/resource discrete-event simulation. **13 rules** · `@modelscript/simscript` · Source: `languages/simscript/src/errors.ts` · [Language guide](../languages/simscript.md)
 
@@ -3171,7 +3171,7 @@ RAND process/entity/resource discrete-event simulation. **13 rules** · `@models
 | <span id="simscript-m5005"></span>`M5005` | `unreferenced-stat-target`      | <Badge type="warning" text="warning" /> | <code>&lt;statKind&gt;</code> '<code>&lt;statName&gt;</code>' tracks undeclared target '<code>&lt;target&gt;</code>'.                                                                                                   |
 | <span id="simscript-m5006"></span>`M5006` | `empty-routine-body`            | <Badge type="warning" text="warning" /> | <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>' has an empty body with no executable statements.                                                                                                                  |
 
-## SLAM II {#slam}
+## SLAM II-compat {#slam}
 
 Combined discrete-event network & continuous ODE simulation. **14 rules** · `@modelscript/slam` · Source: `languages/slam/src/errors.ts` · [Language guide](../languages/slam.md)
 
@@ -3215,7 +3215,7 @@ IEEE 1076-1987 9-value std_logic delta-cycle RTL simulation. **16 rules** · `@m
 | <span id="vhdl-m5005"></span>`M5005` | `unused-signal`               | <Badge type="info" text="info" />       | Signal '<code>&lt;signalName&gt;</code>' declared in architecture '<code>&lt;archName&gt;</code>' is never read.                                                           |
 | <span id="vhdl-m5006"></span>`M5006` | `delta-cycle-limit`           | <Badge type="danger" text="error" />    | RTL simulation exceeded maximum delta-cycle limit (<code>&lt;limit&gt;</code>) without converging.                                                                         |
 
-## Verilog (IEEE 1364) {#verilog}
+## Verilog-compat (IEEE 1364) {#verilog}
 
 IEEE 1364 4-state event-driven RTL & gate-level simulation. **9 rules** · `@modelscript/verilog` · Source: `languages/verilog/src/errors.ts` · [Language guide](../languages/verilog.md)
 
@@ -3470,7 +3470,7 @@ ORNL Bateman isotope depletion & KENO criticality geometry. **18 rules** · `@mo
 | <span id="scale-scl5005"></span>`SCL5005` | `array-fill-mismatch`        | <Badge type="danger" text="error" />    | KENO array '<code>&lt;arrayId&gt;</code>' fill list has <code>&lt;actual&gt;</code> entries; expected nux&#42;nuy&#42;nuz = <code>&lt;expected&gt;</code>.                  |
 | <span id="scale-scl5006"></span>`SCL5006` | `negative-origen-nuclide`    | <Badge type="danger" text="error" />    | ORIGEN case '<code>&lt;caseId&gt;</code>' specifies negative initial concentration (<code>&lt;amount&gt;</code>) for nuclide '<code>&lt;nuclide&gt;</code>'.                |
 
-## SINDA / FLUINT {#sinda}
+## SINDA / FLUINT-compat {#sinda}
 
 NASA lumped-parameter thermal RC & radiation network solver. **14 rules** · `@modelscript/sinda` · Source: `languages/sinda/src/errors.ts` · [Language guide](../languages/sinda.md)
 
@@ -3587,7 +3587,7 @@ Gibbs free-energy chemical equilibrium & rocket Isp solver. **20 rules** · `@mo
 | <span id="cea-cea5005"></span>`CEA5005` | `non-positive-reactant-amount` | <Badge type="danger" text="error" />    | Reactant '<code>&lt;species&gt;</code>' specifies a non-positive amount ('<code>&lt;value&gt;</code>').                          |
 | <span id="cea-cea5006"></span>`CEA5006` | `invalid-trace-threshold`      | <Badge type="danger" text="error" />    | Output 'trace' threshold must be in (0, 1&#93; (found '<code>&lt;value&gt;</code>').                                             |
 
-## GAMS {#gams}
+## GAMS-compat {#gams}
 
 General Algebraic Modeling System LP/MILP/NLP optimization. **15 rules** · `@modelscript/gams` · Source: `languages/gams/src/errors.ts` · [Language guide](../languages/gams.md)
 
@@ -3609,7 +3609,7 @@ General Algebraic Modeling System LP/MILP/NLP optimization. **15 rules** · `@mo
 | <span id="gams-m5005"></span>`M5005` | `nonlinear-in-linear-solve`    | <Badge type="warning" text="warning" /> | Equation '<code>&lt;eqName&gt;</code>' appears nonlinear for '<code>&lt;SOLVERTYPE&gt;</code>' solve.                                                    |
 | <span id="gams-m5006"></span>`M5006` | `undeclared-model-in-solve`    | <Badge type="danger" text="error" />    | Solve statement references undeclared model '<code>&lt;modelName&gt;</code>'.                                                                            |
 
-## IBM MPS {#mps}
+## MPS-compat {#mps}
 
 Fixed & free Mathematical Programming System LP/MILP/QP. **20 rules** · `@modelscript/mps` · Source: `languages/mps/src/errors.ts` · [Language guide](../languages/mps.md)
 
@@ -3636,7 +3636,7 @@ Fixed & free Mathematical Programming System LP/MILP/QP. **20 rules** · `@model
 | <span id="mps-m5005"></span>`M5005` | `duplicate-column-entry`      | <Badge type="warning" text="warning" /> | Duplicate matrix entry for column '<code>&lt;colName&gt;</code>' in row '<code>&lt;rowName&gt;</code>'; values are accumulated.                     |
 | <span id="mps-m5006"></span>`M5006` | `range-on-objective-row`      | <Badge type="warning" text="warning" /> | RANGES entry applied to non-constraining ('N') row '<code>&lt;rowName&gt;</code>' has no effect.                                                    |
 
-## CPLEX LP / LINDO {#cplex-lp}
+## CPLEX LP / LINDO-compat {#cplex-lp}
 
 Algebraic LP/MILP/QP optimization & simplex/B&B solver. **12 rules** · `@modelscript/cplex-lp` · Source: `languages/cplex-lp/src/errors.ts` · [Language guide](../languages/cplex-lp.md)
 
@@ -3682,7 +3682,7 @@ Initial Graphics Exchange Specification NURBS & B-Rep CAD. **20 rules** · `@mod
 | <span id="iges-m5005"></span>`M5005` | `singular-transform-matrix`   | <Badge type="warning" text="warning" /> | Transformation Matrix 'D<code>&lt;deNumber&gt;</code>' (Type 124) is nearly singular (det=<code>&lt;value&gt;</code>).                                     |
 | <span id="iges-m5006"></span>`M5006` | `invalid-brep-reference`      | <Badge type="danger" text="error" />    | Manifold Solid B-Rep 'D<code>&lt;deNumber&gt;</code>' (Type 186) references invalid shell pointer '<code>&lt;pointer&gt;</code>'.                          |
 
-## AutoCAD DXF {#dxf}
+## DXF-compat {#dxf}
 
 Drawing Exchange Format 2D/3D CAD entities & INSERT blocks. **20 rules** · `@modelscript/dxf` · Source: `languages/dxf/src/errors.ts` · [Language guide](../languages/dxf.md)
 
@@ -3749,7 +3749,7 @@ Automatically Programmed Tools analytic CLDATA toolpath solver. **14 rules** · 
 | <span id="apt-m5005"></span>`M5005` | `no-circle-intersection`          | <Badge type="danger" text="error" />    | No valid intersection or tangency between drive surface '<code>&lt;drive&gt;</code>' and check surface '<code>&lt;check&gt;</code>'.                     |
 | <span id="apt-m5006"></span>`M5006` | `cutter-too-large-for-fillet`     | <Badge type="danger" text="error" />    | Cutter radius (<code>&lt;cutterRadius&gt;</code>) exceeds concave fillet circle '<code>&lt;label&gt;</code>' radius (<code>&lt;filletRadius&gt;</code>). |
 
-## LS-DYNA / DYNA3D {#lsdyna}
+## LS-DYNA / DYNA3D-compat {#lsdyna}
 
 Explicit dynamics finite-element keyword deck & CFL solver. **23 rules** · `@modelscript/lsdyna` · Source: `languages/lsdyna/src/errors.ts` · [Language guide](../languages/lsdyna.md)
 
@@ -3779,7 +3779,7 @@ Explicit dynamics finite-element keyword deck & CFL solver. **23 rules** · `@mo
 | <span id="lsdyna-lsd5005"></span>`LSD5005` | `unconstrained-rigid-body`      | <Badge type="warning" text="warning" /> | Deck has no '&#42;BOUNDARY&#95;SPC' constraints; unconstrained rigid-body drift may occur.                                           |
 | <span id="lsdyna-lsd5006"></span>`LSD5006` | `invalid-plasticity-parameters` | <Badge type="danger" text="error" />    | Material '<code>&lt;mid&gt;</code>' has invalid plasticity parameters: <code>&lt;detail&gt;</code>.                                  |
 
-## APDL {#apdl}
+## APDL-compat {#apdl}
 
 Parametric Design Language macro expander & static/modal FEA. **18 rules** · `@modelscript/apdl` · Source: `languages/apdl/src/errors.ts` · [Language guide](../languages/apdl.md)
 
@@ -3825,7 +3825,7 @@ Multi-block structured CFD grid & conservative solution format. **14 rules** · 
 | <span id="plot3d-p3d5006"></span>`P3D5006` | `solution-function-mismatch`    | <Badge type="warning" text="warning" /> | Block '<code>&lt;blockIndex&gt;</code>' function variable count (<code>&lt;nVars&gt;</code>) does not match .nam metadata count (<code>&lt;namCount&gt;</code>).                                    |
 | <span id="plot3d-p3d1001"></span>`P3D1001` | `syntax-error`                  | <Badge type="danger" text="error" />    | PLOT3D syntax or unexpected EOF error: <code>&lt;detail&gt;</code>.                                                                                                                                 |
 
-## TRNSYS {#trnsys}
+## TRNSYS-compat {#trnsys}
 
 Transient solar, thermal storage & building component decks. **13 rules** · `@modelscript/trnsys` · Source: `languages/trnsys/src/errors.ts` · [Language guide](../languages/trnsys.md)
 
@@ -3867,7 +3867,7 @@ LBNL Building Description Language envelope & HVAC load solver. **15 rules** · 
 | <span id="doe2-doe5001"></span>`DOE5001` | `missing-stop`                   | <Badge type="warning" text="warning" /> | BDL input deck is missing a terminating 'STOP ..' command.                                                                                     |
 | <span id="doe2-doe5006"></span>`DOE5006` | `unlinked-space`                 | <Badge type="info" text="info" />       | SPACE '<code>&lt;spaceName&gt;</code>' is not assigned to any SYSTEMS ZONE.                                                                    |
 
-## CHEMKIN {#chemkin}
+## CHEMKIN-compat {#chemkin}
 
 Sandia gas-phase chemical kinetics & NASA-7 combustion solver. **12 rules** · `@modelscript/chemkin` · Source: `languages/chemkin/src/errors.ts` · [Language guide](../languages/chemkin.md)
 
@@ -3886,7 +3886,7 @@ Sandia gas-phase chemical kinetics & NASA-7 combustion solver. **12 rules** · `
 | <span id="chemkin-ck5002"></span>`CK5002` | `invalid-falloff-params`   | <Badge type="danger" text="error" />    | Invalid falloff parameters in reaction '<code>&lt;reactionId&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                   |
 | <span id="chemkin-ck5006"></span>`CK5006` | `empty-mechanism`          | <Badge type="warning" text="warning" /> | Incomplete CHEMKIN mechanism: <code>&lt;detail&gt;</code>.                                                                                                                                                               |
 
-## MDL Molfile / SDF {#molfile}
+## Molfile / SDF-compat {#molfile}
 
 V2000/V3000/SDF molecular graphs, SSSR rings & UFF energy. **13 rules** · `@modelscript/molfile` · Source: `languages/molfile/src/errors.ts` · [Language guide](../languages/molfile.md)
 
@@ -3906,7 +3906,7 @@ V2000/V3000/SDF molecular graphs, SSSR rings & UFF energy. **13 rules** · `@mod
 | <span id="molfile-mol5002"></span>`MOL5002` | `invalid-formal-charge`  | <Badge type="warning" text="warning" /> | Atom #<code>&lt;atomIdx&gt;</code> ('<code>&lt;element&gt;</code>') has unusual formal charge '<code>&lt;charge&gt;</code>'.                                                                |
 | <span id="molfile-mol5006"></span>`MOL5006` | `zero-length-bond`       | <Badge type="warning" text="warning" /> | Bond #<code>&lt;bondIdx&gt;</code> between atoms #<code>&lt;atom1&gt;</code> and #<code>&lt;atom2&gt;</code> has zero Euclidean length in 3D coordinates.                                   |
 
-## Gaussian Input {#gaussian}
+## Gaussian-compat Input {#gaussian}
 
 Quantum chemistry input, NeRF Z-matrix & vibrational modes. **19 rules** · `@modelscript/gaussian` · Source: `languages/gaussian/src/errors.ts` · [Language guide](../languages/gaussian.md)
 
@@ -4325,7 +4325,7 @@ STAR/CIF crystal structures, powder XRD simulator & 3D lattice viewer. **14 rule
 | <span id="iucr-cif-icif5005"></span>`ICIF5005` | `invalid-symmetry-op`       | <Badge type="danger" text="error" />    | Invalid symmetry operation '<code>&lt;op&gt;</code>' in &#95;symmetry&#95;equiv&#95;pos&#95;as&#95;xyz.                                  |
 | <span id="iucr-cif-icif5006"></span>`ICIF5006` | `unknown-element-symbol`    | <Badge type="warning" text="warning" /> | Unrecognized chemical element symbol '<code>&lt;symbol&gt;</code>' on atom site '<code>&lt;label&gt;</code>'.                            |
 
-## 3D Systems STL {#stl}
+## STL-compat (3D Mesh) {#stl}
 
 ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer. **13 rules** · `@modelscript/stl` · Source: `languages/stl/src/errors.ts` · [Language guide](../languages/stl.md)
 
@@ -4345,7 +4345,7 @@ ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer. **13 r
 | <span id="stl-stl5005"></span>`STL5005` | `stl-zero-normal-vector`     | <Badge type="info" text="info" />       | Facet #<code>&lt;facetIdx&gt;</code> specifies a zero-length normal vector (0, 0, 0); geometric winding normal will be inferred.            |
 | <span id="stl-stl5006"></span>`STL5006` | `stl-euler-characteristic`   | <Badge type="info" text="info" />       | Watertight mesh has Euler characteristic chi = <code>&lt;chi&gt;</code> (differs from 2 for a single genus-0 closed shell).                 |
 
-## Wavefront OBJ / MTL {#obj}
+## OBJ / MTL-compat {#obj}
 
 3D polygon meshes, MTL materials, CAD lowering & 3D shaded mesh viewer. **10 rules** · `@modelscript/obj` · Source: `languages/obj/src/errors.ts` · [Language guide](../languages/obj.md)
 
@@ -4362,7 +4362,7 @@ ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer. **13 r
 | <span id="obj-m4002"></span>`M4002` | `mtl-color-out-of-range`      | <Badge type="warning" text="warning" /> | MTL material '<code>&lt;materialName&gt;</code>' property '<code>&lt;prop&gt;</code>' has color component '<code>&lt;value&gt;</code>' outside &#91;0, 1&#93;. |
 | <span id="obj-m5006"></span>`M5006` | `non-manifold-edge`           | <Badge type="warning" text="warning" /> | Non-manifold edge (<code>&lt;v0&gt;</code>1, <code>&lt;v1&gt;</code>1) is shared by <code>&lt;incidentFaces&gt;</code> faces (expected at most 2).             |
 
-## Intel HEX {#ihex}
+## HEX-compat (Intel HEX) {#ihex}
 
 I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump viewer. **17 rules** · `@modelscript/ihex` · Source: `languages/ihex/src/errors.ts` · [Language guide](../languages/ihex.md)
 
@@ -4386,9 +4386,9 @@ I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump viewer. **17 rules
 | <span id="ihex-ihex5005"></span>`IHEX5005` | `mixed-addressing-modes`  | <Badge type="warning" text="warning" /> | Record on line <code>&lt;line&gt;</code> mixes I16HEX extended segment (0x02/0x03) and I32HEX extended linear (0x04/0x05) addressing.                                |
 | <span id="ihex-ihex5006"></span>`IHEX5006` | `unaligned-entry-point`   | <Badge type="info" text="info" />       | Start entry address 0x<code>&lt;entryAddress&gt;</code> does not fall within any defined data segment.                                                               |
 
-## Motorola S-Record {#srec}
+## S-Record-compat {#srec}
 
-Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer. **9 rules** · `@modelscript/srec` · Source: `languages/srec/src/errors.ts` · [Language guide](../languages/srec.md)
+S0–S9 firmware images, memory-region & hex/ASCII dump viewer. **9 rules** · `@modelscript/srec` · Source: `languages/srec/src/errors.ts` · [Language guide](../languages/srec.md)
 
 | Code                                       | Rule                          | Severity                                | Message                                                                                                                                                                             |
 | :----------------------------------------- | :---------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4688,7 +4688,7 @@ Interface definition & scientific array data analysis language. **8 rules** · `
 | <span id="idl-m4001"></span>`M4001` | `unused-variable`     | <Badge type="warning" text="warning" /> | Assigned variable '<code>&lt;name&gt;</code>' is never referenced, returned, or output.                    |
 | <span id="idl-m4002"></span>`M4002` | `missing-end`         | <Badge type="warning" text="warning" /> | IDL main program is missing a terminating END statement.                                                   |
 
-## Cadence LEF / DEF {#lef-def}
+## LEF / DEF-compat {#lef-def}
 
 IC physical design library exchange & routed netlist layout. **8 rules** · `@modelscript/lef-def` · Source: `languages/lef-def/src/errors.ts` · [Language guide](../languages/lef-def.md)
 
@@ -4719,7 +4719,7 @@ Symbolic computation, S-expression macros & CAD/AI scripting. **9 rules** · `@m
 | <span id="lisp-m4001"></span>`M4001` | `unused-symbol`         | <Badge type="warning" text="warning" /> | Local binding '<code>&lt;name&gt;</code>' is never referenced.                                                                  |
 | <span id="lisp-m4002"></span>`M4002` | `implicit-solve-target` | <Badge type="info" text="info" />       | Symbolic indeterminate '<code>&lt;name&gt;</code>' is treated as a free unknown.                                                |
 
-## MATLAB / Octave {#matlab}
+## MATLAB / Octave-compat {#matlab}
 
 Matrix-oriented numerical computing, control & signal scripts. **10 rules** · `@modelscript/matlab` · Source: `languages/matlab/src/errors.ts` · [Language guide](../languages/matlab.md)
 
@@ -4828,7 +4828,7 @@ Konrad Zuse's historical algorithmic & relational specification. **8 rules** · 
 | <span id="plankalkul-m4001"></span>`M4001` | `unused-variable`         | <Badge type="warning" text="warning" /> | Plankalkul variable '<code>&lt;name&gt;</code>' is declared or computed but never read.                                          |
 | <span id="plankalkul-m4002"></span>`M4002` | `unassigned-result`       | <Badge type="warning" text="warning" /> | Result variable '<code>&lt;name&gt;</code>' declared in plan signature is never assigned via '=&gt; <code>&lt;name&gt;</code>'.  |
 
-## SAP IV / SAP2000 {#sap}
+## SAP IV / SAP2000-compat {#sap}
 
 Structural Analysis Program frame/shell finite-element decks. **13 rules** · `@modelscript/sap` · Source: `languages/sap/src/errors.ts` · [Language guide](../languages/sap.md)
 
@@ -4961,7 +4961,7 @@ Visualization Toolkit unstructured/structured grids & field data. **8 rules** ·
 | <span id="vtk-m4001"></span>`M4001` | `missing-lookup-table` | <Badge type="warning" text="warning" /> | SCALARS field '<code>&lt;name&gt;</code>' has no explicit LOOKUP&#95;TABLE declaration; assuming 'default'.                |
 | <span id="vtk-m4002"></span>`M4002` | `non-ascii-format`     | <Badge type="warning" text="warning" /> | VTK format '<code>&lt;format&gt;</code>' is not ASCII; binary payloads are only partially inspected.                       |
 
-## Zemax ZMX {#zemax}
+## Zemax ZMX-compat {#zemax}
 
 Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** · `@modelscript/zemax` · Source: `languages/zemax/src/errors.ts` · [Language guide](../languages/zemax.md)
 

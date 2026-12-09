@@ -48,6 +48,7 @@ describe("syncDocumentLibraryVersionsImpl regression", () => {
       documents: {
         all: () => [doc],
       },
+      loadingStdlibPromises: new Map(),
       connection: {
         console: { warn() {}, log() {}, info() {}, error() {} },
       },

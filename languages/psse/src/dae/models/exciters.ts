@@ -251,8 +251,18 @@ export function lowerExciterUnitToDae(
     const kpAc8 = excModel.includes("AC8B") ? Math.max(0.0, np["KP"] ?? 18.0) : 0.0;
     const kiAc8 = excModel.includes("AC8B") ? Math.max(0.0, np["KI"] ?? 5.0) : 0.0;
 
-    // Steady-state Ve0 solving Efd0 = Ve0 * F_EX(KC * Ifd0 / Ve0)
-    const ve0 = Math.max(0.5, efd0 + 0.577 * kc * efd0);
+    // Steady-state Ve0 solving Efd0 = Ve0 * F_EX(KC * Ifd0 / Ve0) across IEEE 421.5 3-segment curve
+    const kcIfd0 = kc * efd0;
+    let ve0 = efd0 + 0.577 * kcIfd0;
+    if (ve0 > 1e-6 && kcIfd0 / ve0 > 0.433) {
+      const veSeg2 = Math.sqrt((efd0 * efd0 + kcIfd0 * kcIfd0) / 0.75);
+      if (kcIfd0 / veSeg2 < 0.75) {
+        ve0 = veSeg2;
+      } else {
+        ve0 = efd0 / 1.732 + kcIfd0;
+      }
+    }
+    ve0 = Math.max(0.5, ve0);
     const satVe0 = evalQuadraticSat(ve0, computeQuadraticSatCoeffs(e1, se1, e2, se2));
     const vfe0 = (ke + satVe0) * ve0 + kd * efd0;
     const vr0 = vfe0;

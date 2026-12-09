@@ -16701,17 +16701,19 @@
         "array": true
       },
       {
-        "name": "seasonal",
-        "aliases": [],
+        "name": "variations",
+        "aliases": [
+          "seasonal"
+        ],
         "type": "boolean",
-        "description": "Execute SysML v2 seasonal variation / multi-tool powerflow verification sweep",
+        "description": "Execute SysML v2 variation / multi-tool verification sweep",
         "default": false
       },
       {
         "name": "variant",
         "aliases": [],
         "type": "string",
-        "description": "Filter seasonal sweep to a specific SysML v2 variant name (e.g. SummerPeak)"
+        "description": "Filter variation sweep to a specific SysML v2 variant name (e.g. SummerPeak)"
       },
       {
         "name": "bundle",

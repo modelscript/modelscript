@@ -345,7 +345,10 @@ describe("@modelscript/psse-std-lib — 100% Completeness, Robustness & Batched 
     });
 
     const vKeyWasm = wasmSim.states.find((k) => k === "Vm_Bus2_pu" || k.startsWith("Vm_Bus2")) ?? wasmSim.states[0]!;
-    const vKeyDae = daeSim.states.find((k) => k.includes("Bus_2_Vm")) ?? daeSim.states[0]!;
+    const vKeyDae =
+      (daeSim.variables["Vm_Bus2_pu"] ? "Vm_Bus2_pu" : undefined) ??
+      (daeSim.variables["Bus_2_Vm"] ? "Bus_2_Vm" : undefined) ??
+      daeSim.states[0]!;
     const len = Math.min(wasmSim.variables[vKeyWasm]!.length, daeSim.variables[vKeyDae]!.length);
     const metrics = calculateSotaDiscrepancy(
       wasmSim.variables[vKeyWasm]!.slice(0, len),

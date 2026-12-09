@@ -933,7 +933,7 @@ export async function syncDocumentLibraryVersionsImpl(
   if (declared.length === 0) return;
   for (const dep of declared) {
     const depNorm = normalizeLibraryName(dep.name);
-    const pending = host.loadingStdlibPromises.get(depNorm) ?? host.loadingStdlibPromises.get(dep.name);
+    const pending = host.loadingStdlibPromises?.get(depNorm) ?? host.loadingStdlibPromises?.get(dep.name);
     if (pending) {
       await pending.catch(() => {});
     }

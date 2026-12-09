@@ -76,12 +76,14 @@ describe("ModelScript Editor UX & Stability Regressions", () => {
       "EditorLeftSidebar must not gate desktop Libraries/Components behind tabs",
     );
     assert.ok(
-      sidebarSrc.includes('const showLibrariesSection = isNarrow ? mobileSection === "libraries" : !showResultsView;'),
+      sidebarSrc.includes(
+        'const showLibrariesSection = isNarrow ? mobileSection === "libraries" : !showResultsView && !isCaeRailMode;',
+      ),
       "Libraries section must always be shown on desktop when not showing simulation results",
     );
     assert.ok(
       sidebarSrc.includes(
-        'const showComponentsSection = isNarrow ? mobileSection === "components" : !showResultsView;',
+        'const showComponentsSection = isNarrow ? mobileSection === "components" : !showResultsView && !isCaeRailMode;',
       ),
       "Components section must always be shown on desktop when not showing simulation results",
     );
