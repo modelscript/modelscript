@@ -13,17 +13,7 @@ import {
   XIcon,
 } from "@primer/octicons-react";
 import React, { useMemo, useState } from "react";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ReferenceArea,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import {
   ActionBtn,
   ActionButtons,
@@ -35,6 +25,7 @@ import {
   StatusPill,
   TitleGroup,
 } from "./ComplianceCardPrimitives";
+import { MeasuredResponsiveContainer } from "./MeasuredResponsiveContainer";
 
 export interface Ieee2800VerificationCardProps {
   report?: Ieee2800ComplianceReport | null | undefined;
@@ -249,7 +240,7 @@ export const Ieee2800VerificationCard: React.FC<Ieee2800VerificationCardProps> =
           </div>
         </div>
         <div style={{ width: "100%", height: 160 }}>
-          <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 600, height: 160 }}>
+          <MeasuredResponsiveContainer initialDimension={{ width: 600, height: 160 }}>
             <LineChart data={chartData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#30363d" : "#e1e4e8"} />
               <XAxis dataKey="time" stroke={isDark ? "#8b949e" : "#57606a"} tick={{ fontSize: 10 }} unit="s" />
@@ -286,7 +277,7 @@ export const Ieee2800VerificationCard: React.FC<Ieee2800VerificationCardProps> =
                 isAnimationActive={false}
               />
             </LineChart>
-          </ResponsiveContainer>
+          </MeasuredResponsiveContainer>
         </div>
       </div>
 

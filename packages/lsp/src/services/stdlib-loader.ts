@@ -474,9 +474,15 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
 }
 
 const inflightCatalogHydrations = new Map<string, Promise<void>>();
+const failedCatalogHydrations = new Set<string>();
 const hydratedSysmlWorkspaceIndices = new WeakSet<object>();
 
-async function hydrateBrowserGzipJsonArray<T>(
+export function resetExternalizedCatalogHydrationCacheForTest(): void {
+  inflightCatalogHydrations.clear();
+  failedCatalogHydrations.clear();
+}
+
+export async function hydrateBrowserGzipJsonArray<T>(
   serverDistBase: string | null | undefined,
   assetName: string,
   target: T[],
@@ -485,17 +491,21 @@ async function hydrateBrowserGzipJsonArray<T>(
   if (target.length > 0 || !serverDistBase || typeof fetch !== "function") {
     return target.length > 0;
   }
-  const existing = inflightCatalogHydrations.get(assetName);
+  const base = serverDistBase.endsWith("/") ? serverDistBase : `${serverDistBase}/`;
+  const url = `${base}${assetName}`;
+  if (failedCatalogHydrations.has(url)) {
+    return false;
+  }
+  const existing = inflightCatalogHydrations.get(url);
   if (existing) {
     await existing;
     return target.length > 0;
   }
-  const base = serverDistBase.endsWith("/") ? serverDistBase : `${serverDistBase}/`;
-  const url = `${base}${assetName}`;
   const promise = (async () => {
     try {
       const resp = await fetchWithTimeout(url, 30000);
       if (!resp.ok) {
+        failedCatalogHydrations.add(url);
         logger?.warn?.(`[lsp] Failed to fetch externalized catalog ${assetName}: HTTP ${resp.status}`);
         return;
       }
@@ -514,12 +524,13 @@ async function hydrateBrowserGzipJsonArray<T>(
         logger?.info?.(`[lsp] Hydrated ${assetName} (${target.length} entries)`);
       }
     } catch (err) {
+      failedCatalogHydrations.add(url);
       logger?.warn?.(`[lsp] Failed to hydrate catalog ${assetName}: ${err}`);
     } finally {
-      inflightCatalogHydrations.delete(assetName);
+      inflightCatalogHydrations.delete(url);
     }
   })();
-  inflightCatalogHydrations.set(assetName, promise);
+  inflightCatalogHydrations.set(url, promise);
   await promise;
   return target.length > 0;
 }

@@ -999,6 +999,18 @@ export default defineConfig({
           dest: "lsp/server/dist",
         },
         {
+          src: "../../packages/lsp/dist/sysml2-kerml-snapshot.json.gz",
+          dest: "lsp/server/dist",
+        },
+        {
+          src: "../../packages/lsp/dist/pscad-master-lib-symbols.json.gz",
+          dest: "lsp/server/dist",
+        },
+        {
+          src: "../../packages/lsp/dist/pscad-master-lib-diagrams.json.gz",
+          dest: "lsp/server/dist",
+        },
+        {
           src: "../../scripts/OpenIPSL_v3.1.0.zip",
           dest: "lsp/server/dist",
         },

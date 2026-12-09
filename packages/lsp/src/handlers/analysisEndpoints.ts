@@ -634,11 +634,20 @@ export function registerAnalysisEndpoints(context: LspContext) {
           // Document may not be open in editor buffer; fall back to disk read below.
         }
         if (!sourceText) {
-          const fs = await import("node:fs");
-          const { fileURLToPath } = await import("node:url");
-          const filePath = params.uri.startsWith("file://") ? fileURLToPath(params.uri) : params.uri;
-          if (fs.existsSync(filePath)) {
-            sourceText = fs.readFileSync(filePath, "utf-8");
+          const isNodeRuntime = typeof process !== "undefined" && Boolean(process.versions?.node);
+          if (isNodeRuntime) {
+            const fs = await import("node:fs");
+            const { fileURLToPath } = await import("node:url");
+            if (typeof fs.existsSync === "function" && typeof fs.readFileSync === "function") {
+              const filePath = params.uri.startsWith("file://")
+                ? typeof fileURLToPath === "function"
+                  ? fileURLToPath(params.uri)
+                  : ""
+                : params.uri;
+              if (filePath && fs.existsSync(filePath)) {
+                sourceText = fs.readFileSync(filePath, "utf-8");
+              }
+            }
           }
         }
 

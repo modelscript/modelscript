@@ -2060,7 +2060,9 @@ export default function CadViewer({
     ) : null;
 
   const dockedCaeTreePortal =
-    caeTreePortalTarget && caeRailElement ? createPortal(caeRailElement, caeTreePortalTarget) : null;
+    caeTreePortalTarget && caeTreePortalTarget.isConnected && caeRailElement
+      ? createPortal(caeRailElement, caeTreePortalTarget)
+      : null;
 
   if (error) {
     return (

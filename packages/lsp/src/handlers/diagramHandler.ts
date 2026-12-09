@@ -815,13 +815,20 @@ export function registerDiagramHandlers(context: LspContext) {
     const result = await context.diagramService.getDiagramDispatch().applyEdits(params);
     if (result?.sidecarUri && typeof result.sidecarContent === "string") {
       try {
-        if (result.sidecarUri.startsWith("file://")) {
+        const isNodeRuntime = typeof process !== "undefined" && Boolean(process.versions?.node);
+        if (isNodeRuntime && result.sidecarUri.startsWith("file://")) {
           const fs = await import("node:fs");
           const path = await import("node:path");
           const { fileURLToPath } = await import("node:url");
-          const filePath = fileURLToPath(result.sidecarUri);
-          await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
-          await fs.promises.writeFile(filePath, result.sidecarContent, "utf-8");
+          if (
+            typeof fileURLToPath === "function" &&
+            typeof fs.promises?.mkdir === "function" &&
+            typeof fs.promises?.writeFile === "function"
+          ) {
+            const filePath = fileURLToPath(result.sidecarUri);
+            await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+            await fs.promises.writeFile(filePath, result.sidecarContent, "utf-8");
+          }
         }
         context.diagramService.deleteCacheForUri(params.uri);
         context.diagramService.deleteCacheForUri(result.sidecarUri);

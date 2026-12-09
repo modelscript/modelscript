@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import React, { useState } from "react";
-import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
+import { CartesianGrid, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
+import { MeasuredResponsiveContainer } from "../../simulation-results/components/MeasuredResponsiveContainer";
 import { executeLspAction } from "../../util/lsp-bridge";
 import type { AmplGeomInfo } from "./AmplConstraints2D";
 
@@ -209,13 +210,7 @@ export const AmplParetoFront: React.FC<{
               padding: 12,
             }}
           >
-            <ResponsiveContainer
-              width="100%"
-              height="100%"
-              minWidth={1}
-              minHeight={1}
-              initialDimension={{ width: 600, height: 220 }}
-            >
+            <MeasuredResponsiveContainer initialDimension={{ width: 600, height: 220 }}>
               <ScatterChart>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
                 <XAxis type="number" dataKey="obj1Val" name={paretoResult.obj1.name} stroke="#94a3b8" fontSize={11} />
@@ -247,7 +242,7 @@ export const AmplParetoFront: React.FC<{
                   onClick={(pt) => handleSelectPoint(pt)}
                 />
               </ScatterChart>
-            </ResponsiveContainer>
+            </MeasuredResponsiveContainer>
           </div>
 
           <div

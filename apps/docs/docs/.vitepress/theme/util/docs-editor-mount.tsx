@@ -516,6 +516,7 @@ export function mountDocsModelScriptEditor(
   container: HTMLElement,
   initialProps: DocsEditorMountProps,
 ): DocsEditorMountHandle {
+  let isUnmounted = false;
   syncContainerTheme(container, initialProps.isDark);
   syncDocsHostLspConfig(initialProps);
   const root: Root = createRoot(container);
@@ -523,12 +524,21 @@ export function mountDocsModelScriptEditor(
 
   return {
     update(nextProps: DocsEditorMountProps) {
+      if (isUnmounted || !container.isConnected) return;
       syncContainerTheme(container, nextProps.isDark);
       syncDocsHostLspConfig(nextProps);
       root.render(renderBridgeTree(nextProps));
     },
     unmount() {
-      root.unmount();
+      if (isUnmounted) return;
+      isUnmounted = true;
+      try {
+        root.unmount();
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === "NotFoundError")) {
+          throw err;
+        }
+      }
     },
   };
 }

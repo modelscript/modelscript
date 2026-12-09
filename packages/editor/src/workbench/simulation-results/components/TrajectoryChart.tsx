@@ -9,9 +9,10 @@ import type {
   ViewportRange,
 } from "@modelscript/simulate/charts";
 import React, { useCallback, useMemo } from "react";
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { IndexedCanvasPlot } from "../../../internal/IndexedCanvasPlot";
 import { CustomInspectionTooltip } from "./CustomInspectionTooltip";
+import { MeasuredResponsiveContainer } from "./MeasuredResponsiveContainer";
 
 export interface TrajectoryChartProps {
   mergedChartData: Record<string, number | string>[];
@@ -486,7 +487,7 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = React.memo(
         data-engine="svg"
       >
         <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}>
-          <ResponsiveContainer width="100%" height="100%" initialDimension={INITIAL_CHART_DIMENSION}>
+          <MeasuredResponsiveContainer initialDimension={INITIAL_CHART_DIMENSION}>
             <LineChart data={displayData} onClick={onChartClick} margin={CHART_MARGIN}>
               <CartesianGrid
                 strokeDasharray="3 3"
@@ -593,7 +594,7 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = React.memo(
                 return lines;
               })}
             </LineChart>
-          </ResponsiveContainer>
+          </MeasuredResponsiveContainer>
         </div>
       </div>
     );

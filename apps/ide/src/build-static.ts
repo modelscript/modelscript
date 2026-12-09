@@ -175,16 +175,23 @@ for (const zipName of [
     }
   }
 }
-const destMslIcons = join(serverDistDest, "msl-icons.json.gz");
-if (!existsSync(destMslIcons)) {
-  const iconsSrc = [
-    join(MODELSCRIPT_EXT_DIR, "server", "dist", "msl-icons.json.gz"),
-    resolve(repoRootForAssets, "packages", "lsp", "dist", "msl-icons.json.gz"),
-    resolve(repoRootForAssets, "packages", "lsp", "assets", "msl-icons.json.gz"),
-  ].find(existsSync);
-  if (iconsSrc) {
-    cpSync(iconsSrc, destMslIcons);
-    console.log(`  Copied msl-icons.json.gz to ${destMslIcons}`);
+for (const catalogName of [
+  "msl-icons.json.gz",
+  "sysml2-kerml-snapshot.json.gz",
+  "pscad-master-lib-symbols.json.gz",
+  "pscad-master-lib-diagrams.json.gz",
+]) {
+  const destCatalog = join(serverDistDest, catalogName);
+  if (!existsSync(destCatalog)) {
+    const catalogSrc = [
+      join(MODELSCRIPT_EXT_DIR, "server", "dist", catalogName),
+      resolve(repoRootForAssets, "packages", "lsp", "dist", catalogName),
+      resolve(repoRootForAssets, "packages", "lsp", "assets", catalogName),
+    ].find(existsSync);
+    if (catalogSrc) {
+      cpSync(catalogSrc, destCatalog);
+      console.log(`  Copied ${catalogName} to ${destCatalog}`);
+    }
   }
 }
 

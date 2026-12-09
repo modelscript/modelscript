@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import React, { useMemo, useState } from "react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
+import { MeasuredResponsiveContainer } from "../../simulation-results/components/MeasuredResponsiveContainer";
 import { executeLspAction } from "../../util/lsp-bridge";
 import type { AmplGeomInfo } from "./AmplConstraints2D";
 
@@ -360,13 +361,7 @@ export const AmplFitnessLandscape: React.FC<{
             padding: 12,
           }}
         >
-          <ResponsiveContainer
-            width="100%"
-            height="100%"
-            minWidth={1}
-            minHeight={1}
-            initialDimension={{ width: 600, height: 220 }}
-          >
+          <MeasuredResponsiveContainer initialDimension={{ width: 600, height: 220 }}>
             <AreaChart data={sweepResult.points.map((p) => ({ x: Number(p.p1.toFixed(3)), obj: p.objectiveValue }))}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
               <XAxis dataKey="x" stroke="#94a3b8" fontSize={11} />
@@ -390,7 +385,7 @@ export const AmplFitnessLandscape: React.FC<{
                 connectNulls={false}
               />
             </AreaChart>
-          </ResponsiveContainer>
+          </MeasuredResponsiveContainer>
         </div>
       )}
 

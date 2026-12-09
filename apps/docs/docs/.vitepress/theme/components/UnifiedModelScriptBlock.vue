@@ -266,16 +266,16 @@ function buildMountProps(): DocsEditorMountProps {
 }
 
 async function activateEditor(): Promise<void> {
-  if (!inBrowser || editorActive.value || editorLoading.value) return;
+  if (!inBrowser || isComponentUnmounted || editorActive.value || editorLoading.value) return;
   editorActive.value = true;
   editorLoading.value = true;
   mountError.value = null;
   try {
     const modPromise = loadDocsEditorModule();
     await nextTick();
-    if (!mountTargetRef.value) return;
+    if (isComponentUnmounted || !mountTargetRef.value) return;
     const mod = await modPromise;
-    if (!mountTargetRef.value) return;
+    if (isComponentUnmounted || !mountTargetRef.value) return;
     lastMountMetaKey = computeMountMetaKey();
     lastEmittedCode = null;
     mountHandle = mod.mountDocsModelScriptEditor(mountTargetRef.value, buildMountProps());

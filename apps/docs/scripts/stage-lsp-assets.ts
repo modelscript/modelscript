@@ -153,18 +153,18 @@ copyIfChanged(
   path.join(outDir, "modelscript-core.wasm"),
 );
 copyIfChanged(path.join(repoRoot, "packages/lsp/dist/msl-icons.json.gz"), path.join(outDir, "msl-icons.json.gz"));
-copyIfChanged(
-  path.join(repoRoot, "packages/lsp/dist/sysml2-kerml-snapshot.json.gz"),
-  path.join(outDir, "sysml2-kerml-snapshot.json.gz"),
-);
-copyIfChanged(
-  path.join(repoRoot, "packages/lsp/dist/pscad-master-lib-symbols.json.gz"),
-  path.join(outDir, "pscad-master-lib-symbols.json.gz"),
-);
-copyIfChanged(
-  path.join(repoRoot, "packages/lsp/dist/pscad-master-lib-diagrams.json.gz"),
-  path.join(outDir, "pscad-master-lib-diagrams.json.gz"),
-);
+for (const catalogName of [
+  "sysml2-kerml-snapshot.json.gz",
+  "pscad-master-lib-symbols.json.gz",
+  "pscad-master-lib-diagrams.json.gz",
+]) {
+  const srcCatalog = path.join(repoRoot, "packages/lsp/dist", catalogName);
+  if (!copyIfChanged(srcCatalog, path.join(outDir, catalogName))) {
+    console.warn(
+      `[stage-lsp-assets] Missing externalized catalog ${path.relative(repoRoot, srcCatalog)} — run @modelscript/lsp build first.`,
+    );
+  }
+}
 const sharedXmlTables = path.join(repoRoot, "packages/dsl/dist/xml/parser.tables.bin");
 const sharedXmlWasm = path.join(repoRoot, "packages/dsl/dist/xml/parser.wasm");
 if (fs.existsSync(sharedXmlTables)) {

@@ -1061,11 +1061,16 @@ export function resolveIdeServerDistFallbackAsset(
       resolve(repoRoot, "scripts", filename),
       resolve(repoRoot, "apps", "web", "dist", "lsp", "server", "dist", filename),
     ];
-  } else if (filename === "msl-icons.json.gz") {
+  } else if (
+    filename === "msl-icons.json.gz" ||
+    filename === "sysml2-kerml-snapshot.json.gz" ||
+    filename === "pscad-master-lib-symbols.json.gz" ||
+    filename === "pscad-master-lib-diagrams.json.gz"
+  ) {
     contentType = "application/gzip";
     candidates = [
-      resolve(repoRoot, "packages", "lsp", "dist", "msl-icons.json.gz"),
-      resolve(repoRoot, "packages", "lsp", "assets", "msl-icons.json.gz"),
+      resolve(repoRoot, "packages", "lsp", "dist", filename),
+      resolve(repoRoot, "packages", "lsp", "assets", filename),
     ];
   } else if (filename === "occt-import-js.wasm") {
     contentType = "application/wasm";
