@@ -13391,6 +13391,13 @@
     ],
     "options": [
       {
+        "name": "host",
+        "aliases": [],
+        "type": "string",
+        "description": "Bind address for 'msx rlvr serve' (ignored if --socket is specified)",
+        "default": "127.0.0.1"
+      },
+      {
         "name": "port",
         "aliases": [],
         "type": "number",

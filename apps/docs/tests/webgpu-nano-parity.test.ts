@@ -407,18 +407,29 @@ describe("Real Hardware WebGPU GpuResidentNanoTrainer Parity & Throughput", () =
         if (variant.executablePath && !fs.existsSync(variant.executablePath)) continue;
         let browser: import("playwright").Browser | null = null;
         try {
-          browser = await playwright.chromium.launch({
-            headless: true,
-            ...(variant.channel ? { channel: variant.channel } : {}),
-            ...(variant.executablePath ? { executablePath: variant.executablePath } : {}),
-            args: variant.args,
-          });
-          const context = await browser.newContext();
-          const page = await context.newPage();
-          await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
-          const out = (await page.evaluate(
-            "import('/harness.js').then((mod) => mod.runRealWebGpuParityAndBench('/slm-release.wasm'))",
-          )) as Record<string, unknown>;
+          const variantTimeoutMs = 45_000;
+          const out = await Promise.race([
+            (async () => {
+              browser = await playwright.chromium.launch({
+                headless: true,
+                ...(variant.channel ? { channel: variant.channel } : {}),
+                ...(variant.executablePath ? { executablePath: variant.executablePath } : {}),
+                args: variant.args,
+              });
+              const context = await browser.newContext();
+              const page = await context.newPage();
+              await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
+              return (await page.evaluate(
+                "import('/harness.js').then((mod) => mod.runRealWebGpuParityAndBench('/slm-release.wasm'))",
+              )) as Record<string, unknown>;
+            })(),
+            new Promise<never>((_, reject) =>
+              setTimeout(
+                () => reject(new Error(`WebGPU probe timed out after ${variantTimeoutMs}ms`)),
+                variantTimeoutMs,
+              ),
+            ),
+          ]);
           if (!out.skipped) {
             finalResult = out;
             break;
@@ -427,7 +438,11 @@ describe("Real Hardware WebGPU GpuResidentNanoTrainer Parity & Throughput", () =
         } catch (err) {
           probeNotes.push(`${variant.label}: ${err instanceof Error ? err.message : String(err)}`);
         } finally {
-          if (browser) await browser.close();
+          if (browser)
+            await Promise.race([
+              (browser as import("playwright").Browser).close(),
+              new Promise((r) => setTimeout(r, 5000)),
+            ]);
         }
       }
 

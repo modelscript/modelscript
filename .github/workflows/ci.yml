@@ -406,7 +406,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/docs/docs/public/wasm/mujoco
-          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-feat-wasm-release-and-rollout
+          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-wasm-v1
       - name: Build Custom MuJoCo WASM for Simulate Tests
         if: steps.shard-plan.outputs.needs_mujoco == 'true' && steps.cache-test-mujoco-wasm.outputs.cache-hit != 'true'
         run: pnpm run build:mujoco-wasm
@@ -791,7 +791,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/docs/docs/public/wasm/mujoco
-          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-feat-wasm-release-and-rollout
+          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-wasm-v1
       - name: Build Custom MuJoCo WASM (modelscript/mujoco)
         if: needs.build_prereqs.outputs.run_docs == 'true' && steps.cache-mujoco-wasm.outputs.cache-hit != 'true'
         run: pnpm run build:mujoco-wasm
@@ -1050,7 +1050,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/docs/docs/public/wasm/mujoco
-          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-feat-wasm-release-and-rollout
+          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-wasm-v1
       - name: Build Missing Custom MuJoCo WASM for Docs E2E
         if: steps.check-e2e.outputs.run_e2e == 'true' && steps.cache-e2e-mujoco-wasm.outputs.cache-hit != 'true'
         run: |
