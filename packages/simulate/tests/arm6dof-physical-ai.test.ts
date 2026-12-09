@@ -47,6 +47,7 @@ describe("6-DOF Robotic Arm Physical AI (Official MuJoCo-WASM + Modelica + CROWN
     const trained = await trainMujocoReluPolicy({
       seed: 1337,
       backend: "wasm",
+      iterations: 85,
       onProgress: (m) => {
         progressUpdates.push(m.bestReward);
       },
