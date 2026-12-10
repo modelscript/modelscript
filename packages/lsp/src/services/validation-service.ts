@@ -1277,7 +1277,7 @@ export class ValidationService {
       if (uri) {
         void this.revalidateCrossLanguageDependents(uri);
       }
-    }, 120);
+    }, 350);
   }
 
   /**
@@ -1351,7 +1351,7 @@ export class ValidationService {
         return aIndexed - bIndexed;
       });
       for (const peerDoc of peers) {
-        if (isSourceSuperseded()) break;
+        if (isSourceSuperseded() || this.pendingCascadeUri !== null) break;
         const peerNorm = normUri(peerDoc.uri);
         if (peerNorm === sourceNorm || this.revalidatingUris.has(peerNorm)) continue;
         this.revalidatingUris.add(peerNorm);

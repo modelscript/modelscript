@@ -141,6 +141,7 @@ export function registerGitHubWorkspaceLoader(
   let indexingTotal = 0;
   let discoveredSysmlUris = new Set<string>();
   const openedDeepLinks = new Set<string>();
+  let lastRequestedOpen: { folder: vscode.WorkspaceFolder; path: string } | null = null;
   let indexingRunId = 0;
 
   const updateStatusBar = () => {
@@ -192,6 +193,7 @@ export function registerGitHubWorkspaceLoader(
   const openTargetPathInFolder = async (folder: vscode.WorkspaceFolder, rawPath: string): Promise<void> => {
     const safePath = sanitizeOpenPath(rawPath);
     if (!safePath) return;
+    lastRequestedOpen = { folder, path: safePath };
     const key = `${folder.uri.toString()}::${safePath}`;
     if (openedDeepLinks.has(key)) return;
 
@@ -262,6 +264,24 @@ export function registerGitHubWorkspaceLoader(
           updateStatusBar();
           if (i + INDEX_BATCH_SIZE < uris.length) {
             await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        }
+
+        const targetToFocus = requestedOpen
+          ? { folder, path: requestedOpen }
+          : lastRequestedOpen && lastRequestedOpen.folder.uri.toString() === folder.uri.toString()
+            ? lastRequestedOpen
+            : null;
+        if (targetToFocus) {
+          const safePath = sanitizeOpenPath(targetToFocus.path);
+          if (safePath) {
+            const targetUri = vscode.Uri.joinPath(targetToFocus.folder.uri, ...safePath.split("/").filter(Boolean));
+            try {
+              const doc = await vscode.workspace.openTextDocument(targetUri);
+              await vscode.window.showTextDocument(doc, { preview: false, preserveFocus: false });
+            } catch {
+              // ignore focus fallback failure
+            }
           }
         }
       }

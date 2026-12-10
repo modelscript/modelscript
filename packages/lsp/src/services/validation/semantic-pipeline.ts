@@ -539,7 +539,7 @@ export async function runUnifiedSemanticPipelineImpl(
       const engineOps = asValidationEngineOps(engine);
       if (changedIds && typeof engineOps?.swapIndex === "function") {
         engineOps.swapIndex(unifiedIndex, changedIds, structuralChangedIds || undefined);
-      } else if (textChanged && typeof engineOps?.updateIndex === "function") {
+      } else if (typeof engineOps?.updateIndex === "function") {
         engineOps.updateIndex(unifiedIndex);
       }
       if (

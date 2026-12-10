@@ -8,7 +8,7 @@ featured: false
 draft: false
 aiDisclosure: [Carbon, Neon]
 coverImage: /blog/assets/2026-12-09-sysml2-exact-formal-verification/cover.jpg
-ogBgLayout: left
+ogBgLayout: center
 description: "How ModelScript ingests Airbus's 28-file Apollo 11 SysML v2 repo, proves rocket equations & mass budgets with exact rational math, and runs live in browser WASM."
 ogAlt: "Verifying Airbus's Apollo 11 SysML v2 Model: checking equations, units, and mass budgets in browser WASM"
 social:

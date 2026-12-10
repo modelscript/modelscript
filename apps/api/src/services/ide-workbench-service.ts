@@ -355,6 +355,11 @@ export function renderWorkbenchHtml(
     config.configurationDefaults["window.autoDetectColorScheme"] = false;
     document.documentElement.style.colorScheme = requestedTheme;
   }
+  try {
+    if (new URLSearchParams(location.search).get('open')) {
+      config.configurationDefaults["workbench.startupEditor"] = "none";
+    }
+  } catch (e) { /* ignore: invalid query string */ }
   config.configurationDefaults["files.associations"] = {
     "*.cfg": "cfd",
     "*.cfgt": "cfd",
