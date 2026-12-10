@@ -294,20 +294,24 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
     }
 
     if (isFlagship) {
+      const brokerSocket = (process.env["MSX_BROKER_SOCKET"] || "").trim();
       const masterKey = (process.env["MSX_MASTER_KEY"] || "").trim();
       const masterHasPlaceholder = Boolean(masterKey) && isPlaceholderSecret(masterKey);
-      const masterValid = masterKey.length >= 32 && !masterHasPlaceholder;
+      const brokerIsolated = Boolean(brokerSocket) && !masterHasPlaceholder;
+      const masterValid = brokerIsolated || (masterKey.length >= 32 && !masterHasPlaceholder);
       checks.push({
         id: "SEC_MSX_MASTER_KEY",
         name: "Flagship HKDF Actor Key Master Secret",
         category: "secrets",
         level: isProd ? "P0" : "P1",
         passed: masterValid,
-        message: masterValid
-          ? "MSX_MASTER_KEY configured (>= 32 chars) for deterministic HKDF ActivityPub key derivation."
-          : masterHasPlaceholder
-            ? "MSX_MASTER_KEY contains a placeholder value and must be replaced with a random secret."
-            : "MSX_MASTER_KEY must be set to at least 32 characters in Flagship Edition (MSX_EDITION=fe).",
+        message: brokerIsolated
+          ? `MSX_MASTER_KEY isolated in broker sidecar (${brokerSocket}); API delegates signing/HKDF to broker.`
+          : masterValid
+            ? "MSX_MASTER_KEY configured (>= 32 chars) for deterministic HKDF ActivityPub key derivation."
+            : masterHasPlaceholder
+              ? "MSX_MASTER_KEY contains a placeholder value and must be replaced with a random secret."
+              : "MSX_MASTER_KEY must be set to at least 32 characters in Flagship Edition (MSX_EDITION=fe).",
       });
     }
 
