@@ -650,10 +650,13 @@ export async function runUnifiedSemanticPipelineImpl(
       try {
         const isSysml = langId === "sysml2" || langId === "sysml";
         const lintProfile = ctx.diagnosticsConfig.lintProfile ?? "default";
-        const lintOptions =
-          isSysml && (lintProfile === "default" || lintProfile === "relaxed")
+        const lintOptions = isSysml
+          ? lintProfile === "relaxed"
             ? { lintFilter: createSysml2LintFilter(["semantic"]), tiers: ["semantic"] as const }
-            : undefined;
+            : lintProfile === "default"
+              ? { lintFilter: createSysml2LintFilter(["semantic", "formal"]), tiers: ["semantic", "formal"] as const }
+              : undefined
+          : undefined;
         engineDiags = await vEngine.runAllLintsAsync(effectiveUri, yieldAndCheckStale, viewportRange, lintOptions);
       } finally {
         if (typeof vEngine.setCancellationChecker === "function") {

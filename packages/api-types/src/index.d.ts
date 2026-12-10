@@ -198,6 +198,19 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/github/bundle/{owner}/{repo}": {
+    get: {
+      params: {
+        owner: string;
+        repo: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/github/{subpath}": {
     options: {
       params: {

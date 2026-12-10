@@ -195,7 +195,7 @@ describe("SysML v2 Multi-Engine Host & Chained `sysml-run` CLI", () => {
     assert.match(strongEmt.skipReason ?? "", /Precondition/);
     assert.ok(fs.existsSync(path.join(packCopy, "reports/baseline-audit.json")));
 
-    // 2. Weak grid (--param GridStrengthGate.ibrRatedMw=350) + signed PSI 21 DDP bundle
+    // 2. Weak grid (--param GridStrengthGate.ibrRatedMw=400) + signed PSI 21 DDP bundle
     const { privateKey, publicKey } = generateKeyPairSync("ed25519", {
       publicKeyEncoding: { type: "spki", format: "pem" },
       privateKeyEncoding: { type: "pkcs8", format: "pem" },
@@ -205,7 +205,7 @@ describe("SysML v2 Multi-Engine Host & Chained `sysml-run` CLI", () => {
     fs.writeFileSync(privKeyPath, privateKey, "utf8");
 
     const weakJson = await runWithCapturedJson({
-      param: ["GridStrengthGate.ibrRatedMw=350"],
+      param: ["GridStrengthGate.ibrRatedMw=400"],
       bundle: bundlePath,
       signKey: privKeyPath,
     });
@@ -271,7 +271,7 @@ describe("SysML v2 Multi-Engine Host & Chained `sysml-run` CLI", () => {
     // 3. Targeted `--def EmtSsciAndLvrtCheck` includes upstream closure only
     const targetedJson = await runWithCapturedJson({
       def: "EmtSsciAndLvrtCheck",
-      param: ["GridStrengthGate.ibrRatedMw=350"],
+      param: ["GridStrengthGate.ibrRatedMw=400"],
     });
     assert.equal(targetedJson.ok, true);
     assert.deepEqual(
