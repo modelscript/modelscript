@@ -35,6 +35,7 @@
       "!{projectRoot}/**/*.tsbuildinfo",
       "!{projectRoot}/*.wasm",
       "!{projectRoot}/dist/**",
+      "!{projectRoot}/assets/*/dist/**",
       "!{projectRoot}/build/**",
       "!{projectRoot}/as-gen/**",
       "!{projectRoot}/src/src-gen/**",
@@ -81,6 +82,7 @@
       ],
       "outputs": [
         "{projectRoot}/dist",
+        "{projectRoot}/assets/*/dist",
         "{projectRoot}/build",
         "{projectRoot}/src-gen",
         "{projectRoot}/src/src-gen",
