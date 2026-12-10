@@ -445,15 +445,16 @@ FROM api-ee AS api
 FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS broker
 RUN apk add --no-cache tini
 WORKDIR /app
-RUN mkdir -p /run/msx-broker && chown -R node:node /app /run/msx-broker
-COPY --from=build-api --chown=node:node /app/apps/api/dist/broker/server.js /app/server.js
+RUN mkdir -p /app/broker /app/util /run/msx-broker && printf '{"type":"module"}\n' > /app/package.json && chown -R node:node /app /run/msx-broker
+COPY --from=build-api --chown=node:node /app/apps/api/dist/broker/server.js /app/broker/server.js
+COPY --from=build-api --chown=node:node /app/apps/api/dist/util/logger.js /app/util/logger.js
 USER node
 ENV NODE_ENV=production \
     MSX_BROKER_SOCKET=/run/msx-broker/broker.sock
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
   CMD test -S /run/msx-broker/broker.sock || exit 1
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "/app/server.js"]
+CMD ["node", "/app/broker/server.js"]
 
 # ==============================================================================
 # Web SPA (Platform-only for local / federated / corporate) &

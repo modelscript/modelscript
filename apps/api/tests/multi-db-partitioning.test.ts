@@ -246,4 +246,33 @@ test("Multi-DB SQLite Partitioning (analytics.db & audit.db)", async (t) => {
       fs.rmSync(monoDir, { recursive: true, force: true });
     }
   });
+
+  await t.test("10. Erases and recreates databases from scratch when MSX_DB_ERASE_ON_BOOT=true", () => {
+    const eraseDir = fs.mkdtempSync(path.join(os.tmpdir(), "erase-db-test-"));
+    const prevEraseEnv = process.env["MSX_DB_ERASE_ON_BOOT"];
+
+    try {
+      const initialDb = new LibraryDatabase(eraseDir);
+      const user = initialDb.createUser("ephemeral_user", "ephemeral@example.com", "hash", { emailVerified: true });
+      initialDb.logAudit({
+        actorId: user.id,
+        action: "erase.before",
+        resourceType: "system",
+      });
+      initialDb.close();
+
+      process.env["MSX_DB_ERASE_ON_BOOT"] = "true";
+      const recreatedDb = new LibraryDatabase(eraseDir);
+      assert.strictEqual(recreatedDb.getUserByUsername("ephemeral_user"), undefined);
+      assert.strictEqual(recreatedDb.getAuditLogs(10, 0).length, 0);
+      recreatedDb.close();
+    } finally {
+      if (prevEraseEnv === undefined) {
+        delete process.env["MSX_DB_ERASE_ON_BOOT"];
+      } else {
+        process.env["MSX_DB_ERASE_ON_BOOT"] = prevEraseEnv;
+      }
+      fs.rmSync(eraseDir, { recursive: true, force: true });
+    }
+  });
 });

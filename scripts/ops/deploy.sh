@@ -292,7 +292,7 @@ if [ "${ROLLOUT_FAILED}" = "true" ]; then
   echo "🚨 DEPLOYMENT FAILURE DETECTED: INITIATING AUTOMATED ROLLBACK"
   echo "================================================================================"
   echo "Dumping container failure logs:"
-  ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" logs --tail=100 api web || true
+  ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" logs --tail=100 broker sim-runner api web || true
 
   ROLLBACK_TAG="rollback-$(date -u +%Y%m%d%H%M%S)"
   ROLLED_BACK_IMAGES=false

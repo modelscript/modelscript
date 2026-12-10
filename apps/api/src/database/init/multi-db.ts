@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { logger } from "../../util/logger.js";
 
 export interface SqliteMemoryBudget {
   mmapSize: number;
@@ -78,6 +79,25 @@ export function ensureOpenAlexDbFile(parentDir: string): string {
   return openalexDbPath;
 }
 
+function isDbEraseOnBootEnabled(): boolean {
+  const raw = (process.env["MSX_DB_ERASE_ON_BOOT"] || "").trim().toLowerCase();
+  return raw === "true" || raw === "1";
+}
+
+function eraseSqliteFileIfPresent(dbPath: string): void {
+  if (!dbPath || dbPath === ":memory:") return;
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const candidate = `${dbPath}${suffix}`;
+    try {
+      if (fs.existsSync(candidate)) {
+        fs.rmSync(candidate, { force: true });
+      }
+    } catch {
+      // Best-effort cleanup before recreating database
+    }
+  }
+}
+
 export function openPrimaryDatabase(
   dbPath: string,
   callbacks: {
@@ -85,6 +105,12 @@ export function openPrimaryDatabase(
     onInvalidateSettingsCache: () => void;
   },
 ): Database.Database {
+  if (isDbEraseOnBootEnabled() && dbPath !== ":memory:") {
+    eraseSqliteFileIfPresent(dbPath);
+    logger.warn(
+      `[Database] MSX_DB_ERASE_ON_BOOT=true: erased existing primary database '${dbPath}' and recreating from scratch.`,
+    );
+  }
   const db = new Database(dbPath);
   applyCommonSqlitePragmas(db, { foreignKeys: true });
   db.function("_msx_invalidate_audit_cache", () => {
@@ -115,6 +141,9 @@ export function openSecondaryDatabases(params: {
   const auditParentDir = path.dirname(auditDbPath);
   if (!fs.existsSync(auditParentDir)) {
     fs.mkdirSync(auditParentDir, { recursive: true });
+  }
+  if (isDbEraseOnBootEnabled()) {
+    eraseSqliteFileIfPresent(auditDbPath);
   }
   const auditDb = new Database(auditDbPath);
   applyCommonSqlitePragmas(auditDb);
@@ -153,6 +182,9 @@ export function openSecondaryDatabases(params: {
   const analyticsParentDir = path.dirname(analyticsDbPath);
   if (!fs.existsSync(analyticsParentDir)) {
     fs.mkdirSync(analyticsParentDir, { recursive: true });
+  }
+  if (isDbEraseOnBootEnabled()) {
+    eraseSqliteFileIfPresent(analyticsDbPath);
   }
   const analyticsDb = new Database(analyticsDbPath);
   applyCommonSqlitePragmas(analyticsDb);
