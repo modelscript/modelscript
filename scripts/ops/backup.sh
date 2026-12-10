@@ -84,7 +84,7 @@ if ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps --status running --services 2>/dev/nul
   echo "    API container is running. Executing online SQLite checkpoint and VACUUM INTO..."
   ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T api node -e '
     const fs = require("node:fs");
-    const Database = require("better-sqlite3");
+    const Database = require(require.resolve("better-sqlite3", { paths: ["/app/apps/api", "/app"] }));
     const backupDir = "/app/apps/api/data/backups";
     fs.mkdirSync(backupDir, { recursive: true });
     const targetPath = backupDir + "/" + process.argv[1];
