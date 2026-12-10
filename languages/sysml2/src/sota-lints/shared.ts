@@ -49,10 +49,47 @@ export function getSymbolCst(db: QueryDB, entry: SymbolEntry): { node: SysmlCstN
   return { node: null, baseOffset: 0 };
 }
 
+interface CachedSymbolLeaves {
+  leaves: CstLeaf[];
+  baseOffset: number;
+}
+
+interface RevisionedLeavesCache {
+  revision: number;
+  map: Map<number, CachedSymbolLeaves>;
+}
+
+const symbolLeavesCache = new WeakMap<QueryDB, RevisionedLeavesCache>();
+const headerLeavesCache = new WeakMap<QueryDB, RevisionedLeavesCache>();
+const EMPTY_CST_LEAVES: CstLeaf[] = [];
+
+function getLeavesCacheMap(
+  cache: WeakMap<QueryDB, RevisionedLeavesCache>,
+  db: QueryDB,
+): Map<number, CachedSymbolLeaves> {
+  const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+  let bucket = cache.get(db);
+  if (!bucket || bucket.revision !== rev) {
+    bucket = { revision: rev, map: new Map<number, CachedSymbolLeaves>() };
+    cache.set(db, bucket);
+  }
+  return bucket.map;
+}
+
 export function getSymbolLeavesFast(db: QueryDB, entry: SymbolEntry): { leaves: CstLeaf[]; baseOffset: number } {
+  const map = getLeavesCacheMap(symbolLeavesCache, db);
+  const cached = map.get(entry.id);
+  if (cached) {
+    // Preserve Salsa input dependency tracking on cache hits
+    db.symbol(entry.id);
+    return cached;
+  }
   const { node, baseOffset } = getSymbolCst(db, entry);
-  if (!node) return { leaves: [], baseOffset: 0 };
-  return { leaves: collectCstLeaves(node), baseOffset };
+  const result: CachedSymbolLeaves = node
+    ? { leaves: collectCstLeaves(node), baseOffset }
+    : { leaves: EMPTY_CST_LEAVES, baseOffset: 0 };
+  map.set(entry.id, result);
+  return result;
 }
 
 export function getNodeOffsets(node: SysmlCstNode, baseOffset = 0): { startOffset: number; endOffset: number } | null {
@@ -249,13 +286,22 @@ export function isTruthyMeta(entry: SymbolEntry, key: string): boolean {
 }
 
 export function getHeaderLeavesBeforeBody(db: QueryDB, entry: SymbolEntry): { leaves: CstLeaf[]; baseOffset: number } {
+  const map = getLeavesCacheMap(headerLeavesCache, db);
+  const cached = map.get(entry.id);
+  if (cached) {
+    // Preserve Salsa input dependency tracking on cache hits
+    db.symbol(entry.id);
+    return cached;
+  }
   const { leaves, baseOffset } = getSymbolLeavesFast(db, entry);
   const out: CstLeaf[] = [];
   for (const lf of leaves) {
     if (lf.text === "{" || lf.text === ";" || lf.text === "=" || lf.text === ":=") break;
     out.push(lf);
   }
-  return { leaves: out, baseOffset };
+  const result: CachedSymbolLeaves = { leaves: out, baseOffset };
+  map.set(entry.id, result);
+  return result;
 }
 
 export function hasHeaderKeyword(db: QueryDB, entry: SymbolEntry, keyword: string): boolean {
@@ -350,6 +396,23 @@ export const EXCLUDED_REFERENCE_SUBSETTING_OWNERS = new Set<string>([
   "PrefixMetadataUsage",
 ]);
 
+const typeClassifierCache = new WeakMap<QueryDB, { revision: number; map: Map<string, SymbolEntry | null> }>();
+const specTargetCache = new WeakMap<QueryDB, { revision: number; map: Map<string, SymbolEntry | null> }>();
+const externalBaseCache = new WeakMap<QueryDB, { revision: number; map: Map<number, boolean> }>();
+
+function getSharedStringCache<V>(
+  cache: WeakMap<QueryDB, { revision: number; map: Map<string, V> }>,
+  db: QueryDB,
+): Map<string, V> {
+  const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+  let bucket = cache.get(db);
+  if (!bucket || bucket.revision !== rev) {
+    bucket = { revision: rev, map: new Map<string, V>() };
+    cache.set(db, bucket);
+  }
+  return bucket.map;
+}
+
 export function resolveTypeOrClassifierByName(
   db: QueryDB,
   scopeId: number | null,
@@ -357,11 +420,23 @@ export function resolveTypeOrClassifierByName(
 ): SymbolEntry | null {
   const clean = stripLeadingTilde(rawName).trim();
   if (!clean || clean === "<anonymous>") return null;
+  const cacheMap = getSharedStringCache(typeClassifierCache, db);
+  const key = `${scopeId ?? -1}|${clean}`;
+  if (cacheMap.has(key)) {
+    const hit = cacheMap.get(key) ?? null;
+    if (hit) db.symbol(hit.id);
+    return hit;
+  }
   const scoped = resolvePathInScope(db, scopeId, clean) ?? resolveFeatureInScope(db, scopeId, clean);
-  if (scoped && isDeclarationEntry(scoped)) return scoped;
+  if (scoped && isDeclarationEntry(scoped)) {
+    cacheMap.set(key, scoped);
+    return scoped;
+  }
   const short = stripSurroundingQuotes(normalizeTypeName(clean));
   const cands = [...db.byName(short), ...db.byName(`'${short}'`)];
-  return cands.find((c) => isTypeLikeSymbol(c)) ?? cands.find(isDeclarationEntry) ?? null;
+  const res = cands.find((c) => isTypeLikeSymbol(c)) ?? cands.find(isDeclarationEntry) ?? null;
+  cacheMap.set(key, res);
+  return res;
 }
 
 /**
@@ -375,6 +450,22 @@ export function hasExternalOrStdlibBaseInHierarchy(
   visited = new Set<number>(),
 ): boolean {
   if (!owner || visited.has(owner.id)) return false;
+  const isTopLevel = visited.size === 0;
+  let extMap: Map<number, boolean> | null = null;
+  if (isTopLevel) {
+    const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+    let bucket = externalBaseCache.get(db);
+    if (!bucket || bucket.revision !== rev) {
+      bucket = { revision: rev, map: new Map<number, boolean>() };
+      externalBaseCache.set(db, bucket);
+    }
+    extMap = bucket.map;
+    const cached = extMap.get(owner.id);
+    if (cached !== undefined) {
+      db.symbol(owner.id);
+      return cached;
+    }
+  }
   visited.add(owner.id);
 
   if (owner.ruleName === "MetadataUsage" || owner.ruleName === "PrefixMetadataUsage") {
@@ -384,10 +475,18 @@ export function hasExternalOrStdlibBaseInHierarchy(
       (metaRef ? db.cstText(metaRef.startOffset, metaRef.endOffset, metaRef) : "") ||
       ""
     ).trim();
-    if (!rawMeta || isStdlibOrBuiltinSymbol(rawMeta)) return true;
+    if (!rawMeta || isStdlibOrBuiltinSymbol(rawMeta)) {
+      if (extMap) extMap.set(owner.id, true);
+      return true;
+    }
     const metaDef = db.byName(normalizeTypeName(rawMeta)).find((s) => s.ruleName === "MetadataDefinition");
-    if (!metaDef) return true;
-    return hasExternalOrStdlibBaseInHierarchy(db, metaDef, visited);
+    if (!metaDef) {
+      if (extMap) extMap.set(owner.id, true);
+      return true;
+    }
+    const res = hasExternalOrStdlibBaseInHierarchy(db, metaDef, visited);
+    if (extMap) extMap.set(owner.id, res);
+    return res;
   }
 
   for (const child of db.childrenOf(owner.id)) {
@@ -405,24 +504,46 @@ export function hasExternalOrStdlibBaseInHierarchy(
       }
       const raw = stripLeadingTilde((child.name || db.cstText(child.startOffset, child.endOffset, child) || "").trim());
       if (!raw || raw === "<anonymous>") continue;
-      if (isStdlibOrBuiltinSymbol(raw)) return true;
+      if (isStdlibOrBuiltinSymbol(raw)) {
+        if (extMap) extMap.set(owner.id, true);
+        return true;
+      }
       const target = resolveTypeOrClassifierByName(db, owner.parentId, raw);
-      if (!target) return true;
-      if (!isSysmlLanguageSymbol(target)) return true;
-      if (hasExternalOrStdlibBaseInHierarchy(db, target, visited)) return true;
+      if (!target) {
+        if (extMap) extMap.set(owner.id, true);
+        return true;
+      }
+      if (!isSysmlLanguageSymbol(target)) {
+        if (extMap) extMap.set(owner.id, true);
+        return true;
+      }
+      if (hasExternalOrStdlibBaseInHierarchy(db, target, visited)) {
+        if (extMap) extMap.set(owner.id, true);
+        return true;
+      }
     }
   }
 
   if (owner.ruleName === "SatisfyRequirementUsage" || owner.ruleName === "VerifyRequirementUsage") {
     const reqName = getRelationshipTargetName(db, owner);
-    if (!reqName || isStdlibOrBuiltinSymbol(reqName)) return true;
+    if (!reqName || isStdlibOrBuiltinSymbol(reqName)) {
+      if (extMap) extMap.set(owner.id, true);
+      return true;
+    }
     const reqSym = db
       .byName(reqName)
       .find((s) => s.ruleName === "RequirementDefinition" || s.ruleName === "RequirementUsage");
-    if (!reqSym) return true;
-    if (hasExternalOrStdlibBaseInHierarchy(db, reqSym, visited)) return true;
+    if (!reqSym) {
+      if (extMap) extMap.set(owner.id, true);
+      return true;
+    }
+    if (hasExternalOrStdlibBaseInHierarchy(db, reqSym, visited)) {
+      if (extMap) extMap.set(owner.id, true);
+      return true;
+    }
   }
 
+  if (extMap) extMap.set(owner.id, false);
   return false;
 }
 
@@ -747,6 +868,25 @@ export function resolveSpecializationTarget(
   const clean = targetPath.trim();
   if (!clean) return null;
 
+  const specMap = getSharedStringCache(specTargetCache, db);
+  const specKey = `${self.id}|${specRule}|${clean}`;
+  if (specMap.has(specKey)) {
+    const hit = specMap.get(specKey) ?? null;
+    if (hit) db.symbol(hit.id);
+    return hit;
+  }
+
+  const res = resolveSpecializationTargetUncached(db, self, clean, specRule);
+  specMap.set(specKey, res);
+  return res;
+}
+
+function resolveSpecializationTargetUncached(
+  db: QueryDB,
+  self: SymbolEntry,
+  clean: string,
+  specRule: string,
+): SymbolEntry | null {
   const parentSym = self.parentId !== null ? db.symbol(self.parentId) : undefined;
 
   // 1. Dotted feature chain: e.g. `engine.power`, `presidentOfCountry.asPresident`, `objectToFinish.beforePaint.startShot.timeCoincidentOccurrences`

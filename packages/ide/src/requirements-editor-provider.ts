@@ -279,6 +279,7 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
       --allocate-bg: rgba(186, 104, 200, 0.2);
       --connect-bg: rgba(79, 193, 255, 0.18);
       --derive-bg: rgba(220, 180, 50, 0.2);
+      --refines-bg: rgba(130, 170, 255, 0.2);
       --mitigate-bg: rgba(100, 200, 100, 0.2);
     }
 
@@ -430,8 +431,28 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
     .cell-derive {
       background: var(--derive-bg); color: #dcdcaa; border: 1px solid rgba(220, 220, 170, 0.4);
     }
+    .cell-refines {
+      background: var(--refines-bg); color: #82aaff; border: 1px solid rgba(130, 170, 255, 0.45);
+    }
     .cell-mitigate {
       background: var(--mitigate-bg); color: #b5cea8; border: 1px solid rgba(181, 206, 168, 0.4);
+    }
+
+    /* Legend & Link Kind Filter Bar */
+    .legend-bar {
+      display: flex; align-items: center; gap: 8px; padding: 6px 0 10px 0; flex-wrap: wrap;
+      font-size: 11px;
+    }
+    .legend-label { opacity: 0.7; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    .legend-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 12px;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--fg);
+      cursor: pointer; font-size: 11px; font-weight: 500; transition: all 0.15s;
+    }
+    .legend-pill:hover { background: var(--row-hover); }
+    .legend-pill.active { border-color: var(--accent); background: rgba(0, 122, 204, 0.2); color: #fff; }
+    .legend-swatch {
+      width: 9px; height: 9px; border-radius: 2px; display: inline-block;
     }
     .cell-suspect {
       background: rgba(255, 152, 0, 0.2); border: 1px solid var(--badge-suspect) !important;
@@ -596,6 +617,17 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
 
   <!-- 1. Interactive Matrix Panel -->
   <div id="matrixPanel" class="panel active">
+    <div class="legend-bar" id="legendBar">
+      <span class="legend-label">Links:</span>
+      <button class="legend-pill active" data-kind="all">All</button>
+      <button class="legend-pill" data-kind="satisfy"><span class="legend-swatch cell-satisfy"></span>✓ Satisfy</button>
+      <button class="legend-pill" data-kind="verify"><span class="legend-swatch cell-verify"></span>⚡ Verify</button>
+      <button class="legend-pill" data-kind="allocate"><span class="legend-swatch cell-allocate"></span>🔗 Allocate</button>
+      <button class="legend-pill" data-kind="connect"><span class="legend-swatch cell-connect"></span>⇄ Connect</button>
+      <button class="legend-pill" data-kind="derive"><span class="legend-swatch cell-derive"></span>↳ Derive</button>
+      <button class="legend-pill" data-kind="refines"><span class="legend-swatch cell-refines"></span>◆ Refines</button>
+      <button class="legend-pill" data-kind="mitigate"><span class="legend-swatch cell-mitigate"></span>🛡 Mitigate</button>
+    </div>
     <div class="matrix-wrapper" id="matrixWrapper">
       <div class="empty-state">Loading Traceability Matrix…</div>
     </div>
@@ -621,6 +653,8 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
       <button id="batchSatisfyBtn" class="batch-btn" title="Satisfy selected requirements">✓ Satisfy</button>
       <button id="batchVerifyBtn" class="batch-btn" title="Verify selected requirements">⚡ Verify</button>
       <button id="batchConnectBtn" class="batch-btn" title="Connect selected interfaces">⇄ Connect</button>
+      <button id="batchDeriveBtn" class="batch-btn" title="Derive selected requirements">↳ Derive</button>
+      <button id="batchRefinesBtn" class="batch-btn" title="Refine selected requirements">◆ Refines</button>
       <button id="batchDeleteBtn" class="batch-btn batch-danger" title="Remove existing links">✕ Remove</button>
       <button id="batchCancelBtn" class="batch-btn secondary" title="Cancel selection">Cancel</button>
     </div>
@@ -634,9 +668,11 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
 
     let allRequirements = [];
     let rtmMatrix = null;
+    let rawMatrix = null;
     let availablePresets = [];
     let activeFilter = '';
     let quickFilter = 'all'; // 'all' | 'suspect' | 'orphan' | 'failed'
+    let linkKindFilter = 'all'; // 'all' | 'satisfy' | 'verify' | 'allocate' | 'connect' | 'derive' | 'refines' | 'mitigate'
     let isDenseMode = false;
     let collapsedGroups = new Set();
     let selectedCells = new Map(); // key -> { row, col, rowUri, colUri, key, link }
@@ -810,6 +846,64 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
       applyBatchKind('connect');
     });
 
+    document.getElementById('batchDeriveBtn').addEventListener('click', () => {
+      applyBatchKind('derive');
+    });
+
+    document.getElementById('batchRefinesBtn').addEventListener('click', () => {
+      applyBatchKind('refine');
+    });
+
+    document.querySelectorAll('#legendBar .legend-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        linkKindFilter = pill.dataset.kind || 'all';
+        document.querySelectorAll('#legendBar .legend-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        renderCurrentViews();
+      });
+    });
+
+    function normalizeLinkKind(kind) {
+      if (kind === 'refine' || kind === 'refines') return 'refines';
+      return kind;
+    }
+
+    function getCombinedMatrix() {
+      if (!rtmMatrix && (!rawMatrix || !rawMatrix.links)) return null;
+      const baseRows = rtmMatrix?.rows ? rtmMatrix.rows.slice() : [];
+      const baseCols = rtmMatrix?.cols ? rtmMatrix.cols.slice() : [];
+      const combinedLinks = Object.assign({}, rtmMatrix?.links || {});
+      if (rawMatrix && Array.isArray(rawMatrix.links)) {
+        for (const l of rawMatrix.links) {
+          if (!l || !l.sourceName || !l.targetName) continue;
+          const key = l.sourceName + '|' + l.targetName;
+          if (!combinedLinks[key]) {
+            combinedLinks[key] = {
+              id: l.sourceName + '->' + l.targetName,
+              linkKind: l.linkKind || 'satisfy',
+              sourceId: l.sourceId ?? -1,
+              sourceName: l.sourceName,
+              sourceUri: l.sourceUri || '',
+              targetId: l.targetId ?? -1,
+              targetName: l.targetName,
+              targetUri: l.targetUri || '',
+              status: l.status || 'pending',
+              isSuspect: Boolean(l.isSuspect),
+              declarationUri: l.declarationUri || '',
+              declarationStartOffset: l.declarationStartOffset,
+              declarationEndOffset: l.declarationEndOffset,
+            };
+          }
+        }
+      }
+      return {
+        rows: baseRows,
+        cols: baseCols,
+        links: combinedLinks,
+        analytics: rtmMatrix?.analytics,
+      };
+    }
+
     document.getElementById('batchDeleteBtn').addEventListener('click', () => {
       const deletions = [];
       for (const item of selectedCells.values()) {
@@ -890,12 +984,13 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
 
     // ── 1. Interactive Matrix Rendering ─────────────────────────────────────
     function renderMatrix() {
-      if (!rtmMatrix || !rtmMatrix.rows || !rtmMatrix.cols) {
+      const effectiveMatrix = getCombinedMatrix();
+      if (!effectiveMatrix || !effectiveMatrix.rows || !effectiveMatrix.cols) {
         matrixWrapper.innerHTML = '<div class="empty-state">No matrix data available.</div>';
         return;
       }
 
-      let { rows, cols, links } = rtmMatrix;
+      let { rows, cols, links } = effectiveMatrix;
 
       // Filtering
       if (activeFilter) {
@@ -955,7 +1050,9 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
 
           for (const col of cols) {
             const key = row.name + '|' + col.name;
-            const link = links[key];
+            const rawLink = links[key];
+            const normalizedKind = rawLink ? normalizeLinkKind(rawLink.linkKind) : null;
+            const link = rawLink && (linkKindFilter === 'all' || normalizedKind === linkKindFilter) ? rawLink : null;
 
             let cellClass = 'cell-empty';
             let label = '';
@@ -974,27 +1071,31 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
                 cellClass = 'cell-verify';
                 label = '✓ Passed';
                 glyph = '✓';
-              } else if (link.linkKind === 'satisfy') {
+              } else if (normalizedKind === 'satisfy') {
                 cellClass = 'cell-satisfy';
                 label = '✓ Satisfy';
                 glyph = '✓';
-              } else if (link.linkKind === 'verify') {
+              } else if (normalizedKind === 'verify') {
                 cellClass = 'cell-verify';
                 label = '⚡ Verify';
                 glyph = '⚡';
-              } else if (link.linkKind === 'allocate') {
+              } else if (normalizedKind === 'allocate') {
                 cellClass = 'cell-allocate';
                 label = '🔗 Allocate';
                 glyph = '🔗';
-              } else if (link.linkKind === 'connect') {
+              } else if (normalizedKind === 'connect') {
                 cellClass = 'cell-connect';
                 label = '⇄ Connect';
                 glyph = '⇄';
-              } else if (link.linkKind === 'derive') {
+              } else if (normalizedKind === 'derive') {
                 cellClass = 'cell-derive';
                 label = '↳ Derive';
                 glyph = '↳';
-              } else if (link.linkKind === 'mitigate') {
+              } else if (normalizedKind === 'refines') {
+                cellClass = 'cell-refines';
+                label = '◆ Refines';
+                glyph = '◆';
+              } else if (normalizedKind === 'mitigate') {
                 cellClass = 'cell-mitigate';
                 label = '🛡 Mitigate';
                 glyph = '🛡';
@@ -1112,6 +1213,7 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
         html += '<div class="popover-item" id="actVerify">⚡ Verify requirement</div>';
         html += '<div class="popover-item" id="actConnect">⇄ Connect interface</div>';
         html += '<div class="popover-item" id="actDerive">↳ Derive requirement</div>';
+        html += '<div class="popover-item" id="actRefines">◆ Refine requirement</div>';
         html += '<div class="popover-item" id="actMitigate">🛡 Mitigate risk</div>';
       } else {
         // Existing link: Inspection, Re-verification & Deletion
@@ -1150,6 +1252,7 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
       wireAction('actVerify', 'verify');
       wireAction('actConnect', 'connect');
       wireAction('actDerive', 'derive');
+      wireAction('actRefines', 'refine');
       wireAction('actMitigate', 'mitigate');
 
       const goToSourceBtn = document.getElementById('actGoToSource');
@@ -1205,12 +1308,15 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
 
     // ── 2. Digital Thread Chain View ────────────────────────────────────────
     function renderChain() {
-      if (!rtmMatrix || !rtmMatrix.links) {
+      const effectiveMatrix = getCombinedMatrix();
+      if (!effectiveMatrix || !effectiveMatrix.links) {
         chainTree.innerHTML = '<div class="empty-state">No digital thread links available.</div>';
         return;
       }
 
-      const entries = Object.values(rtmMatrix.links);
+      const entries = Object.values(effectiveMatrix.links).filter(
+        l => linkKindFilter === 'all' || normalizeLinkKind(l.linkKind) === linkKindFilter
+      );
       if (entries.length === 0) {
         chainTree.innerHTML = '<div class="empty-state">No trace links recorded yet. Click on the Interactive Matrix to connect elements.</div>';
         return;
@@ -1218,9 +1324,10 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
 
       let html = '';
       for (const link of entries) {
+        const displayKind = normalizeLinkKind(link.linkKind);
         html += '<div class="chain-card">';
         html += '<div class="chain-node" style="color: #4fc1ff;">🏛 ' + esc(link.sourceName) + '</div>';
-        html += '<div class="chain-arrow">➔ <b>' + esc(link.linkKind) + '</b> ➔</div>';
+        html += '<div class="chain-arrow">➔ <span class="badge cell-' + esc(displayKind) + '">' + esc(displayKind) + '</span> ➔</div>';
         html += '<div class="chain-node" style="color: var(--badge-pass);">📋 ' + esc(link.targetName) + '</div>';
         html += '<div style="margin-left: auto;"><span class="badge badge-' +
                 (link.isSuspect ? 'Suspect' : link.status === 'passed' ? 'Passed' : link.status === 'failed' ? 'Failed' : 'Pending') +
@@ -1283,6 +1390,7 @@ export class RequirementsEditorProvider implements vscode.CustomTextEditorProvid
       switch (msg.type) {
         case 'setData':
           allRequirements = msg.requirements || [];
+          rawMatrix = msg.matrix || null;
           rtmMatrix = msg.rtmMatrix || null;
           if (msg.presets && Array.isArray(msg.presets) && msg.presets.length > 0) {
             availablePresets = msg.presets;

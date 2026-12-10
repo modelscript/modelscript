@@ -50,6 +50,7 @@ export function useWorkbenchUrls() {
   const themeMode = useThemeMode();
   const rawEditorUrl = ref("https://modelscript.net/editor");
   const rawStudioUrl = ref("https://modelscript.net/studio");
+  const rawWorkbenchUrl = ref("https://modelscript.net/vscode/workbench");
 
   onMounted(() => {
     if (typeof window !== "undefined") {
@@ -63,17 +64,23 @@ export function useWorkbenchUrls() {
           port === "5173" || port === "4173"
             ? "/vscode/workbench#memfs:empty"
             : `${protocol}//${hostname}:${targetPort}/studio`;
+        rawWorkbenchUrl.value =
+          port === "5173" || port === "4173"
+            ? "/vscode/workbench"
+            : `${protocol}//${hostname}:${targetPort}/vscode/workbench`;
       } else if ((hostname === "docs.localhost" || hostname === "blog.localhost") && !port) {
         rawEditorUrl.value = `${protocol}//localhost/editor`;
         rawStudioUrl.value = `${protocol}//localhost/studio`;
+        rawWorkbenchUrl.value = `${protocol}//localhost/vscode/workbench`;
       }
     }
   });
 
   const editorUrl = computed(() => withThemeParam(rawEditorUrl.value, themeMode.value));
   const studioUrl = computed(() => withThemeParam(rawStudioUrl.value, themeMode.value));
+  const workbenchUrl = computed(() => withThemeParam(rawWorkbenchUrl.value, themeMode.value));
 
-  return { editorUrl, studioUrl };
+  return { editorUrl, studioUrl, workbenchUrl };
 }
 
 /**

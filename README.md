@@ -4,7 +4,7 @@
 <div align="center">
   <h1>
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="./apps/docs/docs/public/ms-logo-light.png" />
+      <source media="(prefers-color-scheme: dark)" srcset="./apps/docs/docs/public/ms-logo-on-dark.png" />
       <source media="(prefers-color-scheme: light)" srcset="./apps/docs/docs/public/ms-logo.png" />
       <img alt="ModelScript logo" src="./apps/docs/docs/public/ms-logo.png" height="128" />
     </picture>

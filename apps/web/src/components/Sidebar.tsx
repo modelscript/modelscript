@@ -1472,7 +1472,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
               title="Powered by the ModelScript Polyglot Compiler & Simulation Engine"
             >
               <img
-                src={theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png"}
+                src={theme === "dark" ? "/ms-logo-on-dark.png" : "/ms-logo.png"}
                 alt=""
                 className="powered-by-icon"
                 width={14}

@@ -288,4 +288,65 @@ describe("Track 3 Exact QF_NIA & Exact OMT Bridge", () => {
     });
     assert.strictEqual(unboundedRes.status, "unbounded");
   });
+
+  it("OMT solves coupled Enum + Boolean + Integer + SI Quantity constraints without explicit scopeSym", async () => {
+    const src = `
+      package DisjunctiveEnumOmt {
+        private import ScalarValues::*;
+        private import ISQ::*;
+        private import SI::*;
+
+        enum def PowerMode {
+          enum FuelCell;
+          enum BatteryContingency;
+        }
+
+        part def SpacecraftBudget {
+          attribute mode : PowerMode;
+          attribute dualGuidance : Boolean;
+          attribute activeCells : Integer;
+          attribute busPower : PowerValue;
+          attribute csmMass : MassValue;
+          attribute lmMass : MassValue;
+          attribute tliPayloadMass : MassValue;
+
+          assert constraint c1 {
+            activeCells >= 1 and activeCells <= 3
+          }
+          assert constraint c2 {
+            (mode == PowerMode::FuelCell) implies (activeCells == 3 and dualGuidance)
+          }
+          assert constraint c3 {
+            (mode == PowerMode::BatteryContingency) implies (busPower <= 600 [W])
+          }
+          assert constraint c4 {
+            busPower >= 3 [kW] and busPower <= 3200 [W]
+          }
+          assert constraint c5 {
+            csmMass >= 30440 [kg] and lmMass >= 14940 [kg]
+          }
+          assert constraint c6 {
+            tliPayloadMass >= csmMass + lmMass and tliPayloadMass <= 46000 [kg]
+          }
+        }
+      }
+    `;
+    const db = await loadModelDb(src);
+
+    const res = optimizeSysmlObjective(db, {
+      objectiveExpr: "tliPayloadMass",
+      direction: "minimize",
+    });
+
+    assert.strictEqual(res.status, "optimal");
+    assert.deepStrictEqual(res.objectiveValue, { kind: "integer", value: 45380n });
+    assert.ok(res.witness);
+    assert.deepStrictEqual(res.witness["mode"], {
+      kind: "enum",
+      typeName: "PowerMode",
+      literal: "FuelCell",
+    });
+    assert.deepStrictEqual(res.witness["dualGuidance"], { kind: "boolean", value: true });
+    assert.deepStrictEqual(res.witness["activeCells"], { kind: "integer", value: 3n });
+  });
 });

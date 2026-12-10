@@ -18,8 +18,8 @@ describe("SysML v2 Structured Error Codes, Static Diagnostics & Frontend Type Ch
     assert.strictEqual(SysML2ErrorCode.PARSE_MISSING.code, 1002);
     assert.strictEqual(SysML2ErrorCode.DEFINITION_NAMING.code, 1003);
     assert.strictEqual(SysML2ErrorCode.USAGE_NAMING.code, 1004);
-    assert.strictEqual(SysML2ErrorCode.DEFINITION_NAMING.severity, "warning");
-    assert.strictEqual(SysML2ErrorCode.USAGE_NAMING.severity, "warning");
+    assert.strictEqual(SysML2ErrorCode.DEFINITION_NAMING.severity, "info");
+    assert.strictEqual(SysML2ErrorCode.USAGE_NAMING.severity, "info");
 
     // 2xxx: Scoping & Name Resolution
     assert.strictEqual(SysML2ErrorCode.DUPLICATE_MEMBER.code, 2001);
@@ -107,7 +107,7 @@ describe("SysML v2 Structured Error Codes, Static Diagnostics & Frontend Type Ch
     const defDiag = qe.fetch("lint__definitionNaming", badDef.id);
     assert.ok(defDiag);
     assert.strictEqual((defDiag as any).code, 1003);
-    assert.strictEqual((defDiag as any).severity, "warning");
+    assert.strictEqual((defDiag as any).severity, "info");
 
     // S1004: Usage naming
     const badAttr = db.byName("BadAttr")[0];
@@ -115,7 +115,7 @@ describe("SysML v2 Structured Error Codes, Static Diagnostics & Frontend Type Ch
     const usageDiag = qe.fetch("lint__usageNaming", badAttr.id);
     assert.ok(usageDiag);
     assert.strictEqual((usageDiag as any).code, 1004);
-    assert.strictEqual((usageDiag as any).severity, "warning");
+    assert.strictEqual((usageDiag as any).severity, "info");
 
     // Good attributes should have no naming diagnostic
     const goodAttr = db.byName("goodAttr")[0];

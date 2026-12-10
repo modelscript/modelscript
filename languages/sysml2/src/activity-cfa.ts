@@ -179,6 +179,7 @@ export interface ActivityGraph {
   declaredOutputs: ActionPinInfo[];
   enclosingOutputs?: ActionPinInfo[] | undefined;
   topLevelAssignments?: ActionAssignmentInfo[] | undefined;
+  hasControlOrFlowWiring?: boolean | undefined;
   startOffset?: number | undefined;
   endOffset?: number | undefined;
 }
@@ -359,6 +360,77 @@ function extractTopLevelBraceZeroLeaves(leaves: readonly CstLeaf[]): CstLeaf[] {
   return out;
 }
 
+const CONTROL_OR_FLOW_KEYWORDS = new Set([
+  "first",
+  "then",
+  "succession",
+  "flow",
+  "bind",
+  "merge",
+  "decide",
+  "fork",
+  "join",
+  "while",
+  "loop",
+  "for",
+  "assign",
+  "accept",
+  "send",
+  "terminate",
+]);
+
+const CONTROL_OR_FLOW_RULES = new Set([
+  "SuccessionAsUsage",
+  "SuccessionFlowUsage",
+  "FlowUsage",
+  "BindingConnectorAsUsage",
+  "EmptySuccessionMember",
+  "TargetSuccessionMember",
+  "IfNode",
+  "WhileLoopNode",
+  "ForLoopNode",
+  "MergeNode",
+  "DecisionNode",
+  "ForkNode",
+  "JoinNode",
+  "AcceptActionNode",
+  "SendActionNode",
+  "AssignActionNode",
+  "TerminateActionNode",
+]);
+
+function hasControlOrFlowLeaves(topLevelLeaves: readonly CstLeaf[]): boolean {
+  for (let i = 0; i < topLevelLeaves.length; i++) {
+    const tok = topLevelLeaves[i]!.text;
+    if (CONTROL_OR_FLOW_KEYWORDS.has(tok)) return true;
+    if (tok === "if") {
+      const prev = i > 0 ? topLevelLeaves[i - 1]!.text : ";";
+      if (
+        prev === ";" ||
+        prev === "{" ||
+        prev === "}" ||
+        prev === "public" ||
+        prev === "private" ||
+        prev === "protected"
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isPurelyStructuralDecomposition(graph: ActivityGraph): boolean {
+  if (graph.hasControlOrFlowWiring) return false;
+  if (graph.flows.length > 0) return false;
+  if ((graph.bindings?.length ?? 0) > 0) return false;
+  if ((graph.topLevelAssignments?.length ?? 0) > 0) return false;
+  if (graph.nodes.length === 0) return false;
+  return graph.nodes.every(
+    (n) => n.kind === "action" && Boolean(n.calleeTypeName) && !n.hasInternalBehavior && n.assignments.length === 0,
+  );
+}
+
 function extractSuccessionsFromLeaves(
   leaves: readonly CstLeaf[],
   sourceText: string,
@@ -386,7 +458,24 @@ function extractSuccessionsFromLeaves(
       continue;
     }
 
+    if (
+      lastDecideName &&
+      (kw === "action" ||
+        kw === "merge" ||
+        kw === "fork" ||
+        kw === "join" ||
+        kw === "perform" ||
+        kw === "accept" ||
+        kw === "send" ||
+        kw === "assign" ||
+        kw === "state") &&
+      (i === 0 || leaves[i - 1]?.text === ";" || leaves[i - 1]?.text === "{")
+    ) {
+      lastDecideName = undefined;
+    }
+
     if (kw === "first" || kw === "succession") {
+      lastDecideName = undefined;
       let p = i + 1;
       if (kw === "succession") {
         if (leaves[p]?.text === "first") {
@@ -1054,6 +1143,13 @@ export function extractActivityGraphFromText(sysmlSource: string): ActivityGraph
     flows.push(flow);
   }
 
+  const hasControlOrFlowWiring =
+    flows.length > 0 ||
+    bindings.length > 0 ||
+    topLevelAssignments.length > 0 ||
+    nodes.some((n) => n.kind !== "action" || n.assignments.length > 0) ||
+    hasControlOrFlowLeaves(topLevelLeaves);
+
   return {
     name: containerName,
     nodes,
@@ -1062,6 +1158,7 @@ export function extractActivityGraphFromText(sysmlSource: string): ActivityGraph
     declaredOutputs,
     enclosingOutputs,
     topLevelAssignments,
+    hasControlOrFlowWiring,
     startOffset: 0,
     endOffset: sysmlSource.length,
   };
@@ -1615,12 +1712,14 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
   // Scan outer action body for `else then <target>;` or shorthand decision branches not indexed as SuccessionAsUsage
   const containerText = db.cstText(actionSymbol.startOffset, actionSymbol.endOffset, actionSymbol) || "";
   const containerOpenBrace = containerText.indexOf("{");
+  let hasTopLevelControlLeaves = false;
   if (containerOpenBrace !== -1) {
     const containerLeaves = collectCstLeaves(parseSysmlSource(containerText));
     const openLeafIdx = containerLeaves.findIndex((l) => l.start >= containerOpenBrace && l.text === "{");
     if (openLeafIdx !== -1) {
       const closeLeafIdx = findMatchingBraceLeaf(containerLeaves, openLeafIdx);
       const innerLeaves = containerLeaves.slice(openLeafIdx + 1, closeLeafIdx);
+      hasTopLevelControlLeaves = hasControlOrFlowLeaves(extractTopLevelBraceZeroLeaves(innerLeaves));
       for (const extraFlow of extractSuccessionsFromLeaves(innerLeaves, containerText, true)) {
         const duplicate = flows.some(
           (f) =>
@@ -1649,6 +1748,14 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
     }
   }
 
+  const hasControlOrFlowWiring =
+    flows.length > 0 ||
+    bindings.length > 0 ||
+    topLevelAssignments.length > 0 ||
+    nodes.some((n) => n.kind !== "action" || n.assignments.length > 0) ||
+    children.some((c) => CONTROL_OR_FLOW_RULES.has(c.ruleName)) ||
+    hasTopLevelControlLeaves;
+
   return {
     name: actionSymbol.name || "Activity",
     nodes,
@@ -1657,6 +1764,7 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
     declaredOutputs,
     enclosingOutputs,
     topLevelAssignments,
+    hasControlOrFlowWiring,
     startOffset: actionSymbol.startOffset,
     endOffset: actionSymbol.endOffset,
   };
@@ -1775,18 +1883,20 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
     }
   }
 
-  for (const n of nodes) {
-    if (!reachable.has(n.name) && n.kind === "action") {
-      unreachableActions.push(n.name);
-      diagnostics.push({
-        severity: "warning",
-        rule: "unreachable-action",
-        nodeName: n.name,
-        message: `Action '${n.name}' is disconnected or unreachable from the workflow execution path.`,
-        startOffset: n.startOffset,
-        endOffset: n.endOffset,
-        tags: ["unnecessary"],
-      });
+  if (!isPurelyStructuralDecomposition(graph)) {
+    for (const n of nodes) {
+      if (!reachable.has(n.name) && n.kind === "action") {
+        unreachableActions.push(n.name);
+        diagnostics.push({
+          severity: "warning",
+          rule: "unreachable-action",
+          nodeName: n.name,
+          message: `Action '${n.name}' is disconnected or unreachable from the workflow execution path.`,
+          startOffset: n.startOffset,
+          endOffset: n.endOffset,
+          tags: ["unnecessary"],
+        });
+      }
     }
   }
 
@@ -2556,6 +2666,7 @@ export function analyzeInterproceduralCfa(
 
   // 3. Pin Contract Checking & Soundness Propagation
   for (const [callerName, graph] of activityMap) {
+    const structuralDecomposition = isPurelyStructuralDecomposition(graph);
     for (const node of graph.nodes) {
       if (!node.calleeTypeName) continue;
 
@@ -2604,62 +2715,66 @@ export function analyzeInterproceduralCfa(
         });
       }
 
-      // Gather callee input pins
-      const calleeInputs = callee.nodes
-        .flatMap((n) => n.inputs)
-        .concat(callee.declaredOutputs.filter((p) => p.direction === "in"));
-      const uniqueCalleeInputs = new Map<string, ActionPinInfo>();
-      for (const pin of calleeInputs) {
-        if (!uniqueCalleeInputs.has(pin.name)) uniqueCalleeInputs.set(pin.name, pin);
-      }
+      // Purely structural/architectural sub-action decompositions with zero control-flow or object-flow wiring
+      // do not require explicit caller->callee pin-wiring contracts (S5011).
+      if (!structuralDecomposition) {
+        // Gather callee input pins
+        const calleeInputs = callee.nodes
+          .flatMap((n) => n.inputs)
+          .concat(callee.declaredOutputs.filter((p) => p.direction === "in"));
+        const uniqueCalleeInputs = new Map<string, ActionPinInfo>();
+        for (const pin of calleeInputs) {
+          if (!uniqueCalleeInputs.has(pin.name)) uniqueCalleeInputs.set(pin.name, pin);
+        }
 
-      let remainingAnonInputs = node.anonymousInputCount ?? 0;
-      for (const [pinName, pin] of uniqueCalleeInputs) {
-        if (pin.hasDefault) continue;
+        let remainingAnonInputs = node.anonymousInputCount ?? 0;
+        for (const [pinName, pin] of uniqueCalleeInputs) {
+          if (pin.hasDefault) continue;
 
-        const hasFlow = graph.flows.some((f) => f.target === node.name || f.target === `${node.name}.${pinName}`);
-        const hasNodeInput = node.inputs.some((p) => p.name === pinName);
-        const hasBinding = (graph.bindings ?? []).some(
-          (b) =>
-            b.lhs === `${node.name}.${pinName}` ||
-            b.rhs === `${node.name}.${pinName}` ||
-            b.lhs === node.name ||
-            b.rhs === node.name,
-        );
-        const hasCaseInsensitiveMatch = node.inputs.some(
-          (p) =>
-            p.name.toLowerCase() === pinName.toLowerCase() &&
-            (p.hasDefault ||
-              graph.flows.some((f) => f.target === `${node.name}.${p.name}`) ||
-              (graph.bindings ?? []).some(
-                (b) => b.lhs === `${node.name}.${p.name}` || b.rhs === `${node.name}.${p.name}`,
-              )),
-        );
+          const hasFlow = graph.flows.some((f) => f.target === node.name || f.target === `${node.name}.${pinName}`);
+          const hasNodeInput = node.inputs.some((p) => p.name === pinName);
+          const hasBinding = (graph.bindings ?? []).some(
+            (b) =>
+              b.lhs === `${node.name}.${pinName}` ||
+              b.rhs === `${node.name}.${pinName}` ||
+              b.lhs === node.name ||
+              b.rhs === node.name,
+          );
+          const hasCaseInsensitiveMatch = node.inputs.some(
+            (p) =>
+              p.name.toLowerCase() === pinName.toLowerCase() &&
+              (p.hasDefault ||
+                graph.flows.some((f) => f.target === `${node.name}.${p.name}`) ||
+                (graph.bindings ?? []).some(
+                  (b) => b.lhs === `${node.name}.${p.name}` || b.rhs === `${node.name}.${p.name}`,
+                )),
+          );
 
-        if (!hasFlow && !hasNodeInput && !hasBinding && !hasCaseInsensitiveMatch) {
-          if (remainingAnonInputs > 0) {
-            remainingAnonInputs--;
-            continue;
+          if (!hasFlow && !hasNodeInput && !hasBinding && !hasCaseInsensitiveMatch) {
+            if (remainingAnonInputs > 0) {
+              remainingAnonInputs--;
+              continue;
+            }
+            diagnostics.push({
+              severity: "error",
+              rule: "unfulfilled-callee-input",
+              nodeName: node.name,
+              message: `Required input pin '${pinName}' of activity '${callee.name}' is unfulfilled at call site '${node.name}'.`,
+              startOffset: node.startOffset,
+              endOffset: node.endOffset,
+              ...(pin.startOffset !== undefined && pin.endOffset !== undefined && pin.endOffset > pin.startOffset
+                ? {
+                    relatedInformation: [
+                      {
+                        message: `Required input pin '${pinName}' declared on '${callee.name}' here.`,
+                        startOffset: pin.startOffset,
+                        endOffset: pin.endOffset,
+                      },
+                    ],
+                  }
+                : {}),
+            });
           }
-          diagnostics.push({
-            severity: "error",
-            rule: "unfulfilled-callee-input",
-            nodeName: node.name,
-            message: `Required input pin '${pinName}' of activity '${callee.name}' is unfulfilled at call site '${node.name}'.`,
-            startOffset: node.startOffset,
-            endOffset: node.endOffset,
-            ...(pin.startOffset !== undefined && pin.endOffset !== undefined && pin.endOffset > pin.startOffset
-              ? {
-                  relatedInformation: [
-                    {
-                      message: `Required input pin '${pinName}' declared on '${callee.name}' here.`,
-                      startOffset: pin.startOffset,
-                      endOffset: pin.endOffset,
-                    },
-                  ],
-                }
-              : {}),
-          });
         }
       }
 

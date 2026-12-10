@@ -65,6 +65,7 @@ import {
   runAllLintsIncrementalAsync,
   runAllLintsSync,
   runLintsForSymbol,
+  type RunLintsOptions,
 } from "./query_engine/lint_runner.js";
 import { crossDomainBindingOnEngine, resolvePolyglotSymbolOnEngine } from "./query_engine/polyglot_resolution.js";
 import {
@@ -81,6 +82,7 @@ import {
   stableStringifyArgs,
 } from "./query_engine/types.js";
 
+export type { RunLintsOptions } from "./query_engine/lint_runner.js";
 export {
   QueryCancelledError,
   type CorrespondenceIndexLike,
@@ -426,6 +428,8 @@ export class WasmQueryEngine {
    * Purges all memoized query entries and reverse dependency tracking to bound memory.
    */
   public clearMemos(): void {
+    this._queryDBCache = null;
+    this._trackedDBCache = null;
     this.memos.clear();
     this.inputReverseDependencies.clear();
     this.byNameReverseDependencies.clear();
@@ -443,6 +447,7 @@ export class WasmQueryEngine {
   public invalidateByName(name: string): void {
     if (!name) return;
     this._queryDBCache = null;
+    this._trackedDBCache = null;
     this.byNameRevisions.set(name, this.currentRevision);
     const dependentKeys = this.byNameReverseDependencies.get(name);
     if (dependentKeys) {
@@ -478,6 +483,7 @@ export class WasmQueryEngine {
   /** Bumps the global and domain revisions and marks all symbols in `domain` as modified at `currentRevision`. */
   public invalidateDomain(domain: LanguageDomainId): void {
     this._queryDBCache = null;
+    this._trackedDBCache = null;
     this.currentRevision++;
     this.incrementDomainRevision(domain);
     this.bumpDurabilityRevision(this.domainDurabilities.get(domain) ?? Durability.Low);
@@ -628,7 +634,24 @@ export class WasmQueryEngine {
       resolveEntry: (id) => this.resolveEntry(id),
       getCstNode: (id) => this.getCstNode(id),
       fetch: (q, id) => this.fetch(q, id),
+      getQueryDB: () => this.toQueryDB(),
+      runLintHookDirect: (hookKey, id) => this.runLintHookDirect(hookKey, id),
+      checkCancelled: () => this.checkCancelled(),
     };
+  }
+
+  /** Executes a `lint__*` hook directly via the untracked `QueryDB` without allocating a Salsa memo or dependency tracker. */
+  private runLintHookDirect(hookKey: string, symbolId: SymbolId): unknown {
+    this.checkCancelled();
+    const entry = this.resolveEntry(symbolId);
+    if (!entry) return undefined;
+    const hooks = this.hooksByRule.get(entry.ruleName);
+    const rawQuery = hooks?.[hookKey];
+    if (!rawQuery) return undefined;
+    const queryFn: QueryFn | undefined =
+      typeof rawQuery === "function" ? rawQuery : typeof rawQuery.execute === "function" ? rawQuery.execute : undefined;
+    if (!queryFn) return undefined;
+    return queryFn(this.toQueryDB(), entry);
   }
 
   /** Evicts a single memo entry using durability-aware LRU. */
@@ -658,6 +681,8 @@ export class WasmQueryEngine {
 
   /** Updates the backing `CSTTree` used for CST node and text slice recovery. */
   setTree(tree: CSTTree | null): void {
+    this._queryDBCache = null;
+    this._trackedDBCache = null;
     this.tree = tree;
   }
 
@@ -848,6 +873,8 @@ export class WasmQueryEngine {
 
   /** Replaces the backing syntax tree reference (`this.tree`). */
   public updateTree(tree: CSTTree | null): void {
+    this._queryDBCache = null;
+    this._trackedDBCache = null;
     this.tree = tree;
   }
 
@@ -859,6 +886,8 @@ export class WasmQueryEngine {
     structuralChangedIds?: Set<SymbolId>,
     explicitChangedNames?: Set<string>,
   ): void {
+    this._queryDBCache = null;
+    this._trackedDBCache = null;
     updateEngineIndex(
       this.getInternalState(),
       newIndex,
@@ -907,12 +936,14 @@ export class WasmQueryEngine {
     changedNames?: Set<string>,
   ): void {
     this._queryDBCache = null;
+    this._trackedDBCache = null;
     invalidateEngine(this.getInternalState(), changedSymbolIds, structuralChangedIds, changedNames);
   }
 
   /** Replaces `this.index` with `newIndex` and immediately invalidates `changedSymbolIds`. */
   public swapIndex(newIndex: SymbolIndex, changedSymbolIds: Set<SymbolId>, structuralChangedIds?: Set<SymbolId>): void {
     this._queryDBCache = null;
+    this._trackedDBCache = null;
     this.index = newIndex;
     if (structuralChangedIds) {
       this.invalidate(changedSymbolIds, structuralChangedIds);
@@ -939,9 +970,9 @@ export class WasmQueryEngine {
     }
   }
 
-  /** Executes all `lint__*` query hooks registered for `symbolId`'s grammar rule and returns their raw `LintResult`s. */
-  public runLints(symbolId: SymbolId): { lintName: string; result: LintResult }[] {
-    return runLintsForSymbol(this.getLintHost(), symbolId);
+  /** Executes registered `lint__*` query hooks (or those matching `options`) for `symbolId`'s grammar rule and returns their raw `LintResult`s. */
+  public runLints(symbolId: SymbolId, options?: RunLintsOptions): { lintName: string; result: LintResult }[] {
+    return runLintsForSymbol(this.getLintHost(), symbolId, options);
   }
 
   /** Standard prefix (`"lint__"`) identifying semantic linter hooks in `QueryHooks`. */
@@ -952,9 +983,9 @@ export class WasmQueryEngine {
     registerLintHookOnMap(this.hooksByRule, ruleName, lintName, fn);
   }
 
-  /** Synchronously runs all registered `lint__*` hooks across all symbols (or `resourceId`). */
-  public runAllLints(resourceId?: string): LintDiagnostic[] {
-    return runAllLintsSync(this.getLintHost(), resourceId);
+  /** Synchronously runs registered `lint__*` hooks across all symbols (or `resourceId`). */
+  public runAllLints(resourceId?: string, options?: RunLintsOptions): LintDiagnostic[] {
+    return runAllLintsSync(this.getLintHost(), resourceId, options);
   }
 
   /** Incrementally evaluates dirty `lint__*` hooks asynchronously with cooperative yielding. */
@@ -965,14 +996,25 @@ export class WasmQueryEngine {
       startOffset?: number | undefined;
       endOffset?: number | undefined;
     },
+    options?: RunLintsOptions,
   ): Promise<LintDiagnostic[]> {
-    return runAllLintsIncrementalAsync(this.getLintHost(), resourceId, yieldFn, viewportRange);
+    return runAllLintsIncrementalAsync(this.getLintHost(), resourceId, yieldFn, viewportRange, options);
   }
 
   /** Purges cached diagnostics and dirty sets for a closed or deleted document. */
   public disposeDocument(resourceId: string): void {
     this._queryDBCache = null;
+    this._trackedDBCache = null;
     disposeDocumentOnEngine(this.getInternalState(), resourceId);
+    const norm = (u: string) => u.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:///");
+    const targetNorm = norm(resourceId);
+    for (const key of Array.from(this.lintCache.keys())) {
+      if (key.startsWith(`${resourceId}::`) || key.startsWith(`${targetNorm}::`)) {
+        this.lintCache.delete(key);
+        this.dirtyLintSymbols.delete(key);
+        this.lintCacheRevision.delete(key);
+      }
+    }
   }
 
   private getEquationHelperHost(): EquationHelperHost {

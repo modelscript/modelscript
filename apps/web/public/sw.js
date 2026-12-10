@@ -9,7 +9,7 @@ const STATIC_ASSETS = [
   "/",
   "/maintenance.html",
   "/ms-logo.png",
-  "/ms-logo-light.png",
+  "/ms-logo-on-dark.png",
   "/favicon.ico",
   "/manifest.webmanifest",
   "/robots.txt",

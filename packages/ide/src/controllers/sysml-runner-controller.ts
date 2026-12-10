@@ -52,12 +52,6 @@ interface SysmlDefinitionLocation {
 }
 
 const RUNNABLE_DEF_FIRST_KEYWORDS = new Set(["action", "analysis", "requirement", "verification"]);
-const RUNNABLE_DEF_KINDS: readonly SysmlDefinitionKind[] = [
-  "verification def",
-  "requirement def",
-  "action def",
-  "analysis def",
-];
 
 function findSysmlDefinitionLocations(source: string): SysmlDefinitionLocation[] {
   const leaves = collectCstLeaves(parseSysmlSource(source));
@@ -107,45 +101,6 @@ function findSymbolInTree(
     if (nested) return nested;
   }
   return undefined;
-}
-
-function collectLspRunnableDefinitions(
-  symbols: readonly LspDocumentSymbolLike[] | undefined,
-  document: vscode.TextDocument,
-  out: Array<{ kind: string; name: string; range: vscode.Range }>,
-): void {
-  if (!symbols) return;
-  for (const sym of symbols) {
-    const symRange = getSymbolRange(sym);
-    if (symRange) {
-      const detailLower = (sym.detail ?? "").toLowerCase();
-      let matchedKind: string | undefined = RUNNABLE_DEF_KINDS.find((k) => detailLower.includes(k));
-      if (!matchedKind && symRange.start.line >= 0 && symRange.start.line < document.lineCount) {
-        const lineText = document.lineAt(symRange.start.line).text.trimStart();
-        const tokens = lineText.split(/\s+/);
-        const kwIdx = tokens[0] === "abstract" ? 1 : 0;
-        const firstKw = tokens[kwIdx];
-        if (firstKw && RUNNABLE_DEF_FIRST_KEYWORDS.has(firstKw) && tokens[kwIdx + 1] === "def") {
-          matchedKind = `${firstKw} def`;
-        }
-      }
-      if (matchedKind) {
-        out.push({
-          kind: matchedKind,
-          name: sym.name,
-          range: new vscode.Range(
-            symRange.start.line,
-            symRange.start.character,
-            symRange.end.line,
-            symRange.end.character,
-          ),
-        });
-      }
-    }
-    if (sym.children && sym.children.length > 0) {
-      collectLspRunnableDefinitions(sym.children, document, out);
-    }
-  }
 }
 
 async function fetchDocumentSymbols(
@@ -243,47 +198,35 @@ class SysmlDefinitionCodeLensProvider implements vscode.CodeLensProvider {
     }
 
     const lenses: vscode.CodeLens[] = [];
-    if (pkg.definitions.length > 0) {
-      let lspSymbols: LspDocumentSymbolLike[] | undefined;
-      for (const def of pkg.definitions) {
-        const loc = locByName.get(def.name);
-        let range: vscode.Range | undefined;
-        if (loc) {
-          const startPos = document.positionAt(loc.startOffset);
-          const line = document.lineAt(startPos.line);
-          range = new vscode.Range(startPos.line, 0, startPos.line, line.text.length);
-        } else {
-          lspSymbols ??= await fetchDocumentSymbols(this._client, document.uri.toString());
-          const sym = findSymbolInTree(lspSymbols, def.name);
-          const symRange = sym ? getSymbolRange(sym) : undefined;
-          if (symRange) {
-            range = new vscode.Range(
-              symRange.start.line,
-              symRange.start.character,
-              symRange.end.line,
-              symRange.end.character,
-            );
-          }
-        }
-        if (!range) continue;
-        lenses.push(
-          new vscode.CodeLens(range, {
-            title: `$(play) Run & Visualize (${def.name})`,
-            tooltip: `Compile/evaluate SysML v2 ${def.kind} '${def.name}' in-browser`,
-            command: "modelscript.runSysmlDefinition",
-            arguments: [document.uri.toString(), def.name],
-          }),
-        );
-      }
+    const runnableDefs = pkg.definitions.filter((d) => Boolean(d.implementation));
+    if (runnableDefs.length === 0) {
       return lenses;
     }
 
-    const lspSymbols = await fetchDocumentSymbols(this._client, document.uri.toString());
-    const lspDefs: Array<{ kind: string; name: string; range: vscode.Range }> = [];
-    collectLspRunnableDefinitions(lspSymbols, document, lspDefs);
-    for (const def of lspDefs) {
+    let lspSymbols: LspDocumentSymbolLike[] | undefined;
+    for (const def of runnableDefs) {
+      const loc = locByName.get(def.name);
+      let range: vscode.Range | undefined;
+      if (loc) {
+        const startPos = document.positionAt(loc.startOffset);
+        const line = document.lineAt(startPos.line);
+        range = new vscode.Range(startPos.line, 0, startPos.line, line.text.length);
+      } else {
+        lspSymbols ??= await fetchDocumentSymbols(this._client, document.uri.toString());
+        const sym = findSymbolInTree(lspSymbols, def.name);
+        const symRange = sym ? getSymbolRange(sym) : undefined;
+        if (symRange) {
+          range = new vscode.Range(
+            symRange.start.line,
+            symRange.start.character,
+            symRange.end.line,
+            symRange.end.character,
+          );
+        }
+      }
+      if (!range) continue;
       lenses.push(
-        new vscode.CodeLens(def.range, {
+        new vscode.CodeLens(range, {
           title: `$(play) Run & Visualize (${def.name})`,
           tooltip: `Compile/evaluate SysML v2 ${def.kind} '${def.name}' in-browser`,
           command: "modelscript.runSysmlDefinition",
@@ -915,15 +858,16 @@ export function registerSysmlRunnerCommands(
     try {
       const source = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
       const pkg = parseSysmlDefinitions(source);
+      const runnableDefs = pkg.definitions.filter((d) => Boolean(d.implementation));
       const fileId = uri.toString();
-      if (pkg.definitions.length === 0) {
+      if (runnableDefs.length === 0) {
         testController.items.delete(fileId);
         return;
       }
       const locations = findSysmlDefinitionLocations(source);
       const lspSymbols = locations.length === 0 ? await fetchDocumentSymbols(client, fileId) : undefined;
       const fileItem = testController.createTestItem(fileId, vscode.workspace.asRelativePath(uri, false), uri);
-      for (const def of pkg.definitions) {
+      for (const def of runnableDefs) {
         const line = findDefinitionLine(source, def.name, locations, lspSymbols);
         const child = testController.createTestItem(`${fileId}#${def.name}`, def.name, uri);
         child.range = new vscode.Range(line, 0, line, 80);

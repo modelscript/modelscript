@@ -281,6 +281,7 @@ export const SysMLCheckCommand: CommandModule<{}, SysMLCheckArgs> = {
       diagnostics.push(diag);
     };
 
+    const facadeRanUris = new Set<string>();
     for (const f of args.files) {
       const filePath = path.resolve(process.cwd(), f);
       if (!fs.existsSync(filePath)) {
@@ -309,6 +310,7 @@ export const SysMLCheckCommand: CommandModule<{}, SysMLCheckArgs> = {
           const rootPtr = ast.id ?? ast.ptr ?? 0;
           if (rootPtr) {
             if (typeof facade.loadSource === "function") facade.loadSource(text);
+            facadeRanUris.add(uri);
             for (const cd of facade.getDiagnostics(rootPtr, 0, 0, text)) {
               const codeNum = typeof cd.code === "number" ? cd.code : 1001;
               const def = getSysML2ErrorCodeDef(codeNum);
@@ -363,8 +365,10 @@ export const SysMLCheckCommand: CommandModule<{}, SysMLCheckArgs> = {
     for (const [uri, text] of sourceTexts.entries()) {
       const relPath = path.relative(process.cwd(), uri.replace(/^file:\/\//, "")) || uri.replace(/^file:\/\//, "");
       const entryLints = qe.runAllLints(uri);
+      const skipNaming = facadeRanUris.has(uri);
       for (const l of entryLints) {
         if (!l) continue;
+        if (skipNaming && (l.lintName === "definitionNaming" || l.lintName === "usageNaming")) continue;
         const pos = byteToLineCol(text, l.startOffset ?? 0);
         pushUniqueDiagnostic({
           file: relPath,

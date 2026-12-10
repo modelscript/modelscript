@@ -15,7 +15,7 @@ export const DOCS_ROOT = path.resolve(here, "../docs");
 export const BLOG_ROOT = path.resolve(DOCS_ROOT, "blog");
 export const POSTS_ROOT = path.resolve(BLOG_ROOT, "posts");
 export const PUBLIC_ROOT = path.resolve(DOCS_ROOT, "public");
-export const BLOG_OG_ROOT = path.resolve(PUBLIC_ROOT, "blog/og");
+export const BLOG_OG_ROOT = path.resolve(PUBLIC_ROOT, "og/blog");
 export const DIST_ROOT = path.resolve(DOCS_ROOT, ".vitepress/dist/blog");
 export const SITE_ORIGIN = "https://modelscript.org";
 export const SITE_URL = `${SITE_ORIGIN}/blog`;
@@ -202,7 +202,7 @@ export function discoverPosts(options: { includeDrafts?: boolean } = {}): {
     const ogImageExplicit = typeof data.ogImage === "string" && data.ogImage.trim() ? data.ogImage.trim() : undefined;
     const effectiveSlug = slug || folderSlug;
     const urlSlug = folderDate ? `${folderDate}-${effectiveSlug}` : effectiveSlug;
-    const ogImage = ogImageExplicit || `/blog/og/${urlSlug}.png`;
+    const ogImage = ogImageExplicit || `/og/blog/${urlSlug}.png`;
     const ogAlt =
       typeof data.ogAlt === "string" && data.ogAlt.trim() ? expandMetricTokens(data.ogAlt.trim()) : undefined;
 

@@ -401,6 +401,60 @@ const CONTEXTUAL_FAULT_CATALOG: Record<string, readonly ContextualFaultDefinitio
   ],
   sysml2: [
     {
+      id: "apollo11-missing-g0",
+      title: "Omit g0 in calculateDeltaV (S3015 arity bug)",
+      description: "Reproduces Airbus's exact missing-g0 bug at CalculationsPackage.sysml:123",
+      category: "type",
+      code: "S3015",
+      whenPattern: /package\s+Apollo11MissionSubset\b/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /calculateDeltaV\(314 \[s\], 9\.80665 \[m\/s\^2\], 45380 \[kg\], 26940 \[kg\]\)/,
+        snippet: "calculateDeltaV(314 [s], 45380 [kg], 26940 [kg])",
+      },
+    },
+    {
+      id: "apollo11-saturn-v-cap",
+      title: "Enforce Saturn V 43,500 kg cap (3-Element MUS)",
+      description: "Lowers maxTliPayloadMass from 46,000 kg to Airbus's 43,500 kg Saturn V limit",
+      category: "semantic",
+      code: "UNSAT",
+      whenPattern: /package\s+Apollo11MissionSubset\b/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /tliPayloadMass <= 46000 \[kg\];/,
+        snippet: "tliPayloadMass <= 43500 [kg];",
+      },
+    },
+    {
+      id: "apollo11-unit-mismatch",
+      title: "Inject SI unit mismatch on touchdownVerticalSpeed (S3003)",
+      description: "Assigns 0.45 [kg] to SpeedValue attribute touchdownVerticalSpeed",
+      category: "type",
+      code: "S3003",
+      whenPattern: /package\s+Apollo11MissionSubset\b/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /attribute touchdownVerticalSpeed : SpeedValue = 0\.45 \[m\/s\];/,
+        snippet: "attribute touchdownVerticalSpeed : SpeedValue = 0.45 [kg];",
+      },
+    },
+    {
+      id: "apollo11-sample-power-breach",
+      title: "Breach sample return & fuel-cell bus requirements",
+      description: "Drops returnedSamples to 18,000 [g] (< 20 kg) and csmFuelCellBus to 2.4 [kW] (< 3 kW)",
+      category: "semantic",
+      code: "S5009",
+      whenPattern: /package\s+Apollo11MissionSubset\b/,
+      anchor: {
+        position: "replace-match",
+        replacePattern:
+          /attribute csmFuelCellBus : PowerValue = 3 \[kW\];\r?\n\s*attribute returnedSamples : MassValue = 21550 \[g\];/,
+        snippet:
+          "attribute csmFuelCellBus : PowerValue = 2.4 [kW];\n    attribute returnedSamples : MassValue = 18000 [g];",
+      },
+    },
+    {
       id: "ev-sysml-latency-tighten",
       title: "Tighten ASIL-D loop latency requirement (10 ms → 5 ms)",
       description: "Tightens EvChassisSafetySystem.controlPeriodS to 0.005 s, flagging 10 ms AUTOSAR & Modelica drift",

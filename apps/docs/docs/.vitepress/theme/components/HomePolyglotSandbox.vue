@@ -3009,7 +3009,28 @@ async function revealDiagnosticLocation(entry: ScopedDiagnosticEntry): Promise<v
   if (activeTabId.value !== entry.tab.id) {
     activeTabId.value = entry.tab.id;
   }
+  const startLine = (entry.diag.range?.start?.line ?? 0) + 1;
+  const endLine = Math.max(startLine, (entry.diag.range?.end?.line ?? entry.diag.range?.start?.line ?? 0) + 1);
   activeView.value = "code";
+  await nextTick();
+  parityRevealRange.value = {
+    startLine,
+    endLine,
+    seq: ++parityRevealSeq,
+  };
+}
+
+async function revealFormalViolationLocation(violation: { location?: { line: number; endLine?: number } }): Promise<void> {
+  if (!violation.location) return;
+  const startLine = Math.max(1, violation.location.line);
+  const endLine = Math.max(startLine, violation.location.endLine ?? startLine);
+  activeView.value = "code";
+  await nextTick();
+  parityRevealRange.value = {
+    startLine,
+    endLine,
+    seq: ++parityRevealSeq,
+  };
 }
 
 let parityReqSeq = 0;
@@ -3273,7 +3294,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
           <div class="sb-toolbar-left">
             <span v-if="!props.embedded || isExpanded" class="sb-brand-mark" aria-hidden="true" title="ModelScript">
               <img :src="withBase('/ms-logo.png')" alt="" class="sb-brand-logo-light" width="18" height="18" />
-              <img :src="withBase('/ms-logo-light.png')" alt="" class="sb-brand-logo-dark" width="18" height="18" />
+              <img :src="withBase('/ms-logo-on-dark.png')" alt="" class="sb-brand-logo-dark" width="18" height="18" />
             </span>
             <span v-if="!props.embedded || isExpanded" class="sb-brand-divider" aria-hidden="true" />
             <button
@@ -4359,7 +4380,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     :key="violation.key"
                     class="sb-diag-item sev-1"
                     :title="violation.location ? 'Click to jump to code' : undefined"
-                    @click="violation.location ? (activeView = 'code') : undefined"
+                    @click="violation.location ? revealFormalViolationLocation(violation) : undefined"
                   >
                     <div class="sb-diag-head">
                       <span class="sb-diag-badge">Error</span>
@@ -5098,7 +5119,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 .sb-expand-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 199;
+  z-index: 998;
   background: rgba(2, 6, 23, 0.68);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
@@ -5106,7 +5127,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 .sandbox-card.is-expanded {
   position: fixed;
   inset: 24px;
-  z-index: 200;
+  z-index: 999;
   max-width: none;
   height: calc(100vh - 48px);
   display: flex;
@@ -5122,6 +5143,22 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   height: auto;
   flex: 1 1 auto;
   min-height: 0;
+}
+.sandbox-card.is-expanded .sb-body .sb-editor-pane {
+  height: 100%;
+  min-height: 0;
+}
+.sandbox-card.is-expanded .sb-toolbar {
+  position: relative;
+  padding-right: 48px;
+}
+.sandbox-card.is-expanded .sb-expand-btn {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  margin-left: 0;
+  z-index: 2;
 }
 .sandbox-card.has-parity-open:not(.is-expanded) .sb-body {
   --sb-stage-height: 440px;
@@ -5785,6 +5822,15 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   margin: 0 !important;
   border: none !important;
   border-radius: 0 !important;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.sb-editor-pane :deep(.ms-unified-stage) {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .sb-results-pane {
   display: flex;

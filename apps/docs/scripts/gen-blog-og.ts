@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Generates 1200x630 Open Graph PNG cards in `docs/public/blog/og/` for the blog
+// Generates 1200x630 Open Graph PNG cards in `docs/public/og/blog/` for the blog
 // index and every post (skipping posts that specify a custom external/local ogImage).
 
 import fs from "node:fs";
@@ -46,7 +46,7 @@ async function main(): Promise<void> {
 
   // Blog home OG card
   writeThemedCards("index", {
-    title: "ModelScript Engineering Blog",
+    title: "ModelScript Research & Engineering Blog",
     subtitle:
       "Deep dives on polyglot simulation, linear-memory WebAssembly compilers, and interactive ModelScript artifacts.",
     eyebrow: "MODELSCRIPT BLOG",
@@ -65,16 +65,18 @@ async function main(): Promise<void> {
   for (const post of posts) {
     if (!post.urlSlug) continue;
     // Only skip auto-generation if the post points to a different custom OG image
-    if (post.ogImageExplicit && post.ogImageExplicit !== `/blog/og/${post.urlSlug}.png`) continue;
+    if (post.ogImageExplicit && post.ogImageExplicit !== `/og/blog/${post.urlSlug}.png`) continue;
 
     const palette = resolveDomainPalette({ tags: post.tags, routeLabel: post.urlSlug });
     const rawMotif = post.rawFrontmatter["ogMotif"];
     const motif = isOgMotifId(rawMotif) ? rawMotif : undefined;
-    const rawBgImage = post.rawFrontmatter["ogBgImage"];
+    const rawBgImage = post.rawFrontmatter["ogBgImage"] ?? post.rawFrontmatter["coverImage"];
     const backgroundImagePath =
       typeof rawBgImage === "string" && rawBgImage.trim()
         ? path.resolve(ogDir, "..", "..", rawBgImage.trim().replace(/^\/+/, ""))
         : undefined;
+    const rawBgLayout = post.rawFrontmatter["ogBgLayout"];
+    const backgroundLayout = rawBgLayout === "left" || rawBgLayout === "center" ? rawBgLayout : undefined;
     const motifTelemetry =
       post.tags
         .slice(0, 2)
@@ -95,6 +97,7 @@ async function main(): Promise<void> {
       motifSeed: post.urlSlug,
       motifTelemetry,
       ...(backgroundImagePath && fs.existsSync(backgroundImagePath) ? { backgroundImagePath } : {}),
+      ...(backgroundLayout ? { backgroundLayout } : {}),
     });
   }
 

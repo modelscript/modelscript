@@ -107,7 +107,7 @@ describe("Primer Standard CodeSquareIcon & ModelScript Integration", () => {
 
     // ModelScriptEditorNavbar must render ModelScript brand logo and omit Beta badge
     assert.ok(
-      navbarSrc.includes("/ms-logo-light.png") && navbarSrc.includes("/ms-logo.png"),
+      navbarSrc.includes("/ms-logo-on-dark.png") && navbarSrc.includes("/ms-logo.png"),
       "ModelScriptEditorNavbar.tsx must render theme-aware ModelScript logo",
     );
     assert.ok(
@@ -136,7 +136,7 @@ describe("Primer Standard CodeSquareIcon & ModelScript Integration", () => {
     const ideSrc = fs.readFileSync(idePath, "utf-8");
 
     assert.ok(
-      !ideSrc.includes("/ms-logo-light.png") && !ideSrc.includes("/ms-logo.png"),
+      !ideSrc.includes("/ms-logo-on-dark.png") && !ideSrc.includes("/ms-logo.png"),
       "IdeWorkspacePage.tsx header must not render ModelScript logo icon",
     );
     assert.ok(ideSrc.includes("Studio"), "IdeWorkspacePage.tsx must display Studio heading");
@@ -163,7 +163,7 @@ describe("Primer Standard CodeSquareIcon & ModelScript Integration", () => {
       "EditorModals.tsx must render ModelScriptEditorLoadingScreen",
     );
     assert.ok(
-      loaderSrc.includes("/ms-logo-light.png") && loaderSrc.includes("/ms-logo.png"),
+      loaderSrc.includes("/ms-logo-on-dark.png") && loaderSrc.includes("/ms-logo.png"),
       "ModelScriptEditorLoadingScreen.tsx loader must render theme-aware ModelScript logo",
     );
     assert.ok(
@@ -202,7 +202,7 @@ describe("Primer Standard CodeSquareIcon & ModelScript Integration", () => {
       "Sidebar.tsx .brand-name must match docs navbar title font weight and tracking",
     );
     assert.ok(
-      brandLogoSrc.includes("/ms-logo-light.png") && brandLogoSrc.includes("/ms-logo.png"),
+      brandLogoSrc.includes("/ms-logo-on-dark.png") && brandLogoSrc.includes("/ms-logo.png"),
       "BrandLogo.tsx must render theme-aware ModelScript logo",
     );
     assert.ok(!brandLogoSrc.includes("18,5.5 21.8,12"), "BrandLogo.tsx must not render legacy K3-D polygon logo");

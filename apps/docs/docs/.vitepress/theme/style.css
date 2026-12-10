@@ -2,6 +2,7 @@
 html,
 body {
   overflow-x: clip;
+  background-color: var(--vp-c-bg);
 }
 
 /* ───────────────────────── Tokens ─────────────────────────
@@ -139,6 +140,17 @@ body {
 .VPPage > * {
   position: relative;
   z-index: 1;
+}
+
+.VPDoc:has(.sandbox-card.is-expanded) > .container,
+.VPPage:has(.sandbox-card.is-expanded) > * {
+  z-index: auto;
+}
+
+.vp-doc .sandbox-section table {
+  display: table;
+  margin: 0;
+  overflow-x: visible;
 }
 
 .VPDoc::before,

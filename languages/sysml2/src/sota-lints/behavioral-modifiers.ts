@@ -613,8 +613,15 @@ export function checkVariationAndModifierRules(db: QueryDB, self: SymbolEntry): 
           (child.name || db.cstText(child.startOffset, child.endOffset, child) || "").trim(),
         );
         if (!raw || isStdlibOrBuiltinSymbol(raw)) continue;
-        const base = resolveTypeOrClassifierByName(db, self.parentId, raw);
-        if (base && (isTruthyMeta(base, "isVariation") || hasHeaderKeyword(db, base, "variation"))) {
+        const base =
+          child.ruleName === "OwnedRedefinition" || child.ruleName === "OwnedSubsetting"
+            ? resolveSpecializationTarget(db, self, raw, child.ruleName)
+            : resolveTypeOrClassifierByName(db, self.parentId, raw);
+        if (
+          base &&
+          base.id !== self.id &&
+          (isTruthyMeta(base, "isVariation") || hasHeaderKeyword(db, base, "variation"))
+        ) {
           diagnostics.push(
             emitDiag(
               db,

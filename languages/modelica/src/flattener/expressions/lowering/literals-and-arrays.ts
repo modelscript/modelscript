@@ -3,6 +3,7 @@
 import { ExprKind } from "@modelscript/dsl";
 import { ArenaDAEPrinter, DAEBuilder } from "@modelscript/runtime";
 import { Cst, type SyntaxNode } from "../../../../src-gen/bindings.js";
+import { parseStandaloneExpressionCst } from "../../../cst-helpers.js";
 import { ModelicaErrorCode } from "../../../errors.js";
 import { getFlatteningState, popLoopVar, pushLoopVar } from "../../support/state.js";
 import type { LoweringContext } from "../../types.js";
@@ -620,6 +621,21 @@ export function lowerFallbackCSTExpression(
 
   // Fallback: treat raw text as Name (after checking structural array/range/unary/paren forms)
   let fallback = node.text ? node.text.trim() : "";
+
+  // Recovery for CST expression nodes whose subtree is no longer materialized (childless `expression`
+  // nodes that still carry structured source text, e.g. `Orientation(T=identity(3), w=zeros(3))` read back
+  // from a lazily loaded library tree). Re-parse the text as a standalone expression and lower that tree
+  // instead of storing an opaque raw-text Name that evaluators can never interpret.
+  if (
+    node.childCount === 0 &&
+    node.type === "expression" &&
+    /[(){}[\]+\-*/^<>=:,]|\b(if|and|or|not)\b/.test(fallback)
+  ) {
+    const reparsed = parseStandaloneExpressionCst(fallback);
+    if (reparsed && reparsed !== node && reparsed.childCount > 0) {
+      return lowerExpr(reparsed, dae, ctx);
+    }
+  }
   if (fallback.startsWith("{") && fallback.endsWith("}")) {
     const items = getArrayLiteralItems(node);
     if (items.length > 0 || fallback.slice(1, -1).trim() === "") {

@@ -200,7 +200,7 @@ function activate(): void {
               <div class="ves-mock-toolbar-left">
                 <span class="ves-mock-brand">
                   <img :src="withBase('/ms-logo.png')" alt="" class="ves-mock-logo-light" width="15" height="15" />
-                  <img :src="withBase('/ms-logo-light.png')" alt="" class="ves-mock-logo-dark" width="15" height="15" />
+                  <img :src="withBase('/ms-logo-on-dark.png')" alt="" class="ves-mock-logo-dark" width="15" height="15" />
                 </span>
                 <span class="ves-mock-sep" />
                 <span class="ves-mock-tab">

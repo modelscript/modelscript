@@ -337,4 +337,89 @@ Q
     assert.ok(codes.has("P6004"), `Expected P6004, got ${Array.from(codes).join(", ")}`);
     assert.ok(codes.has("P7003"), `Expected P7003, got ${Array.from(codes).join(", ")}`);
   });
+  describe("P1004 record-layout vs REV mismatch", () => {
+    const body = (
+      rev: number,
+      gen: string,
+      branch: string,
+      shunt: string,
+    ): string => `0, 100.00, ${rev}, 0, 0, 50.00 / LAYOUT TEST
+LAYOUT TEST CASE
+LINE 2
+1, 'A           ', 230.000, 3, 1, 1, 1, 1.0000, 0.0000, 1.05, 0.95, 1.10, 0.90
+2, 'B           ', 230.000, 1, 1, 1, 1, 1.0000, 0.0000, 1.05, 0.95, 1.10, 0.90
+0 / END OF BUS DATA, BEGIN LOAD DATA
+2, '1 ', 1, 1, 1, 50.000, 10.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
+0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
+${gen}
+0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
+${branch}
+0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA
+0 / END OF TRANSFORMER DATA, BEGIN AREA DATA
+0 / END OF AREA DATA, BEGIN TWO-TERMINAL DC DATA
+0 / END OF TWO-TERMINAL DC DATA, BEGIN VSC DC LINE DATA
+0 / END OF VSC DC LINE DATA, BEGIN IMPEDANCE CORRECTION DATA
+0 / END OF IMPEDANCE CORRECTION DATA, BEGIN MULTI-TERMINAL DC DATA
+0 / END OF MULTI-TERMINAL DC DATA, BEGIN MULTI-SECTION LINE DATA
+0 / END OF MULTI-SECTION LINE DATA, BEGIN ZONE DATA
+0 / END OF ZONE DATA, BEGIN INTER-AREA TRANSFER DATA
+0 / END OF INTER-AREA TRANSFER DATA, BEGIN OWNER DATA
+0 / END OF OWNER DATA, BEGIN FACTS DEVICE DATA
+0 / END OF FACTS DEVICE DATA, BEGIN SWITCHED SHUNT DATA
+${shunt}
+0 / END OF SWITCHED SHUNT DATA
+Q
+`;
+    const GEN33 =
+      "1, '1 ', 60.0, 0.0, 50.0, -50.0, 1.0, 0, 100.0, 0.0, 0.2, 0.0, 0.0, 1.0, 1, 100.0, 80.0, 0.0, 1, 1.0";
+    const GEN35 =
+      "1, '1 ', 60.0, 0.0, 50.0, -50.0, 1.0, 0, 0, 100.0, 0.0, 0.2, 0.0, 0.0, 1.0, 1, 100.0, 80.0, 0.0, 1, 1.0";
+    const BR33 = "1, 2, '1 ', 0.01, 0.10, 0.0, 300.0, 330.0, 350.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 10.0, 1, 1.0";
+    const BR35 =
+      "1, 2, '1 ', 0.01, 0.10, 0.0, 'LINE_A', 300.0, 330.0, 350.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 10.0, 1, 1.0";
+    const SH33 = "2, 1, 0, 1, 1.03, 0.98, 0, 100.0, '', -60.0, 2, -30.0";
+    const SH35 = "2, '1 ', 1, 0, 1, 1.03, 0.98, 0, 100.0, '', -60.0, 2, -30.0";
+    const p1004 = (raw: string): string[] =>
+      lintPsse(parseRaw(raw))
+        .filter((d) => d.code === "P1004")
+        .map((d) => d.message);
+
+    it("is silent for consistent v33 and v35 layouts", () => {
+      assert.deepEqual(p1004(body(33, GEN33, BR33, SH33)), []);
+      assert.deepEqual(p1004(body(35, GEN35, BR35, SH35)), []);
+    });
+
+    it("flags v33-layout branch and switched shunt records under REV=35", () => {
+      const msgs = p1004(body(35, GEN35, BR33, SH33));
+      assert.ok(
+        msgs.some((m) => m.includes("branch records use the v33 layout")),
+        msgs.join("\n"),
+      );
+      assert.ok(
+        msgs.some((m) => m.includes("switched shunt records omit the quoted 'ID'")),
+        msgs.join("\n"),
+      );
+    });
+
+    it("flags v35-layout branch and switched shunt records under REV=33", () => {
+      const msgs = p1004(body(33, GEN33, BR35, SH35));
+      assert.ok(
+        msgs.some((m) => m.includes("carry a v34+ 'NAME' field")),
+        msgs.join("\n"),
+      );
+      assert.ok(
+        msgs.some((m) => m.includes("carry a v35 'ID' field")),
+        msgs.join("\n"),
+      );
+    });
+
+    it("flags a v35 generator layout (NREG) under REV=33 as a column shift", () => {
+      const msgs = p1004(body(33, GEN35, BR33, SH33));
+      assert.ok(
+        msgs.some((m) => m.includes("generator record(s) have implausible")),
+        msgs.join("\n"),
+      );
+    });
+  });
 });

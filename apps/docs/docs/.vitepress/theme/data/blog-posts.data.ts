@@ -96,7 +96,7 @@ export default createContentLoader("blog/posts/*/index.md", {
           tags: Array.isArray(fm.tags) ? fm.tags.map((t: unknown) => String(t)) : [],
           description,
           ogImage:
-            typeof fm.ogImage === "string" && fm.ogImage.trim() ? fm.ogImage.trim() : `/blog/og/${urlSlug}.png`,
+            typeof fm.ogImage === "string" && fm.ogImage.trim() ? fm.ogImage.trim() : `/og/blog/${urlSlug}.png`,
           featured: fm.featured === true,
           ...(aiDisclosure && aiDisclosure.length > 0 ? { aiDisclosure } : {}),
           hasInteractiveArtifact: /:::\s*modelscript-artifact\b|<BlogLiveEditor\b/.test(page.src ?? ""),

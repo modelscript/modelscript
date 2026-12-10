@@ -1,0 +1,132 @@
+{
+  "ariaLabel": "ModelScript SysML v2 Formal Verification Pipeline: WASM GLR parser and KerML stdlib, SymbolIndex and Salsa QueryEngine, 7D ISQ dimensional algebra and exact BigInt/Rational evaluator, 3-tier CEGAR waterfall (HC4 interval propagation, Lazy CDCL(T), QuickXplain MUS, Exact OMT / QF_NIA, Nelson-Oppen multi-theory, and Polyglot Modelica STL oracle), and LSP S7100, Browser Formal Proof and Trade Study workbench, and SHA-256 DigitalThreadProofManifest outputs",
+  "frames": [
+    {
+      "id": "frontend",
+      "title": "SysML v2 Frontend & Exact Semantics",
+      "icon": "chip",
+      "columns": [
+        {
+          "width": 320,
+          "nodes": [
+            {
+              "id": "parse",
+              "title": "WASM GLR Parser & KerML Stdlib",
+              "subtitle": "94/94 stdlib · 310/310 official examples",
+              "tone": "rose",
+              "icon": "bars"
+            },
+            {
+              "id": "salsa",
+              "title": "SymbolIndex & Salsa QueryEngine",
+              "subtitle": "Memoized scopes · Imports · Inheritance",
+              "tone": "rose"
+            },
+            {
+              "id": "eval",
+              "title": "7D ISQ Algebra & Exact BigInt Evaluator",
+              "subtitle": "BigInt Rational · [L, M, T, I, Θ, N, J]",
+              "tone": "rose"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cegar",
+      "title": "3-Tier CEGAR Verification Waterfall",
+      "icon": "chip",
+      "columns": [
+        {
+          "width": 390,
+          "nodes": [
+            {
+              "id": "tier1",
+              "title": "Tier 1 · HC4 Interval Propagation",
+              "subtitle": "Exact Rational bounds · Fast range pruning",
+              "tone": "peach"
+            },
+            {
+              "id": "tier2",
+              "title": "Tier 2 · Exact SMT, MUS & Optimization",
+              "tone": "peach",
+              "children": [
+                {
+                  "title": "Lazy CDCL(T) & QuickXplain",
+                  "subtitle": "Tseitin CNF · Minimal MUS"
+                },
+                {
+                  "title": "Exact OMT / QF_NIA",
+                  "subtitle": "Nelson-Oppen Multi-Theory"
+                }
+              ]
+            },
+            {
+              "id": "tier3",
+              "title": "Tier 3 · Polyglot Oracle & Modelica STL",
+              "subtitle": "Assume-Guarantee · Time-domain waveforms",
+              "tone": "peach"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outputs",
+      "title": "Diagnostics, Workbench & Proofs",
+      "icon": "chip",
+      "columns": [
+        {
+          "title": "Verified Outputs",
+          "dashed": true,
+          "width": 280,
+          "nodes": [
+            {
+              "id": "lsp",
+              "title": "LSP S7100 MUS Diagnostics",
+              "subtitle": "Minimal UNSAT cores in IDE",
+              "tone": "stone"
+            },
+            {
+              "id": "workbench",
+              "title": "Formal Proof & Trade Study",
+              "subtitle": "Browser WASM · SMT-pruned DSE",
+              "tone": "stone"
+            },
+            {
+              "id": "manifest",
+              "title": "DigitalThreadProofManifest",
+              "subtitle": "Tamper-evident SHA-256 seal",
+              "tone": "stone"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    { "from": "parse", "to": "salsa", "kind": "primary", "step": 1 },
+    { "from": "salsa", "to": "eval", "kind": "primary", "step": 2 },
+    { "from": "eval", "to": "tier1", "kind": "primary", "step": 3 },
+    { "from": "tier1", "to": "tier2", "kind": "primary", "step": 4 },
+    { "from": "tier2", "to": "tier3", "kind": "primary", "step": 5 },
+    { "from": "tier2", "to": "lsp", "kind": "output" },
+    { "from": "tier2", "to": "workbench", "kind": "output" },
+    { "from": "tier3", "to": "manifest", "kind": "output", "step": 6 },
+    {
+      "from": "tier3",
+      "to": "eval",
+      "kind": "feedback",
+      "route": "bottom-loop",
+      "label": "CEGAR counterexample & narrowed interval refinement"
+    }
+  ],
+  "legend": [
+    { "type": "edge", "kind": "primary", "label": "AST / exact IR flow" },
+    { "type": "edge", "kind": "output", "label": "Verified output emission" },
+    { "type": "edge", "kind": "feedback", "label": "CEGAR refinement loop" },
+    { "type": "tone", "tone": "rose", "label": "Parser, Salsa & ISQ" },
+    { "type": "tone", "tone": "peach", "label": "3-Tier CEGAR Solvers" },
+    { "type": "tone", "tone": "stone", "label": "Diagnostics & Proofs" }
+  ]
+}

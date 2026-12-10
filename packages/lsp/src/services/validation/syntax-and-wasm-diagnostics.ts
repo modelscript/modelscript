@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  countModelicaInputPrimitives,
-  getModelicaErrorCodeDef,
-  parseModelicaEquationsForVariablesCounts,
-} from "@modelscript/modelica";
+import { countModelicaInputPrimitives, parseModelicaEquationsForVariablesCounts } from "@modelscript/modelica";
 import { Diagnostic, DiagnosticSeverity, Range } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { LanguagePlugin } from "../../registry/LanguageRegistry.js";
-import { normalizeModelicaDiagnosticCode } from "../diagnostic-dedup.js";
+import { lookupPluginErrorCodeDef, normalizeModelicaDiagnosticCode } from "../diagnostic-dedup.js";
 import type { DocumentManager } from "../document-manager.js";
 import { mapDiagnosticTags } from "./diagnostic-enrichment.js";
 import { findFirstNonWsIndex, hasWordMatch, type WasmLintDiagnostic } from "./text-helpers.js";
@@ -451,11 +447,7 @@ export function convertWasmLintDiagnosticsToLsp(
       }
     }
 
-    const errorCodes = plugin?.languageDef?.errorCodes as
-      | Record<string | number, { code: number; rule?: string; severity?: string; message: (param: string) => string }>
-      | undefined;
-    const matchedCodeDef =
-      codeNum !== undefined ? (errorCodes?.[codeNum] ?? getModelicaErrorCodeDef(codeNum)) : undefined;
+    const matchedCodeDef = codeNum !== undefined ? lookupPluginErrorCodeDef(plugin, codeNum, langId) : undefined;
 
     if (
       !message ||

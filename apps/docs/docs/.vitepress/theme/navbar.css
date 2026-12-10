@@ -15,14 +15,30 @@
   border-radius: 12%;
 }
 
-.VPNavBar:not(.home.top),
+.VPNavBar,
 .VPNavBar.has-sidebar {
+  background: transparent !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition:
+    background-color 0.22s ease,
+    backdrop-filter 0.22s ease;
+}
+
+html:not(.ms-nav-scrolled) .VPNavBar .divider-line,
+html:not(.ms-nav-scrolled) .VPNavBarTitle.has-sidebar .title {
+  background-color: transparent !important;
+  border-bottom-color: transparent !important;
+}
+
+html.ms-nav-scrolled .VPNavBar,
+html.ms-nav-scrolled .VPNavBar.has-sidebar {
   background: color-mix(in srgb, var(--vp-c-bg) 82%, transparent) !important;
   backdrop-filter: saturate(160%) blur(14px);
   -webkit-backdrop-filter: saturate(160%) blur(14px);
 }
 
-.VPNavBar:not(.home.top) .content-body,
+.VPNavBar .content-body,
 .VPNavBar.has-sidebar .content-body {
   background: transparent !important;
   backdrop-filter: none;

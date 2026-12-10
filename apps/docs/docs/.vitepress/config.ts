@@ -424,6 +424,13 @@ export default defineConfig({
         "three",
         "three/examples/jsm/environments/RoomEnvironment.js",
         "three/examples/jsm/utils/BufferGeometryUtils.js",
+        // Pre-bundle deps that are otherwise discovered lazily on certain pages;
+        // late discovery triggers a mid-navigation re-optimize that blanks the page.
+        "mermaid",
+        "react",
+        "react-dom/client",
+        "@primer/react",
+        "monaco-editor",
       ],
       esbuildOptions: {
         target: ["es2020", "safari15"],
@@ -544,7 +551,7 @@ export default defineConfig({
     let ogImageUrl: string;
     if (isBlogPost || isBlogIndex) {
       const explicitOg = typeof fm.ogImage === "string" ? fm.ogImage.trim() : "";
-      const ogPath = explicitOg || (isBlogPost ? `/blog/og/${blogUrlSlug}.png` : "/blog/og/index.png");
+      const ogPath = explicitOg || (isBlogPost ? `/og/blog/${blogUrlSlug}.png` : "/og/blog/index.png");
       ogImageUrl = /^https?:\/\//.test(ogPath) ? ogPath : `https://modelscript.org/${ogPath.replace(/^\/+/, "")}`;
     } else {
       const ogRelPath = fs.existsSync(path.join(publicDir, `og/${slug}.png`))
@@ -720,6 +727,11 @@ export default defineConfig({
     ],
     ["meta", { name: "theme-color", content: "#0a0f1c" }],
     [
+      "style",
+      {},
+      "html.dark,html.dark body{background-color:#0a0f1c;color-scheme:dark}html:not(.dark),html:not(.dark) body{background-color:#ffffff;color-scheme:light}",
+    ],
+    [
       "meta",
       {
         name: "keywords",
@@ -759,7 +771,7 @@ export default defineConfig({
   themeConfig: {
     logo: {
       light: "/ms-logo.png",
-      dark: "/ms-logo-light.png",
+      dark: "/ms-logo-on-dark.png",
       alt: "ModelScript",
     },
     search: {

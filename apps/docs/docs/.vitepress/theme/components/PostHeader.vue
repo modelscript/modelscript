@@ -38,6 +38,15 @@ const tags = computed<string[]>(() =>
   Array.isArray(frontmatter.value.tags) ? frontmatter.value.tags.map((t: unknown) => String(t)) : [],
 );
 
+const coverImage = computed(() => {
+  const raw = frontmatter.value.coverImage ?? frontmatter.value.ogBgImage;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : "";
+});
+
+const coverAlt = computed(() =>
+  String(frontmatter.value.ogAlt || frontmatter.value.title || ""),
+);
+
 const readProgress = ref(0);
 
 function updateProgress(): void {
@@ -131,6 +140,16 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </header>
+
+  <figure v-if="frontmatter.slug && coverImage" class="ms-post-cover">
+    <img
+      :src="withBase(coverImage)"
+      :alt="coverAlt"
+      class="ms-post-cover-img"
+      loading="eager"
+      decoding="async"
+    />
+  </figure>
 </template>
 
 <style scoped>
@@ -161,7 +180,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 8px;
   margin-bottom: 16px;
 }
 
@@ -191,15 +210,29 @@ onBeforeUnmount(() => {
 }
 
 .ms-back-link {
-  display: inline-block;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--vp-c-brand-1);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--vp-c-divider);
+  background: color-mix(in srgb, var(--vp-c-bg-soft) 65%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-family: var(--vp-font-family-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--vp-c-text-2);
   text-decoration: none;
+  transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
 }
 
 .ms-back-link:hover {
-  text-decoration: underline;
+  color: var(--vp-c-text-1);
+  border-color: color-mix(in srgb, var(--vp-c-brand-1) 50%, var(--vp-c-divider));
+  background: color-mix(in srgb, var(--vp-c-brand-1) 10%, var(--vp-c-bg-soft));
+  transform: translateX(-2px);
 }
 
 .ms-post-meta-row {
@@ -280,13 +313,14 @@ onBeforeUnmount(() => {
 .ms-author-block {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0px;
 }
 
 .ms-author-name-row {
   display: flex;
   align-items: baseline;
   gap: 6px;
+  line-height: 1.2;
 }
 
 .ms-author-primary {
@@ -307,6 +341,8 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 6px;
   font-size: 12.5px;
+  line-height: 1.2;
+  margin-top: 2px;
   color: var(--vp-c-text-3);
 }
 
@@ -345,5 +381,21 @@ onBeforeUnmount(() => {
 
 .ms-post-tag:hover {
   border-color: var(--vp-c-brand-1);
+}
+
+.ms-post-cover {
+  margin: 0 0 32px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+}
+
+.ms-post-cover-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
 }
 </style>

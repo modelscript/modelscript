@@ -170,6 +170,22 @@ export interface ProjectionParityResult {
   nativeError?: string;
 }
 
+export interface AnalysisEvalOutput {
+  name: string;
+  value: string;
+  kind: string;
+  reason?: string;
+}
+
+export interface AnalysisEvalResult {
+  name: string;
+  subjectName?: string;
+  outputs: AnalysisEvalOutput[];
+  constraints: Array<{ expression: string; verdict: "satisfied" | "violated" | "undecided"; reason?: string }>;
+  diagnostics: string[];
+  durationMs?: number;
+}
+
 function formatParityNum(val: number | undefined): string {
   if (val === undefined || !Number.isFinite(val)) return "—";
   return Math.abs(val) >= 1e-2 && Math.abs(val) < 1e3 ? val.toFixed(4) : val.toExponential(2);
@@ -180,11 +196,17 @@ export function VerificationApp() {
   const [unifiedReport, setUnifiedReport] = useState<UnifiedVerificationReport | null>(null);
   const [b2bResult, setB2bResult] = useState<B2BResult | null>(null);
   const [parityResult, setParityResult] = useState<ProjectionParityResult | null>(null);
+  const [analysisResult, setAnalysisResult] = useState<AnalysisEvalResult | null>(null);
   const [parityScope, setParityScope] = useState<"plant" | "full">("plant");
   const [selectedParitySignal, setSelectedParitySignal] = useState<number>(0);
   const [showParityResidual, setShowParityResidual] = useState<boolean>(false);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeLanguageId, setActiveLanguageId] = useState<string>("");
+
+  const showOpenIpslParity =
+    activeLanguageId !== "" &&
+    ["psse", "cgmes", "powerfactory", "modelica", "modelscript"].includes(activeLanguageId.toLowerCase());
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -192,6 +214,12 @@ export function VerificationApp() {
       if (!msg) return;
 
       switch (msg.type) {
+        case "activeContext":
+          if (typeof msg.languageId === "string") {
+            setActiveLanguageId(msg.languageId);
+          }
+          break;
+
         case "verificationStarted":
           setIsRunning(true);
           setError(null);
@@ -219,6 +247,13 @@ export function VerificationApp() {
           if (msg.parityResult) {
             setParityResult(msg.parityResult);
             setSelectedParitySignal(0);
+          }
+          break;
+
+        case "analysisComplete":
+          setIsRunning(false);
+          if (msg.analysisResult) {
+            setAnalysisResult(msg.analysisResult);
           }
           break;
 
@@ -527,41 +562,43 @@ export function VerificationApp() {
           >
             🛡️ B2B Equiv (ASIL D)
           </button>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-            <select
-              aria-label="Projection parity scope"
-              value={parityScope}
-              onChange={(e) => setParityScope(e.target.value === "full" ? "full" : "plant")}
-              disabled={isRunning}
-              style={{
-                padding: "5px 6px",
-                background: "var(--vscode-dropdown-background, #3c3c3c)",
-                color: "var(--vscode-dropdown-foreground, #cccccc)",
-                border: "1px solid var(--vscode-panel-border, #333)",
-                borderRadius: "4px",
-                fontSize: "12px",
-              }}
-            >
-              <option value="plant">Plant SMIB</option>
-              <option value="full">Full Grid</option>
-            </select>
-            <button
-              onClick={() => vscode?.postMessage({ type: "runProjectionParity", scope: parityScope })}
-              disabled={isRunning}
-              style={{
-                padding: "6px 12px",
-                background: "var(--vscode-button-secondaryBackground, #3a3d41)",
-                color: "var(--vscode-button-secondaryForeground, #fff)",
-                border: "1px solid var(--vscode-panel-border, #333)",
-                borderRadius: "4px",
-                cursor: isRunning ? "not-allowed" : "pointer",
-                fontSize: "12px",
-              }}
-              title="Run dual-engine domain vs OpenIPSL 3.1.0 projection parity"
-            >
-              ⚡ Cross-Verify (OpenIPSL)
-            </button>
-          </div>
+          {showOpenIpslParity && (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <select
+                aria-label="Projection parity scope"
+                value={parityScope}
+                onChange={(e) => setParityScope(e.target.value === "full" ? "full" : "plant")}
+                disabled={isRunning}
+                style={{
+                  padding: "5px 6px",
+                  background: "var(--vscode-dropdown-background, #3c3c3c)",
+                  color: "var(--vscode-dropdown-foreground, #cccccc)",
+                  border: "1px solid var(--vscode-panel-border, #333)",
+                  borderRadius: "4px",
+                  fontSize: "12px",
+                }}
+              >
+                <option value="plant">Plant SMIB</option>
+                <option value="full">Full Grid</option>
+              </select>
+              <button
+                onClick={() => vscode?.postMessage({ type: "runProjectionParity", scope: parityScope })}
+                disabled={isRunning}
+                style={{
+                  padding: "6px 12px",
+                  background: "var(--vscode-button-secondaryBackground, #3a3d41)",
+                  color: "var(--vscode-button-secondaryForeground, #fff)",
+                  border: "1px solid var(--vscode-panel-border, #333)",
+                  borderRadius: "4px",
+                  cursor: isRunning ? "not-allowed" : "pointer",
+                  fontSize: "12px",
+                }}
+                title="Run dual-engine domain vs OpenIPSL 3.1.0 projection parity"
+              >
+                ⚡ Cross-Verify (OpenIPSL)
+              </button>
+            </div>
+          )}
           <button
             onClick={() => vscode?.postMessage({ type: "exportDhf" })}
             style={{
@@ -1151,9 +1188,95 @@ export function VerificationApp() {
         </div>
       )}
 
+      {/* SysML v2 Analysis Case Evaluation Card */}
+      {analysisResult && (
+        <div
+          style={{
+            margin: "12px 16px",
+            padding: "12px 16px",
+            borderRadius: "6px",
+            border: "1px solid var(--vscode-panel-border, #333)",
+            background: "var(--vscode-editorWidget-background, #202020)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+            <div>
+              <span style={{ fontWeight: 600, fontSize: "13px" }}>SysML v2 Analysis: {analysisResult.name}</span>
+              {analysisResult.subjectName && (
+                <span style={{ marginLeft: "10px", fontSize: "11px", opacity: 0.75 }}>
+                  subject: <code>{analysisResult.subjectName}</code>
+                </span>
+              )}
+            </div>
+            {analysisResult.durationMs !== undefined && (
+              <span style={{ fontSize: "11px", opacity: 0.7 }}>{analysisResult.durationMs.toFixed(1)} ms</span>
+            )}
+          </div>
+
+          {analysisResult.outputs.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
+              {analysisResult.outputs.map((out) => (
+                <div
+                  key={out.name}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    padding: "4px 8px",
+                    borderRadius: "4px",
+                    background: "rgba(255,255,255,0.03)",
+                  }}
+                >
+                  <code>{out.name}</code>
+                  <span style={{ fontWeight: 600, color: out.kind === "undecided" ? "#cca700" : "#4ec9b0" }}>
+                    {out.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {analysisResult.constraints.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
+              {analysisResult.constraints.map((c, idx) => {
+                const color = c.verdict === "satisfied" ? "#4ec9b0" : c.verdict === "violated" ? "#f14c4c" : "#cca700";
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "10px",
+                      padding: "4px 8px",
+                      borderRadius: "4px",
+                      border: `1px solid ${color}44`,
+                    }}
+                  >
+                    <code style={{ opacity: 0.9 }}>{c.expression}</code>
+                    <span style={{ fontWeight: 600, fontSize: "11px", color }}>{c.verdict.toUpperCase()}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {analysisResult.diagnostics.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "11px", opacity: 0.85 }}>
+              {analysisResult.diagnostics.map((d, idx) => (
+                <div key={idx}>• {d}</div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Main Requirements Table Dogfooding EngineeringDataGrid */}
       <div style={{ flex: 1, padding: "0 16px 16px 16px", overflow: "hidden" }}>
-        {requirements.length === 0 && !unifiedReport && !b2bResult && !parityResult ? (
+        {requirements.length === 0 && !unifiedReport && !b2bResult && !parityResult && !analysisResult ? (
           <div style={{ padding: "48px 16px", textAlign: "center", opacity: 0.7 }}>
             <h3>No verification results loaded</h3>
             <p style={{ marginTop: "8px", fontSize: "12px" }}>

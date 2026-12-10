@@ -2353,6 +2353,62 @@ export function renderLandingPageHtml(basePath = ""): string {
       background: rgba(20, 184, 166, 0.24);
     }
 
+    .ms-featured-demo-card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+      padding: 1.35rem 1.75rem;
+      margin-bottom: 2.5rem;
+      border-radius: 18px;
+      background:
+        radial-gradient(circle at 88% 20%, rgba(129, 140, 248, 0.18), transparent 55%),
+        linear-gradient(180deg, var(--ms-bg-surface) 0%, var(--ms-bg-elevated) 100%);
+      border: 1px solid rgba(129, 140, 248, 0.4);
+      box-shadow: var(--ms-shadow-card);
+      text-decoration: none;
+      color: var(--ms-text-primary);
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+      overflow: hidden;
+    }
+
+    .ms-featured-demo-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--ms-accent-tertiary), var(--ms-accent-secondary), var(--ms-accent));
+    }
+
+    .ms-featured-demo-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--ms-shadow-card-hover);
+      border-color: rgba(129, 140, 248, 0.72);
+    }
+
+    .ms-featured-demo-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 1.05rem;
+      flex: 1;
+      min-width: 280px;
+    }
+
+    .ms-featured-demo-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 0.55rem;
+    }
+
+    @media (max-width: 760px) {
+      .ms-featured-demo-right {
+        align-items: flex-start;
+      }
+    }
+
     /* ── Tone Chips (Exact Match with Docs Site) ── */
     .tone-teal {
       background: rgba(20, 184, 166, 0.14);
@@ -2731,11 +2787,38 @@ export function renderLandingPageHtml(basePath = ""): string {
           </p>
         </div>
         <form class="ms-repo-form" onsubmit="event.preventDefault(); window.openGitHubRepo();">
-          <input id="repo-url-input" class="ms-input" type="text" placeholder="owner/repo (e.g. modelscript/modelscript)" />
+          <input id="repo-url-input" class="ms-input" type="text" placeholder="owner/repo (e.g. airbus/apollo-11-sysml-v2)" />
           <button type="submit" class="ms-repo-submit">Open &rarr;</button>
         </form>
       </div>
     </section>
+
+    <!-- Featured GitHub Demo: Apollo 11 SysML v2 (Airbus) -->
+    <a
+      href="${workbenchBase}?open=${encodeURIComponent("Analysis/CalculationsPackage.sysml")}#airbus/apollo-11-sysml-v2@main"
+      class="ms-featured-demo-card"
+      id="apollo-11-demo-card"
+    >
+      <div class="ms-featured-demo-left">
+        <span class="ms-tile-badge tone-indigo" style="height: 44px; min-width: 52px; font-size: 0.82rem;">SYS</span>
+        <div>
+          <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 0.3rem;">
+            <span class="ms-empty-heading" style="font-size: 1.15rem; margin-bottom: 0;">Apollo 11 SysML v2 (Airbus)</span>
+            <span class="ms-tile-tier tier-beta">Featured GitHub Demo</span>
+          </div>
+          <p class="ms-empty-desc" style="font-size: 0.88rem; margin-bottom: 0.55rem;">
+            Explore Airbus&apos;s open-source Apollo 11 Lunar Mission architecture in SysML v2 with single-request bundle pre-hydration, full multi-file workspace indexing, and live Problems diagnostics.
+          </p>
+          <div class="ms-cap-pills">
+            <span class="ms-cap-pill">github:///airbus/apollo-11-sysml-v2?ref=main</span>
+            <span class="ms-cap-pill">Analysis/CalculationsPackage.sysml</span>
+          </div>
+        </div>
+      </div>
+      <div class="ms-featured-demo-right">
+        <span class="ms-cta-btn">Launch Apollo 11 Demo &rarr;</span>
+      </div>
+    </a>
 
     <!-- LEVEL 1: Polyglot Language Tiles -->
     <section id="level-1-view" aria-label="Level 1 Language Catalog">
@@ -2855,11 +2938,43 @@ export function renderLandingPageHtml(basePath = ""): string {
         });
       }
 
+      function buildGitHubWorkbenchUrl(rawRepo, rawRef, rawOpen) {
+        var cleaned = String(rawRepo || '').trim()
+          .replace(/^https?:\\/\\//i, '')
+          .replace(/^github\\.com\\//i, '')
+          .replace(/\\.git$/i, '')
+          .replace(/^\\/+|\\/+$/g, '');
+        if (!cleaned) return null;
+        var atIdx = cleaned.indexOf('@');
+        var repoPart = atIdx !== -1 ? cleaned.slice(0, atIdx) : cleaned;
+        var inlineRef = atIdx !== -1 ? cleaned.slice(atIdx + 1) : '';
+        var parts = repoPart.split('/');
+        var owner = parts[0] || '';
+        var repo = parts[1] || '';
+        if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(owner) || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(repo)) {
+          return null;
+        }
+        var ref = String(rawRef || inlineRef || 'main').trim() || 'main';
+        if (!/^[A-Za-z0-9_./-]{1,128}$/.test(ref) || ref.indexOf('..') !== -1) {
+          ref = 'main';
+        }
+        var openPath = String(rawOpen || '').trim().replace(/^\\/+/, '');
+        var qs = '';
+        if (openPath && /^[A-Za-z0-9_./-]{1,300}$/.test(openPath) && openPath.indexOf('..') === -1) {
+          qs = '?open=' + encodeURIComponent(openPath);
+        }
+        return WORKBENCH_BASE + qs + '#' + owner + '/' + repo + '@' + encodeURIComponent(ref);
+      }
+
       window.openGitHubRepo = function() {
         var input = document.getElementById('repo-url-input');
         if (!input) return;
-        var val = input.value.trim();
-        if (!val) val = 'modelscript/modelscript';
+        var val = input.value.trim() || 'airbus/apollo-11-sysml-v2';
+        var targetUrl = buildGitHubWorkbenchUrl(val, null, null);
+        if (targetUrl) {
+          window.location.href = targetUrl;
+          return;
+        }
         val = val.replace(/^https?:\\/\\//, '').replace(/^github\\.com\\//, '');
         window.location.href = WORKBENCH_BASE + '#' + val;
       };
@@ -3082,6 +3197,14 @@ export function renderLandingPageHtml(basePath = ""): string {
       renderLanguageTiles();
 
       var initParams = new URLSearchParams(window.location.search);
+      var initRepo = initParams.get('repo');
+      if (initRepo) {
+        var directRepoUrl = buildGitHubWorkbenchUrl(initRepo, initParams.get('ref'), initParams.get('open'));
+        if (directRepoUrl) {
+          window.location.replace(directRepoUrl);
+          return;
+        }
+      }
       var initLang = initParams.get('lang');
       if (initLang) {
         window.selectLanguage(initLang, false);

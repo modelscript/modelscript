@@ -68,25 +68,25 @@ export const SysML2ErrorCode = {
   DEFINITION_NAMING: {
     code: 1003,
     rule: "definition-naming",
-    severity: "warning" as DiagnosticSeverity,
+    severity: "info" as DiagnosticSeverity,
     message: (name: string) => `Definition '${name}' should start with an uppercase letter`,
   },
   NAMING_CONVENTION_DEFINITION: {
     code: 1003,
     rule: "definition-naming",
-    severity: "warning" as DiagnosticSeverity,
+    severity: "info" as DiagnosticSeverity,
     message: (name: string) => `Definition '${name}' should start with an uppercase letter`,
   },
   USAGE_NAMING: {
     code: 1004,
     rule: "usage-naming",
-    severity: "warning" as DiagnosticSeverity,
+    severity: "info" as DiagnosticSeverity,
     message: (name: string) => `Usage '${name}' should start with a lowercase letter`,
   },
   NAMING_CONVENTION_USAGE: {
     code: 1004,
     rule: "usage-naming",
-    severity: "warning" as DiagnosticSeverity,
+    severity: "info" as DiagnosticSeverity,
     message: (name: string) => `Usage '${name}' should start with a lowercase letter`,
   },
 

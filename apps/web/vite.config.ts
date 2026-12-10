@@ -301,7 +301,7 @@ function inlineStaticCopy(targets: StaticCopyTarget[]): Plugin {
               if (fs.existsSync(fullSrc)) {
                 if (fileName.endsWith(".wasm")) {
                   res.setHeader("Content-Type", "application/wasm");
-                  res.setHeader("Cache-Control", "no-cache");
+                  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
                 } else if (fileName.endsWith(".js")) {
                   res.setHeader("Content-Type", "application/javascript");
                   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");

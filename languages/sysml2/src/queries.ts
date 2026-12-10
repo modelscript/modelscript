@@ -14,6 +14,7 @@ import { globalLibraryRegistry } from "@modelscript/runtime";
 import {
   collapseWhitespace,
   collectCstLeaves,
+  type CstLeaf,
   parseSignedNumberFromLeaves,
   parseSysmlSource,
   readDottedChainFromLeaves,
@@ -23,8 +24,10 @@ import {
 } from "./cst-utils.js";
 import { computeUnitScaleFactor } from "./dimensions.js";
 import { emitAxioms } from "./reasoner-bridge.js";
+import { getSymbolCst, getSymbolLeavesFast } from "./sota-lints/shared.js";
 
 function extractSysmlImplementsTarget(clause: string): string | undefined {
+  if (!clause.includes("SysML") || !clause.includes("implements")) return undefined;
   const leaves = collectCstLeaves(parseSysmlSource(clause));
   for (let i = 0; i + 5 < leaves.length; i++) {
     if (
@@ -225,14 +228,7 @@ function collectTopologyEndpointsFromCstNode(node: CSTNode | null | undefined, o
   }
 }
 
-function extractTopologyEndpointsFromLeaves(rawText: string, ruleName: string): string[] {
-  const parsed = parseSysmlSource(rawText);
-  if (!parsed) return [];
-  const cstEndpoints: string[] = [];
-  collectTopologyEndpointsFromCstNode(parsed as unknown as CSTNode, cstEndpoints);
-  if (cstEndpoints.length >= 2) return cstEndpoints;
-
-  const leaves = collectCstLeaves(parsed);
+function extractTopologyEndpointsFromLeafList(leaves: readonly CstLeaf[], ruleName: string): string[] {
   if (leaves.length === 0) return [];
 
   // Handle BindingConnectorAsUsage: `bind <lhs> = <rhs>`
@@ -301,10 +297,18 @@ function extractEdgeEndpoints(db: QueryDB, edge: SymbolEntry): string[] {
     if (fromRefs.length >= 2) return fromRefs;
   }
 
-  // 3. Fallback to parsing the edge's source slice via native WASM CST leaves
-  const raw = (db.cstText(edge.startOffset, edge.endOffset, edge) || "").trim();
-  if (raw) {
-    const fromLeaves = extractTopologyEndpointsFromLeaves(raw, edge.ruleName);
+  // 3. Fallback to CST node (parsed only if db.cstNode is absent) + cached CST leaves
+  if (!cst) {
+    const { node: parsed } = getSymbolCst(db, edge);
+    if (parsed) {
+      const cstEndpoints: string[] = [];
+      collectTopologyEndpointsFromCstNode(parsed as unknown as CSTNode, cstEndpoints);
+      if (cstEndpoints.length >= 2) return cstEndpoints;
+    }
+  }
+  const { leaves } = getSymbolLeavesFast(db, edge);
+  if (leaves.length > 0) {
+    const fromLeaves = extractTopologyEndpointsFromLeafList(leaves, edge.ruleName);
     if (fromLeaves.length >= 2) return fromLeaves;
   }
 
@@ -638,11 +642,31 @@ export function resolveQualifiedPath(db: QueryDB, roots: SymbolEntry[], segments
   return currentSet[0] ?? null;
 }
 
+const resolveFeatureInScopeCache = new WeakMap<QueryDB, { revision: number; map: Map<string, SymbolEntry | null> }>();
+
 /**
  * Resolve a feature reference name within a scope.
  * Searches: (1) multi-segment qualified names, (2) dot-separated feature paths, (3) direct scope children, (4) inherited members, (5) imported members/namespaces, (6) global byName.
  */
 export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name: string): SymbolEntry | null => {
+  const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+  let bucket = resolveFeatureInScopeCache.get(db);
+  if (!bucket || bucket.revision !== rev) {
+    bucket = { revision: rev, map: new Map<string, SymbolEntry | null>() };
+    resolveFeatureInScopeCache.set(db, bucket);
+  }
+  const cacheKey = `${scopeId ?? -1}|${name}`;
+  if (bucket.map.has(cacheKey)) {
+    const hit = bucket.map.get(cacheKey) ?? null;
+    if (hit) db.symbol(hit.id);
+    return hit;
+  }
+  const result = resolveFeatureInScopeUncached(db, scopeId, name);
+  bucket.map.set(cacheKey, result);
+  return result;
+};
+
+const resolveFeatureInScopeUncached = (db: QueryDB, scopeId: number | null, name: string): SymbolEntry | null => {
   // 1. Multi-segment qualified name lookup (e.g. "ScalarValues::Real", "A::B::C::D")
   if (name.includes("::")) {
     const parts = name.split("::");
@@ -1076,10 +1100,8 @@ export const getFeatureValue = (
   }
 
   // Fallback for compact text assignments when CST children lack FeatureValue wrapper
-  const text = db.cstText(entry.startOffset, entry.endOffset, entry);
-  if (text) {
-    const cstLeaves = cst ? collectCstLeaves(cst as unknown as Parameters<typeof collectCstLeaves>[0]) : [];
-    const leaves = cstLeaves.length > 0 ? cstLeaves : collectCstLeaves(parseSysmlSource(text));
+  const { leaves } = getSymbolLeavesFast(db, entry);
+  if (leaves.length > 0) {
     const eqIdx = leaves.findIndex((leaf) => leaf.text === "=");
     if (eqIdx >= 0 && eqIdx + 1 < leaves.length) {
       let endIdx = leaves.length;
@@ -1105,6 +1127,35 @@ export const getFeatureValue = (
 
   return undefined;
 };
+
+const implementsTargetCache = new WeakMap<object, Map<string, SymbolEntry[]>>();
+
+function getImplementsTargetMap(db: QueryDB): Map<string, SymbolEntry[]> {
+  const entries = db.allEntries();
+  let map = implementsTargetCache.get(entries);
+  if (map) return map;
+  map = new Map<string, SymbolEntry[]>();
+  for (const sym of entries) {
+    const meta = sym.metadata as Record<string, unknown> | undefined;
+    if (!meta) continue;
+    let target: string | undefined;
+    if (typeof meta["implementsTarget"] === "string") {
+      target = meta["implementsTarget"];
+    } else if (typeof meta["annotationClause"] === "string") {
+      target = extractSysmlImplementsTarget(meta["annotationClause"]) ?? undefined;
+    }
+    if (target) {
+      let list = map.get(target);
+      if (!list) {
+        list = [];
+        map.set(target, list);
+      }
+      list.push(sym);
+    }
+  }
+  implementsTargetCache.set(entries, map);
+  return map;
+}
 
 /**
  * Resolve a dot-path like `vehicle.mass`:
@@ -1159,29 +1210,17 @@ export const resolveFeaturePath = (
     // Cross-Language Resolution: If the member is not found in the SysML type,
     // search across the UnifiedWorkspace for any implementation targets (e.g. Modelica classes)
     if (!found && typeDef) {
-      for (const sym of db.allEntries()) {
-        const meta = sym.metadata as Record<string, unknown> | undefined;
-        let implementsTarget: string | undefined = undefined;
-
-        // Fast path for native SysML items
-        if (meta?.["implementsTarget"] === typeDef.name) {
-          implementsTarget = typeDef.name;
-        }
-        // Fallback for external languages like Modelica
-        else if (meta?.["annotationClause"] && typeof meta["annotationClause"] === "string") {
-          const parsedTarget = extractSysmlImplementsTarget(meta["annotationClause"]);
-          if (parsedTarget && parsedTarget === typeDef.name) implementsTarget = parsedTarget;
-        }
-
-        if (implementsTarget) {
+      const implSyms = getImplementsTargetMap(db).get(typeDef.name);
+      if (implSyms) {
+        for (const sym of implSyms) {
           for (const child of db.childrenOf(sym.id)) {
             if (child.name === memberName) {
               found = child;
               break; // Found in Modelica/external class
             }
           }
+          if (found) break;
         }
-        if (found) break;
       }
     }
 
@@ -1400,8 +1439,7 @@ function evaluateInvocationExpression(
     // Check explicit external metadata on calcSym (e.g. @ExternalCalculator / @LookupTable)
     for (const ch of db.childrenOf(calcSym.id)) {
       if (ch.ruleName === "MetadataUsage") {
-        const metaText = db.cstText(ch.startOffset, ch.endOffset, ch) ?? "";
-        const leaves = collectCstLeaves(parseSysmlSource(metaText));
+        const { leaves } = getSymbolLeavesFast(db, ch);
         let tableName: string | undefined;
         for (let i = 0; i + 2 < leaves.length; i++) {
           const key = leaves[i]!.text;
@@ -2125,9 +2163,10 @@ const STANDARD_METADATA_NAMES = ["StandardClause", "ComplianceRule", "StandardRu
 
 type StandardMetadataField = "standard" | "edition" | "clauseId" | "title" | "severity";
 
-function parseMetadataAssignments(metaText: string): Partial<Record<StandardMetadataField, string>> {
+function parseMetadataAssignmentsFromLeaves(
+  leaves: readonly CstLeaf[],
+): Partial<Record<StandardMetadataField, string>> {
   const result: Partial<Record<StandardMetadataField, string>> = {};
-  const leaves = collectCstLeaves(parseSysmlSource(metaText));
   for (let i = 0; i + 2 < leaves.length; i++) {
     const rawKey = leaves[i]!.text;
     if (
@@ -2207,9 +2246,11 @@ function collectStandardMetaFromNode(
 
   for (const child of db.childrenOf(node.id)) {
     if (child.ruleName === "MetadataUsage") {
-      const metaText = db.cstText(child.startOffset, child.endOffset, child) ?? "";
-      const isStdAnnot = STANDARD_METADATA_NAMES.some((tag) => metaText.includes(tag) || child.name === tag);
-      const kv = parseMetadataAssignments(metaText);
+      const { leaves } = getSymbolLeavesFast(db, child);
+      const isStdAnnot = STANDARD_METADATA_NAMES.some(
+        (tag) => child.name === tag || leaves.some((l) => l.text === tag),
+      );
+      const kv = parseMetadataAssignmentsFromLeaves(leaves);
       if (isStdAnnot || Object.keys(kv).length > 0) {
         collected.isMarked = true;
       }
@@ -2394,12 +2435,16 @@ export function resolveSatisfyingSubject(db: QueryDB, satisfyEntry: SymbolEntry)
   }
 
   if (!rawSubjectRef) {
-    const fullText = db.cstText(satisfyEntry.startOffset, satisfyEntry.endOffset, satisfyEntry) ?? "";
-    const braceIdx = fullText.indexOf("{");
-    const headerText = braceIdx !== -1 ? fullText.slice(0, braceIdx) : fullText;
-    const leaves = collectCstLeaves(parseSysmlSource(headerText));
-    const byIdx = leaves.findIndex((l) => l.text === "by");
-    const byChain = byIdx !== -1 ? readDottedChainFromLeaves(leaves, byIdx + 1) : null;
+    const { leaves } = getSymbolLeavesFast(db, satisfyEntry);
+    let headerEnd = leaves.length;
+    for (let i = 0; i < leaves.length; i++) {
+      if (leaves[i]!.text === "{") {
+        headerEnd = i;
+        break;
+      }
+    }
+    const byIdx = leaves.findIndex((l, idx) => idx < headerEnd && l.text === "by");
+    const byChain = byIdx !== -1 && byIdx + 1 < headerEnd ? readDottedChainFromLeaves(leaves, byIdx + 1) : null;
     if (byChain) rawSubjectRef = byChain.text;
   }
 
@@ -2413,9 +2458,8 @@ export function resolveSatisfyingSubject(db: QueryDB, satisfyEntry: SymbolEntry)
 
   for (const child of db.childrenOf(satisfyEntry.id)) {
     if (child.ruleName === "SubjectUsage") {
-      const exprValName = db.cstText(child.startOffset, child.endOffset, child);
-      if (exprValName) {
-        const leaves = collectCstLeaves(parseSysmlSource(exprValName));
+      const { leaves } = getSymbolLeavesFast(db, child);
+      if (leaves.length > 0) {
         const eqIdx = leaves.findIndex((l) => l.text === "=");
         const eqChain = eqIdx !== -1 ? readDottedChainFromLeaves(leaves, eqIdx + 1) : null;
         if (eqChain) {
@@ -2809,7 +2853,7 @@ export function findApplicableStandardRequirements(db: QueryDB, usageSym: Symbol
 
   const applicable: SymbolEntry[] = [];
   for (const req of candidateReqs.values()) {
-    if (metaStr(req, "isAbstract") === "true") continue;
+    if (isAbstractSymbol(req)) continue;
     if (!extractStandardClauseMeta(db, req).label) continue;
     if (!findSubjectTypeMatch(db, req, targetTypeIds, targetTypeNames)) continue;
     applicable.push(req);
@@ -2850,6 +2894,74 @@ export function findExplicitSatisfyTargetsForSubject(db: QueryDB, usageSym: Symb
 // Requirement satisfaction/verification — computed field helpers
 // ---------------------------------------------------------------------------
 
+function isAbstractSymbol(entry: SymbolEntry): boolean {
+  const raw = meta(entry)?.["isAbstract"];
+  if (raw === true) return true;
+  if (typeof raw === "string") {
+    const clean = raw.trim().toLowerCase();
+    return clean === "true" || clean === "abstract";
+  }
+  return false;
+}
+
+function stripSingleQuotesName(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function normalizeTargetQualifiedName(raw: string): string {
+  return raw
+    .trim()
+    .split("::")
+    .map((seg) => stripSingleQuotesName(seg))
+    .join("::");
+}
+
+function normalizeTargetSimpleName(raw: string): string {
+  const trimmed = raw.trim();
+  const afterColon = trimmed.includes("::") ? trimmed.slice(trimmed.lastIndexOf("::") + 2) : trimmed;
+  return stripSingleQuotesName(afterColon);
+}
+
+/**
+ * Extract the raw (possibly qualified) reference target name from a SatisfyRequirementUsage or VerifyRequirementUsage.
+ */
+function getRawRelationshipTargetName(db: QueryDB, entry: SymbolEntry): string | null {
+  if (entry.name && entry.name !== entry.ruleName && entry.name !== "<anonymous>") {
+    return entry.name.trim();
+  }
+
+  for (const child of db.childrenOf(entry.id)) {
+    if (child.ruleName === "OwnedReferenceSubsetting") {
+      const raw =
+        child.name && child.name !== "<anonymous>" && child.name !== child.ruleName
+          ? child.name.trim()
+          : (getSymbolCst(db, child).node?.text?.trim() ??
+            db.cstText(child.startOffset, child.endOffset, child)?.trim());
+      if (raw) {
+        return raw.trim();
+      }
+    }
+  }
+
+  const { leaves } = getSymbolLeavesFast(db, entry);
+  if (leaves.length > 0) {
+    const kwIdx = leaves.findIndex((l) => l.text === "verify" || l.text === "satisfy");
+    if (kwIdx !== -1) {
+      let k = kwIdx + 1;
+      if (leaves[k]?.text === "requirement") k++;
+      const chain = readDottedChainFromLeaves(leaves, k);
+      if (chain) {
+        return chain.text.trim();
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Extract the reference target name from a SatisfyRequirementUsage or VerifyRequirementUsage.
  * These nodes use OwnedReferenceSubsetting to reference the target requirement:
@@ -2859,48 +2971,173 @@ export function findExplicitSatisfyTargetsForSubject(db: QueryDB, usageSym: Symb
  * Falls back to the symbol's own name (for the `requirement <name>` branch).
  */
 export const getRelationshipTargetName = (db: QueryDB, entry: SymbolEntry): string | null => {
-  // If the symbol has a declared name that is not its internal rule name, it's using the `requirement <name>` branch
-  if (entry.name && entry.name !== entry.ruleName && entry.name !== "<anonymous>") {
-    const parts = entry.name.split("::");
-    return parts[parts.length - 1]!;
-  }
-
-  // Otherwise, extract from OwnedReferenceSubsetting CST child.
-  // The CST text of the OwnedReferenceSubsetting span contains the qualified name.
-  for (const child of db.childrenOf(entry.id)) {
-    if (child.ruleName === "OwnedReferenceSubsetting") {
-      const raw =
-        child.name && child.name !== "<anonymous>" && child.name !== child.ruleName
-          ? child.name.trim()
-          : db.cstText(child.startOffset, child.endOffset, child);
-      if (raw) {
-        const parts = raw.trim().split("::");
-        return parts[parts.length - 1]!;
-      }
-    }
-  }
-
-  // Final fallback: read the raw CST leaves between the keyword and target
-  const text = db.cstText(entry.startOffset, entry.endOffset, entry);
-  if (text) {
-    const leaves = collectCstLeaves(parseSysmlSource(text));
-    const kwIdx = leaves.findIndex((l) => l.text === "verify" || l.text === "satisfy");
-    if (kwIdx !== -1) {
-      let k = kwIdx + 1;
-      if (leaves[k]?.text === "requirement") k++;
-      const chain = readDottedChainFromLeaves(leaves, k);
-      if (chain) {
-        const parts = chain.text.split("::");
-        return parts[parts.length - 1]!;
-      }
-    }
-  }
-  return null;
+  const raw = getRawRelationshipTargetName(db, entry);
+  if (!raw) return null;
+  const parts = raw.split("::");
+  return parts[parts.length - 1]!;
 };
 
+interface WorkspaceRelationshipIndex {
+  revision: number;
+  indexedRules: Set<string>;
+  byRuleAndTarget: Map<string, Map<string, SymbolEntry[]>>;
+  rawTargets: Map<number, string>;
+  usagesByTypeName: Map<string, SymbolEntry[]>;
+  trackedIds: number[];
+}
+
+const DEFAULT_RELATIONSHIP_RULES = new Set<string>(["SatisfyRequirementUsage", "VerifyRequirementUsage"]);
+const relationshipIndexCache = new WeakMap<QueryDB, WorkspaceRelationshipIndex>();
+
+function pushUniqueToBucket(bucket: Map<string, SymbolEntry[]>, key: string, entry: SymbolEntry): void {
+  if (!key) return;
+  let list = bucket.get(key);
+  if (!list) {
+    list = [entry];
+    bucket.set(key, list);
+    return;
+  }
+  if (!list.some((existing) => existing.id === entry.id)) {
+    list.push(entry);
+  }
+}
+
+function getOrBuildWorkspaceRelationshipIndex(db: QueryDB, ruleNames: readonly string[]): WorkspaceRelationshipIndex {
+  const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+  const cached = relationshipIndexCache.get(db);
+  const needsRebuild = !cached || cached.revision !== rev || ruleNames.some((r) => !cached.indexedRules.has(r));
+
+  if (cached && !needsRebuild) {
+    // Preserve Salsa input dependency tracking on cache hits
+    for (let i = 0; i < cached.trackedIds.length; i++) {
+      db.symbol(cached.trackedIds[i]!);
+    }
+    return cached;
+  }
+
+  const indexedRules = new Set<string>(DEFAULT_RELATIONSHIP_RULES);
+  if (cached && cached.revision === rev) {
+    for (const r of cached.indexedRules) indexedRules.add(r);
+  }
+  for (const r of ruleNames) indexedRules.add(r);
+
+  const byRuleAndTarget = new Map<string, Map<string, SymbolEntry[]>>();
+  const rawTargets = new Map<number, string>();
+  const usagesByTypeName = new Map<string, SymbolEntry[]>();
+  const trackedIds: number[] = [];
+
+  for (const entry of db.allEntries()) {
+    if (indexedRules.has(entry.ruleName)) {
+      trackedIds.push(entry.id);
+      const rawTarget = getRawRelationshipTargetName(db, entry);
+      if (rawTarget) {
+        rawTargets.set(entry.id, rawTarget);
+        let byTarget = byRuleAndTarget.get(entry.ruleName);
+        if (!byTarget) {
+          byTarget = new Map<string, SymbolEntry[]>();
+          byRuleAndTarget.set(entry.ruleName, byTarget);
+        }
+        const normQual = normalizeTargetQualifiedName(rawTarget);
+        const normSimple = normalizeTargetSimpleName(rawTarget);
+        pushUniqueToBucket(byTarget, rawTarget, entry);
+        pushUniqueToBucket(byTarget, normQual, entry);
+        pushUniqueToBucket(byTarget, normSimple, entry);
+        const tailSeg = rawTarget.split("::").pop()!;
+        if (tailSeg && !tailSeg.startsWith("'") && tailSeg.includes(".")) {
+          pushUniqueToBucket(byTarget, stripSingleQuotesName(tailSeg.split(".").pop()!), entry);
+        }
+      }
+    }
+
+    if (
+      (entry.ruleName === "OwnedFeatureTyping" || entry.ruleName === "OwnedSubsetting") &&
+      entry.parentId !== null &&
+      entry.name
+    ) {
+      const parent = db.symbol(entry.parentId);
+      if (parent && parent.ruleName === "RequirementUsage" && parent.name) {
+        trackedIds.push(entry.id);
+        trackedIds.push(parent.id);
+        pushUniqueToBucket(usagesByTypeName, normalizeTargetQualifiedName(entry.name), parent);
+        pushUniqueToBucket(usagesByTypeName, normalizeTargetSimpleName(entry.name), parent);
+      }
+    }
+  }
+
+  const nextIndex: WorkspaceRelationshipIndex = {
+    revision: rev,
+    indexedRules,
+    byRuleAndTarget,
+    rawTargets,
+    usagesByTypeName,
+    trackedIds,
+  };
+  relationshipIndexCache.set(db, nextIndex);
+  return nextIndex;
+}
+
+function getAncestorPackageNames(db: QueryDB, sym: SymbolEntry): string[] {
+  const names: string[] = [];
+  let curId = sym.parentId;
+  const visited = new Set<number>();
+  while (curId !== null && !visited.has(curId)) {
+    visited.add(curId);
+    const parent = db.symbol(curId);
+    if (!parent) break;
+    if (parent.name) {
+      names.push(stripSingleQuotesName(parent.name));
+    }
+    curId = parent.parentId;
+  }
+  return names;
+}
+
+function relationshipMatchesSymbol(
+  db: QueryDB,
+  rel: SymbolEntry,
+  rawTarget: string | undefined,
+  targetSym: SymbolEntry,
+  ancestorNames: string[],
+): boolean {
+  if (!rawTarget) return true;
+  if (rawTarget.includes("::")) {
+    const parts = normalizeTargetQualifiedName(rawTarget).split("::");
+    const qualifiers = parts.slice(0, -1);
+    if (qualifiers.length > 0 && ancestorNames.length > 0) {
+      // Every qualifier segment from innermost to outermost should appear in order in ancestorNames
+      let ancIdx = 0;
+      for (let q = qualifiers.length - 1; q >= 0; q--) {
+        const qualSeg = qualifiers[q]!;
+        let found = false;
+        while (ancIdx < ancestorNames.length) {
+          if (ancestorNames[ancIdx] === qualSeg) {
+            found = true;
+            ancIdx++;
+            break;
+          }
+          ancIdx++;
+        }
+        if (!found) return false;
+      }
+    }
+  }
+
+  // If the target expression resolves cleanly in the relationship's scope to a different Requirement, don't cross-match
+  const resolved = resolveFeatureInScope(db, rel.parentId, rawTarget);
+  if (
+    resolved &&
+    (resolved.ruleName === "RequirementDefinition" || resolved.ruleName === "RequirementUsage") &&
+    resolved.id !== targetSym.id
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 /**
- * Walk all symbols in the file to find satisfy/verify relationships
- * targeting a given requirement name.
+ * Find satisfy/verify relationships workspace-wide targeting a given requirement
+ * using a lazily built per-revision inverted index (O(N) build once per revision, O(1) per lookup).
  */
 export const findRelationshipsTargeting = (
   db: QueryDB,
@@ -2908,29 +3145,71 @@ export const findRelationshipsTargeting = (
   reqName: string,
   ruleNames: string[],
 ): SymbolEntry[] => {
-  // Walk up to root to get the file-level scope
-  let root = self;
-  while (root.parentId !== null) {
-    const parent = db.parentOf(root.id);
-    if (!parent) break;
-    root = parent;
-  }
+  const wsIndex = getOrBuildWorkspaceRelationshipIndex(db, ruleNames);
 
-  // Recursively collect matching relationship entries
-  const results: SymbolEntry[] = [];
-  const walk = (parentId: number) => {
-    for (const c of db.childrenOf(parentId)) {
-      if (ruleNames.includes(c.ruleName)) {
-        const targetName = getRelationshipTargetName(db, c);
-        if (targetName === reqName) results.push(c);
-      }
-      // Walk into packages and definitions to find nested relationships
-      if (c.kind === "Package" || c.kind === "Definition" || c.kind === "Usage") {
-        walk(c.id);
+  const collectMatchesForTarget = (targetSym: SymbolEntry, primaryName: string): SymbolEntry[] => {
+    const keys = new Set<string>([
+      primaryName,
+      normalizeTargetQualifiedName(primaryName),
+      normalizeTargetSimpleName(primaryName),
+    ]);
+    const shortName = metaStr(targetSym, "shortName");
+    if (shortName) {
+      keys.add(shortName);
+      keys.add(normalizeTargetSimpleName(shortName));
+    }
+
+    const ancestorNames = getAncestorPackageNames(db, targetSym);
+    const matched: SymbolEntry[] = [];
+    const seenIds = new Set<number>();
+
+    for (let i = 0; i < ruleNames.length; i++) {
+      const byTarget = wsIndex.byRuleAndTarget.get(ruleNames[i]!);
+      if (!byTarget) continue;
+      for (const k of keys) {
+        const hits = byTarget.get(k);
+        if (!hits) continue;
+        for (let j = 0; j < hits.length; j++) {
+          const hit = hits[j]!;
+          if (seenIds.has(hit.id)) continue;
+          const rawTarget = wsIndex.rawTargets.get(hit.id);
+          if (relationshipMatchesSymbol(db, hit, rawTarget, targetSym, ancestorNames)) {
+            seenIds.add(hit.id);
+            matched.push(hit);
+          }
+        }
       }
     }
+    return matched;
   };
-  walk(root.id);
+
+  const results = collectMatchesForTarget(self, reqName);
+  const seenIds = new Set<number>(results.map((r) => r.id));
+
+  // If `self` is a RequirementDefinition, also include relationships targeting RequirementUsages typed by `self`
+  if (self.ruleName === "RequirementDefinition") {
+    const typeKeys = new Set<string>([normalizeTargetQualifiedName(reqName), normalizeTargetSimpleName(reqName)]);
+    const shortName = metaStr(self, "shortName");
+    if (shortName) {
+      typeKeys.add(normalizeTargetSimpleName(shortName));
+    }
+    const seenUsageIds = new Set<number>();
+    for (const tk of typeKeys) {
+      const usages = wsIndex.usagesByTypeName.get(tk);
+      if (!usages) continue;
+      for (const usage of usages) {
+        if (seenUsageIds.has(usage.id) || !usage.name) continue;
+        seenUsageIds.add(usage.id);
+        for (const hit of collectMatchesForTarget(usage, usage.name)) {
+          if (!seenIds.has(hit.id)) {
+            seenIds.add(hit.id);
+            results.push(hit);
+          }
+        }
+      }
+    }
+  }
+
   return results;
 };
 
@@ -2974,7 +3253,7 @@ export const requirementSatisfactionQueries = {
    */
   verificationStatus: (db: QueryDB, self: SymbolEntry) => {
     if (!self.name) return "unverified";
-    if (metaStr(self, "isAbstract") === "true") return "unverified";
+    if (isAbstractSymbol(self)) return "unverified";
     const hasSatisfy = findRelationshipsTargeting(db, self, self.name, ["SatisfyRequirementUsage"]).length > 0;
     const hasVerify = findRelationshipsTargeting(db, self, self.name, ["VerifyRequirementUsage"]).length > 0;
 
@@ -3441,7 +3720,7 @@ export const traceabilityQueries = {
     const verifies = collectDescendants(db, self.id, ["VerifyRequirementUsage"]);
     const verifiedNames = collectTargetNames(db, verifies);
     return collectDescendants(db, self.id, ["RequirementDefinition", "RequirementUsage"]).filter(
-      (r) => r.name && !verifiedNames.has(r.name) && metaStr(r, "isAbstract") !== "true",
+      (r) => r.name && !verifiedNames.has(r.name) && !isAbstractSymbol(r),
     );
   },
   inferredTaxonomy: (db: QueryDB, self: SymbolEntry) => {
@@ -3517,3 +3796,383 @@ export const packageTraceabilityModel = {
 };
 
 /** Package lints with traceability gap detection */
+export type TraceabilityEdgeKind = "satisfy" | "verify" | "refines" | "derive" | "perform";
+
+export interface TraceabilityGraphNode {
+  id: string;
+  symbolId?: number | undefined;
+  name: string;
+  shortName?: string | undefined;
+  ruleName: string;
+  kind: string;
+  resourceId?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+}
+
+export interface TraceabilityGraphEdge {
+  id: string;
+  kind: TraceabilityEdgeKind;
+  sourceId: string;
+  sourceName: string;
+  targetId: string;
+  targetName: string;
+  declarationSymbolId?: number | undefined;
+  resourceId?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+}
+
+export interface TraceabilityGraph {
+  nodes: TraceabilityGraphNode[];
+  edges: TraceabilityGraphEdge[];
+}
+
+function getHeaderKeywordTarget(db: QueryDB, entry: SymbolEntry, keywords: readonly string[]): string | null {
+  const { leaves } = getSymbolLeavesFast(db, entry);
+  for (let i = 0; i < leaves.length; i++) {
+    const tok = leaves[i]!.text;
+    if (tok === "{" || tok === ";") break;
+    if (keywords.includes(tok)) {
+      const chain = readDottedChainFromLeaves(leaves, i + 1);
+      if (chain?.text) return chain.text.trim();
+    }
+  }
+  return null;
+}
+
+function extractDependencyClientsAndSuppliers(depNode: CSTNode): { clients: string[]; suppliers: string[] } {
+  const clients: string[] = [];
+  const suppliers: string[] = [];
+
+  const childrenForField = (depNode as CSTNode & { childrenForFieldName?(name: string): CSTNode[] })
+    .childrenForFieldName;
+  if (typeof childrenForField === "function") {
+    for (const c of childrenForField.call(depNode, "client")) {
+      if (c?.text?.trim()) clients.push(c.text.trim());
+    }
+    for (const s of childrenForField.call(depNode, "supplier")) {
+      if (s?.text?.trim()) suppliers.push(s.text.trim());
+    }
+  }
+
+  if (clients.length === 0 || suppliers.length === 0) {
+    const fieldNameForChild = (depNode as CSTNode & { fieldNameForChild?(idx: number): string | null })
+      .fieldNameForChild;
+    const count = typeof depNode.childCount === "number" ? depNode.childCount : 0;
+    let seenTo = false;
+    for (let i = 0; i < count; i++) {
+      const ch = depNode.child?.(i);
+      if (!ch) continue;
+      const fn = typeof fieldNameForChild === "function" ? fieldNameForChild.call(depNode, i) : null;
+      if (fn === "client" && ch.text?.trim()) {
+        if (!clients.includes(ch.text.trim())) clients.push(ch.text.trim());
+      } else if (fn === "supplier" && ch.text?.trim()) {
+        if (!suppliers.includes(ch.text.trim())) suppliers.push(ch.text.trim());
+      } else if (ch.text === "to") {
+        seenTo = true;
+      } else if (ch.type === "QualifiedName" && ch.text?.trim()) {
+        if (!seenTo) clients.push(ch.text.trim());
+        else suppliers.push(ch.text.trim());
+      }
+    }
+  }
+
+  return { clients, suppliers };
+}
+
+/**
+ * Build a workspace-wide traceability graph `{ nodes, edges }` covering
+ * `satisfy`, `verify`, `refines`, `derive`, and `perform` links across all indexed SysML v2 files.
+ */
+export function getTraceabilityGraph(db: QueryDB): TraceabilityGraph {
+  const entries = db.allEntries();
+  const byShortName = new Map<string, SymbolEntry[]>();
+  for (const entry of entries) {
+    const sn = metaStr(entry, "shortName");
+    if (sn) {
+      pushUniqueToBucket(byShortName, normalizeTargetSimpleName(sn), entry);
+    }
+  }
+
+  const nodeMap = new Map<string, TraceabilityGraphNode>();
+  const edgeMap = new Map<string, TraceabilityGraphEdge>();
+
+  const ensureSymbolNode = (entry: SymbolEntry): TraceabilityGraphNode => {
+    const id = `sym:${entry.id}`;
+    let existing = nodeMap.get(id);
+    if (!existing) {
+      const shortNameRaw = metaStr(entry, "shortName");
+      existing = {
+        id,
+        symbolId: entry.id,
+        name: entry.name && entry.name !== "<anonymous>" ? entry.name : (shortNameRaw ?? entry.ruleName),
+        ...(shortNameRaw ? { shortName: stripSingleQuotesName(shortNameRaw) } : {}),
+        ruleName: entry.ruleName,
+        kind: entry.kind,
+        ...(entry.resourceId ? { resourceId: entry.resourceId } : {}),
+        startOffset: entry.startOffset,
+        endOffset: entry.endOffset,
+      };
+      nodeMap.set(id, existing);
+    }
+    return existing;
+  };
+
+  const resolveSymbolRef = (
+    scopeId: number | null,
+    rawRef: string,
+    preferredRules?: readonly string[],
+    fallbackSymbol?: SymbolEntry | null,
+  ): TraceabilityGraphNode => {
+    const trimmed = rawRef.trim();
+    const normSimple = normalizeTargetSimpleName(trimmed);
+    const normQual = normalizeTargetQualifiedName(trimmed);
+
+    // 1. Check scope-based resolution first
+    const scoped = resolveFeatureInScope(db, scopeId, trimmed) ?? resolveFeatureInScope(db, scopeId, normQual);
+    if (scoped && (!preferredRules || preferredRules.includes(scoped.ruleName))) {
+      return ensureSymbolNode(scoped);
+    }
+
+    // 2. Check enclosing fallback symbol if its name or shortName matches
+    if (fallbackSymbol) {
+      const fbShort = metaStr(fallbackSymbol, "shortName");
+      if (
+        (fallbackSymbol.name && normalizeTargetSimpleName(fallbackSymbol.name) === normSimple) ||
+        (fbShort && normalizeTargetSimpleName(fbShort) === normSimple)
+      ) {
+        return ensureSymbolNode(fallbackSymbol);
+      }
+    }
+
+    // 3. Check shortName index (e.g. 'FLR-R001', 'HLR-R001')
+    const shortMatches = byShortName.get(normSimple);
+    if (shortMatches && shortMatches.length > 0) {
+      const filtered = preferredRules ? shortMatches.filter((m) => preferredRules.includes(m.ruleName)) : shortMatches;
+      const qualParts = normQual.split("::");
+      const qualPrefix = qualParts.length > 1 ? qualParts.slice(0, -1) : [];
+      const match =
+        (qualPrefix.length > 0
+          ? filtered.find((m) => {
+              const anc = getAncestorPackageNames(db, m);
+              return qualPrefix.every((q) => anc.includes(q));
+            })
+          : undefined) ??
+        filtered[0] ??
+        shortMatches[0];
+      if (match) return ensureSymbolNode(match);
+    }
+
+    // 4. Check db.byName across workspace
+    const byNameHits = db.byName(normSimple);
+    if (byNameHits.length > 0) {
+      const filtered = preferredRules ? byNameHits.filter((m) => preferredRules.includes(m.ruleName)) : byNameHits;
+      const qualParts = normQual.split("::");
+      const qualPrefix = qualParts.length > 1 ? qualParts.slice(0, -1) : [];
+      const match =
+        (qualPrefix.length > 0
+          ? filtered.find((m) => {
+              const anc = getAncestorPackageNames(db, m);
+              return qualPrefix.every((q) => anc.includes(q));
+            })
+          : undefined) ??
+        filtered[0] ??
+        scoped ??
+        byNameHits[0];
+      if (match) return ensureSymbolNode(match);
+    }
+
+    if (scoped) return ensureSymbolNode(scoped);
+
+    // 5. External / unresolved stub node
+    const stubId = `ref:${normQual || trimmed}`;
+    let stub = nodeMap.get(stubId);
+    if (!stub) {
+      stub = {
+        id: stubId,
+        name: normQual || trimmed,
+        ruleName: "ExternalReference",
+        kind: "Reference",
+      };
+      nodeMap.set(stubId, stub);
+    }
+    return stub;
+  };
+
+  const addEdge = (
+    kind: TraceabilityEdgeKind,
+    source: TraceabilityGraphNode,
+    target: TraceabilityGraphNode,
+    declEntry: SymbolEntry,
+    offsets?: { startOffset?: number | undefined; endOffset?: number | undefined },
+  ): void => {
+    const key = `${kind}|${source.id}|${target.id}`;
+    if (edgeMap.has(key)) return;
+    edgeMap.set(key, {
+      id: key,
+      kind,
+      sourceId: source.id,
+      sourceName: source.name,
+      targetId: target.id,
+      targetName: target.name,
+      declarationSymbolId: declEntry.id,
+      ...(declEntry.resourceId ? { resourceId: declEntry.resourceId } : {}),
+      startOffset: offsets?.startOffset ?? declEntry.startOffset,
+      endOffset: offsets?.endOffset ?? declEntry.endOffset,
+    });
+  };
+
+  const visitedDependencySpans = new Set<string>();
+
+  for (const entry of entries) {
+    // 1. SatisfyRequirementUsage -> satisfy
+    if (entry.ruleName === "SatisfyRequirementUsage") {
+      const targetSym = resolveSatisfyingTargetRequirement(db, entry);
+      const rawTarget = getRawRelationshipTargetName(db, entry);
+      if (!targetSym && !rawTarget) continue;
+
+      const targetNode = targetSym
+        ? ensureSymbolNode(targetSym)
+        : resolveSymbolRef(entry.parentId, rawTarget!, ["RequirementDefinition", "RequirementUsage"]);
+
+      const subjSym =
+        resolveSatisfyingSubject(db, entry) ?? (entry.parentId !== null ? db.symbol(entry.parentId) : null);
+      let sourceNode: TraceabilityGraphNode | null = subjSym ? ensureSymbolNode(subjSym) : null;
+      if (!sourceNode) {
+        const { leaves } = getSymbolLeavesFast(db, entry);
+        const byIdx = leaves.findIndex((l) => l.text === "by");
+        const byChain = byIdx !== -1 ? readDottedChainFromLeaves(leaves, byIdx + 1) : null;
+        if (byChain?.text) {
+          sourceNode = resolveSymbolRef(entry.parentId, byChain.text);
+        }
+      }
+      if (sourceNode) {
+        addEdge("satisfy", sourceNode, targetNode, entry);
+      }
+      continue;
+    }
+
+    // 2. VerifyRequirementUsage -> verify
+    if (entry.ruleName === "VerifyRequirementUsage") {
+      const rawTarget = getRawRelationshipTargetName(db, entry);
+      if (!rawTarget) continue;
+      const parent = entry.parentId !== null ? db.symbol(entry.parentId) : null;
+      if (!parent) continue;
+      const sourceNode = ensureSymbolNode(parent);
+      const targetNode = resolveSymbolRef(entry.parentId, rawTarget, ["RequirementDefinition", "RequirementUsage"]);
+      addEdge("verify", sourceNode, targetNode, entry);
+      continue;
+    }
+
+    // 3. PerformActionUsage -> perform
+    if (entry.ruleName === "PerformActionUsage") {
+      const parent = entry.parentId !== null ? db.symbol(entry.parentId) : null;
+      if (!parent) continue;
+      const children = db.childrenOf(entry.id);
+      const refChild =
+        children.find((c) => c.ruleName === "OwnedReferenceSubsetting") ??
+        children.find((c) => c.ruleName === "OwnedFeatureTyping") ??
+        children.find((c) => c.ruleName === "OwnedRedefinition");
+      const rawTarget =
+        (refChild?.name && refChild.name !== "<anonymous>" && refChild.name !== refChild.ruleName
+          ? refChild.name.trim()
+          : undefined) ??
+        (entry.name && entry.name !== "PerformActionUsage" && entry.name !== "<anonymous>"
+          ? entry.name.trim()
+          : undefined);
+      if (!rawTarget) continue;
+
+      const sourceNode = ensureSymbolNode(parent);
+      const targetNode = resolveSymbolRef(entry.parentId, rawTarget, ["ActionDefinition", "ActionUsage"]);
+      addEdge("perform", sourceNode, targetNode, entry);
+      continue;
+    }
+
+    // 4. #refinement / #derivation dependency CST nodes via MetadataTyping
+    if (entry.ruleName === "MetadataTyping" && entry.name) {
+      const tag = normalizeTargetSimpleName(entry.name).toLowerCase();
+      const edgeKind: TraceabilityEdgeKind | null =
+        tag === "refinement" || tag === "refine" || tag === "refines"
+          ? "refines"
+          : tag === "derivation" || tag === "derive" || tag === "derived"
+            ? "derive"
+            : null;
+      if (edgeKind) {
+        const cst = db.cstNode(entry.id) as CSTNode | null;
+        let cur: CSTNode | null | undefined = cst;
+        let steps = 0;
+        while (cur && cur.type !== "Dependency" && steps < 10) {
+          cur = cur.parent;
+          steps++;
+        }
+        if (cur && cur.type === "Dependency") {
+          const depStart =
+            (cur as CSTNode & { startOffset?: number; startIndex?: number }).startOffset ?? cur.startIndex;
+          const depEnd = (cur as CSTNode & { endOffset?: number; endIndex?: number }).endOffset ?? cur.endIndex;
+          const spanKey = `${entry.resourceId ?? ""}|${depStart ?? entry.startOffset}|${depEnd ?? entry.endOffset}|${edgeKind}`;
+          if (!visitedDependencySpans.has(spanKey)) {
+            visitedDependencySpans.add(spanKey);
+            const { clients, suppliers } = extractDependencyClientsAndSuppliers(cur);
+            const parent = entry.parentId !== null ? db.symbol(entry.parentId) : null;
+            for (const clientRef of clients) {
+              const sourceNode = resolveSymbolRef(entry.parentId, clientRef, undefined, parent);
+              for (const supplierRef of suppliers) {
+                const targetNode = resolveSymbolRef(entry.parentId, supplierRef);
+                addEdge(edgeKind, sourceNode, targetNode, entry, {
+                  startOffset: depStart,
+                  endOffset: depEnd,
+                });
+              }
+            }
+          }
+        }
+      }
+      continue;
+    }
+
+    // 5. Explicit OwnedRefinement / Refinement / OwnedDerivation / Derive* symbol rules or header keywords
+    if (
+      entry.ruleName === "OwnedRefinement" ||
+      entry.ruleName === "Refinement" ||
+      entry.ruleName === "RefineRequirementUsage"
+    ) {
+      const parent = entry.parentId !== null ? db.symbol(entry.parentId) : null;
+      const rawTarget = getRawRelationshipTargetName(db, entry) ?? entry.name;
+      if (parent && rawTarget) {
+        addEdge("refines", ensureSymbolNode(parent), resolveSymbolRef(entry.parentId, rawTarget), entry);
+      }
+      continue;
+    }
+
+    if (entry.ruleName === "OwnedDerivation" || entry.ruleName.includes("Derive")) {
+      const parent = entry.parentId !== null ? db.symbol(entry.parentId) : null;
+      const rawTarget = getRawRelationshipTargetName(db, entry) ?? entry.name;
+      if (parent && rawTarget) {
+        addEdge("derive", ensureSymbolNode(parent), resolveSymbolRef(entry.parentId, rawTarget), entry);
+      }
+      continue;
+    }
+
+    if (
+      entry.ruleName === "RequirementDefinition" ||
+      entry.ruleName === "RequirementUsage" ||
+      entry.ruleName === "ActionDefinition" ||
+      entry.ruleName === "ActionUsage"
+    ) {
+      const refinesTarget = getHeaderKeywordTarget(db, entry, ["refines"]);
+      if (refinesTarget) {
+        addEdge("refines", ensureSymbolNode(entry), resolveSymbolRef(entry.parentId, refinesTarget), entry);
+      }
+      const deriveTarget = getHeaderKeywordTarget(db, entry, ["derive", "derives"]);
+      if (deriveTarget) {
+        addEdge("derive", ensureSymbolNode(entry), resolveSymbolRef(entry.parentId, deriveTarget), entry);
+      }
+    }
+  }
+
+  return {
+    nodes: Array.from(nodeMap.values()),
+    edges: Array.from(edgeMap.values()),
+  };
+}

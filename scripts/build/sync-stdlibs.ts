@@ -14,7 +14,7 @@
  *   npx tsx scripts/sync-stdlibs.ts --verify
  */
 
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -112,9 +112,25 @@ export async function syncLibrary(lib: StdlibEntry, options: SyncOptions = {}): 
       console.log(`[sync-stdlibs] Downloading ${lib.filename} from ${url}...`);
       if (fs.existsSync(tempDownload)) fs.unlinkSync(tempDownload);
 
-      execSync(`curl -f -L -C - --retry 3 --retry-delay 2 -o "${tempDownload}" "${url}"`, {
-        stdio: "inherit",
-      });
+      execFileSync(
+        "curl",
+        [
+          "-f",
+          "-L",
+          "-C",
+          "-",
+          "--connect-timeout",
+          "30",
+          "--max-time",
+          "300",
+          "--retry",
+          "5",
+          "-o",
+          tempDownload,
+          url,
+        ],
+        { stdio: "inherit" },
+      );
 
       if (fs.existsSync(tempDownload) && fs.statSync(tempDownload).size > 100) {
         downloadedSuccessfully = true;
@@ -255,16 +271,37 @@ export async function main(): Promise<void> {
 
   console.log(`[sync-stdlibs] Selected ${targets.length} standard libraries for synchronization.`);
 
-  let failures = 0;
+  let failedLibs: StdlibEntry[] = [];
   for (const lib of targets) {
     const success = await syncLibrary(lib, { pack, lang, outDir, verify, force });
     if (!success) {
-      failures++;
+      failedLibs.push(lib);
     }
   }
 
-  if (failures > 0) {
-    console.error(`[sync-stdlibs] ${failures} standard library synchronization(s) failed.`);
+  if (failedLibs.length > 0) {
+    const retryDelayMs = Number(process.env["SYNC_STDLIBS_RETRY_DELAY_MS"] ?? "15000");
+    console.warn(
+      `[sync-stdlibs] ${failedLibs.length} library synchronization(s) failed (${failedLibs.map((l) => l.id).join(", ")}). Retrying after ${retryDelayMs}ms...`,
+    );
+    if (retryDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    }
+
+    const stillFailed: StdlibEntry[] = [];
+    for (const lib of failedLibs) {
+      const success = await syncLibrary(lib, { pack, lang, outDir, verify, force });
+      if (!success) {
+        stillFailed.push(lib);
+      }
+    }
+    failedLibs = stillFailed;
+  }
+
+  if (failedLibs.length > 0) {
+    console.error(
+      `[sync-stdlibs] ${failedLibs.length} standard library synchronization(s) failed: ${failedLibs.map((l) => l.id).join(", ")}.`,
+    );
     process.exit(1);
   }
 

@@ -1112,6 +1112,24 @@ export function checkCalcAndFeatureAbstractInterpretation(
   db: QueryDB,
   self: SymbolEntry,
 ): LintResult | LintResult[] | null {
+  const isSimpleFeatureRule =
+    self.ruleName === "AttributeUsage" ||
+    self.ruleName === "ReferenceUsage" ||
+    self.ruleName === "DefaultReferenceUsage" ||
+    self.ruleName === "ItemUsage";
+  if (isSimpleFeatureRule) {
+    const { leaves } = getSymbolLeavesFast(db, self);
+    let hasExprIndicator = false;
+    for (const l of leaves) {
+      const t = l.text;
+      if (t === "=" || t === ":=" || t === "/" || t === "%" || t === "(" || t === "{") {
+        hasExprIndicator = true;
+        break;
+      }
+    }
+    if (!hasExprIndicator) return null;
+  }
+
   const { node: cst, baseOffset } = getSymbolCst(db, self);
   if (!cst || cstHasError(cst)) return null;
 
@@ -1650,6 +1668,29 @@ export function checkStructuralBalanceAndRollup(db: QueryDB, self: SymbolEntry):
       if (targetSym) {
         const mult = parseExplicitMultiplicity(db, targetSym);
         if (mult && mult.upper > 1) continue;
+        // Composite structured ports/inputs (e.g. MotorInput { voltage; friction; }) legitimately receive
+        // distinct sub-signal flows from multiple upstream drivers.
+        let targetType = resolveTypeOf(db, targetSym);
+        if (!targetType) {
+          const rawOrdered = metaStr(targetSym, "isOrdered");
+          const fallbackTypeName =
+            getFeatureDeclaredTypeRaw(db, targetSym)?.raw ??
+            (rawOrdered &&
+            rawOrdered !== "ordered" &&
+            rawOrdered !== "nonunique" &&
+            /^[A-Za-z_][A-Za-z0-9_:]*$/.test(rawOrdered.trim())
+              ? rawOrdered.trim()
+              : undefined);
+          if (fallbackTypeName) {
+            targetType = resolveTypeOrClassifierByName(db, targetSym.parentId, fallbackTypeName) ?? null;
+          }
+        }
+        if (targetType) {
+          const memberAttrs = db
+            .childrenOf(targetType.id)
+            .filter((c) => c.kind === "Usage" && c.name && c.name !== "<anonymous>");
+          if (memberAttrs.length >= 2) continue;
+        }
       }
       const driversList = Array.from(rec.sources)
         .map((s) => `'${s}'`)

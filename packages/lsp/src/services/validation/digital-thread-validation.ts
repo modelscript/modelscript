@@ -481,6 +481,16 @@ export async function runLiveDigitalThreadValidationImpl(
       }
     }
     if (!isStale) {
+      if (
+        typeof ctx.workspaceManager?.hypergraph?.clearStale === "function" &&
+        typeof ctx.workspaceManager?.getThreadsForUri === "function"
+      ) {
+        for (const f of files) {
+          for (const entry of ctx.workspaceManager.getThreadsForUri(f.uri)) {
+            ctx.workspaceManager.hypergraph.clearStale(entry.slot);
+          }
+        }
+      }
       ctx.setLastDigitalThreadFingerprint(fingerprint);
       mergeDigitalThreadDiagnosticsImpl(ctx, diagsByUri);
     }

@@ -2601,6 +2601,68 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                 </div>
               )}
 
+              {hideCenterFloatingToolbar &&
+                activeLangInfo.supportsDiagram &&
+                activeLangInfo.diagramTypes &&
+                activeLangInfo.diagramTypes.length > 1 &&
+                setDiagramType && (
+                  <div
+                    role="tablist"
+                    aria-label="Diagram view type"
+                    data-testid="diagram-type-switcher"
+                    style={{
+                      position: "absolute",
+                      top: isFloatingLayout ? (showPalette ? floatingTopInset + 44 : floatingTopInset) : 10,
+                      left: isFloatingLayout ? floatingLeftOffset : 12,
+                      right: 12,
+                      zIndex: 18,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 2,
+                      padding: 3,
+                      width: "fit-content",
+                      maxWidth: "calc(100% - 24px)",
+                      overflowX: "auto",
+                      scrollbarWidth: "none",
+                      borderRadius: 10,
+                      border: `1px solid ${colorMode === "dark" ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.12)"}`,
+                      backgroundColor: colorMode === "dark" ? "rgba(15, 23, 42, 0.84)" : "rgba(255, 255, 255, 0.9)",
+                      backdropFilter: "blur(8px)",
+                      boxShadow: "0 4px 14px rgba(0, 0, 0, 0.14)",
+                    }}
+                  >
+                    {activeLangInfo.diagramTypes.map((dt) => {
+                      const isSelected = effectiveDiagramType === dt.id;
+                      return (
+                        <button
+                          key={dt.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          onClick={() => setDiagramType(dt.id)}
+                          style={{
+                            border: "none",
+                            borderRadius: 7,
+                            padding: "4px 9px",
+                            fontSize: 11,
+                            fontWeight: isSelected ? 600 : 500,
+                            whiteSpace: "nowrap",
+                            cursor: "pointer",
+                            backgroundColor: isSelected
+                              ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.16))"
+                              : "transparent",
+                            color: isSelected
+                              ? "var(--ms-brand, var(--color-accent-fg, #0891b2))"
+                              : "var(--fgColor-muted, var(--color-fg-muted, #64748b))",
+                          }}
+                        >
+                          {dt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
               <DiagramCanvasOverlays
                 supportsDiagram={Boolean(activeLangInfo.supportsDiagram)}
                 embed={embed}

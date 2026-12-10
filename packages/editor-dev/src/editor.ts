@@ -342,7 +342,7 @@ end ChuaCircuit;`;
         res.end();
       }
     } else if (urlPath === "/logo-light.png") {
-      const logoPath = join(repoRoot, "apps/web/public/ms-logo-light.png");
+      const logoPath = join(repoRoot, "apps/web/public/ms-logo-on-dark.png");
       if (existsSync(logoPath)) {
         res.writeHead(200, { "Content-Type": "image/png" });
         res.end(readFileSync(logoPath));

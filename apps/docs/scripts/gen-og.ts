@@ -46,6 +46,7 @@ const SECTION_ACCENTS: Record<string, { accent: string; accentSecondary: string 
 function walkMarkdown(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "public") continue;
+    if (dir === docsRoot && entry.name === "blog") continue;
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) walkMarkdown(p, out);
     else if (entry.name.endsWith(".md") && !entry.name.includes("[")) out.push(p);

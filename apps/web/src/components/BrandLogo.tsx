@@ -33,10 +33,10 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ size = 36, logoUrl, alt = 
   const isCustomLogo =
     Boolean(safeLogoUrl) &&
     safeLogoUrl !== "/ms-logo.png" &&
-    safeLogoUrl !== "/ms-logo-light.png" &&
+    safeLogoUrl !== "/ms-logo-on-dark.png" &&
     safeLogoUrl !== "/network-logo.svg";
 
-  const defaultLogoSrc = theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png";
+  const defaultLogoSrc = theme === "dark" ? "/ms-logo-on-dark.png" : "/ms-logo.png";
   const resolvedSrc = isCustomLogo && safeLogoUrl ? safeLogoUrl : defaultLogoSrc;
 
   return (

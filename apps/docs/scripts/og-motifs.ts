@@ -282,9 +282,28 @@ interface MotifRenderContext {
   rng: () => number;
   accent: string;
   accentSecondary: string;
+  isLight: boolean;
+  panelFill: string;
+  panelOpacity: string;
+  panelStroke: string;
+  panelStrokeOpacity: string;
+  cardBg: string;
+  wireStroke: string;
+  nodeFill: string;
 }
 
-function renderPowerGridMotif({ rng, accent, accentSecondary }: MotifRenderContext): string {
+function renderPowerGridMotif({
+  rng,
+  accent,
+  accentSecondary,
+  isLight,
+  panelFill,
+  panelOpacity,
+  panelStroke,
+  panelStrokeOpacity,
+  wireStroke,
+  nodeFill,
+}: MotifRenderContext): string {
   const busY1 = 212 + (rng() - 0.5) * 18;
   const busY2 = 296 + (rng() - 0.5) * 16;
   const busY3 = 382 + (rng() - 0.5) * 14;
@@ -312,7 +331,7 @@ function renderPowerGridMotif({ rng, accent, accentSecondary }: MotifRenderConte
     <line x1="${fmt(xLeft + 26)}" y1="${fmt(busY3)}" x2="${fmt(xRight - 22)}" y2="${fmt(busY3)}" stroke="${accent}" stroke-opacity="0.52" stroke-width="2.6" stroke-linecap="round" />
 
     <!-- Transmission tie lines -->
-    <path d="M ${fmt(xLeft + 34)} ${fmt(busY1)} L ${fmt(xLeft + 34)} ${fmt(busY2)} M ${fmt(xMid)} ${fmt(busY1)} L ${fmt(xMid)} ${fmt(busY3)} M ${fmt(xRight - 36)} ${fmt(busY2)} L ${fmt(xRight - 36)} ${fmt(busY3)}" stroke="#cbd5e1" stroke-opacity="0.34" stroke-width="1.6" fill="none" />
+    <path d="M ${fmt(xLeft + 34)} ${fmt(busY1)} L ${fmt(xLeft + 34)} ${fmt(busY2)} M ${fmt(xMid)} ${fmt(busY1)} L ${fmt(xMid)} ${fmt(busY3)} M ${fmt(xRight - 36)} ${fmt(busY2)} L ${fmt(xRight - 36)} ${fmt(busY3)}" stroke="${wireStroke}" stroke-opacity="${isLight ? "0.42" : "0.34"}" stroke-width="1.6" fill="none" />
     <path d="M ${fmt(xLeft + 34)} ${fmt(busY2)} L ${fmt(xMid)} ${fmt(busY1)} M ${fmt(xMid)} ${fmt(busY2)} L ${fmt(xRight - 36)} ${fmt(busY1)}" stroke="${accentSecondary}" stroke-opacity="0.44" stroke-width="1.5" stroke-dasharray="5 4" fill="none" />
 
     <!-- Generator & transformer symbols -->
@@ -324,21 +343,31 @@ function renderPowerGridMotif({ rng, accent, accentSecondary }: MotifRenderConte
     <circle cx="${fmt(xMid)}" cy="${fmt(busY2 + 4)}" r="10" fill="none" stroke="${accent}" stroke-width="1.8" />
 
     <!-- Bus nodes -->
-    <circle cx="${fmt(xLeft + 34)}" cy="${fmt(busY1)}" r="4.5" fill="#f8fafc" stroke="${accent}" stroke-width="2" />
+    <circle cx="${fmt(xLeft + 34)}" cy="${fmt(busY1)}" r="4.5" fill="${nodeFill}" stroke="${accent}" stroke-width="2" />
     <circle cx="${fmt(xMid)}" cy="${fmt(busY1)}" r="4.5" fill="${accent}" />
     <circle cx="${fmt(xRight - 36)}" cy="${fmt(busY1)}" r="4" fill="${accentSecondary}" />
     <circle cx="${fmt(xLeft + 34)}" cy="${fmt(busY2)}" r="4" fill="${accentSecondary}" />
-    <circle cx="${fmt(xRight - 36)}" cy="${fmt(busY2)}" r="4.5" fill="#f8fafc" stroke="${accentSecondary}" stroke-width="2" />
+    <circle cx="${fmt(xRight - 36)}" cy="${fmt(busY2)}" r="4.5" fill="${nodeFill}" stroke="${accentSecondary}" stroke-width="2" />
     <circle cx="${fmt(xMid)}" cy="${fmt(busY3)}" r="4.5" fill="${accent}" />
 
     <!-- Transient rotor-angle swing trace -->
-    <rect x="844" y="396" width="268" height="56" rx="8" fill="#050811" fill-opacity="0.65" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="1" />
-    <line x1="852" y1="426" x2="1104" y2="426" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" stroke-dasharray="3 3" />
+    <rect x="844" y="396" width="268" height="56" rx="8" fill="${panelFill}" fill-opacity="${isLight ? panelOpacity : "0.65"}" stroke="${panelStroke}" stroke-opacity="${panelStrokeOpacity}" stroke-width="1" />
+    <line x1="852" y1="426" x2="1104" y2="426" stroke="#94a3b8" stroke-opacity="${isLight ? "0.38" : "0.2"}" stroke-width="1" stroke-dasharray="3 3" />
     <path d="${wavePts.join(" ")}" fill="none" stroke="url(#motif-edge)" stroke-width="2.2" stroke-linecap="round" />
   `;
 }
 
-function renderTransientWaveMotif({ rng, accent, accentSecondary }: MotifRenderContext): string {
+function renderTransientWaveMotif({
+  rng,
+  accent,
+  accentSecondary,
+  isLight,
+  panelFill,
+  panelOpacity,
+  panelStroke,
+  panelStrokeOpacity,
+  nodeFill,
+}: MotifRenderContext): string {
   const x0 = 846;
   const width = 264;
   const yMid = 302;
@@ -360,29 +389,42 @@ function renderTransientWaveMotif({ rng, accent, accentSecondary }: MotifRenderC
     traceB.push(`${i === 0 ? "M" : "L"} ${fmt(x)} ${fmt(yB)}`);
     if (i > 0 && i < 32 && i % 6 === 0) {
       ticks.push(
-        `<circle cx="${fmt(x)}" cy="${fmt(yA)}" r="3.4" fill="#f8fafc" stroke="${accent}" stroke-width="1.6" />`,
+        `<circle cx="${fmt(x)}" cy="${fmt(yA)}" r="3.4" fill="${nodeFill}" stroke="${accent}" stroke-width="1.6" />`,
       );
     }
   }
 
+  const axisOp = isLight ? "0.42" : "0.24";
+  const gridOp = isLight ? "0.24" : "0.1";
+
   return `
     <!-- Oscilloscope frame & graticule -->
-    <rect x="838" y="176" width="280" height="264" rx="12" fill="#050811" fill-opacity="0.55" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1.1" />
-    <line x1="846" y1="${yMid}" x2="1110" y2="${yMid}" stroke="#94a3b8" stroke-opacity="0.24" stroke-width="1" />
-    <line x1="846" y1="234" x2="1110" y2="234" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="1" stroke-dasharray="4 4" />
-    <line x1="846" y1="370" x2="1110" y2="370" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="1" stroke-dasharray="4 4" />
-    <line x1="912" y1="186" x2="912" y2="430" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="1" stroke-dasharray="4 4" />
-    <line x1="978" y1="186" x2="978" y2="430" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="1" stroke-dasharray="4 4" />
-    <line x1="1044" y1="186" x2="1044" y2="430" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="1" stroke-dasharray="4 4" />
+    <rect x="838" y="176" width="280" height="264" rx="12" fill="${panelFill}" fill-opacity="${panelOpacity}" stroke="${panelStroke}" stroke-opacity="${panelStrokeOpacity}" stroke-width="1.1" />
+    <line x1="846" y1="${yMid}" x2="1110" y2="${yMid}" stroke="#94a3b8" stroke-opacity="${axisOp}" stroke-width="1" />
+    <line x1="846" y1="234" x2="1110" y2="234" stroke="#94a3b8" stroke-opacity="${gridOp}" stroke-width="1" stroke-dasharray="4 4" />
+    <line x1="846" y1="370" x2="1110" y2="370" stroke="#94a3b8" stroke-opacity="${gridOp}" stroke-width="1" stroke-dasharray="4 4" />
+    <line x1="912" y1="186" x2="912" y2="430" stroke="#94a3b8" stroke-opacity="${gridOp}" stroke-width="1" stroke-dasharray="4 4" />
+    <line x1="978" y1="186" x2="978" y2="430" stroke="#94a3b8" stroke-opacity="${gridOp}" stroke-width="1" stroke-dasharray="4 4" />
+    <line x1="1044" y1="186" x2="1044" y2="430" stroke="#94a3b8" stroke-opacity="${gridOp}" stroke-width="1" stroke-dasharray="4 4" />
 
     <!-- Reference and solver traces -->
-    <path d="${traceB.join(" ")}" fill="none" stroke="${accentSecondary}" stroke-opacity="0.65" stroke-width="1.8" stroke-dasharray="5 4" />
+    <path d="${traceB.join(" ")}" fill="none" stroke="${accentSecondary}" stroke-opacity="${isLight ? "0.75" : "0.65"}" stroke-width="1.8" stroke-dasharray="5 4" />
     <path d="${traceA.join(" ")}" fill="none" stroke="${accent}" stroke-opacity="0.92" stroke-width="2.6" stroke-linecap="round" />
     ${ticks.join("\n    ")}
   `;
 }
 
-function renderBltMatrixMotif({ rng, accent, accentSecondary }: MotifRenderContext): string {
+function renderBltMatrixMotif({
+  rng,
+  accent,
+  accentSecondary,
+  isLight,
+  panelFill,
+  panelOpacity,
+  panelStroke,
+  panelStrokeOpacity,
+  wireStroke,
+}: MotifRenderContext): string {
   const n = 9;
   const cell = 24;
   const startX = 870;
@@ -399,15 +441,16 @@ function renderBltMatrixMotif({ rng, accent, accentSecondary }: MotifRenderConte
   const blocks = layouts[Math.floor(rng() * layouts.length)]!;
 
   const parts: string[] = [
-    `<rect x="${startX - 10}" y="${startY - 10}" width="${total + 20}" height="${total + 20}" rx="10" fill="#050811" fill-opacity="0.58" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1.1" />`,
+    `<rect x="${startX - 10}" y="${startY - 10}" width="${total + 20}" height="${total + 20}" rx="10" fill="${panelFill}" fill-opacity="${isLight ? panelOpacity : "0.58"}" stroke="${panelStroke}" stroke-opacity="${panelStrokeOpacity}" stroke-width="1.1" />`,
   ];
 
   // Subtle grid lines
+  const cellGridOp = isLight ? "0.22" : "0.08";
   for (let i = 1; i < n; i++) {
     const offset = i * cell;
     parts.push(
-      `<line x1="${startX + offset}" y1="${startY}" x2="${startX + offset}" y2="${startY + total}" stroke="#94a3b8" stroke-opacity="0.08" stroke-width="1" />`,
-      `<line x1="${startX}" y1="${startY + offset}" x2="${startX + total}" y2="${startY + offset}" stroke="#94a3b8" stroke-opacity="0.08" stroke-width="1" />`,
+      `<line x1="${startX + offset}" y1="${startY}" x2="${startX + offset}" y2="${startY + total}" stroke="#94a3b8" stroke-opacity="${cellGridOp}" stroke-width="1" />`,
+      `<line x1="${startX}" y1="${startY + offset}" x2="${startX + total}" y2="${startY + offset}" stroke="#94a3b8" stroke-opacity="${cellGridOp}" stroke-width="1" />`,
     );
   }
 
@@ -439,7 +482,7 @@ function renderBltMatrixMotif({ rng, accent, accentSecondary }: MotifRenderConte
     for (let c = 0; c < r - 1; c++) {
       if (rng() > 0.68) {
         parts.push(
-          `<circle cx="${startX + c * cell + cell / 2}" cy="${startY + r * cell + cell / 2}" r="3.2" fill="#cbd5e1" fill-opacity="0.48" />`,
+          `<circle cx="${startX + c * cell + cell / 2}" cy="${startY + r * cell + cell / 2}" r="3.2" fill="${wireStroke}" fill-opacity="0.48" />`,
         );
       }
     }
@@ -512,7 +555,7 @@ function renderZonotopeTubeMotif({ rng, accent, accentSecondary }: MotifRenderCo
   `;
 }
 
-function renderCadWireframeMotif({ rng, accent, accentSecondary }: MotifRenderContext): string {
+function renderCadWireframeMotif({ rng, accent, accentSecondary, cardBg }: MotifRenderContext): string {
   const cx = 980;
   const cy = 304;
   const w = 82 + rng() * 18;
@@ -559,11 +602,18 @@ function renderCadWireframeMotif({ rng, accent, accentSecondary }: MotifRenderCo
     <line x1="${fmt(v[0]![0])}" y1="${fmt(v[0]![1] + 4)}" x2="${fmt(v[0]![0])}" y2="${fmt(v[0]![1] + 28)}" stroke="#94a3b8" stroke-opacity="0.35" stroke-width="1" />
     <line x1="${fmt(v[1]![0])}" y1="${fmt(v[1]![1] + 4)}" x2="${fmt(v[1]![0])}" y2="${fmt(v[1]![1] + 28)}" stroke="#94a3b8" stroke-opacity="0.35" stroke-width="1" />
     <polyline points="${fmt(v[5]![0])},${fmt(v[5]![1])} ${fmt(v[5]![0] + 22)},${fmt(v[5]![1] - 28)} ${fmt(v[5]![0] + 46)},${fmt(v[5]![1] - 28)}" fill="none" stroke="${accentSecondary}" stroke-opacity="0.7" stroke-width="1.3" />
-    <rect x="${fmt(v[5]![0] + 46)}" y="${fmt(v[5]![1] - 38)}" width="28" height="20" rx="4" fill="#050811" stroke="${accentSecondary}" stroke-opacity="0.7" stroke-width="1.2" />
+    <rect x="${fmt(v[5]![0] + 46)}" y="${fmt(v[5]![1] - 38)}" width="28" height="20" rx="4" fill="${cardBg}" stroke="${accentSecondary}" stroke-opacity="0.7" stroke-width="1.2" />
   `;
 }
 
-function renderCircuitSchematicMotif({ rng, accent, accentSecondary }: MotifRenderContext): string {
+function renderCircuitSchematicMotif({
+  rng,
+  accent,
+  accentSecondary,
+  cardBg,
+  wireStroke,
+  nodeFill,
+}: MotifRenderContext): string {
   const yTop = 228 + (rng() - 0.5) * 14;
   const yBot = 374 + (rng() - 0.5) * 14;
   const xL = 876;
@@ -572,7 +622,7 @@ function renderCircuitSchematicMotif({ rng, accent, accentSecondary }: MotifRend
 
   return `
     <!-- Closed circuit loop -->
-    <path d="M ${xL} ${fmt(yTop)} H ${fmt(xM - 22)} M ${fmt(xM + 22)} ${fmt(yTop)} H ${xR} V ${fmt((yTop + yBot) / 2 - 22)} M ${xR} ${fmt((yTop + yBot) / 2 + 22)} V ${fmt(yBot)} H ${xL} V ${fmt((yTop + yBot) / 2 + 20)} M ${xL} ${fmt((yTop + yBot) / 2 - 20)} V ${fmt(yTop)}" fill="none" stroke="#cbd5e1" stroke-opacity="0.48" stroke-width="1.8" />
+    <path d="M ${xL} ${fmt(yTop)} H ${fmt(xM - 22)} M ${fmt(xM + 22)} ${fmt(yTop)} H ${xR} V ${fmt((yTop + yBot) / 2 - 22)} M ${xR} ${fmt((yTop + yBot) / 2 + 22)} V ${fmt(yBot)} H ${xL} V ${fmt((yTop + yBot) / 2 + 20)} M ${xL} ${fmt((yTop + yBot) / 2 - 20)} V ${fmt(yTop)}" fill="none" stroke="${wireStroke}" stroke-opacity="0.48" stroke-width="1.8" />
     <line x1="${fmt(xM)}" y1="${fmt(yTop)}" x2="${fmt(xM)}" y2="${fmt(yBot)}" stroke="${accentSecondary}" stroke-opacity="0.45" stroke-width="1.6" />
 
     <!-- Voltage source (left) -->
@@ -585,7 +635,7 @@ function renderCircuitSchematicMotif({ rng, accent, accentSecondary }: MotifRend
     <polyline points="${fmt(xM - 22)},${fmt(yTop)} ${fmt(xM - 15)},${fmt(yTop - 9)} ${fmt(xM - 7)},${fmt(yTop + 9)} ${fmt(xM + 1)},${fmt(yTop - 9)} ${fmt(xM + 9)},${fmt(yTop + 9)} ${fmt(xM + 16)},${fmt(yTop - 9)} ${fmt(xM + 22)},${fmt(yTop)}" fill="none" stroke="${accent}" stroke-width="2" stroke-linejoin="round" />
 
     <!-- Capacitor plates (middle branch) -->
-    <rect x="${fmt(xM - 12)}" y="${fmt((yTop + yBot) / 2 - 10)}" width="24" height="20" fill="#0a1020" />
+    <rect x="${fmt(xM - 12)}" y="${fmt((yTop + yBot) / 2 - 10)}" width="24" height="20" fill="${cardBg}" />
     <line x1="${fmt(xM - 14)}" y1="${fmt((yTop + yBot) / 2 - 5)}" x2="${fmt(xM + 14)}" y2="${fmt((yTop + yBot) / 2 - 5)}" stroke="${accentSecondary}" stroke-width="2.2" />
     <line x1="${fmt(xM - 14)}" y1="${fmt((yTop + yBot) / 2 + 5)}" x2="${fmt(xM + 14)}" y2="${fmt((yTop + yBot) / 2 + 5)}" stroke="${accentSecondary}" stroke-width="2.2" />
 
@@ -593,15 +643,25 @@ function renderCircuitSchematicMotif({ rng, accent, accentSecondary }: MotifRend
     <path d="M ${xR} ${fmt((yTop + yBot) / 2 - 22)} C ${xR + 14} ${fmt((yTop + yBot) / 2 - 16)}, ${xR + 14} ${fmt((yTop + yBot) / 2 - 6)}, ${xR} ${fmt((yTop + yBot) / 2)} C ${xR + 14} ${fmt((yTop + yBot) / 2 + 6)}, ${xR + 14} ${fmt((yTop + yBot) / 2 + 16)}, ${xR} ${fmt((yTop + yBot) / 2 + 22)}" fill="none" stroke="${accent}" stroke-width="2" />
 
     <!-- Ground & junctions -->
-    <circle cx="${fmt(xM)}" cy="${fmt(yTop)}" r="4" fill="#f8fafc" stroke="${accent}" stroke-width="1.8" />
-    <circle cx="${fmt(xM)}" cy="${fmt(yBot)}" r="4" fill="#f8fafc" stroke="${accentSecondary}" stroke-width="1.8" />
+    <circle cx="${fmt(xM)}" cy="${fmt(yTop)}" r="4" fill="${nodeFill}" stroke="${accent}" stroke-width="1.8" />
+    <circle cx="${fmt(xM)}" cy="${fmt(yBot)}" r="4" fill="${nodeFill}" stroke="${accentSecondary}" stroke-width="1.8" />
     <line x1="${fmt(xM)}" y1="${fmt(yBot)}" x2="${fmt(xM)}" y2="${fmt(yBot + 18)}" stroke="#94a3b8" stroke-opacity="0.6" stroke-width="1.6" />
     <line x1="${fmt(xM - 14)}" y1="${fmt(yBot + 18)}" x2="${fmt(xM + 14)}" y2="${fmt(yBot + 18)}" stroke="#94a3b8" stroke-opacity="0.6" stroke-width="1.6" />
     <line x1="${fmt(xM - 8)}" y1="${fmt(yBot + 24)}" x2="${fmt(xM + 8)}" y2="${fmt(yBot + 24)}" stroke="#94a3b8" stroke-opacity="0.5" stroke-width="1.6" />
   `;
 }
 
-function renderEnclaveLatticeMotif({ rng, accent, accentSecondary }: MotifRenderContext): string {
+function renderEnclaveLatticeMotif({
+  rng,
+  accent,
+  accentSecondary,
+  isLight,
+  panelFill,
+  panelOpacity,
+  panelStroke,
+  panelStrokeOpacity,
+  nodeFill,
+}: MotifRenderContext): string {
   const cols = 4;
   const rows = 3;
   const gapX = 58;
@@ -610,7 +670,7 @@ function renderEnclaveLatticeMotif({ rng, accent, accentSecondary }: MotifRender
   const baseY = 236;
   const parts: string[] = [
     `<rect x="854" y="188" width="248" height="224" rx="18" fill="${accent}" fill-opacity="0.04" stroke="${accent}" stroke-opacity="0.28" stroke-width="1.4" stroke-dasharray="6 4" />`,
-    `<rect x="866" y="200" width="224" height="200" rx="12" fill="#050811" fill-opacity="0.5" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="1" />`,
+    `<rect x="866" y="200" width="224" height="200" rx="12" fill="${panelFill}" fill-opacity="${isLight ? panelOpacity : "0.5"}" stroke="${panelStroke}" stroke-opacity="${panelStrokeOpacity}" stroke-width="1" />`,
   ];
 
   for (let r = 0; r < rows; r++) {
@@ -634,7 +694,7 @@ function renderEnclaveLatticeMotif({ rng, accent, accentSecondary }: MotifRender
       const color = (r + c) % 2 === 0 ? accent : accentSecondary;
       if (active) {
         parts.push(`<circle cx="${x}" cy="${y}" r="10" fill="${color}" fill-opacity="0.18" />`);
-        parts.push(`<circle cx="${x}" cy="${y}" r="4.5" fill="#f8fafc" stroke="${color}" stroke-width="2" />`);
+        parts.push(`<circle cx="${x}" cy="${y}" r="4.5" fill="${nodeFill}" stroke="${color}" stroke-width="2" />`);
       } else {
         parts.push(`<circle cx="${x}" cy="${y}" r="4" fill="${color}" fill-opacity="0.48" />`);
       }
@@ -704,12 +764,22 @@ export function renderOgMotif(opts: {
   accentSecondary: string;
   telemetryLabel?: string;
   watermarkText?: string;
+  theme?: "dark" | "light";
 }): string {
+  const isLight = opts.theme === "light";
   const rng = createRng(`${opts.motif}:${opts.seed}`);
   const ctx: MotifRenderContext = {
     rng,
     accent: opts.accent,
     accentSecondary: opts.accentSecondary,
+    isLight,
+    panelFill: isLight ? "#f8fafc" : "#050811",
+    panelOpacity: isLight ? "0.94" : "0.55",
+    panelStroke: isLight ? "#cbd5e1" : "#94a3b8",
+    panelStrokeOpacity: isLight ? "0.9" : "0.2",
+    cardBg: isLight ? "#ffffff" : "#0a1020",
+    wireStroke: isLight ? "#475569" : "#cbd5e1",
+    nodeFill: isLight ? "#ffffff" : "#f8fafc",
   };
 
   let body: string;
@@ -746,15 +816,17 @@ export function renderOgMotif(opts: {
     : "";
 
   const telemetry = opts.telemetryLabel
-    ? `<text x="1106" y="468" text-anchor="end" fill="#cbd5e1" fill-opacity="0.62" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="700" letter-spacing="1.2">${escapeXml(opts.telemetryLabel.toUpperCase().slice(0, 24))}</text>`
+    ? `<text x="1106" y="468" text-anchor="end" fill="${isLight ? "#475569" : "#cbd5e1"}" fill-opacity="${isLight ? "0.78" : "0.62"}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="700" letter-spacing="1.2">${escapeXml(opts.telemetryLabel.toUpperCase().slice(0, 24))}</text>`
     : "";
+
+  const tickStrokeOp = isLight ? "0.45" : "0.28";
 
   return `<g opacity="0.94">
     ${watermark}
     ${body}
     <!-- Corner registration ticks -->
-    <path d="M 836 164 v -14 h 14" stroke="#94a3b8" stroke-opacity="0.28" stroke-width="1.4" fill="none" />
-    <path d="M 1120 468 v 14 h -14" stroke="#94a3b8" stroke-opacity="0.28" stroke-width="1.4" fill="none" />
+    <path d="M 836 164 v -14 h 14" stroke="#94a3b8" stroke-opacity="${tickStrokeOp}" stroke-width="1.4" fill="none" />
+    <path d="M 1120 468 v 14 h -14" stroke="#94a3b8" stroke-opacity="${tickStrokeOp}" stroke-width="1.4" fill="none" />
     ${telemetry}
   </g>`;
 }

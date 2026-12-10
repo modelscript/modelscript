@@ -562,7 +562,15 @@ export function registerDefinitionProvider(
       return null;
     }
 
-    const typedBridge = bridge as unknown as DefinitionBridgeLike;
+    const typedBridge = bridge as unknown as DefinitionBridgeLike & {
+      updateState?: (index: unknown, positions: unknown) => void;
+      positions?: unknown;
+    };
+    const vsForDef = validationService as unknown as DefinitionValidationServiceLike | undefined;
+    const latestUnifiedIndex = vsForDef?.workspaceManager?.unifiedWorkspace?.getIndex?.();
+    if (latestUnifiedIndex && typeof typedBridge.updateState === "function" && typedBridge.positions) {
+      typedBridge.updateState(latestUnifiedIndex, typedBridge.positions);
+    }
     const rawTarget = typedBridge.definitionRaw?.(offset, document.getText());
     if (rawTarget) {
       const refEntry = typedBridge.findEntryAtOffset?.(offset);

@@ -926,6 +926,12 @@ export class DigitalThreadIndex {
       }
     }
 
+    if (touchedSlots.size > 0 && typeof this.host.hypergraph?.clearStale === "function") {
+      for (const slot of touchedSlots) {
+        this.host.hypergraph.clearStale(slot);
+      }
+    }
+
     return Array.from(touchedSlots);
   }
 }

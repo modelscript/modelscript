@@ -1308,7 +1308,12 @@ function InstancedClusterBatch({
           composeTransformMatrixDirect(matrixBuf, i * 16, sPos, sQuat, sScale);
           dynamicHiddenMask[i] = 0;
           hasUpdate = true;
-        } else if (hasActiveAnim && animationController) {
+        } else if (
+          hasActiveAnim &&
+          animationController &&
+          (typeof animationController.hasComponentAnimation !== "function" ||
+            animationController.hasComponentAnimation(cluster.instanceNames[i]!))
+        ) {
           const name = cluster.instanceNames[i]!;
           const tf = animationController.getTransform(name);
           composeTransformMatrixDirect(matrixBuf, i * 16, tf.position, tf.quaternion ?? tf.rotation, tf.scale);
@@ -1324,6 +1329,12 @@ function InstancedClusterBatch({
     } else if (hasActiveAnim && animationController) {
       for (let i = 0; i < count; i++) {
         const name = cluster.instanceNames[i]!;
+        if (
+          typeof animationController.hasComponentAnimation === "function" &&
+          !animationController.hasComponentAnimation(name)
+        ) {
+          continue;
+        }
         const tf = animationController.getTransform(name);
 
         // Direct column-major matrix composition into flat Float32Array

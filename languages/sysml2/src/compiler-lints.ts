@@ -234,7 +234,6 @@ export const sysml2CompilerLints: Record<string, CompilerLint<keyof Sysml2LintNo
       "AllocationDefinition",
       "PortDefinition",
       "ActionDefinition",
-      "CalculationDefinition",
       "StateDefinition",
       "ConstraintDefinition",
       "RequirementDefinition",
@@ -247,7 +246,7 @@ export const sysml2CompilerLints: Record<string, CompilerLint<keyof Sysml2LintNo
       "ViewpointDefinition",
       "RenderingDefinition",
     ],
-    severity: "warning",
+    severity: "info",
     code: 1003,
     message: (target) => `Definition '${target.text}' should start with an uppercase letter (PascalCase).`,
     query: (db: CodeGraph, node: u32) => {
@@ -286,7 +285,7 @@ export const sysml2CompilerLints: Record<string, CompilerLint<keyof Sysml2LintNo
       "ReferenceUsage",
       "OccurrenceUsage",
     ],
-    severity: "warning",
+    severity: "info",
     code: 1004,
     message: (target) => `Usage '${target.text}' should start with a lowercase letter (camelCase).`,
     query: (db: CodeGraph, node: u32, $) => {

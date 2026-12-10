@@ -53,7 +53,7 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 4 }}>
         <img
-          src={`${basePrefix}${colorMode === "dark" ? "/ms-logo-light.png" : "/ms-logo.png"}`}
+          src={`${basePrefix}${colorMode === "dark" ? "/ms-logo-on-dark.png" : "/ms-logo.png"}`}
           alt="ModelScript"
           height={36}
           style={{ height: "36px", width: "auto", display: "block", borderRadius: "12%" }}

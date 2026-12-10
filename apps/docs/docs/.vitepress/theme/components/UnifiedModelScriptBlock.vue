@@ -507,7 +507,7 @@ defineExpose({
         <div class="ms-unified-title-row">
           <span class="ms-unified-brand-icon" aria-hidden="true" title="ModelScript">
             <img :src="withBase('/ms-logo.png')" alt="" class="ms-brand-logo-light" width="16" height="16" />
-            <img :src="withBase('/ms-logo-light.png')" alt="" class="ms-brand-logo-dark" width="16" height="16" />
+            <img :src="withBase('/ms-logo-on-dark.png')" alt="" class="ms-brand-logo-dark" width="16" height="16" />
           </span>
           <span v-if="badge" class="ms-unified-pill">{{ badge }}</span>
           <code class="ms-unified-filename">{{ displayFilename }}</code>
@@ -557,7 +557,7 @@ defineExpose({
       >
         <div class="ms-unified-loading-brand">
           <img
-            :src="withBase(effectiveDark ? '/ms-logo-light.png' : '/ms-logo.png')"
+            :src="withBase(effectiveDark ? '/ms-logo-on-dark.png' : '/ms-logo.png')"
             alt="ModelScript"
             height="36"
             class="ms-unified-loading-logo"

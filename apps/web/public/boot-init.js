@@ -77,7 +77,7 @@
   if (isModelScriptSurface) {
     document.title = isEditorPath || isEditorHost ? "ModelScript Editor" : "ModelScript";
     var isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    var iconHref = isDark ? "/ms-logo-light.png" : "/ms-logo.png";
+    var iconHref = isDark ? "/ms-logo-on-dark.png" : "/ms-logo.png";
     var links = document.querySelectorAll('link[rel="icon"]');
     for (var i = 0; i < links.length; i++) {
       var link = links[i];

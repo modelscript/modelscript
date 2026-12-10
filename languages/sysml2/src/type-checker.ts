@@ -1280,16 +1280,392 @@ function getImplicitStdlibBaseNamesForRule(db: QueryDB, entry: SymbolEntry): str
   }
 }
 
+interface TypeCheckerRevisionCache<V> {
+  revision: number;
+  map: Map<string, V>;
+}
+
+const importTargetInfoCache = new WeakMap<
+  QueryDB,
+  { revision: number; map: Map<number, { targetPath: string; isWildcard: boolean; isRecursive: boolean } | null> }
+>();
+const importTargetCandidatesCache = new WeakMap<QueryDB, TypeCheckerRevisionCache<SymbolEntry[]>>();
+const resolvePathScopeCache = new WeakMap<QueryDB, TypeCheckerRevisionCache<SymbolEntry | null>>();
+const packageScopeCache = new WeakMap<
+  QueryDB,
+  { revision: number; pkgScopes: Map<number, Map<string, SymbolEntry>> }
+>();
+const activePkgScopeBuilds = new Map<number, number>();
+const EMPTY_PKG_SCOPE_MAP = new Map<string, SymbolEntry>();
+
+function isPackageScopeSymbol(entry: SymbolEntry | null | undefined): boolean {
+  return Boolean(
+    entry && (entry.kind === "Package" || entry.ruleName === "Package" || entry.ruleName === "LibraryPackage"),
+  );
+}
+
+function getPkgScopesBucket(db: QueryDB): Map<number, Map<string, SymbolEntry>> {
+  const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+  let bucket = packageScopeCache.get(db);
+  if (!bucket || bucket.revision !== rev) {
+    bucket = { revision: rev, pkgScopes: new Map<number, Map<string, SymbolEntry>>() };
+    packageScopeCache.set(db, bucket);
+  }
+  return bucket.pkgScopes;
+}
+
+function registerSymbolInScopeMap(db: QueryDB, map: Map<string, SymbolEntry>, entry: SymbolEntry): void {
+  const cleanName = stripSurroundingQuotes(entry.name.trim());
+  if (cleanName && !map.has(cleanName)) {
+    map.set(cleanName, entry);
+  }
+  const verifiedSn = getVerifiedShortName(db, entry);
+  if (verifiedSn && !map.has(verifiedSn)) {
+    map.set(verifiedSn, entry);
+  }
+  if (entry.name === entry.ruleName || entry.name === "<anonymous>") {
+    for (const ch of db.childrenOf(entry.id)) {
+      if (ch.ruleName === "OwnedRedefinition" && ch.name) {
+        const last = stripSurroundingQuotes(ch.name.split("::").pop()?.split(".").pop()?.trim() ?? "");
+        if (last && !map.has(last)) {
+          map.set(last, entry);
+        }
+      }
+    }
+  }
+}
+
+function collectNamespaceRecursiveIntoMap(
+  db: QueryDB,
+  ns: SymbolEntry,
+  map: Map<string, SymbolEntry>,
+  visitedIds: Set<number>,
+): void {
+  if (visitedIds.has(ns.id)) return;
+  visitedIds.add(ns.id);
+  const children = db.childrenOf(ns.id);
+  for (const ch of children) {
+    if (isDeclarationSymbol(ch)) {
+      registerSymbolInScopeMap(db, map, ch);
+    }
+  }
+  for (const ch of children) {
+    if (ch.kind === "Package" || ch.kind === "Definition") {
+      collectNamespaceRecursiveIntoMap(db, ch, map, visitedIds);
+    }
+  }
+}
+
+function collectMembersFromTypeDefIntoMap(
+  db: QueryDB,
+  typeDef: SymbolEntry,
+  map: Map<string, SymbolEntry>,
+  visited = new Set<number>(),
+): void {
+  if (visited.has(typeDef.id)) return;
+  visited.add(typeDef.id);
+
+  for (const ch of db.childrenOf(typeDef.id)) {
+    if (isDeclarationSymbol(ch)) {
+      registerSymbolInScopeMap(db, map, ch);
+    }
+  }
+
+  for (const sup of typeDef.inherits || []) {
+    const norm = normalizeTypeName(sup);
+    const candidates = lookupByNameUnquoted(db, norm);
+    const parentDef = candidates.find((c) => isTypeOrAliasSymbol(c)) ?? candidates[0];
+    if (parentDef) {
+      collectMembersFromTypeDefIntoMap(db, parentDef, map, visited);
+    }
+  }
+
+  for (const child of db.childrenOf(typeDef.id)) {
+    if (
+      child.ruleName === "OwnedSubclassification" ||
+      child.ruleName === "Subclassification" ||
+      child.kind === "Specialization" ||
+      child.kind === "Extends"
+    ) {
+      if (child.name) {
+        const norm = normalizeTypeName(child.name);
+        const candidates = lookupByNameUnquoted(db, norm);
+        const parentDef = candidates.find((c) => isTypeOrAliasSymbol(c)) ?? candidates[0];
+        if (parentDef) {
+          collectMembersFromTypeDefIntoMap(db, parentDef, map, visited);
+        }
+      }
+    }
+  }
+
+  for (const baseName of getImplicitStdlibBaseNamesForRule(db, typeDef)) {
+    const baseCandidates = db.byName(baseName).filter((c) => c.kind === "Definition" && isTypeOrAliasSymbol(c));
+    for (const baseDef of baseCandidates) {
+      collectMembersFromTypeDefIntoMap(db, baseDef, map, visited);
+    }
+  }
+}
+
+function collectNonPackageWildcardMembers(
+  db: QueryDB,
+  curr: SymbolEntry,
+  map: Map<string, SymbolEntry>,
+  importVisited: Set<number>,
+  visited: Set<number>,
+  depth: number,
+): number {
+  if (depth > 16 || visited.has(curr.id)) return Infinity;
+  visited.add(curr.id);
+  let minSkippedDepth = Infinity;
+
+  if (isNamespaceLikeSymbol(curr) || isTypeOrAliasSymbol(curr)) {
+    for (const ch of db.childrenOf(curr.id)) {
+      if (isDeclarationSymbol(ch)) {
+        registerSymbolInScopeMap(db, map, ch);
+      }
+    }
+  }
+
+  if (curr.kind === "Alias" && curr.inherits?.[0]) {
+    const aliasTarget = resolvePathInScopeWithVisited(
+      db,
+      curr.parentId,
+      curr.inherits[0],
+      importVisited,
+      undefined,
+      depth + 1,
+    );
+    if (aliasTarget && aliasTarget.id !== curr.id) {
+      if (isPackageScopeSymbol(aliasTarget)) {
+        const sub = buildOrGetPackageScopeMapInternal(db, aliasTarget.id);
+        if (sub.minSkippedDepth < minSkippedDepth) minSkippedDepth = sub.minSkippedDepth;
+        for (const [k, v] of sub.map) {
+          if (!map.has(k)) map.set(k, v);
+        }
+      } else {
+        const d = collectNonPackageWildcardMembers(db, aliasTarget, map, importVisited, visited, depth + 1);
+        if (d < minSkippedDepth) minSkippedDepth = d;
+      }
+    }
+  }
+
+  if (isNamespaceLikeSymbol(curr) || isTypeOrAliasSymbol(curr)) {
+    for (const imp of db.childrenOf(curr.id)) {
+      if (imp.kind !== "Import" || importVisited.has(imp.id)) continue;
+      importVisited.add(imp.id);
+      const info = getImportTargetInfo(db, imp);
+      if (!info) continue;
+      if (info.isWildcard) {
+        const pkgSyms = resolveImportTargetCandidates(
+          db,
+          curr.id,
+          info.targetPath,
+          importVisited,
+          undefined,
+          depth + 1,
+        );
+        for (const pkgSym of pkgSyms) {
+          if (info.isRecursive) {
+            collectNamespaceRecursiveIntoMap(db, pkgSym, map, new Set());
+          } else if (isPackageScopeSymbol(pkgSym)) {
+            const sub = buildOrGetPackageScopeMapInternal(db, pkgSym.id);
+            if (sub.minSkippedDepth < minSkippedDepth) minSkippedDepth = sub.minSkippedDepth;
+            for (const [k, v] of sub.map) {
+              if (!map.has(k)) map.set(k, v);
+            }
+          } else {
+            const d = collectNonPackageWildcardMembers(db, pkgSym, map, importVisited, visited, depth + 1);
+            if (d < minSkippedDepth) minSkippedDepth = d;
+          }
+        }
+      } else {
+        const tailSeg = splitQualifiedPath(info.targetPath).pop() ?? info.targetPath;
+        const tailKey = stripSurroundingQuotes(tailSeg.trim());
+        if (tailKey && !map.has(tailKey)) {
+          const memSyms = resolveImportTargetCandidates(
+            db,
+            curr.id,
+            info.targetPath,
+            importVisited,
+            undefined,
+            depth + 1,
+          );
+          if (memSyms.length > 0) {
+            map.set(tailKey, memSyms[0]!);
+          }
+        }
+      }
+    }
+  }
+
+  const effectiveTypeStr = getEffectiveDeclaredTypeString(db, curr);
+  if (effectiveTypeStr) {
+    const typeResolved = resolvePathInScopeWithVisited(
+      db,
+      curr.parentId,
+      effectiveTypeStr,
+      importVisited,
+      undefined,
+      depth + 1,
+    );
+    let typeDef: SymbolEntry | null = null;
+    if (typeResolved && isTypeOrAliasSymbol(typeResolved)) {
+      typeDef = typeResolved;
+    } else {
+      const norm = normalizeTypeName(effectiveTypeStr);
+      const candidates = lookupByNameUnquoted(db, norm);
+      typeDef = candidates.find((c) => isTypeOrAliasSymbol(c)) ?? candidates[0] ?? null;
+    }
+    if (typeDef) {
+      collectMembersFromTypeDefIntoMap(db, typeDef, map, new Set(visited));
+    }
+  }
+
+  for (const child of db.childrenOf(curr.id)) {
+    if (
+      (child.ruleName === "OwnedSubclassification" ||
+        child.ruleName === "Subclassification" ||
+        child.ruleName === "OwnedRedefinition" ||
+        child.ruleName === "OwnedSubsetting") &&
+      child.name
+    ) {
+      const sup = resolvePathInScopeWithVisited(
+        db,
+        curr.parentId,
+        stripLeadingTilde(child.name),
+        importVisited,
+        curr.id,
+        depth + 1,
+      );
+      if (sup) {
+        const d = collectNonPackageWildcardMembers(db, sup, map, importVisited, visited, depth + 1);
+        if (d < minSkippedDepth) minSkippedDepth = d;
+      }
+    }
+  }
+
+  for (const baseName of getImplicitStdlibBaseNamesForRule(db, curr)) {
+    const baseCandidates = db.byName(baseName).filter((c) => c.kind === "Definition" && isTypeOrAliasSymbol(c));
+    for (const baseDef of baseCandidates) {
+      collectMembersFromTypeDefIntoMap(db, baseDef, map, new Set(visited));
+    }
+  }
+
+  return minSkippedDepth;
+}
+
+function buildOrGetPackageScopeMapInternal(
+  db: QueryDB,
+  pkgId: number,
+): { map: Map<string, SymbolEntry>; minSkippedDepth: number } {
+  const pkgScopes = getPkgScopesBucket(db);
+  const cached = pkgScopes.get(pkgId);
+  if (cached) {
+    return { map: cached, minSkippedDepth: Infinity };
+  }
+  const activeDepth = activePkgScopeBuilds.get(pkgId);
+  if (activeDepth !== undefined) {
+    return { map: EMPTY_PKG_SCOPE_MAP, minSkippedDepth: activeDepth };
+  }
+
+  const myDepth = activePkgScopeBuilds.size;
+  activePkgScopeBuilds.set(pkgId, myDepth);
+  let minSkippedDepth = Infinity;
+  const map = new Map<string, SymbolEntry>();
+  try {
+    const children = db.childrenOf(pkgId);
+    for (const c of children) {
+      if (isDeclarationSymbol(c)) {
+        registerSymbolInScopeMap(db, map, c);
+      }
+    }
+
+    const localImportVisited = new Set<number>();
+    for (const imp of children) {
+      if (imp.kind !== "Import" || localImportVisited.has(imp.id)) continue;
+      localImportVisited.add(imp.id);
+      const info = getImportTargetInfo(db, imp);
+      if (!info) continue;
+
+      if (info.isWildcard) {
+        const pkgSyms = resolveImportTargetCandidates(db, pkgId, info.targetPath, localImportVisited, undefined, 1);
+        for (const pkgSym of pkgSyms) {
+          if (info.isRecursive) {
+            collectNamespaceRecursiveIntoMap(db, pkgSym, map, new Set());
+          } else if (isPackageScopeSymbol(pkgSym)) {
+            if (pkgSym.id === pkgId) continue;
+            const sub = buildOrGetPackageScopeMapInternal(db, pkgSym.id);
+            if (sub.minSkippedDepth < minSkippedDepth) {
+              minSkippedDepth = sub.minSkippedDepth;
+            }
+            for (const [k, v] of sub.map) {
+              if (!map.has(k)) map.set(k, v);
+            }
+          } else {
+            const d = collectNonPackageWildcardMembers(db, pkgSym, map, localImportVisited, new Set(), 1);
+            if (d < minSkippedDepth) {
+              minSkippedDepth = d;
+            }
+          }
+        }
+      } else {
+        const tailSeg = splitQualifiedPath(info.targetPath).pop() ?? info.targetPath;
+        const tailKey = stripSurroundingQuotes(tailSeg.trim());
+        if (tailKey && !map.has(tailKey)) {
+          const memSyms = resolveImportTargetCandidates(db, pkgId, info.targetPath, localImportVisited, undefined, 1);
+          if (memSyms.length > 0) {
+            map.set(tailKey, memSyms[0]!);
+          }
+        }
+      }
+    }
+
+    if (minSkippedDepth >= myDepth) {
+      pkgScopes.set(pkgId, map);
+    }
+    return { map, minSkippedDepth };
+  } finally {
+    activePkgScopeBuilds.delete(pkgId);
+  }
+}
+
+function getOrBuildPackageScopeMap(db: QueryDB, pkgId: number): Map<string, SymbolEntry> {
+  return buildOrGetPackageScopeMapInternal(db, pkgId).map;
+}
+
+function getTcRevCache<V>(cache: WeakMap<QueryDB, TypeCheckerRevisionCache<V>>, db: QueryDB): Map<string, V> {
+  const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+  let bucket = cache.get(db);
+  if (!bucket || bucket.revision !== rev) {
+    bucket = { revision: rev, map: new Map<string, V>() };
+    cache.set(db, bucket);
+  }
+  return bucket.map;
+}
+
 function getImportTargetInfo(
   db: QueryDB,
   imp: SymbolEntry,
 ): { targetPath: string; isWildcard: boolean; isRecursive: boolean } | null {
+  const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+  let bucket = importTargetInfoCache.get(db);
+  if (!bucket || bucket.revision !== rev) {
+    bucket = { revision: rev, map: new Map() };
+    importTargetInfoCache.set(db, bucket);
+  }
+  const cached = bucket.map.get(imp.id);
+  if (cached !== undefined) {
+    return cached;
+  }
   let raw = (imp.name && imp.name !== "<anonymous>" ? imp.name : "").trim();
   if (!raw) {
     const refChild = db.childrenOf(imp.id).find((c) => c.kind === "Reference" && c.name);
     if (refChild?.name) raw = refChild.name.trim();
   }
-  if (!raw) return null;
+  if (!raw) {
+    bucket.map.set(imp.id, null);
+    return null;
+  }
   let isRecursive = Boolean(imp.metadata?.["isRecursive"]) || raw.endsWith("::**");
   let isWildcard = imp.ruleName === "NamespaceImport" || raw.endsWith("::*") || raw.endsWith("::**");
   let clean = raw;
@@ -1303,7 +1679,9 @@ function getImportTargetInfo(
     const txt = db.cstText(imp.startOffset, imp.endOffset, imp);
     if (txt && txt.includes("::**")) isRecursive = true;
   }
-  return clean ? { targetPath: clean, isWildcard, isRecursive } : null;
+  const res = clean ? { targetPath: clean, isWildcard, isRecursive } : null;
+  bucket.map.set(imp.id, res);
+  return res;
 }
 
 function findInNamespaceRecursive(
@@ -1376,12 +1754,22 @@ function resolveImportTargetCandidates(
   depth = 0,
 ): SymbolEntry[] {
   if (!targetPath || depth > 16) return [];
+  const canCache = excludeId === undefined && depth <= 1;
+  const candMap = canCache ? getTcRevCache(importTargetCandidatesCache, db) : null;
+  const cacheKey = canCache ? `${scopeId ?? -1}|${targetPath}` : "";
+  if (candMap && candMap.has(cacheKey)) {
+    const hit = candMap.get(cacheKey)!;
+    for (const s of hit) db.symbol(s.id);
+    return hit;
+  }
+
   const segs = splitQualifiedPath(targetPath);
   if (segs[0] === "$" && segs.length > 1) segs.shift();
   if (segs.length === 0) return [];
+  let result: SymbolEntry[] | null = null;
   if (segs.length === 1) {
     const directs = resolveDirectLexicalOrGlobalAll(db, scopeId, segs[0]!, excludeId);
-    if (directs.length > 0) return directs;
+    if (directs.length > 0) result = directs;
   } else {
     const roots = resolveDirectLexicalOrGlobalAll(db, scopeId, segs[0]!, excludeId);
     const matches: SymbolEntry[] = [];
@@ -1397,10 +1785,14 @@ function resolveImportTargetCandidates(
       }
       if (cur && cur.id !== excludeId) matches.push(cur);
     }
-    if (matches.length > 0) return matches;
+    if (matches.length > 0) result = matches;
   }
-  const fallback = resolvePathInScopeWithVisited(db, scopeId, targetPath, importVisited, excludeId, depth);
-  return fallback ? [fallback] : [];
+  if (!result) {
+    const fallback = resolvePathInScopeWithVisited(db, scopeId, targetPath, importVisited, excludeId, depth);
+    result = fallback ? [fallback] : [];
+  }
+  if (candMap) candMap.set(cacheKey, result);
+  return result;
 }
 
 function resolveFeatureInScopeLocal(
@@ -1424,8 +1816,21 @@ function resolveFeatureInScopeLocal(
 
   let currId: number | null = scopeId;
   const visitedScopes = new Set<number>();
+  const lookupKey = stripSurroundingQuotes(name.trim());
   while (currId != null && !visitedScopes.has(currId)) {
     visitedScopes.add(currId);
+    const scopeSym = currId === scopeId ? scopeSymInitial : db.symbol(currId);
+    if (excludeId === undefined && isPackageScopeSymbol(scopeSym) && !activePkgScopeBuilds.has(currId)) {
+      const pkgMap = getOrBuildPackageScopeMap(db, currId);
+      const hit = lookupKey ? pkgMap.get(lookupKey) : undefined;
+      if (hit) {
+        db.symbol(hit.id);
+        return hit;
+      }
+      currId = scopeSym?.parentId ?? null;
+      continue;
+    }
+
     const children = db.childrenOf(currId);
     const found = children.find(
       (c) => c.id !== excludeId && isDeclarationSymbol(c) && matchesSymbolNameOrShortName(db, c, name),
@@ -1464,10 +1869,19 @@ function resolveFeatureInScopeLocal(
       }
     }
 
-    const scopeSym = db.symbol(currId);
     currId = scopeSym?.parentId ?? null;
   }
-  const globals = lookupByNameUnquoted(db, name).filter((c) => c.id !== excludeId && isDeclarationSymbol(c));
+  const globals = lookupByNameUnquoted(db, name)
+    .filter((c) => c.id !== excludeId && isDeclarationSymbol(c))
+    .sort((a, b) => {
+      const rank = (s: SymbolEntry) => {
+        const uri = s.resourceId ?? "";
+        if (!uri.startsWith("sysml2://stdlib/")) return 0;
+        if (uri.startsWith("sysml2://stdlib/omg/")) return 1;
+        return 2;
+      };
+      return rank(a) - rank(b);
+    });
   return globals[0] ?? null;
 }
 
@@ -1482,6 +1896,18 @@ function stepIntoMemberOrTypedFeature(
 ): SymbolEntry | null {
   if (depth > 16 || visited.has(curr.id)) return null;
   visited.add(curr.id);
+
+  if (excludeId === undefined && isPackageScopeSymbol(curr) && !activePkgScopeBuilds.has(curr.id)) {
+    db.symbol(curr.id);
+    const pkgMap = getOrBuildPackageScopeMap(db, curr.id);
+    const key = stripSurroundingQuotes(segName.trim());
+    const hit = key ? pkgMap.get(key) : undefined;
+    if (hit) {
+      db.symbol(hit.id);
+      return hit;
+    }
+    return null;
+  }
 
   const directChild: SymbolEntry | undefined = db
     .childrenOf(curr.id)
@@ -1640,9 +2066,18 @@ function resolvePathInScopeWithVisited(
     const localRoot = resolveFeatureInScopeLocal(db, scopeId, rootName, new Set(importVisited), excludeId, depth);
     if (localRoot) candidateRoots.push(localRoot);
     if (cleanPath.includes("::")) {
-      for (const globalSym of lookupByNameUnquoted(db, rootName).filter(
-        (c) => c.id !== excludeId && isDeclarationSymbol(c),
-      )) {
+      const globalRoots = lookupByNameUnquoted(db, rootName)
+        .filter((c) => c.id !== excludeId && isDeclarationSymbol(c))
+        .sort((a, b) => {
+          const rank = (s: SymbolEntry) => {
+            const uri = s.resourceId ?? "";
+            if (!uri.startsWith("sysml2://stdlib/")) return 0;
+            if (uri.startsWith("sysml2://stdlib/omg/")) return 1;
+            return 2;
+          };
+          return rank(a) - rank(b);
+        });
+      for (const globalSym of globalRoots) {
         if (!candidateRoots.some((r) => r.id === globalSym.id)) {
           candidateRoots.push(globalSym);
         }
@@ -1672,7 +2107,17 @@ export function resolvePathInScope(
   pathStr: string,
   excludeId?: number,
 ): SymbolEntry | null {
-  return resolvePathInScopeWithVisited(db, scopeId, pathStr, new Set<number>(), excludeId);
+  if (!pathStr) return null;
+  const cacheMap = getTcRevCache(resolvePathScopeCache, db);
+  const key = `${scopeId ?? -1}|${excludeId ?? -1}|${pathStr}`;
+  if (cacheMap.has(key)) {
+    const hit = cacheMap.get(key) ?? null;
+    if (hit) db.symbol(hit.id);
+    return hit;
+  }
+  const res = resolvePathInScopeWithVisited(db, scopeId, pathStr, new Set<number>(), excludeId);
+  cacheMap.set(key, res);
+  return res;
 }
 
 /**

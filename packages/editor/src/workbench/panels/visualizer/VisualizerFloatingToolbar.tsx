@@ -139,7 +139,6 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
   const showTreeToggle = Boolean(isModelScriptEditorRoute && !isNarrow && setTreeVisible);
   const showViewSwitcher = (!isNarrow || embed) && displayedTabs.length > 0;
   const showDiagramTypeSwitcher = Boolean(
-    !embed &&
     !showVrRotunda &&
     !showResultsView &&
     !showCadView &&
@@ -320,8 +319,7 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
             </button>
           )}
 
-          {!embed &&
-            !showVrRotunda &&
+          {!showVrRotunda &&
             !showResultsView &&
             !showCadView &&
             !showAnalysisView &&
@@ -335,6 +333,9 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
                   alignItems: "center",
                   gap: 2,
                   padding: 2,
+                  maxWidth: "100%",
+                  overflowX: "auto",
+                  scrollbarWidth: "none",
                   borderRadius: 8,
                   backgroundColor: colorMode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)",
                 }}

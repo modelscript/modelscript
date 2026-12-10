@@ -588,8 +588,8 @@ export const LINT_MESSAGES =
     ? {"1003": target=>`Definition '${target.text}' should start with an uppercase letter (PascalCase).`,"1004": target=>`Usage '${target.text}' should start with a lowercase letter (camelCase).`,"1005": target=>`Package '${target.text}' should start with an uppercase letter (PascalCase).`,"4014": ()=>`A 'variant' member is only permitted inside an 'enum' or a definition/usage declared as 'variation'.`,"4016": target=>{const name=target.field("declaredName");const label=name&&name.length>0?name:"parallel state";return`Parallel state '${label}' cannot directly own transitions or successions between concurrent regions.`},"4020": (_target,kindArg,ownerArg)=>{const k=kindArg?kindArg.asNumber():0;const memberKind=k===1?"entry":k===2?"do":k===3?"exit":k===4?"subject":k===5?"objective":"return";const ownerName=ownerArg?ownerArg.field("declaredName"):"";const label=ownerName&&ownerName.length>0?ownerName:"element";return`Duplicate '${memberKind}' member in '${label}': at most one '${memberKind}' member is allowed.`}}
     : {};
 export const LINT_SEVERITIES =
-  typeof {"1003": 2,"1004": 2,"1005": 2,"4014": 1,"4016": 1,"4020": 1} !== "undefined"
-    ? {"1003": 2,"1004": 2,"1005": 2,"4014": 1,"4016": 1,"4020": 1}
+  typeof {"1003": 3,"1004": 3,"1005": 2,"4014": 1,"4016": 1,"4020": 1} !== "undefined"
+    ? {"1003": 3,"1004": 3,"1005": 2,"4014": 1,"4016": 1,"4020": 1}
     : {};
 export const LINT_CODES =
   typeof {"1003": 1003,"1004": 1004,"1005": 1005,"4014": 4014,"4016": 4016,"4020": 4020} !== "undefined" ? {"1003": 1003,"1004": 1004,"1005": 1005,"4014": 4014,"4016": 4016,"4020": 4020} : {};

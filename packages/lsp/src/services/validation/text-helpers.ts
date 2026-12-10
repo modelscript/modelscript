@@ -45,6 +45,11 @@ export type ValidationQueryEngine = QueryEngine & {
     uri: string,
     shouldYield: () => Promise<boolean>,
     viewport?: { startOffset?: number | undefined; endOffset?: number | undefined },
+    options?: {
+      lintFilter?: ((lintName: string) => boolean) | undefined;
+      tiers?: readonly string[] | undefined;
+      batchFastPath?: boolean | undefined;
+    },
   ) => Promise<EngineLintDiagnosticLike[]>;
 };
 

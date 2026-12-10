@@ -1123,7 +1123,20 @@ export function evaluateArenaFunctionCall(
                 const fType = cArena.getVarType(vi);
                 const fCustom = cArena.getVarCustomType(vi);
                 const fShape = cArena.getVarShape(vi);
-                let fDefault: ArenaValue = fType === VarType.Boolean ? false : fType === VarType.String ? "" : 0.0;
+                const scalarFill: ArenaValue = fType === VarType.Boolean ? false : fType === VarType.String ? "" : 0.0;
+                const buildZeroTensor = (dims: number[], fill: ArenaValue): ArenaValue => {
+                  const [first, ...rest] = dims;
+                  const len = Math.max(0, first ?? 0);
+                  const out: ArenaValue[] = new Array(len);
+                  for (let k = 0; k < len; k++) {
+                    out[k] = rest.length === 0 ? fill : buildZeroTensor(rest, fill);
+                  }
+                  return out;
+                };
+                let fDefault: ArenaValue =
+                  fShape && fShape.length > 0 && fShape.every((d) => typeof d === "number" && d > 0)
+                    ? buildZeroTensor(fShape, scalarFill)
+                    : scalarFill;
                 if (fCustom && (!fShape || fShape.length === 0)) {
                   const nested = initRec(fFull, fCustom, depth + 1);
                   if (nested) fDefault = nested;

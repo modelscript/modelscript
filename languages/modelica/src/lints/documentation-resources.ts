@@ -29,8 +29,8 @@ export const modelicaDocResourceLints: Record<string, CompilerLint> = {
     severity: "info",
     code: 4130,
     message: (target) => {
-      const parts = target.text.split(" ");
-      const name = parts.length > 0 && parts[0] ? parts[0] : target.text;
+      const m = target.text.trimStart().match(/^(?:'[^']*'|[^\s(=[\]]+)/);
+      const name = m ? m[0] : target.text;
       return "Class '" + name + "' is missing a description string.";
     },
     query: (db: CodeGraph, node: u32) => {
@@ -59,8 +59,8 @@ export const modelicaDocResourceLints: Record<string, CompilerLint> = {
     severity: "warning",
     code: 4131,
     message: (target) => {
-      const parts = target.text.split(" ");
-      const name = parts.length > 0 && parts[0] ? parts[0] : target.text;
+      const m = target.text.trimStart().match(/^(?:'[^']*'|[^\s(=[\]]+)/);
+      const name = m ? m[0] : target.text;
       return "Public parameter '" + name + "' is missing a description string.";
     },
     query: (db: CodeGraph, node: u32, $: DocResourceGrammarSymbols) => {
@@ -102,8 +102,8 @@ export const modelicaDocResourceLints: Record<string, CompilerLint> = {
     severity: "info",
     code: 4132,
     message: (target) => {
-      const parts = target.text.split(" ");
-      const name = parts.length > 0 && parts[0] ? parts[0] : target.text;
+      const m = target.text.trimStart().match(/^(?:'[^']*'|[^\s(=[\]]+)/);
+      const name = m ? m[0] : target.text;
       return "Public constant '" + name + "' is missing a description string.";
     },
     query: (db: CodeGraph, node: u32, $: DocResourceGrammarSymbols) => {

@@ -362,21 +362,22 @@ export function resolveEdgeEndpoints(
     edgeSym.ruleName === "VerifyRequirementUsage" ||
     edgeSym.ruleName === "RequirementVerificationUsage"
   ) {
-    const reqName = edgeSym.name;
-    const kids = index.childrenOf.get(edgeSym.id) ?? [];
-    let partName: string | undefined;
-    for (const kidId of kids) {
-      const kid = index.symbols.get(kidId);
-      if (kid?.name) {
-        partName = kid.name;
-        break;
-      }
+    const kids = (index.childrenOf.get(edgeSym.id) ?? [])
+      .map((id) => index.symbols.get(id))
+      .filter((k): k is NonNullable<typeof k> => Boolean(k?.name && k.name !== k.ruleName && k.name !== "<anonymous>"));
+
+    const hasExplicitName = Boolean(
+      edgeSym.name && edgeSym.name !== edgeSym.ruleName && edgeSym.name !== "<anonymous>",
+    );
+    const reqName = hasExplicitName ? edgeSym.name : kids[0]?.name;
+    const partName = hasExplicitName ? kids[0]?.name : kids[1]?.name;
+
+    targetId = reqName ? findNodeIdByPathOrName(reqName, index, symbolIdToNodeId, edgeSym.parentId) : undefined;
+    sourceId = partName ? findNodeIdByPathOrName(partName, index, symbolIdToNodeId, edgeSym.parentId) : undefined;
+    if (!sourceId && edgeSym.parentId !== null) {
+      sourceId = symbolIdToNodeId.get(edgeSym.parentId);
     }
-    if (reqName && partName) {
-      sourceId = findNodeIdByPathOrName(partName, index, symbolIdToNodeId, edgeSym.parentId);
-      targetId = findNodeIdByPathOrName(reqName, index, symbolIdToNodeId, edgeSym.parentId);
-      if (sourceId && targetId) return { sourceId, targetId };
-    }
+    if (sourceId && targetId && sourceId !== targetId) return { sourceId, targetId };
   }
 
   // Strategy 1: Scope graph resolution

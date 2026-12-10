@@ -1281,15 +1281,32 @@ function findMemberInSymbolOrSupertypes(
     const cleanImp = rawImp.replace(/::\*+$/, "").trim();
     const isWildcard = child.ruleName === "NamespaceImport" || rawImp.endsWith("::*") || rawImp.endsWith("::**");
     if (isWildcard) {
-      const targetPkg = resolveSimpleOrQualifiedType(db, owner.id, cleanImp, visitedImpIds);
+      const targetPkg =
+        resolveDirectImportPkgForDim(db, owner.id, cleanImp) ??
+        resolveSimpleOrQualifiedType(db, owner.id, cleanImp, visitedImpIds);
       if (targetPkg) {
         const hit = findMemberInSymbolOrSupertypes(db, targetPkg, cleanTarget, visited, visitedImpIds);
         if (hit) return hit;
       }
+      if (!cleanImp.includes("::")) {
+        for (const altPkg of lookupDimByNameUnquoted(db, cleanImp)) {
+          if (
+            altPkg.id === targetPkg?.id ||
+            (altPkg.kind !== "Package" && altPkg.kind !== "Definition") ||
+            isStdlibShortUnitEntry(db, altPkg)
+          ) {
+            continue;
+          }
+          const hit = findMemberInSymbolOrSupertypes(db, altPkg, cleanTarget, visited, visitedImpIds);
+          if (hit) return hit;
+        }
+      }
     } else {
       const tail = stripSurroundingQuotes(cleanImp.split("::").pop()?.trim() ?? "");
       if (tail === cleanTarget) {
-        const memSym = resolveSimpleOrQualifiedType(db, owner.id, cleanImp, visitedImpIds);
+        const memSym =
+          resolveDirectImportPkgForDim(db, owner.id, cleanImp) ??
+          resolveSimpleOrQualifiedType(db, owner.id, cleanImp, visitedImpIds);
         if (memSym) return memSym;
       }
     }
@@ -1427,10 +1444,17 @@ function resolveSimpleOrQualifiedType(
     curScopeId = scopeSym.parentId;
   }
 
-  const all = lookupDimByNameUnquoted(db, leafName).filter((c) => !isStdlibShortUnitEntry(db, c));
+  const all = lookupDimByNameUnquoted(db, leafName).filter(
+    (c) =>
+      !isStdlibShortUnitEntry(db, c) && c.kind !== "Import" && c.kind !== "Reference" && c.kind !== "Specialization",
+  );
   return (
     all.find((c) => c.kind === "Definition" && !c.resourceId?.startsWith("sysml2://stdlib/")) ??
+    all.find((c) => c.kind === "Package" && !c.resourceId?.startsWith("sysml2://stdlib/")) ??
+    all.find((c) => c.kind === "Definition" && c.resourceId?.startsWith("sysml2://stdlib/omg/")) ??
+    all.find((c) => c.kind === "Package" && c.resourceId?.startsWith("sysml2://stdlib/omg/")) ??
     all.find((c) => c.kind === "Definition") ??
+    all.find((c) => c.kind === "Package") ??
     all[0] ??
     null
   );
@@ -1462,16 +1486,29 @@ function resolveFeatureChainInScope(db: QueryDB, scopeId: number | null, chainPa
       const rootCandidates: SymbolEntry[] = [];
       let curScope = scopeId;
       let guard = 0;
+      const isCandidateRoot = (c: SymbolEntry) =>
+        c.kind !== "Import" && c.kind !== "Reference" && c.kind !== "Specialization";
       while (curScope !== null && guard++ < 64) {
         const s = db.symbol(curScope);
         if (!s) break;
-        if (stripSurroundingQuotes(s.name) === qSegs[0]) rootCandidates.push(s);
+        if (isCandidateRoot(s) && stripSurroundingQuotes(s.name) === qSegs[0]) rootCandidates.push(s);
         for (const ch of db.childrenOf(s.id)) {
-          if (stripSurroundingQuotes(ch.name) === qSegs[0]) rootCandidates.push(ch);
+          if (isCandidateRoot(ch) && stripSurroundingQuotes(ch.name) === qSegs[0]) rootCandidates.push(ch);
         }
         curScope = s.parentId;
       }
-      for (const c of lookupDimByNameUnquoted(db, qSegs[0]!)) {
+      const globals = lookupDimByNameUnquoted(db, qSegs[0]!).filter(isCandidateRoot);
+      for (const c of globals) {
+        if (!c.resourceId?.startsWith("sysml2://stdlib/") && !rootCandidates.some((r) => r.id === c.id)) {
+          rootCandidates.push(c);
+        }
+      }
+      for (const c of globals) {
+        if (c.resourceId?.startsWith("sysml2://stdlib/omg/") && !rootCandidates.some((r) => r.id === c.id)) {
+          rootCandidates.push(c);
+        }
+      }
+      for (const c of globals) {
         if (!rootCandidates.some((r) => r.id === c.id)) rootCandidates.push(c);
       }
       for (const root of rootCandidates) {
@@ -1594,6 +1631,21 @@ function resolveSymbolResultDimension(
     }
   }
 
+  // 1b. Follow AliasMember / Alias (`alias time for duration;`)
+  if ((entry.kind === "Alias" || entry.ruleName === "AliasMember") && entry.inherits && entry.inherits.length > 0) {
+    for (const aliasTargetName of entry.inherits) {
+      const cleanAlias = stripSurroundingQuotes(aliasTargetName.trim());
+      if (!cleanAlias) continue;
+      const directDim = resolveTypeDimension(db, cleanAlias);
+      if (directDim && !isDimensionless(directDim)) return directDim;
+      const aliasTarget = resolveFeatureChainInScope(db, entry.parentId, cleanAlias);
+      if (aliasTarget) {
+        const targetDim = resolveSymbolResultDimension(db, aliasTarget, visited);
+        if (targetDim && !isDimensionless(targetDim)) return targetDim;
+      }
+    }
+  }
+
   // 2. If CalculationDefinition / CalculationUsage, check return parameter (`out` / `return` / ReturnParameterMember)
   for (const child of db.childrenOf(entry.id)) {
     if (isReturnParamChild(db, entry, child)) {
@@ -1614,15 +1666,43 @@ function resolveSymbolResultDimension(
   }
 
   // 3. Follow redefinition / subsetting (`attribute :>> mass = ...`) to inherit the base feature's dimension
+  let inheritedDim: DimensionVector | null = null;
   for (const child of db.childrenOf(entry.id)) {
     if ((child.ruleName === "OwnedRedefinition" || child.ruleName === "OwnedSubsetting") && child.name) {
       const target = resolveFeatureChainInScope(db, entry.parentId, child.name);
       if (target) {
-        const inheritedDim = resolveSymbolResultDimension(db, target, visited);
-        if (inheritedDim) return inheritedDim;
+        const candDim = resolveSymbolResultDimension(db, target, visited);
+        if (candDim && !isDimensionless(candDim)) return candDim;
+        if (candDim && !inheritedDim) inheritedDim = candDim;
       }
     }
   }
+
+  // 3b. Infer dimension from explicit FeatureValue expression when no non-dimensionless declared type exists
+  // (e.g. `timePerDistance :> scalarQuantities = time / distance;`)
+  if (entry.kind === "Usage") {
+    const cst = db.cstNode(entry.id) as SysmlCstNode | null | undefined;
+    if (cst) {
+      let exprNode: SysmlCstNode | null | undefined = null;
+      for (const child of cst.children || []) {
+        if (child.type === "FeatureValue" || child.type === "_ValuePart" || child.type === "ValuePart") {
+          exprNode =
+            child.children?.find((c: SysmlCstNode) => c.type === "OwnedExpression") ||
+            child.childForFieldName?.("ownedRelatedElement") ||
+            child;
+          break;
+        }
+      }
+      if (exprNode) {
+        const valRes = inferExpressionDimension(db, exprNode, entry.parentId ?? entry.id);
+        if (!valRes.error && valRes.dimension && !isDimensionless(valRes.dimension)) {
+          return valRes.dimension;
+        }
+      }
+    }
+  }
+
+  if (inheritedDim) return inheritedDim;
 
   // 4. If entry itself is a Definition (e.g., AttributeDefinition), resolve directly
   if (entry.kind === "Definition") {
@@ -1692,8 +1772,9 @@ export function inferUnitDimension(
     case "FeatureReferenceExpression":
     default: {
       const cleanedRaw = stripSurroundingQuotes(stripLeadingChars(node.text?.trim(), ":."));
-      if (/[*/^()]/.test(cleanedRaw)) {
-        const parsed = evalExactUnitText(cleanedRaw, db);
+      const normalizedUnit = normalizeUnicodeUnitText(cleanedRaw);
+      if (/[*/^()]/.test(normalizedUnit)) {
+        const parsed = evalExactUnitText(normalizedUnit, db);
         if (parsed) {
           return { dimension: parsed.dimension };
         }
@@ -2043,8 +2124,31 @@ function lookupExactBaseUnit(rawSym: string, db?: QueryDB): { dimension: Dimensi
   return null;
 }
 
+const SUPERSCRIPT_CHAR_MAP: Record<string, string> = {
+  "⁺": "+",
+  "⁻": "-",
+  "⁰": "0",
+  "¹": "1",
+  "²": "2",
+  "³": "3",
+  "⁴": "4",
+  "⁵": "5",
+  "⁶": "6",
+  "⁷": "7",
+  "⁸": "8",
+  "⁹": "9",
+};
+
+function normalizeUnicodeUnitText(unitText: string): string {
+  return unitText
+    .replace(/[⋅·∙×]/g, "*")
+    .replace(/÷/g, "/")
+    .replace(/−/g, "-")
+    .replace(/[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (seq) => `^${Array.from(seq, (ch) => SUPERSCRIPT_CHAR_MAP[ch] ?? ch).join("")}`);
+}
+
 function evalExactUnitText(unitText: string, db?: QueryDB): { dimension: DimensionVector; scale: Rational } | null {
-  const s = unitText.trim();
+  const s = normalizeUnicodeUnitText(unitText.trim());
   if (!s) return null;
 
   // Tokenize unit expression supporting `*`, `/`, `^`, `**`, `(`, `)`, integers, and unit symbols

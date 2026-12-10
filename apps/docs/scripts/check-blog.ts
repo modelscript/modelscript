@@ -103,14 +103,26 @@ function main(): void {
       }
     }
 
-    // Validate explicit OG image path (auto-generated `/blog/og/<urlSlug>.png` is created by gen-blog-og.ts)
+    // Validate explicit OG image path (auto-generated `/og/blog/<urlSlug>.png` is created by gen-blog-og.ts)
     if (post.ogImageExplicit && !/^https?:\/\//.test(post.ogImageExplicit)) {
-      const autoPath = `/blog/og/${post.urlSlug}.png`;
+      const autoPath = `/og/blog/${post.urlSlug}.png`;
       if (post.ogImageExplicit !== autoPath) {
         const candidatePublic = path.join(PUBLIC_ROOT, post.ogImageExplicit.replace(/^\/+/, ""));
         const candidateLocal = path.resolve(path.dirname(post.filePath), post.ogImageExplicit);
         if (!fs.existsSync(candidatePublic) && !fs.existsSync(candidateLocal)) {
           errors.push(`${loc}: Explicit ogImage "${post.ogImageExplicit}" was not found on disk.`);
+        }
+      }
+    }
+
+    // Validate coverImage and ogBgImage paths if specified
+    for (const field of ["coverImage", "ogBgImage"] as const) {
+      const val = post.rawFrontmatter[field];
+      if (typeof val === "string" && val.trim() && !/^https?:\/\//.test(val.trim())) {
+        const rel = val.trim().replace(/^\/+/, "");
+        const candidatePublic = path.join(PUBLIC_ROOT, rel);
+        if (!fs.existsSync(candidatePublic)) {
+          errors.push(`${loc}: ${field} "${val.trim()}" was not found under docs/public/.`);
         }
       }
     }

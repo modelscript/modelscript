@@ -132,6 +132,247 @@ function isValueCarryingEntry(entry: ValueCarryingEntryLike, slice?: string): bo
   return false;
 }
 
+export interface Sysml2FormalVerifyParams {
+  uri?: string | undefined;
+  code?: string | undefined;
+  optimizeTarget?: string | undefined;
+  optimizeSense?: "min" | "max" | undefined;
+  includeProofManifest?: boolean | undefined;
+  simulateTamper?: boolean | undefined;
+}
+
+export interface Sysml2FormalVerdictItem {
+  id: string;
+  name: string;
+  kind: "assert" | "require" | "assume" | "constraint" | "satisfy";
+  expression: string;
+  verdict: "SAT" | "UNSAT" | "UNKNOWN";
+  exactValue?: string;
+  interval?: string;
+  dimension?: string;
+  engineTier: string;
+  line: number;
+}
+
+export interface Sysml2FormalVerifyResult {
+  ok: boolean;
+  error?: string;
+  durationMs: number;
+  verdicts: Sysml2FormalVerdictItem[];
+  counts: { sat: number; unsat: number; unknown: number };
+  mus: {
+    isUnsat: boolean;
+    coreIds: string[];
+    coreConstraints: Array<{ id: string; name: string; expression: string; line: number }>;
+    method: string;
+    iterations: number;
+    durationMs: number;
+  } | null;
+  omt: {
+    status: "optimal" | "unbounded" | "unsat" | "unknown";
+    target: string;
+    sense: "min" | "max";
+    optimalValue?: string;
+    witness?: Record<string, string>;
+    durationMs: number;
+    reason?: string;
+  } | null;
+  proof: {
+    manifest: Record<string, unknown>;
+    rootHash: string;
+    verified: boolean;
+    reason?: string;
+    tamperCheck?: { valid: boolean; reason?: string };
+  } | null;
+  dsePruning: {
+    totalCombinations: number;
+    feasibleCount: number;
+    prunedCount: number;
+    durationMs: number;
+  } | null;
+  numericAttributes: string[];
+}
+
+interface Sysml2ParsedTreeLike {
+  rootPtr?: number;
+  rootNode?: unknown;
+  delete?: () => void;
+}
+
+interface Sysml2ParserLike {
+  parse(src: string): Sysml2ParsedTreeLike | null;
+}
+
+interface Sysml2MusCandidate {
+  id: string;
+  name: string;
+  expr: string;
+  scopeSym: SymbolEntry;
+  asserted: boolean;
+  startOffset: number;
+  endOffset: number;
+}
+
+const SYSML2_CONSTRAINT_RULES = new Set([
+  "ConstraintUsage",
+  "AssertConstraintUsage",
+  "RequirementConstraintUsage",
+  "Invariant",
+]);
+
+function isSysmlAssumeConstraint(
+  qdb: { cstText(startOffset: number, endOffset: number, ref?: SymbolEntry): string | null | undefined },
+  sym: SymbolEntry,
+): boolean {
+  const metaKind = sym.metadata?.["constraintKind"];
+  if (typeof metaKind === "string" && metaKind === "assume") return true;
+  if (sym.ruleName === "RequirementConstraintUsage") {
+    const prefix = qdb.cstText(Math.max(0, sym.startOffset - 30), sym.startOffset, sym);
+    if (prefix && prefix.includes("assume")) return true;
+  }
+  const txt = qdb.cstText(sym.startOffset, sym.endOffset, sym) ?? "";
+  return /^\s*assume\b/i.test(txt);
+}
+
+async function createSysml2QueryDbFromTree(
+  sysmlMod: typeof import("@modelscript/sysml2"),
+  sysmlFactory: typeof import("@modelscript/sysml2/factory"),
+  parser: Sysml2ParserLike | null | undefined,
+  uri: string,
+  docText: string,
+  parsedTree: Sysml2ParsedTreeLike | null | undefined,
+) {
+  if (parser && typeof sysmlMod.registerSysmlWasmParser === "function") {
+    sysmlMod.registerSysmlWasmParser(parser as unknown as Parameters<typeof sysmlMod.registerSysmlWasmParser>[0]);
+  }
+  const wsIdx = sysmlFactory.createSysML2WorkspaceIndex();
+  if (parser && typeof sysmlMod.loadEmbeddedKerMLStdlib === "function") {
+    sysmlMod.loadEmbeddedKerMLStdlib(
+      wsIdx,
+      parser as unknown as Parameters<typeof sysmlMod.loadEmbeddedKerMLStdlib>[1],
+    );
+  }
+  if (parsedTree?.rootNode) {
+    wsIdx.register(
+      uri,
+      () => parsedTree.rootNode as ReturnType<NonNullable<Parameters<typeof wsIdx.register>[1]>>,
+      docText,
+    );
+  }
+  const localUnified = await wsIdx.getIndexAsync();
+  const qe = sysmlFactory.createSysML2QueryEngine(
+    localUnified,
+    parsedTree as unknown as Parameters<typeof CreateSysML2QueryEngineFn>[1],
+  );
+  return qe.toQueryDB();
+}
+
+function collectSysml2MusCandidates(
+  sysmlMod: typeof import("@modelscript/sysml2"),
+  qdb: ReturnType<ReturnType<typeof CreateSysML2QueryEngineFn>["toQueryDB"]>,
+): Array<Sysml2MusCandidate & { strictAssert: boolean }> {
+  const out: Array<Sysml2MusCandidate & { strictAssert: boolean }> = [];
+  for (const sym of qdb.allEntries()) {
+    if (sym.resourceId?.startsWith("sysml2://stdlib/")) continue;
+    if (!SYSML2_CONSTRAINT_RULES.has(sym.ruleName ?? "")) continue;
+    if (isSysmlAssumeConstraint(qdb, sym)) continue;
+    const expr = sysmlMod.extractBodyResultExpressionText(qdb, sym);
+    if (!expr) continue;
+    const txt = qdb.cstText(sym.startOffset, sym.endOffset, sym) ?? "";
+    const strictAssert =
+      sym.ruleName === "AssertConstraintUsage" || sym.ruleName === "Invariant" || /^\s*assert\b/i.test(txt);
+    const asserted = strictAssert || /^\s*require\b/i.test(txt);
+    const id = `c_${sym.id}`;
+    out.push({
+      id,
+      name: sym.name && sym.name !== "<anonymous>" ? sym.name : id,
+      expr,
+      scopeSym: sym,
+      asserted,
+      strictAssert,
+      startOffset: sym.startOffset,
+      endOffset: sym.endOffset,
+    });
+  }
+  return out;
+}
+
+function runSysml2QuickXplainMus(
+  sysmlMod: typeof import("@modelscript/sysml2"),
+  qdb: ReturnType<ReturnType<typeof CreateSysML2QueryEngineFn>["toQueryDB"]>,
+) {
+  const allCandidates = collectSysml2MusCandidates(sysmlMod, qdb);
+  const strictAsserts = allCandidates.filter((c) => c.strictAssert);
+  const assertedCandidates = allCandidates.filter((c) => c.asserted);
+  const candidates =
+    strictAsserts.length > 0 ? strictAsserts : assertedCandidates.length > 0 ? assertedCandidates : allCandidates;
+  const candidateById = new Map(candidates.map((c) => [c.id, c]));
+  if (candidates.length === 0) {
+    return { musRes: null, candidates, candidateById };
+  }
+  const musRes = sysmlMod.extractMinimalUnsatCore(qdb, candidates, undefined, { algorithm: "quickxplain" });
+  return { musRes, candidates, candidateById };
+}
+
+function collectSysml2ExprVarNames(
+  sysmlMod: typeof import("@modelscript/sysml2"),
+  expression: string,
+  extraKeys: Iterable<string>,
+): string[] {
+  const names = new Set<string>();
+  for (const k of extraKeys) {
+    if (k) names.add(k);
+  }
+  try {
+    const ast = sysmlMod.parseKermlExpression(expression);
+    for (const id of sysmlMod.collectExpressionIdentifiers(ast)) {
+      names.add(id);
+    }
+    const collectMembers = (node: unknown): string | null => {
+      if (!node || typeof node !== "object") return null;
+      const n = node as {
+        kind?: string;
+        name?: string;
+        target?: unknown;
+        member?: string;
+        operand?: unknown;
+        left?: unknown;
+        right?: unknown;
+        condition?: unknown;
+        thenExpr?: unknown;
+        elseExpr?: unknown;
+        expr?: unknown;
+        args?: unknown[];
+      };
+      if (n.kind === "Identifier" && typeof n.name === "string") return n.name;
+      if (n.kind === "MemberExpr" && typeof n.member === "string") {
+        const base = collectMembers(n.target);
+        if (base) {
+          const dotted = `${base}.${n.member}`;
+          names.add(dotted);
+          return dotted;
+        }
+        return null;
+      }
+      if (n.operand) collectMembers(n.operand);
+      if (n.left) collectMembers(n.left);
+      if (n.right) collectMembers(n.right);
+      if (n.condition) collectMembers(n.condition);
+      if (n.thenExpr) collectMembers(n.thenExpr);
+      if (n.elseExpr) collectMembers(n.elseExpr);
+      if (n.expr) collectMembers(n.expr);
+      if (Array.isArray(n.args)) {
+        for (const a of n.args) collectMembers(a);
+      }
+      return null;
+    };
+    collectMembers(ast);
+  } catch {
+    // Fallback to extraKeys if expression cannot be parsed by KerML expression parser
+  }
+  return Array.from(names);
+}
+
 export function registerMiscEndpoints(context: LspContext) {
   // ── Live VS Code Settings Synchronization ────────────────────────────
   context.connection.onNotification("modelscript/updateSettings", (params: ModelScriptLspSettings) => {
@@ -559,15 +800,131 @@ export function registerMiscEndpoints(context: LspContext) {
     },
   );
 
-  context.connection.onRequest("modelscript/getTraceabilityMatrix", (_params: { uri: string }) => {
+  context.connection.onRequest("modelscript/getTraceabilityMatrix", async (_params: { uri: string }) => {
     try {
       const db = context.workspaceManager.unifiedWorkspace.getIndex();
-      return getTraceabilityMatrix(db); // Do not filter by uri to show workspace-level traceability
+      const base = getTraceabilityMatrix(db); // Do not filter by uri to show workspace-level traceability
+
+      // Merge SysML v2 cross-file traceability graph (satisfy, verify, refines, derive, perform)
+      let qe = context.workspaceManager.getQueryEngine("sysml2") as
+        | { toQueryDB?: () => Parameters<typeof import("@modelscript/sysml2").getTraceabilityGraph>[0] }
+        | null
+        | undefined;
+      if (!qe || typeof qe.toQueryDB !== "function") {
+        try {
+          const { createSysML2QueryEngine } = await import("@modelscript/sysml2/factory");
+          qe = createSysML2QueryEngine(db) as unknown as typeof qe;
+        } catch {
+          qe = null;
+        }
+      }
+
+      if (qe && typeof qe.toQueryDB === "function") {
+        const { getTraceabilityGraph } = await import("@modelscript/sysml2");
+        const graph = getTraceabilityGraph(qe.toQueryDB());
+        const sourceSet = new Set(base.sources);
+        const targetSet = new Set(base.targets);
+        const seenLinks = new Set(base.links.map((l) => `${l.sourceName}|${l.targetName}|${l.linkKind}`));
+        const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+        let nextLinkId = base.links.reduce((mx, l) => Math.max(mx, l.linkId), 0) + 1;
+
+        for (const edge of graph.edges) {
+          const srcNode = nodeById.get(edge.sourceId);
+          const tgtNode = nodeById.get(edge.targetId);
+          const sourceName = srcNode?.name || edge.sourceName;
+          const targetName = tgtNode?.name || edge.targetName;
+          if (!sourceName || !targetName) continue;
+
+          const dedupKey = `${sourceName}|${targetName}|${edge.kind}`;
+          if (seenLinks.has(dedupKey)) continue;
+          seenLinks.add(dedupKey);
+
+          sourceSet.add(sourceName);
+          targetSet.add(targetName);
+          base.links.push({
+            linkId: nextLinkId++,
+            linkKind: edge.kind as unknown as "satisfy" | "verify",
+            sourceId: srcNode?.symbolId ?? -1,
+            sourceName,
+            targetId: tgtNode?.symbolId ?? -1,
+            targetName,
+          });
+        }
+
+        base.sources = Array.from(sourceSet).sort();
+        base.targets = Array.from(targetSet).sort();
+      }
+
+      return base;
     } catch (e) {
       console.error("[traceability] Error:", e);
       return { sources: [], targets: [], links: [] };
     }
   });
+
+  context.connection.onRequest(
+    "modelscript/evaluateAnalysis",
+    async (params: { uri?: string; analysisName: string }) => {
+      const t0 = performance.now();
+      const analysisName = params?.analysisName?.trim();
+      if (!analysisName) {
+        return {
+          name: "",
+          outputs: [],
+          constraints: [],
+          diagnostics: ["No analysis name provided."],
+          durationMs: 0,
+        };
+      }
+
+      try {
+        if (params.uri) {
+          const doc = context.documents.get(params.uri);
+          if (doc) await context.validationService.validateTextDocument(doc);
+        }
+
+        const db = context.workspaceManager.unifiedWorkspace.getIndex();
+        let qe = context.workspaceManager.getQueryEngine("sysml2") as
+          | { toQueryDB?: () => Parameters<typeof import("@modelscript/sysml2").evaluateAnalysisCaseByName>[0] }
+          | null
+          | undefined;
+        if (!qe || typeof qe.toQueryDB !== "function") {
+          const { createSysML2QueryEngine } = await import("@modelscript/sysml2/factory");
+          qe = createSysML2QueryEngine(db) as unknown as typeof qe;
+        }
+
+        const { evaluateAnalysisCaseByName, formatSysML2Value } = await import("@modelscript/sysml2");
+        const qdb = qe!.toQueryDB!();
+        const res = evaluateAnalysisCaseByName(qdb, analysisName);
+        const outputs = Object.entries(res.outputs).map(([name, val]) => ({
+          name,
+          value:
+            val.kind === "undecided"
+              ? `undecided (${val.message ?? val.reason})`
+              : formatSysML2Value(val, { style: "decimal" }),
+          kind: val.kind,
+          ...(val.kind === "undecided" ? { reason: val.message ?? val.reason } : {}),
+        }));
+
+        return {
+          name: res.name,
+          subjectName: res.subjectName,
+          outputs,
+          constraints: res.constraints,
+          diagnostics: res.diagnostics,
+          durationMs: Number((performance.now() - t0).toFixed(2)),
+        };
+      } catch (e) {
+        return {
+          name: analysisName,
+          outputs: [],
+          constraints: [],
+          diagnostics: [e instanceof Error ? e.message : String(e)],
+          durationMs: Number((performance.now() - t0).toFixed(2)),
+        };
+      }
+    },
+  );
 
   context.connection.onRequest("modelscript/resolveMarkdownVars", (): { values: Record<string, string> } => {
     try {
@@ -1014,6 +1371,18 @@ export function registerMiscEndpoints(context: LspContext) {
           code?: string | number | undefined;
           source?: string | undefined;
           message: string;
+          relatedInformation?:
+            | Array<{
+                location: {
+                  uri: string;
+                  range: {
+                    start: { line: number; character: number };
+                    end: { line: number; character: number };
+                  };
+                };
+                message: string;
+              }>
+            | undefined;
         };
 
         const outDiagnostics: OutDiag[] = [];
@@ -1109,31 +1478,15 @@ export function registerMiscEndpoints(context: LspContext) {
               import("@modelscript/sysml2"),
               import("@modelscript/sysml2/factory"),
             ]);
-            if (parser && typeof sysmlMod.registerSysmlWasmParser === "function") {
-              sysmlMod.registerSysmlWasmParser(
-                parser as unknown as Parameters<typeof sysmlMod.registerSysmlWasmParser>[0],
-              );
-            }
-            const wsIdx = sysmlFactory.createSysML2WorkspaceIndex();
-            if (parser && typeof sysmlMod.loadEmbeddedKerMLStdlib === "function") {
-              sysmlMod.loadEmbeddedKerMLStdlib(
-                wsIdx,
-                parser as unknown as Parameters<typeof sysmlMod.loadEmbeddedKerMLStdlib>[1],
-              );
-            }
-            if (parsedTree?.rootNode) {
-              wsIdx.register(
-                targetUri,
-                () => parsedTree.rootNode as ReturnType<NonNullable<Parameters<typeof wsIdx.register>[1]>>,
-                docText,
-              );
-            }
-            const localUnified = await wsIdx.getIndexAsync();
-            const qe = sysmlFactory.createSysML2QueryEngine(
-              localUnified,
-              parsedTree as unknown as Parameters<typeof CreateSysML2QueryEngineFn>[1],
+            const qdb = await createSysml2QueryDbFromTree(
+              sysmlMod,
+              sysmlFactory,
+              parser,
+              targetUri,
+              docText,
+              parsedTree,
             );
-            const formalDiags = await sysmlMod.verifySysML2Formal(qe.toQueryDB(), { resourceUri: targetUri });
+            const formalDiags = await sysmlMod.verifySysML2Formal(qdb, { resourceUri: targetUri });
             for (const fd of formalDiags) {
               const startOff = Math.max(0, fd.startOffset ?? 0);
               const endOff = Math.max(startOff + 1, fd.endOffset ?? startOff + 1);
@@ -1151,6 +1504,51 @@ export function registerMiscEndpoints(context: LspContext) {
                 },
                 "formal",
               );
+            }
+
+            const { musRes, candidateById } = runSysml2QuickXplainMus(sysmlMod, qdb);
+            if (musRes && musRes.isUnsat && musRes.coreIds.length > 0) {
+              for (const coreId of musRes.coreIds) {
+                const cand = candidateById.get(coreId);
+                if (!cand) continue;
+                const startOff = Math.max(0, cand.startOffset ?? 0);
+                const endOff = Math.max(startOff + 1, cand.endOffset ?? startOff + 1);
+                const relatedInformation: NonNullable<OutDiag["relatedInformation"]> = [];
+                const otherNames: string[] = [];
+                for (const otherId of musRes.coreIds) {
+                  if (otherId === coreId) continue;
+                  const other = candidateById.get(otherId);
+                  if (!other) continue;
+                  otherNames.push(other.name);
+                  const oStart = Math.max(0, other.startOffset ?? 0);
+                  const oEnd = Math.max(oStart + 1, other.endOffset ?? oStart + 1);
+                  relatedInformation.push({
+                    location: {
+                      uri: targetUri,
+                      range: {
+                        start: textDoc.positionAt(Math.min(docText.length, oStart)),
+                        end: textDoc.positionAt(Math.min(docText.length, oEnd)),
+                      },
+                    },
+                    message: `Conflicting constraint '${other.name}' (${other.expr}) in Minimal Unsatisfiable Core.`,
+                  });
+                }
+                const othersSuffix = otherNames.length > 0 ? ` Conflicts with: ${otherNames.join(", ")}.` : "";
+                pushDiag(
+                  {
+                    range: {
+                      start: textDoc.positionAt(Math.min(docText.length, startOff)),
+                      end: textDoc.positionAt(Math.min(docText.length, endOff)),
+                    },
+                    severity: 1,
+                    code: "S7100",
+                    source: "sysml2-formal (QuickXplain MUS)",
+                    message: `Constraint '${cand.name}' (${cand.expr}) belongs to an irreducible Minimal Unsatisfiable Core (MUS) of ${musRes.coreIds.length} constraint(s).${othersSuffix}`,
+                    ...(relatedInformation.length > 0 ? { relatedInformation } : {}),
+                  },
+                  "formal",
+                );
+              }
             }
           } else if (includeFormal && isModelica && docText) {
             try {
@@ -1244,6 +1642,383 @@ export function registerMiscEndpoints(context: LspContext) {
           compilerCount: 0,
           error: err instanceof Error ? err.message : String(err),
         };
+      }
+    },
+  );
+
+  context.connection.onRequest(
+    "modelscript/sysml2FormalVerify",
+    async (params: Sysml2FormalVerifyParams): Promise<Sysml2FormalVerifyResult> => {
+      const startedAt = Date.now();
+      const targetUri = params?.uri || "inmemory://sysml2-formal.sysml";
+
+      const makeErrorResult = (error: string): Sysml2FormalVerifyResult => ({
+        ok: false,
+        error,
+        durationMs: Date.now() - startedAt,
+        verdicts: [],
+        counts: { sat: 0, unsat: 0, unknown: 0 },
+        mus: null,
+        omt: null,
+        proof: null,
+        dsePruning: null,
+        numericAttributes: [],
+      });
+
+      try {
+        let docText = typeof params?.code === "string" ? params.code : undefined;
+        if (docText === undefined && params?.uri) {
+          const liveDoc = context.documents.get(params.uri);
+          const wm: typeof context.workspaceManager & {
+            getFileContent?: (uri: string) => Promise<string | undefined>;
+          } = context.workspaceManager;
+          docText =
+            liveDoc?.getText() ??
+            (await wm.getFileContent?.(params.uri)) ??
+            context.documentManager?.documents?.get(params.uri)?.getText();
+        }
+
+        if (docText === undefined || !docText.trim()) {
+          return makeErrorResult("No SysML v2 source code provided.");
+        }
+
+        const [sysmlMod, sysmlFactory] = await Promise.all([
+          import("@modelscript/sysml2"),
+          import("@modelscript/sysml2/factory"),
+        ]);
+
+        await (context.parserService as { ensureParserInitialized?: (id: string) => Promise<unknown> })
+          ?.ensureParserInitialized?.("sysml2")
+          ?.catch?.(() => {});
+
+        const parser =
+          (context.parserService?.getParser?.("sysml2") as Sysml2ParserLike | null | undefined) ??
+          (typeof sysmlMod.getSysmlParser === "function"
+            ? (sysmlMod.getSysmlParser() as Sysml2ParserLike | null)
+            : null);
+
+        if (!parser) {
+          return makeErrorResult("SysML v2 WASM parser is not initialized.");
+        }
+
+        const parsedTree = parser.parse(docText);
+        if (!parsedTree?.rootNode) {
+          parsedTree?.delete?.();
+          return makeErrorResult("Failed to parse SysML v2 source.");
+        }
+
+        const textDoc = TextDocument.create(targetUri, "sysml2", 1, docText);
+        const lineOfOffset = (offset: number): number =>
+          textDoc.positionAt(Math.max(0, Math.min(docText.length, offset))).line + 1;
+
+        try {
+          const qdb = await createSysml2QueryDbFromTree(sysmlMod, sysmlFactory, parser, targetUri, docText, parsedTree);
+
+          const report = await sysmlMod.verifyModelConstraints(qdb, {
+            ranges: true,
+            solve: true,
+            unsatCore: false,
+            valueUnits: "as-written",
+          });
+
+          const verdicts: Sysml2FormalVerdictItem[] = [];
+
+          for (const c of report.constraints) {
+            const symIdNum = Number(c.id.replace(/^c_/, ""));
+            const sym = Number.isFinite(symIdNum) ? qdb.symbol(symIdNum) : undefined;
+            const rawTxt = sym ? (qdb.cstText(sym.startOffset, sym.endOffset, sym) ?? "") : "";
+
+            let kind: Sysml2FormalVerdictItem["kind"] = "constraint";
+            if (c.elementType === "AssertConstraintUsage" || c.elementType === "Invariant") {
+              kind = "assert";
+            } else if (c.elementType === "RequirementConstraintUsage") {
+              kind = sym && isSysmlAssumeConstraint(qdb, sym) ? "assume" : "require";
+            } else if (c.asserted) {
+              kind = /^\s*require\b/i.test(rawTxt) ? "require" : "assert";
+            } else if (/^\s*assume\b/i.test(rawTxt)) {
+              kind = "assume";
+            }
+
+            let verdict: Sysml2FormalVerdictItem["verdict"] = "UNKNOWN";
+            if (c.verdict === "satisfied" || c.solve?.status === "valid" || c.solve?.status === "satisfiable") {
+              verdict = "SAT";
+            } else if (c.verdict === "violated" || c.solve?.status === "unsatisfiable") {
+              verdict = "UNSAT";
+            }
+
+            const engineTier = c.solve
+              ? c.reason?.toLowerCase().includes("quantifier")
+                ? "quantifier"
+                : "smt-in-process"
+              : c.reason?.toLowerCase().includes("interval") || c.reason?.toLowerCase().includes("domain")
+                ? "interval-propagator"
+                : "exact-evaluator";
+
+            const witnessEntries = c.solve?.status === "satisfiable" ? Object.entries(c.solve.witness) : [];
+            const bindingEntries = Object.entries(c.bindings);
+            let exactValue: string | undefined;
+            if (witnessEntries.length > 0) {
+              exactValue = witnessEntries.map(([k, v]) => `${k} = ${sysmlMod.formatSysML2Value(v)}`).join(", ");
+            } else if (bindingEntries.length > 0) {
+              exactValue = bindingEntries.map(([k, v]) => `${k} = ${sysmlMod.formatSysML2Value(v)}`).join(", ");
+            }
+
+            const varNames = collectSysml2ExprVarNames(sysmlMod, c.expression, [
+              ...bindingEntries.map(([k]) => k),
+              ...witnessEntries.map(([k]) => k),
+            ]);
+
+            const intervalParts: string[] = [];
+            const dimParts = new Set<string>();
+            for (const vName of varNames) {
+              const dom = report.narrowedRanges.get(vName);
+              if (!dom) continue;
+              intervalParts.push(`${vName} ∈ ${sysmlMod.formatPropagatedDomain(dom)}`);
+              if (dom.kind === "real") {
+                if (dom.dimension && !sysmlMod.isDimensionless(dom.dimension)) {
+                  dimParts.add(sysmlMod.getDimensionLabel(dom.dimension));
+                } else if (dom.unitDisplay) {
+                  dimParts.add(dom.unitDisplay);
+                }
+              }
+            }
+            for (const [, val] of [...witnessEntries, ...bindingEntries]) {
+              if (val.kind === "quantity") {
+                if (!sysmlMod.isDimensionless(val.dimension)) {
+                  dimParts.add(sysmlMod.getDimensionLabel(val.dimension));
+                } else if (val.unitDisplay) {
+                  dimParts.add(val.unitDisplay);
+                }
+              }
+            }
+
+            const interval = intervalParts.length > 0 ? intervalParts.join("; ") : undefined;
+            const dimension = dimParts.size > 0 ? Array.from(dimParts).join(", ") : undefined;
+
+            verdicts.push({
+              id: c.id,
+              name: c.name,
+              kind,
+              expression: c.expression,
+              verdict,
+              ...(exactValue !== undefined ? { exactValue } : {}),
+              ...(interval !== undefined ? { interval } : {}),
+              ...(dimension !== undefined ? { dimension } : {}),
+              engineTier,
+              line: lineOfOffset(c.startOffset),
+            });
+          }
+
+          for (const cl of report.claims) {
+            const verdict: Sysml2FormalVerdictItem["verdict"] =
+              cl.verdict === "satisfied" ? "SAT" : cl.verdict === "violated" ? "UNSAT" : "UNKNOWN";
+            const expression =
+              cl.traces
+                .map((t) => t.expression)
+                .filter(Boolean)
+                .join(" and ") || cl.requirementName;
+
+            const claimBindings = new Map<string, string>();
+            for (const tr of cl.traces) {
+              for (const [k, v] of Object.entries(tr.bindings)) {
+                if (!claimBindings.has(k)) {
+                  claimBindings.set(k, sysmlMod.formatSysML2Value(v));
+                }
+              }
+            }
+            const exactValue =
+              claimBindings.size > 0
+                ? Array.from(claimBindings.entries())
+                    .map(([k, v]) => `${k} = ${v}`)
+                    .join(", ")
+                : cl.vacuous
+                  ? "vacuous"
+                  : undefined;
+
+            verdicts.push({
+              id: `satisfy_${cl.claimSymbol.id}`,
+              name: cl.subjectName ? `${cl.requirementName} (${cl.subjectName})` : cl.requirementName,
+              kind: "satisfy",
+              expression,
+              verdict,
+              ...(exactValue !== undefined ? { exactValue } : {}),
+              engineTier: "satisfy-evaluator",
+              line: lineOfOffset(cl.claimSymbol.startOffset),
+            });
+          }
+
+          const counts = {
+            sat: verdicts.filter((v) => v.verdict === "SAT").length,
+            unsat: verdicts.filter((v) => v.verdict === "UNSAT").length,
+            unknown: verdicts.filter((v) => v.verdict === "UNKNOWN").length,
+          };
+
+          const musStart = Date.now();
+          const { musRes, candidates, candidateById } = runSysml2QuickXplainMus(sysmlMod, qdb);
+          const musDurationMs = Date.now() - musStart;
+          const mus: Sysml2FormalVerifyResult["mus"] =
+            musRes && candidates.length > 0
+              ? {
+                  isUnsat: musRes.isUnsat,
+                  coreIds: musRes.coreIds,
+                  coreConstraints: musRes.coreIds.map((coreId) => {
+                    const cand = candidateById.get(coreId);
+                    return {
+                      id: coreId,
+                      name: cand?.name ?? coreId,
+                      expression: cand?.expr ?? "",
+                      line: cand ? lineOfOffset(cand.startOffset) : 1,
+                    };
+                  }),
+                  method: "quickxplain",
+                  iterations: musRes.iterations,
+                  durationMs: musDurationMs,
+                }
+              : null;
+
+          let omt: Sysml2FormalVerifyResult["omt"] = null;
+          const rawTarget = params?.optimizeTarget?.trim();
+          if (rawTarget) {
+            const sense: "min" | "max" = params.optimizeSense === "max" ? "max" : "min";
+            const omtStart = Date.now();
+            try {
+              const omtRes = sysmlMod.optimizeSysmlObjective(qdb, {
+                objectiveExpr: rawTarget,
+                direction: sense === "max" ? "maximize" : "minimize",
+              });
+              const status: NonNullable<Sysml2FormalVerifyResult["omt"]>["status"] =
+                omtRes.status === "optimal"
+                  ? "optimal"
+                  : omtRes.status === "unbounded"
+                    ? "unbounded"
+                    : omtRes.status === "unsatisfiable"
+                      ? "unsat"
+                      : "unknown";
+              const optimalValue =
+                omtRes.objectiveValue !== undefined ? sysmlMod.formatSysML2Value(omtRes.objectiveValue) : undefined;
+              let witness: Record<string, string> | undefined;
+              if (omtRes.witness) {
+                witness = {};
+                for (const [k, v] of Object.entries(omtRes.witness)) {
+                  witness[k] = sysmlMod.formatSysML2Value(v);
+                }
+              }
+              const reason =
+                omtRes.reason ??
+                (omtRes.status === "feasible"
+                  ? "Feasible solution found within iteration budget; optimality not certified."
+                  : undefined);
+              omt = {
+                status,
+                target: rawTarget,
+                sense,
+                ...(optimalValue !== undefined ? { optimalValue } : {}),
+                ...(witness !== undefined ? { witness } : {}),
+                durationMs: Date.now() - omtStart,
+                ...(reason !== undefined ? { reason } : {}),
+              };
+            } catch (omtErr) {
+              omt = {
+                status: "unknown",
+                target: rawTarget,
+                sense,
+                durationMs: Date.now() - omtStart,
+                reason: omtErr instanceof Error ? omtErr.message : String(omtErr),
+              };
+            }
+          }
+
+          let proof: Sysml2FormalVerifyResult["proof"] = null;
+          if (params?.includeProofManifest || params?.simulateTamper) {
+            const certRes = await sysmlMod.generatePolyglotVerificationCertificate(qdb, {
+              modelName: targetUri,
+              artifacts: [{ domain: "sysml", pathOrUri: targetUri, content: docText }],
+              verificationReport: report,
+            });
+            const verifyRes = sysmlMod.verifyPolyglotCertificate(certRes.manifest, {
+              [targetUri]: docText,
+            });
+            let tamperCheck: { valid: boolean; reason?: string } | undefined;
+            if (params?.simulateTamper) {
+              const tampered = structuredClone(certRes.manifest);
+              if (tampered.polyglotCertificate?.constraints && tampered.polyglotCertificate.constraints.length > 0) {
+                const first = tampered.polyglotCertificate.constraints[0]!;
+                first.verdict = first.verdict === "satisfied" ? "violated" : "satisfied";
+              } else if (tampered.items.length > 0) {
+                tampered.items[0]!.sha256 = "0".repeat(64);
+              } else {
+                tampered.compositeRootHash = "0".repeat(64);
+              }
+              const tamperedVerify = sysmlMod.verifyPolyglotCertificate(tampered, {
+                [targetUri]: docText,
+              });
+              tamperCheck = {
+                valid: tamperedVerify.valid,
+                ...(tamperedVerify.reason !== undefined ? { reason: tamperedVerify.reason } : {}),
+              };
+            }
+            proof = {
+              manifest: certRes.manifest as unknown as Record<string, unknown>,
+              rootHash: certRes.manifest.compositeRootHash,
+              verified: verifyRes.valid,
+              ...(verifyRes.reason !== undefined ? { reason: verifyRes.reason } : {}),
+              ...(tamperCheck !== undefined ? { tamperCheck } : {}),
+            };
+          }
+
+          let dsePruning: Sysml2FormalVerifyResult["dsePruning"] = null;
+          const dseStart = performance.now();
+          try {
+            const dseRes = await sysmlMod.solveFeasibleSysmlConfigurations(qdb, {
+              maxConfigurations: 256,
+            });
+            if (dseRes.discreteDomains.length > 0) {
+              dsePruning = {
+                totalCombinations: dseRes.totalCombinationsChecked,
+                feasibleCount: dseRes.feasibleConfigs.length,
+                prunedCount: dseRes.prunedCount,
+                durationMs: Math.round((performance.now() - dseStart) * 10) / 10,
+              };
+            }
+          } catch {
+            // Models without solvable discrete variability cleanly leave dsePruning as null.
+          }
+
+          const numericAttrSet = new Set<string>();
+          const evaluator = new sysmlMod.SysML2ModelEvaluator(qdb);
+          for (const sym of qdb.allEntries()) {
+            if (sym.resourceId?.startsWith("sysml2://stdlib/")) continue;
+            if (!sym.name || sym.name === "<anonymous>") continue;
+            if (sym.ruleName !== "AttributeUsage" && sym.ruleName !== "DefaultReferenceUsage") continue;
+            const sort = sysmlMod.inferSymbolSmtSort(qdb, sym);
+            if (sort.kind === "bool" || sort.kind === "enum") continue;
+            const chain = evaluator.collectTypeChain(sym);
+            const isStringType = chain.some((t) => (t.name.split("::").pop() ?? t.name) === "String");
+            if (isStringType) continue;
+            numericAttrSet.add(sym.name);
+          }
+          for (const [varName, dom] of report.narrowedRanges.entries()) {
+            if (dom.kind === "real" || dom.kind === "int") {
+              numericAttrSet.add(varName);
+            }
+          }
+
+          return {
+            ok: true,
+            durationMs: Date.now() - startedAt,
+            verdicts,
+            counts,
+            mus,
+            omt,
+            proof,
+            dsePruning,
+            numericAttributes: Array.from(numericAttrSet),
+          };
+        } finally {
+          parsedTree.delete?.();
+        }
+      } catch (err) {
+        return makeErrorResult(err instanceof Error ? err.message : String(err));
       }
     },
   );

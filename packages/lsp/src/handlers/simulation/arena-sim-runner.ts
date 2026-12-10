@@ -230,6 +230,27 @@ export async function executeSimulateRequest(
     );
     context.connection.console.info(`[simulate] Arena equations: ${arena.eqCount}`);
 
+    // A flattened model with zero equations but fatal flattening diagnostics is not a valid DAE:
+    // surface the real error instead of silently integrating constant start values ("flat" plots).
+    const fatalFlattenDiags = (arena.diagnostics ?? []).filter(
+      (d: { severity?: string }) => d.severity === "error",
+    ) as { code?: number; message?: string }[];
+    if (fatalFlattenDiags.length > 0) {
+      const summary = fatalFlattenDiags
+        .slice(0, 5)
+        .map((d) => `${d.code !== undefined ? `[M${d.code}] ` : ""}${d.message ?? ""}`)
+        .join("; ");
+      context.connection.console.warn(`[simulate] Flattening diagnostics (${fatalFlattenDiags.length}): ${summary}`);
+      if (arena.eqCount === 0) {
+        return {
+          t: [],
+          y: [],
+          states: [],
+          error: `Cannot simulate '${target.className}': flattening produced no equations. ${summary}`,
+        };
+      }
+    }
+
     const exp = arena.experiment;
     if (exp.stopTime === undefined && params.stopTime === undefined) {
       let maxFreq = 0;
@@ -461,6 +482,9 @@ export async function executeSimulateRequest(
     };
   } catch (e) {
     console.error("[simulate] Error:", e);
+    context.connection.console.error(
+      `[simulate] Error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`.slice(0, 1800),
+    );
     return {
       t: [],
       y: [],

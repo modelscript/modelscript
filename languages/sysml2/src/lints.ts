@@ -61,12 +61,17 @@ import {
 } from "./queries.js";
 import { emitAxioms } from "./reasoner-bridge.js";
 import {
+  createSysml2LintFilter,
   sotaAliasLints,
   sotaDefinitionLints,
   sotaImportLints,
   sotaPackageLints,
   sotaUsageLints,
+  SYSML2_LINT_TIERS,
+  type Sysml2LintFilterFn,
+  type Sysml2LintTier,
 } from "./sota-lints.js";
+import { getSymbolLeavesFast, hasHeaderKeyword, isTruthyMeta } from "./sota-lints/shared.js";
 import {
   checkBindingConnectorTypeMismatch,
   checkConnectionTypeCompatibility,
@@ -78,18 +83,20 @@ import {
 } from "./type-checker.js";
 import { verifySingleSatisfactionClaim } from "./verification.js";
 
+export { createSysml2LintFilter, SYSML2_LINT_TIERS, type Sysml2LintFilterFn, type Sysml2LintTier };
+
 function getSymbolLeavesZeroReparse(
   db: QueryDB,
   entry: SymbolEntry,
   fallbackText?: string,
 ): { leaves: CstLeaf[]; baseOffset: number } {
-  const cst = db.cstNode(entry.id) as Parameters<typeof collectCstLeaves>[0];
-  if (cst) {
-    return { leaves: collectCstLeaves(cst), baseOffset: 0 };
+  if (fallbackText === undefined || fallbackText === "") {
+    return getSymbolLeavesFast(db, entry);
   }
-  const text = fallbackText ?? db.cstText(entry.startOffset, entry.endOffset, entry) ?? "";
-  if (!text) return { leaves: [], baseOffset: entry.startOffset };
-  return { leaves: collectCstLeaves(parseSysmlSource(text)), baseOffset: entry.startOffset };
+  if (db.cstNode(entry.id)) {
+    return getSymbolLeavesFast(db, entry);
+  }
+  return { leaves: collectCstLeaves(parseSysmlSource(fallbackText)), baseOffset: entry.startOffset };
 }
 
 function isNegatedAssertion(db: QueryDB, self: SymbolEntry): boolean {
@@ -232,8 +239,9 @@ function hasCriticalRequirementMarker(db: QueryDB, self: SymbolEntry, text: stri
 /** Shared lint rules for all Definition rules */
 export const definitionLints = {
   definitionNaming: (_db: QueryDB, self: SymbolEntry) => {
+    if (self.ruleName === "CalculationDefinition") return null;
     if (self.name && startsWithLowerAscii(self.name)) {
-      return warning(SysML2ErrorCode.DEFINITION_NAMING.message(self.name), {
+      return info(SysML2ErrorCode.DEFINITION_NAMING.message(self.name), {
         code: SysML2ErrorCode.DEFINITION_NAMING.code,
         field: "declaredName",
       });
@@ -251,6 +259,37 @@ export const definitionLints = {
   },
   /** Error when two direct children share the same name. */
   duplicateFeatureName: (db: QueryDB, self: SymbolEntry) => {
+    let getBlockIdAtOffset: ((offset: number) => number) | null = null;
+    if (self.ruleName === "DefaultReferenceUsage") {
+      const { leaves, baseOffset } = getSymbolLeavesZeroReparse(db, self);
+      if (leaves.length > 0) {
+        const transitions: { offset: number; blockId: number }[] = [{ offset: self.startOffset, blockId: 0 }];
+        const stack: number[] = [0];
+        let nextBlockId = 1;
+        for (let i = 0; i < leaves.length; i++) {
+          const lf = leaves[i]!;
+          if (lf.text === "{") {
+            const id = nextBlockId++;
+            stack.push(id);
+            transitions.push({ offset: baseOffset + lf.start, blockId: id });
+          } else if (lf.text === "}" && stack.length > 1) {
+            stack.pop();
+            transitions.push({ offset: baseOffset + lf.end, blockId: stack[stack.length - 1]! });
+          }
+        }
+        if (nextBlockId > 1) {
+          getBlockIdAtOffset = (offset: number): number => {
+            let blockId = 0;
+            for (let i = 0; i < transitions.length; i++) {
+              if (transitions[i]!.offset <= offset) blockId = transitions[i]!.blockId;
+              else break;
+            }
+            return blockId;
+          };
+        }
+      }
+    }
+
     const seen = new Map<string, SymbolEntry>();
     for (const child of db.childrenOf(self.id)) {
       if (!child.name || child.name === "<anonymous>" || child.name === child.ruleName) continue;
@@ -268,7 +307,12 @@ export const definitionLints = {
       ) {
         continue;
       }
-      const prev = seen.get(child.name);
+      // Sibling DefaultReferenceUsage parameters in separate `{ ... }` closure blocks (e.g. `->select { in sys ... }->collect { in sys ... }`) are distinct lexical scopes.
+      const seenKey =
+        getBlockIdAtOffset && child.ruleName === "DefaultReferenceUsage"
+          ? `${getBlockIdAtOffset(child.startOffset)}:${child.name}`
+          : child.name;
+      const prev = seen.get(seenKey);
       if (prev) {
         const dupRange = child.fieldRanges?.["declaredName"] ?? child.fieldRanges?.["name"];
         const prevRange = prev.fieldRanges?.["declaredName"] ?? prev.fieldRanges?.["name"];
@@ -294,7 +338,7 @@ export const definitionLints = {
             : {}),
         });
       }
-      seen.set(child.name, child);
+      seen.set(seenKey, child);
     }
     return null;
   },
@@ -362,7 +406,7 @@ export const usageLints = {
       }
     }
     if (self.name && self.name !== self.ruleName && startsWithUpperAscii(self.name)) {
-      return warning(SysML2ErrorCode.USAGE_NAMING.message(self.name), {
+      return info(SysML2ErrorCode.USAGE_NAMING.message(self.name), {
         code: SysML2ErrorCode.USAGE_NAMING.code,
         field: "declaredName",
       });
@@ -646,7 +690,7 @@ export const constraintUsageLintRules = {
 
 export const requirementLints = {
   missingSubject: (db: QueryDB, self: SymbolEntry) => {
-    if (metaStr(self, "isAbstract") === "true") return null;
+    if (isTruthyMeta(self, "isAbstract") || hasHeaderKeyword(db, self, "abstract")) return null;
 
     const subjects = db.childrenOf(self.id).filter((c) => c.ruleName === "SubjectUsage");
     const satisfied = db.childrenOf(self.id).filter((c) => c.ruleName === "SatisfyRequirementUsage");
@@ -1778,7 +1822,7 @@ export const actionUsageLints = {
 /** Model config for RequirementUsage (promoted from generic UsageNode) */
 export const requirementStructuralLints = {
   requirementWithoutConstraint: (db: QueryDB, self: SymbolEntry) => {
-    if (metaStr(self, "isAbstract") === "true") return null;
+    if (isTruthyMeta(self, "isAbstract") || hasHeaderKeyword(db, self, "abstract")) return null;
     const children = db.childrenOf(self.id);
     const hasConstraintChild = children.some(
       (c) =>
@@ -1796,7 +1840,7 @@ export const requirementStructuralLints = {
     return null;
   },
   unsatisfiedCriticalRequirement: (db: QueryDB, self: SymbolEntry) => {
-    if (!self.name || metaStr(self, "isAbstract") === "true") return null;
+    if (!self.name || isTruthyMeta(self, "isAbstract") || hasHeaderKeyword(db, self, "abstract")) return null;
     const text = db.cstText(self.startOffset, self.endOffset, self) || "";
     if (!hasCriticalRequirementMarker(db, self, text)) return null;
 
@@ -1860,19 +1904,12 @@ export const packageTraceabilityLints = {
     return null;
   },
   unverifiedRequirement: (db: QueryDB, self: SymbolEntry) => {
-    const verifies = collectDescendants(db, self.id, ["VerifyRequirementUsage"]);
-    const verifiedNames = new Set<string>();
-    for (const v of verifies) {
-      const targetName = getRelationshipTargetName(db, v) || v.name;
-      if (!targetName) continue;
-      verifiedNames.add(targetName);
-      const colonIdx = targetName.lastIndexOf("::");
-      if (colonIdx !== -1) verifiedNames.add(targetName.slice(colonIdx + 2));
-      const dotIdx = targetName.lastIndexOf(".");
-      if (dotIdx !== -1) verifiedNames.add(targetName.slice(dotIdx + 1));
-    }
     const unverified = collectDescendants(db, self.id, ["RequirementDefinition", "RequirementUsage"]).filter(
-      (r) => r.name && !verifiedNames.has(r.name) && metaStr(r, "isAbstract") !== "true",
+      (r) =>
+        r.name &&
+        !isTruthyMeta(r, "isAbstract") &&
+        !hasHeaderKeyword(db, r, "abstract") &&
+        findRelationshipsTargeting(db, r, r.name, ["VerifyRequirementUsage"]).length === 0,
     );
     if (unverified.length > 0) {
       const names = unverified.map((r) => r.name).join(", ");

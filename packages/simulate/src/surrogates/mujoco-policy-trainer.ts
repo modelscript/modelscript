@@ -781,7 +781,7 @@ export function createArm6DofPolicyController(
 export async function trainMujocoReluPolicy(options: PolicyTrainOptions = {}): Promise<TrainedArmPolicyBundle> {
   throwIfAborted(options.signal);
   const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-  const rawIterations = options.iterations ?? 60;
+  const rawIterations = options.iterations ?? 80;
   if (!Number.isFinite(rawIterations) || rawIterations < 1) {
     throw new Error(`Invalid iterations (${rawIterations}): must be a finite number >= 1.`);
   }
@@ -870,6 +870,8 @@ export async function trainMujocoReluPolicy(options: PolicyTrainOptions = {}): P
   const history: PolicyTrainStepMetric[] = [];
   let bestTheta = new Float64Array(theta);
   let bestReward = Number.NEGATIVE_INFINITY;
+  let bestSafeTheta: Float64Array | null = null;
+  let bestSafeReward = Number.NEGATIVE_INFINITY;
   let bestRobustTheta: Float64Array | null = null;
   let bestRobustReward = Number.NEGATIVE_INFINITY;
   const adamM = new Float64Array(nParams);
@@ -944,6 +946,10 @@ export async function trainMujocoReluPolicy(options: PolicyTrainOptions = {}): P
           bestReward = rPlus;
           bestTheta = new Float64Array(plusTheta);
         }
+        if (resPlus.minClearanceM >= minClearanceThresholdM && rPlus > bestSafeReward) {
+          bestSafeReward = rPlus;
+          bestSafeTheta = new Float64Array(plusTheta);
+        }
         const resMinus = evaluatePolicyEpisode(
           session,
           minusTheta,
@@ -961,6 +967,10 @@ export async function trainMujocoReluPolicy(options: PolicyTrainOptions = {}): P
         if (rMinus > bestReward) {
           bestReward = rMinus;
           bestTheta = new Float64Array(minusTheta);
+        }
+        if (resMinus.minClearanceM >= minClearanceThresholdM && rMinus > bestSafeReward) {
+          bestSafeReward = rMinus;
+          bestSafeTheta = new Float64Array(minusTheta);
         }
         evalPairs.push({
           idx: d,
@@ -1021,6 +1031,10 @@ export async function trainMujocoReluPolicy(options: PolicyTrainOptions = {}): P
         bestReward = curReward;
         bestTheta = new Float64Array(theta);
       }
+      if (curEval.minClearanceM >= minClearanceThresholdM && curReward >= bestSafeReward) {
+        bestSafeReward = curReward;
+        bestSafeTheta = new Float64Array(theta);
+      }
       if (it >= 25 && curEval.minClearanceM >= minClearanceThresholdM + 0.012 && curEval.finalGoalDistM < 0.08) {
         const heavyEval = evaluatePolicyEpisode(
           session,
@@ -1071,7 +1085,7 @@ export async function trainMujocoReluPolicy(options: PolicyTrainOptions = {}): P
   }
 
   throwIfAborted(options.signal);
-  const chosenTheta = bestRobustTheta ?? bestTheta;
+  const chosenTheta = bestRobustTheta ?? bestSafeTheta ?? bestTheta;
   const reluLayers = unpackReluLayers(chosenTheta, ARCH);
   const rom = layersToTrainedRom(reluLayers);
   const onnx = exportROMToONNX(rom, "Arm6DofReluPolicy");

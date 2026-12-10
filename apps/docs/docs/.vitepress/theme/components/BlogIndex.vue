@@ -11,7 +11,7 @@ import MsIcon from "./MsIcon.vue";
 const { isDark } = useData();
 
 function themedOgImage(ogImage: string): string {
-  if (!isDark.value && /^\/blog\/og\/([^/]+)\.png$/.test(ogImage) && !ogImage.endsWith("-light.png") && !ogImage.endsWith("-dark.png")) {
+  if (!isDark.value && /^\/og\/blog\/([^/]+)\.png$/.test(ogImage) && !ogImage.endsWith("-light.png") && !ogImage.endsWith("-dark.png")) {
     return ogImage.replace(/\.png$/, "-light.png");
   }
   return ogImage;
@@ -611,19 +611,29 @@ function formatDate(isoDate: string): string {
 }
 
 .ms-blog-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  align-items: center;
-  gap: 36px;
+  position: relative;
+  display: block;
   margin-bottom: 36px;
 }
 
 .ms-blog-hero-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 720px;
   min-width: 0;
 }
 
 .ms-blog-hero-visual {
-  width: 100%;
+  position: absolute;
+  top: -12px;
+  right: 0;
+  width: 420px;
+  z-index: 0;
+  opacity: 0.18;
+  pointer-events: none;
+  user-select: none;
+  mask-image: radial-gradient(ellipse 85% 85% at 62% 50%, #000 30%, transparent 90%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 85% at 62% 50%, #000 30%, transparent 90%);
 }
 
 .ms-hero-workbench {
@@ -929,13 +939,9 @@ function formatDate(isoDate: string): string {
 }
 
 @media (max-width: 860px) {
-  .ms-blog-hero {
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
-
   .ms-blog-hero-visual {
-    max-width: 420px;
+    width: 280px;
+    opacity: 0.12;
   }
 }
 
@@ -980,8 +986,10 @@ function formatDate(isoDate: string): string {
   font-weight: 600;
   padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg-soft);
+  border: 1px solid color-mix(in srgb, var(--vp-c-divider) 85%, transparent);
+  background: color-mix(in srgb, var(--vp-c-bg-soft) 45%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--vp-c-text-2);
   text-decoration: none;
   transition:
@@ -992,6 +1000,7 @@ function formatDate(isoDate: string): string {
 
 .ms-utility-link:hover {
   border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);
 }
 
@@ -1013,11 +1022,16 @@ function formatDate(isoDate: string): string {
   font-size: 12px;
   padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg-soft);
+  border: 1px solid color-mix(in srgb, var(--vp-c-divider) 85%, transparent);
+  background: color-mix(in srgb, var(--vp-c-bg-soft) 45%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--vp-c-text-2);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
 .ms-tag-pill:hover,
@@ -1076,18 +1090,27 @@ function formatDate(isoDate: string): string {
   flex-direction: column;
   padding: 18px;
   border-radius: 14px;
-  border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg-soft);
+  border: 1px solid color-mix(in srgb, var(--vp-c-divider) 85%, transparent);
+  background: color-mix(in srgb, var(--vp-c-bg-soft) 52%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 10px 28px -18px rgba(2, 6, 23, 0.35);
   text-decoration: none;
   color: inherit;
   transition:
     border-color 0.2s ease,
-    transform 0.2s ease;
+    background 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .ms-post-card:hover {
   border-color: var(--vp-c-brand-1);
-  transform: translateY(-2px);
+  background: color-mix(in srgb, var(--vp-c-bg-soft) 66%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 12px 32px -16px color-mix(in srgb, var(--vp-c-brand-1) 28%, transparent);
 }
 
 .ms-post-card-media {

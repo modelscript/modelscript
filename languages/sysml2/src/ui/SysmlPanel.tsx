@@ -12,7 +12,7 @@ import {
   type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   computeRequirementVerdicts,
   computeStateMachineReplay,
@@ -25,7 +25,117 @@ import {
 } from "./workbench-data.js";
 
 type SysmlTabId =
-  "diagram" | "requirements" | "bom" | "trade-study" | "replay" | "elements" | "traceability" | "variants";
+  "diagram" | "requirements" | "bom" | "trade-study" | "replay" | "elements" | "traceability" | "formal" | "variants";
+
+interface Sysml2FormalVerifyResponse {
+  ok: boolean;
+  error?: string;
+  durationMs: number;
+  verdicts: Array<{
+    id: string;
+    name: string;
+    kind: "assert" | "require" | "assume" | "constraint" | "satisfy";
+    expression: string;
+    verdict: "SAT" | "UNSAT" | "UNKNOWN";
+    exactValue?: string;
+    interval?: string;
+    dimension?: string;
+    engineTier: string;
+    line: number;
+  }>;
+  counts: { sat: number; unsat: number; unknown: number };
+  mus: {
+    isUnsat: boolean;
+    coreIds: string[];
+    coreConstraints: Array<{ id: string; name: string; expression: string; line: number }>;
+    method: string;
+    iterations: number;
+    durationMs: number;
+  } | null;
+  omt: {
+    status: "optimal" | "unbounded" | "unsat" | "unknown";
+    target: string;
+    sense: "min" | "max";
+    optimalValue?: string;
+    witness?: Record<string, string>;
+    durationMs: number;
+    reason?: string;
+  } | null;
+  proof: {
+    manifest: Record<string, unknown>;
+    rootHash: string;
+    verified: boolean;
+    reason?: string;
+    tamperCheck?: { valid: boolean; reason?: string };
+  } | null;
+  numericAttributes: string[];
+  dsePruning?: {
+    totalCombinations: number;
+    feasibleCount: number;
+    prunedCount: number;
+    durationMs: number;
+  } | null;
+}
+
+interface HydratedRequirementRow extends SysmlRequirementVerdictRow {
+  formalVerdict?: Sysml2FormalVerifyResponse["verdicts"][number]["verdict"] | undefined;
+  exactValue?: string | undefined;
+  interval?: string | undefined;
+  engineTier?: string | undefined;
+}
+
+function stripInjectedUnitConflict(src: string): string {
+  return src
+    .replace(/^[ \t]*assert\s+constraint\s+unitConflict\s*\{[^}]*\}[ \t]*\r?\n?/gm, "")
+    .replace(/^[ \t]*attribute\s+badMass\s*:[^;]*;[ \t]*\r?\n?/gm, "");
+}
+
+function isApolloPresetModel(src: string): boolean {
+  return src.includes("Apollo11MissionSubset") || /\bmaxTliPayloadMass\b/.test(src);
+}
+
+function rewriteMassBudgetLimit(src: string, targetKg: number): string {
+  const cleaned = stripInjectedUnitConflict(src);
+  if (isApolloPresetModel(cleaned)) {
+    return cleaned
+      .replace(
+        /(assert\s+constraint\s+maxTliPayloadMass\s*\{\s*tliPayloadMass\s*<=\s*)\d+(?:\.\d+)?(\s*\[kg\])/,
+        (_m, prefix: string, suffix: string) => `${prefix}${targetKg}${suffix}`,
+      )
+      .replace(
+        /(injectedCsmLmMass\s*<=\s*)\d+(?:\.\d+)?(\s*\[kg\])/,
+        (_m, prefix: string, suffix: string) => `${prefix}${targetKg}${suffix}`,
+      );
+  }
+  return cleaned.replace(
+    /(packMass\s*<=\s*)\d+(?:\.\d+)?(\s*\[kg\])/g,
+    (_m, prefix: string, suffix: string) => `${prefix}${targetKg}${suffix}`,
+  );
+}
+
+function toggleUnitConflictPreset(src: string): string {
+  if (/\bunitConflict\b/.test(src) || /\bbadMass\b/.test(src)) {
+    return stripInjectedUnitConflict(src);
+  }
+  const apollo = isApolloPresetModel(src);
+  const anchorMatch = apollo
+    ? /^([ \t]*)assert\s+constraint\s+maxTliPayloadMass\b/m.exec(src)
+    : /^([ \t]*)assert\s+constraint\s+maxPackMass\b/m.exec(src);
+  const lhsAttr = apollo ? "tliPayloadMass" : "packMass";
+  if (anchorMatch) {
+    const indent = anchorMatch[1] ?? "    ";
+    const block = `${indent}assert constraint unitConflict {\n${indent}  ${lhsAttr} <= 10 [kW]\n${indent}}\n`;
+    return src.slice(0, anchorMatch.index) + block + src.slice(anchorMatch.index);
+  }
+  const snippet = `  assert constraint unitConflict {\n    ${lhsAttr} <= 10 [kW]\n  }`;
+  const lastBrace = src.lastIndexOf("}");
+  if (lastBrace > 0) {
+    const prevBrace = src.lastIndexOf("}", lastBrace - 1);
+    const insertAt = prevBrace > 0 ? prevBrace : lastBrace;
+    return `${src.slice(0, insertAt)}${snippet}\n${src.slice(insertAt)}`;
+  }
+  return `${src}\n${snippet}\n`;
+}
 
 interface SysmlElementRow {
   kind: string;
@@ -400,11 +510,80 @@ function BomMetricCell({ metric }: { metric: BomMetricValue }): React.ReactEleme
   );
 }
 
+function FormalStatusPill({
+  label,
+  tone = "neutral",
+  title,
+}: {
+  label: string;
+  tone?: "neutral" | "success" | "warning" | "danger" | "info";
+  title?: string | undefined;
+}): React.ReactElement {
+  const palette =
+    tone === "success"
+      ? {
+          bg: "var(--ms-status-pass-bg, rgba(16,185,129,0.14))",
+          fg: "var(--ms-status-pass-fg, #059669)",
+          border: "var(--ms-status-pass-border, rgba(16,185,129,0.35))",
+        }
+      : tone === "danger"
+        ? {
+            bg: "var(--ms-status-fail-bg, rgba(244,63,94,0.14))",
+            fg: "var(--ms-status-fail-fg, #e11d48)",
+            border: "var(--ms-status-fail-border, rgba(244,63,94,0.35))",
+          }
+        : tone === "warning"
+          ? {
+              bg: "var(--ms-status-warn-bg, rgba(245,158,11,0.14))",
+              fg: "var(--ms-status-warn-fg, #d97706)",
+              border: "var(--ms-status-warn-border, rgba(245,158,11,0.35))",
+            }
+          : tone === "info"
+            ? {
+                bg: "var(--ms-status-info-bg, rgba(6,182,212,0.14))",
+                fg: "var(--ms-status-info-fg, #0891b2)",
+                border: "var(--ms-status-info-border, rgba(6,182,212,0.35))",
+              }
+            : {
+                bg: "var(--ms-bg-soft, rgba(148,163,184,0.14))",
+                fg: "var(--ms-text-2, #64748b)",
+                border: "var(--ms-border, rgba(148,163,184,0.28))",
+              };
+  return (
+    <span
+      title={title}
+      style={{
+        display: "inline-block",
+        fontSize: "10px",
+        fontWeight: 700,
+        padding: "1px 6px",
+        borderRadius: "999px",
+        background: palette.bg,
+        color: palette.fg,
+        border: `1px solid ${palette.border}`,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
+function FormalVerdictBadge({
+  verdict,
+}: {
+  verdict: Sysml2FormalVerifyResponse["verdicts"][number]["verdict"];
+}): React.ReactElement {
+  const tone = verdict === "SAT" ? "success" : verdict === "UNSAT" ? "danger" : "warning";
+  return <FormalStatusPill label={verdict} tone={tone} />;
+}
+
 export const SysmlPanel: React.FC<LanguagePanelProps> = ({
   code,
   dialect,
   colorMode,
   mode,
+  documentUri,
   viewConfig,
   isFullScreen = false,
   host,
@@ -418,6 +597,15 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
   const variantCount = useMemo(() => extractBrowserVariationSpec(code).variants.length, [code]);
   const renderVariantsPanel = (host as { renderVariantsPanel?: () => React.ReactNode }).renderVariantsPanel;
 
+  // Formal Proof (Exact SMT / MUS / OMT / Proof Certificate) state
+  const [formalResult, setFormalResult] = useState<Sysml2FormalVerifyResponse | null>(null);
+  const [formalLoading, setFormalLoading] = useState(false);
+  const [formalError, setFormalError] = useState<string | null>(null);
+  const [optimizeTarget, setOptimizeTarget] = useState<string>("");
+  const [optimizeSense, setOptimizeSense] = useState<"min" | "max">("min");
+  const [simulateTamper, setSimulateTamper] = useState(false);
+  const formalSeqRef = useRef(0);
+
   const visibleTabs = useMemo(() => {
     const base = [
       ...(!isInspectorMode ? [{ id: "diagram" as const, label: "Architecture Graph" }] : []),
@@ -427,6 +615,11 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
       { id: "replay" as const, label: "State Replay", count: replay.steps.length },
       { id: "elements" as const, label: "Element Table", count: elements.length },
       { id: "traceability" as const, label: "Traceability" },
+      {
+        id: "formal" as const,
+        label: "Formal Proof",
+        count: formalResult ? formalResult.verdicts.length : undefined,
+      },
     ];
     if (renderVariantsPanel) {
       return [...base, { id: "variants" as const, label: "Variants", count: variantCount }];
@@ -439,6 +632,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
     tradeStudy.candidates.length,
     replay.steps.length,
     elements.length,
+    formalResult,
     renderVariantsPanel,
     variantCount,
   ]);
@@ -451,6 +645,61 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
   const effectiveTab: SysmlTabId = visibleTabs.some((t) => t.id === activeTab)
     ? activeTab
     : (visibleTabs[0]?.id ?? "requirements");
+
+  const numericAttributes = formalResult?.numericAttributes ?? [];
+  const selectedOptimizeTarget =
+    optimizeTarget && numericAttributes.includes(optimizeTarget) ? optimizeTarget : (numericAttributes[0] ?? "");
+
+  const runFormalVerify = useCallback(
+    async (overrides?: { optimizeTarget?: string; optimizeSense?: "min" | "max"; simulateTamper?: boolean }) => {
+      if (!host.requestLsp) return;
+      const seq = ++formalSeqRef.current;
+      const nextTarget = overrides?.optimizeTarget !== undefined ? overrides.optimizeTarget : selectedOptimizeTarget;
+      const nextSense = overrides?.optimizeSense !== undefined ? overrides.optimizeSense : optimizeSense;
+      const nextTamper = overrides?.simulateTamper !== undefined ? overrides.simulateTamper : simulateTamper;
+      setFormalLoading(true);
+      setFormalError(null);
+      try {
+        const res = await host.requestLsp<Sysml2FormalVerifyResponse>("modelscript/sysml2FormalVerify", {
+          uri: documentUri,
+          code,
+          optimizeTarget: nextTarget || undefined,
+          optimizeSense: nextSense,
+          includeProofManifest: true,
+          simulateTamper: nextTamper,
+        });
+        if (seq !== formalSeqRef.current) return;
+        setFormalResult(res);
+        if (!res.ok && res.error) {
+          setFormalError(res.error);
+        }
+      } catch (err) {
+        if (seq !== formalSeqRef.current) return;
+        setFormalError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (seq === formalSeqRef.current) {
+          setFormalLoading(false);
+        }
+      }
+    },
+    [host.requestLsp, documentUri, code, selectedOptimizeTarget, optimizeSense, simulateTamper],
+  );
+
+  const runFormalVerifyRef = useRef(runFormalVerify);
+  runFormalVerifyRef.current = runFormalVerify;
+
+  useEffect(() => {
+    if (
+      (effectiveTab !== "formal" && effectiveTab !== "requirements" && effectiveTab !== "trade-study") ||
+      !host.requestLsp
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void runFormalVerifyRef.current();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [effectiveTab, code, documentUri, host.requestLsp]);
 
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
@@ -496,20 +745,55 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
   const title =
     (typeof viewConfig?.["title"] === "string" && viewConfig["title"]) || "SysML v2 Requirements & Elements";
 
+  const isRequirementsHydrated = Boolean(formalResult?.ok);
+  const hydratedRequirementVerdicts = useMemo<HydratedRequirementRow[]>(() => {
+    if (!formalResult?.ok || formalResult.verdicts.length === 0) {
+      return requirementVerdicts;
+    }
+    const normExpr = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+    return requirementVerdicts.map((row) => {
+      const match =
+        formalResult.verdicts.find((v) => v.line === row.line) ??
+        formalResult.verdicts.find(
+          (v) =>
+            v.name === row.name ||
+            v.name === row.id ||
+            (v.kind === "satisfy" && (v.name.startsWith(`${row.name} (`) || v.name.startsWith(`${row.id} (`))),
+        ) ??
+        (row.expression
+          ? formalResult.verdicts.find((v) => normExpr(v.expression) === normExpr(row.expression))
+          : undefined);
+      if (!match) return row;
+
+      const mappedVerdict: SysmlRequirementVerdictRow["verdict"] =
+        match.verdict === "SAT" ? "satisfied" : match.verdict === "UNSAT" ? "violated" : "indeterminate";
+
+      return {
+        ...row,
+        verdict: mappedVerdict,
+        missingInputs: match.verdict === "UNKNOWN" ? row.missingInputs : [],
+        formalVerdict: match.verdict,
+        exactValue: match.exactValue,
+        interval: match.interval,
+        engineTier: match.engineTier,
+      };
+    });
+  }, [requirementVerdicts, formalResult]);
+
   const nonPackageCount = useMemo(() => elements.filter((e) => e.kind !== "package").length, [elements]);
-  const isGraphTruncated = requirementVerdicts.length > 24 || nonPackageCount > 24;
+  const isGraphTruncated = hydratedRequirementVerdicts.length > 24 || nonPackageCount > 24;
 
   const diagramSvg = useMemo(
-    () => renderSysmlOverviewSvg(requirementVerdicts, elements, canvasTheme),
-    [requirementVerdicts, elements, canvasTheme],
+    () => renderSysmlOverviewSvg(hydratedRequirementVerdicts, elements, canvasTheme),
+    [hydratedRequirementVerdicts, elements, canvasTheme],
   );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
-    const reqs = requirementVerdicts.length;
-    const satisfied = requirementVerdicts.filter((r) => r.verdict === "satisfied").length;
-    const violated = requirementVerdicts.filter((r) => r.verdict === "violated").length;
-    const indeterminate = requirementVerdicts.filter((r) => r.verdict === "indeterminate").length;
-    const verified = requirementVerdicts.filter((r) => r.verifiedBy.length > 0).length;
+    const reqs = hydratedRequirementVerdicts.length;
+    const satisfied = hydratedRequirementVerdicts.filter((r) => r.verdict === "satisfied").length;
+    const violated = hydratedRequirementVerdicts.filter((r) => r.verdict === "violated").length;
+    const indeterminate = hydratedRequirementVerdicts.filter((r) => r.verdict === "indeterminate").length;
+    const verified = hydratedRequirementVerdicts.filter((r) => r.verifiedBy.length > 0).length;
     return [
       { label: "Requirements", value: reqs, tone: "info" },
       {
@@ -522,10 +806,10 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
       { label: "Verified", value: `${verified}/${reqs}`, tone: verified === reqs && reqs > 0 ? "success" : "neutral" },
       { label: "Model Elements", value: elements.length },
     ];
-  }, [requirementVerdicts, elements.length]);
+  }, [hydratedRequirementVerdicts, elements.length]);
 
-  const reqColumns = useMemo<PanelDataGridColumn<SysmlRequirementVerdictRow>[]>(
-    () => [
+  const reqColumns = useMemo<PanelDataGridColumn<HydratedRequirementRow>[]>(() => {
+    const base: PanelDataGridColumn<HydratedRequirementRow>[] = [
       { key: "id", label: "ID", mono: true, sortValue: (r) => r.id, render: (r) => <strong>{r.id}</strong> },
       { key: "name", label: "Name", sortValue: (r) => r.name, render: (r) => <strong>{r.name}</strong> },
       {
@@ -540,7 +824,12 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         align: "right",
         mono: true,
         sortValue: (r) => r.actualValue ?? -Infinity,
-        render: (r) => (r.actualValue !== null ? `${formatNum(r.actualValue)}${r.unit ? ` ${r.unit}` : ""}` : "—"),
+        render: (r) =>
+          r.actualValue !== null
+            ? `${formatNum(r.actualValue)}${r.unit ? ` ${r.unit}` : ""}`
+            : r.exactValue
+              ? r.exactValue
+              : "—",
       },
       {
         key: "limitValue",
@@ -596,9 +885,45 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         sortValue: (r) => r.verifiedBy.join(", "),
         render: (r) => (r.verifiedBy.length > 0 ? r.verifiedBy.join(", ") : "—"),
       },
-    ],
-    [],
-  );
+    ];
+    if (isRequirementsHydrated) {
+      base.splice(
+        7,
+        0,
+        {
+          key: "exactValue",
+          label: "Exact / Interval",
+          mono: true,
+          sortValue: (r) => r.exactValue ?? r.interval ?? "",
+          render: (r) => {
+            if (r.exactValue && r.interval) {
+              return (
+                <span>
+                  <strong>{r.exactValue}</strong> <span style={{ color: "var(--ms-text-3)" }}>{r.interval}</span>
+                </span>
+              );
+            }
+            if (r.exactValue) return <strong>{r.exactValue}</strong>;
+            if (r.interval) return <span style={{ color: "var(--ms-text-2)" }}>{r.interval}</span>;
+            return <span style={{ color: "var(--ms-text-3)" }}>—</span>;
+          },
+        },
+        {
+          key: "engineTier",
+          label: "Solver Tier",
+          mono: true,
+          sortValue: (r) => r.engineTier ?? "",
+          render: (r) =>
+            r.engineTier ? (
+              <FormalStatusPill label={r.engineTier} tone="neutral" />
+            ) : (
+              <span style={{ color: "var(--ms-text-3)" }}>—</span>
+            ),
+        },
+      );
+    }
+    return base;
+  }, [isRequirementsHydrated]);
 
   const bomColumns = useMemo<PanelDataGridColumn<BomNode>[]>(
     () => [
@@ -728,6 +1053,117 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
     [],
   );
 
+  const formalKpis = useMemo<PanelKpiItem[]>(() => {
+    if (!formalResult) {
+      return [
+        { label: "SAT", value: "—", tone: "neutral" },
+        { label: "UNSAT", value: "—", tone: "neutral" },
+        { label: "UNKNOWN", value: "—", tone: "neutral" },
+        { label: "Latency", value: "—", unit: "ms", tone: "neutral" },
+      ];
+    }
+    const { sat, unsat, unknown } = formalResult.counts;
+    return [
+      { label: "SAT", value: sat, tone: sat > 0 && unsat === 0 ? "success" : "neutral" },
+      { label: "UNSAT", value: unsat, tone: unsat > 0 ? "danger" : "neutral" },
+      { label: "UNKNOWN", value: unknown, tone: unknown > 0 ? "warning" : "neutral" },
+      {
+        label: "Latency",
+        value: formalResult.durationMs < 10 ? formalResult.durationMs.toFixed(1) : Math.round(formalResult.durationMs),
+        unit: "ms",
+        tone: "info",
+      },
+      { label: "Verdicts", value: formalResult.verdicts.length, tone: "neutral" },
+    ];
+  }, [formalResult]);
+
+  type FormalVerdictRow = Sysml2FormalVerifyResponse["verdicts"][number];
+  const formalColumns = useMemo<PanelDataGridColumn<FormalVerdictRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Constraint",
+        sortValue: (r) => r.name,
+        render: (r) => <strong>{r.name}</strong>,
+      },
+      {
+        key: "kind",
+        label: "Kind",
+        mono: true,
+        sortValue: (r) => r.kind,
+        render: (r) => <span style={{ color: "var(--ms-brand)" }}>{r.kind}</span>,
+      },
+      {
+        key: "expression",
+        label: "Expression",
+        mono: true,
+        sortValue: (r) => r.expression,
+        render: (r) => <span style={{ color: "var(--ms-text-2)" }}>{r.expression}</span>,
+      },
+      {
+        key: "verdict",
+        label: "Verdict",
+        sortValue: (r) => r.verdict,
+        render: (r) => <FormalVerdictBadge verdict={r.verdict} />,
+      },
+      {
+        key: "exactValue",
+        label: "Exact / Interval",
+        mono: true,
+        sortValue: (r) => r.exactValue ?? r.interval ?? "",
+        render: (r) => {
+          if (r.exactValue && r.interval) {
+            return (
+              <span>
+                <strong>{r.exactValue}</strong> <span style={{ color: "var(--ms-text-3)" }}>{r.interval}</span>
+              </span>
+            );
+          }
+          if (r.exactValue) return <strong>{r.exactValue}</strong>;
+          if (r.interval) return <span style={{ color: "var(--ms-text-2)" }}>{r.interval}</span>;
+          return <span style={{ color: "var(--ms-text-3)" }}>—</span>;
+        },
+      },
+      {
+        key: "dimension",
+        label: "7D ISQ Dim",
+        mono: true,
+        sortValue: (r) => r.dimension ?? "",
+        render: (r) =>
+          r.dimension ? (
+            <FormalStatusPill label={r.dimension} tone="info" />
+          ) : (
+            <span style={{ color: "var(--ms-text-3)" }}>—</span>
+          ),
+      },
+      {
+        key: "engineTier",
+        label: "Solver Tier",
+        mono: true,
+        sortValue: (r) => r.engineTier,
+        render: (r) => <FormalStatusPill label={r.engineTier} tone="neutral" />,
+      },
+      {
+        key: "line",
+        label: "Line",
+        align: "right",
+        mono: true,
+        sortValue: (r) => r.line,
+        render: (r) => <span style={{ color: "var(--ms-text-3)" }}>L{r.line}</span>,
+      },
+    ],
+    [],
+  );
+
+  const handleDownloadProofJson = () => {
+    if (!host.exportFile || !formalResult?.proof) return;
+    host.exportFile(
+      "sysml2-formal-proof.json",
+      JSON.stringify(formalResult.proof.manifest, null, 2),
+      "application/json",
+    );
+  };
+
   const handleExportCsv = () => {
     if (!host.exportFile) return;
     const rows = [
@@ -745,7 +1181,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         "VerifiedBy",
         "Line",
       ].join(","),
-      ...requirementVerdicts.map((r) =>
+      ...hydratedRequirementVerdicts.map((r) =>
         [
           JSON.stringify(r.id),
           JSON.stringify(r.name),
@@ -892,6 +1328,15 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         fg: "#f8fafc",
       };
 
+  const isApolloModel = isApolloPresetModel(code);
+  const hasUnitConflict = /\bunitConflict\b/.test(code) || /\bbadMass\b/.test(code);
+  const isNominalPreset =
+    !hasUnitConflict &&
+    (isApolloModel ? /tliPayloadMass\s*<=\s*46000\s*\[kg\]/.test(code) : /packMass\s*<=\s*360\s*\[kg\]/.test(code));
+  const isTightenPreset =
+    !hasUnitConflict &&
+    (isApolloModel ? /tliPayloadMass\s*<=\s*43500\s*\[kg\]/.test(code) : /packMass\s*<=\s*340\s*\[kg\]/.test(code));
+
   return (
     <PanelShell mode={mode} colorMode={colorMode} isFullScreen={isFullScreen}>
       <PanelToolbar
@@ -910,7 +1355,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
                 Export BOM CSV
               </PanelButton>
             )}
-            {host.exportFile && requirementVerdicts.length > 0 && (
+            {host.exportFile && hydratedRequirementVerdicts.length > 0 && (
               <PanelButton onClick={handleExportCsv}>Export CSV</PanelButton>
             )}
             {mode === "artifact" && host.openInModelScriptEditor && code && (
@@ -943,9 +1388,9 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
                 flexShrink: 0,
               }}
             >
-              Showing first {Math.min(24, requirementVerdicts.length)} of {requirementVerdicts.length} requirements and{" "}
-              {Math.min(24, nonPackageCount)} of {nonPackageCount} model elements in the Architecture Graph. Use the
-              Requirements & Margins or Element Table tabs to inspect all items.
+              Showing first {Math.min(24, hydratedRequirementVerdicts.length)} of {hydratedRequirementVerdicts.length}{" "}
+              requirements and {Math.min(24, nonPackageCount)} of {nonPackageCount} model elements in the Architecture
+              Graph. Use the Requirements & Margins or Element Table tabs to inspect all items.
             </div>
           )}
           <PanelSvgStage
@@ -961,14 +1406,44 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {effectiveTab === "requirements" && (
-        <PanelDataGrid
-          rows={requirementVerdicts}
-          columns={reqColumns}
-          rowKey={(r) => `${r.id}-${r.line}`}
-          searchPlaceholder="Filter requirements by ID, name, verdict, or specification…"
-          onRowClick={(r) => host.onRevealLine?.(r.line, r.name)}
-          emptyMessage="No SysML v2 requirements declared in this model."
-        />
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          {formalResult?.ok && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                padding: "6px 12px",
+                borderBottom: "1px solid var(--ms-border)",
+                background: "var(--ms-bg-alt)",
+                fontSize: "11.5px",
+                flexWrap: "wrap",
+                flexShrink: 0,
+              }}
+            >
+              <span style={{ color: "var(--ms-text-2)", fontWeight: 600 }}>Requirements &amp; Margins</span>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ fontSize: "11px", color: "var(--ms-text-3)", fontVariantNumeric: "tabular-nums" }}>
+                  {formalResult.durationMs.toFixed(1)} ms
+                </span>
+                <FormalStatusPill
+                  label="Exact SMT Hydrated"
+                  tone="info"
+                  title="Verdicts, exact rational values, and solver tiers hydrated from modelscript/sysml2FormalVerify."
+                />
+              </div>
+            </div>
+          )}
+          <PanelDataGrid
+            rows={hydratedRequirementVerdicts}
+            columns={reqColumns}
+            rowKey={(r) => `${r.id}-${r.line}`}
+            searchPlaceholder="Filter requirements by ID, name, verdict, or specification…"
+            onRowClick={(r) => host.onRevealLine?.(r.line, r.name)}
+            emptyMessage="No SysML v2 requirements declared in this model."
+          />
+        </div>
       )}
 
       {effectiveTab === "bom" && (
@@ -1035,6 +1510,35 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
             gap: "10px",
           }}
         >
+          {formalResult?.dsePruning && formalResult.dsePruning.totalCombinations > 0 && (
+            <div
+              role="status"
+              style={{
+                padding: "8px 12px",
+                borderRadius: "6px",
+                background: "var(--ms-status-info-bg, rgba(6,182,212,0.14))",
+                border: "1px solid var(--ms-status-info-border, rgba(6,182,212,0.45))",
+                color: "var(--ms-text-1)",
+                fontSize: "12px",
+                fontWeight: 600,
+                fontVariantNumeric: "tabular-nums",
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                flexWrap: "wrap",
+              }}
+            >
+              <FormalStatusPill label="SMT DSE" tone="info" />
+              <span>
+                Exact SMT Pre-Pruning: Pruned {formalResult.dsePruning.prunedCount} /{" "}
+                {formalResult.dsePruning.totalCombinations} infeasible discrete architectures in{" "}
+                {formalResult.dsePruning.durationMs < 10
+                  ? formalResult.dsePruning.durationMs.toFixed(1)
+                  : Math.round(formalResult.dsePruning.durationMs)}{" "}
+                ms before evaluation ({formalResult.dsePruning.feasibleCount} feasible).
+              </span>
+            </div>
+          )}
           {tradeStudy.candidates.length === 0 || !plotGeometry ? (
             <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--ms-text-2)" }}>
               No trade study, variation, or bounded parameter sweep found in this model. Add `variation`/`variant` or
@@ -1588,7 +2092,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
             gap: "6px",
           }}
         >
-          {requirementVerdicts.length === 0 ? (
+          {hydratedRequirementVerdicts.length === 0 ? (
             <div
               style={{
                 flex: 1,
@@ -1605,7 +2109,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
               track traceability coverage.
             </div>
           ) : (
-            requirementVerdicts.map((r) => {
+            hydratedRequirementVerdicts.map((r) => {
               const covered = r.satisfiedBy.length > 0 && r.verifiedBy.length > 0;
               return (
                 <div
@@ -1641,6 +2145,584 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
               );
             })
           )}
+        </div>
+      )}
+
+      {effectiveTab === "formal" && (
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          }}
+        >
+          <PanelToolbar
+            title="Formal Proof & Exact SMT"
+            subtitle={
+              formalResult
+                ? `${formalResult.verdicts.length} constraints · ${formalResult.durationMs.toFixed(1)} ms`
+                : "Exact Rational SMT · MUS · OMT · SHA-256 Proof"
+            }
+            badge={
+              formalLoading
+                ? { label: "Verifying…", tone: "info" }
+                : !host.requestLsp
+                  ? { label: "LSP Required", tone: "neutral" }
+                  : formalResult
+                    ? formalResult.counts.unsat > 0
+                      ? { label: "UNSAT", tone: "danger" }
+                      : formalResult.counts.unknown > 0
+                        ? { label: "UNKNOWN", tone: "warning" }
+                        : formalResult.counts.sat > 0
+                          ? { label: "SAT", tone: "success" }
+                          : { label: "Ready", tone: "neutral" }
+                    : { label: "Ready", tone: "neutral" }
+            }
+            actions={
+              <>
+                {host.onCodeChange &&
+                  (isApolloModel || code.includes("EvtolBatteryPack") || code.includes("maxPackMass")) && (
+                    <>
+                      <PanelButton
+                        style={{
+                          padding: "3px 8px",
+                          fontSize: "11px",
+                          borderColor: isNominalPreset ? "var(--ms-status-pass-border, #10b981)" : undefined,
+                        }}
+                        title={
+                          isApolloModel
+                            ? "Restore nominal tliPayloadMass <= 46000 [kg] and remove injected unitConflict"
+                            : "Restore nominal packMass <= 360 [kg] and remove injected unitConflict"
+                        }
+                        onClick={() => host.onCodeChange?.(rewriteMassBudgetLimit(code, isApolloModel ? 46000 : 360))}
+                      >
+                        Nominal (SAT)
+                      </PanelButton>
+                      <PanelButton
+                        style={{
+                          padding: "3px 8px",
+                          fontSize: "11px",
+                          borderColor: isTightenPreset ? "var(--ms-status-fail-border, #f43f5e)" : undefined,
+                        }}
+                        title={
+                          isApolloModel
+                            ? "Apply Airbus Saturn V 43500 [kg] TLI rating to trigger 3-element QuickXplain MUS"
+                            : "Tighten packMass <= 340 [kg] to trigger 3-element QuickXplain MUS"
+                        }
+                        onClick={() => host.onCodeChange?.(rewriteMassBudgetLimit(code, isApolloModel ? 43500 : 340))}
+                      >
+                        {isApolloModel ? "Saturn V 43.5t Limit (3-Element MUS)" : "Tighten Mass (3-Element MUS)"}
+                      </PanelButton>
+                      <PanelButton
+                        style={{
+                          padding: "3px 8px",
+                          fontSize: "11px",
+                          borderColor: hasUnitConflict ? "var(--ms-status-warn-border, #f59e0b)" : undefined,
+                        }}
+                        aria-pressed={hasUnitConflict}
+                        title={
+                          isApolloModel
+                            ? "Toggle dimensional mismatch assertion (tliPayloadMass <= 10 [kW])"
+                            : "Toggle dimensional mismatch assertion (packMass <= 10 [kW])"
+                        }
+                        onClick={() => host.onCodeChange?.(toggleUnitConflictPreset(code))}
+                      >
+                        Inject Unit Conflict
+                      </PanelButton>
+                    </>
+                  )}
+                <PanelButton
+                  variant="primary"
+                  disabled={!host.requestLsp || formalLoading}
+                  onClick={() => void runFormalVerify()}
+                >
+                  {formalLoading ? "Verifying…" : "Verify (Exact SMT)"}
+                </PanelButton>
+              </>
+            }
+          />
+
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflow: "auto",
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            {!host.requestLsp ? (
+              <div
+                style={{
+                  margin: "12px",
+                  padding: "16px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-alt)",
+                  color: "var(--ms-text-2)",
+                  fontSize: "12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                }}
+              >
+                <strong style={{ color: "var(--ms-text-1)" }}>
+                  Formal Proof Engine Ready (Language Server Required)
+                </strong>
+                <span>
+                  Exact 3-valued SMT verification, Minimal UNSAT Core (MUS) extraction, Exact-Rational OMT optimization,
+                  and SHA-256 Proof Certificates run via the active SysML v2 language server. Open this model in the
+                  editor or IDE and click <strong>Verify (Exact SMT)</strong> to verify constraints.
+                </span>
+              </div>
+            ) : (
+              <>
+                {formalError && (
+                  <div
+                    role="alert"
+                    style={{
+                      margin: "10px 12px 0 12px",
+                      padding: "8px 10px",
+                      borderRadius: "6px",
+                      background: "var(--ms-status-fail-bg, rgba(244,63,94,0.12))",
+                      border: "1px solid var(--ms-status-fail-border, rgba(244,63,94,0.35))",
+                      color: "var(--ms-status-fail-fg, #e11d48)",
+                      fontSize: "12px",
+                    }}
+                  >
+                    {formalError}
+                  </div>
+                )}
+
+                {/* 1. KPI Strip + Exact 3-Valued Verdicts Grid */}
+                <PanelKpiStrip items={formalKpis} />
+                <div
+                  style={{
+                    minHeight: formalResult && formalResult.verdicts.length > 0 ? "220px" : "110px",
+                    maxHeight: "360px",
+                    display: "flex",
+                    flexDirection: "column",
+                    borderBottom: "1px solid var(--ms-border)",
+                    flexShrink: 0,
+                  }}
+                >
+                  <PanelDataGrid
+                    rows={formalResult?.verdicts ?? []}
+                    columns={formalColumns}
+                    rowKey={(r, idx) => `${r.id}-${r.line}-${idx}`}
+                    searchPlaceholder="Filter verdicts by constraint, kind, expression, or solver tier…"
+                    onRowClick={(r) => host.onRevealLine?.(r.line, r.name)}
+                    emptyMessage={
+                      formalLoading
+                        ? "Running exact SMT verification…"
+                        : "Click Verify (Exact SMT) to compute exact 3-valued constraint verdicts."
+                    }
+                  />
+                </div>
+
+                <div
+                  style={{
+                    padding: "12px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                  }}
+                >
+                  {/* 2. Minimal UNSAT Core (MUS) Card */}
+                  {formalResult?.mus?.isUnsat ? (
+                    <div
+                      role="alert"
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: "6px",
+                        background: "var(--ms-status-fail-bg, rgba(244,63,94,0.12))",
+                        border: "1px solid var(--ms-status-fail-border, rgba(244,63,94,0.35))",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "8px",
+                        fontSize: "12px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                          <strong style={{ color: "var(--ms-status-fail-fg, #e11d48)" }}>
+                            Minimal UNSAT Core (MUS)
+                          </strong>
+                          <FormalStatusPill
+                            label={`${formalResult.mus.coreConstraints.length} conflicting`}
+                            tone="danger"
+                          />
+                        </div>
+                        <span
+                          style={{ fontSize: "11px", color: "var(--ms-text-2)", fontVariantNumeric: "tabular-nums" }}
+                        >
+                          {formalResult.mus.method} · {formalResult.mus.iterations} iterations ·{" "}
+                          {formalResult.mus.durationMs.toFixed(1)} ms
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "11.5px", color: "var(--ms-text-1)" }}>
+                        Irreducible conflict: removing any single constraint below restores feasibility.
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                        {formalResult.mus.coreConstraints.map((c) => (
+                          <div
+                            key={`mus-${c.id}-${c.line}`}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "8px",
+                              padding: "6px 8px",
+                              borderRadius: "4px",
+                              background: "var(--ms-bg)",
+                              border: "1px solid var(--ms-status-fail-border, rgba(244,63,94,0.28))",
+                            }}
+                          >
+                            <div
+                              style={{
+                                minWidth: 0,
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "8px",
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <strong>{c.name}</strong>
+                              <code
+                                style={{
+                                  fontFamily: "var(--ms-font-mono)",
+                                  fontSize: "11px",
+                                  color: "var(--ms-text-2)",
+                                }}
+                              >
+                                {c.expression}
+                              </code>
+                            </div>
+                            <PanelButton
+                              onClick={() => host.onRevealLine?.(c.line, c.name)}
+                              style={{ padding: "2px 8px", fontSize: "11px", flexShrink: 0 }}
+                            >
+                              Line {c.line}
+                            </PanelButton>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : formalResult ? (
+                    <div
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: "6px",
+                        background: "var(--ms-bg-alt)",
+                        border: "1px solid var(--ms-border)",
+                        fontSize: "11.5px",
+                        color: "var(--ms-text-2)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                      }}
+                    >
+                      <span>
+                        <strong>Minimal UNSAT Core (MUS):</strong> No irreducible conflict detected.
+                      </span>
+                      <FormalStatusPill label="NO CONFLICT" tone="success" />
+                    </div>
+                  ) : null}
+
+                  {/* 3. Exact-Rational OMT Optimizer Strip */}
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "6px",
+                      background: "var(--ms-bg-alt)",
+                      border: "1px solid var(--ms-border)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "8px",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <strong>Exact-Rational OMT Optimizer</strong>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", marginLeft: "auto" }}>
+                        <span style={{ color: "var(--ms-text-2)", fontSize: "11px", fontWeight: 600 }}>Attribute</span>
+                        <select
+                          aria-label="OMT Optimize Target"
+                          value={selectedOptimizeTarget}
+                          onChange={(e) => setOptimizeTarget(e.target.value)}
+                          disabled={numericAttributes.length === 0 || formalLoading}
+                          style={{
+                            padding: "3px 6px",
+                            borderRadius: "4px",
+                            border: "1px solid var(--ms-border)",
+                            background: "var(--ms-bg)",
+                            color: "var(--ms-text-1)",
+                            fontSize: "12px",
+                          }}
+                        >
+                          {numericAttributes.length === 0 ? (
+                            <option value="">No numeric attributes</option>
+                          ) : (
+                            numericAttributes.map((attr) => (
+                              <option key={`omt-attr-${attr}`} value={attr}>
+                                {attr}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </label>
+                      <PanelButton
+                        variant={optimizeSense === "min" && formalResult?.omt?.sense === "min" ? "primary" : "default"}
+                        disabled={!selectedOptimizeTarget || formalLoading}
+                        onClick={() => {
+                          setOptimizeTarget(selectedOptimizeTarget);
+                          setOptimizeSense("min");
+                          void runFormalVerify({ optimizeTarget: selectedOptimizeTarget, optimizeSense: "min" });
+                        }}
+                      >
+                        Minimize
+                      </PanelButton>
+                      <PanelButton
+                        variant={optimizeSense === "max" && formalResult?.omt?.sense === "max" ? "primary" : "default"}
+                        disabled={!selectedOptimizeTarget || formalLoading}
+                        onClick={() => {
+                          setOptimizeTarget(selectedOptimizeTarget);
+                          setOptimizeSense("max");
+                          void runFormalVerify({ optimizeTarget: selectedOptimizeTarget, optimizeSense: "max" });
+                        }}
+                      >
+                        Maximize
+                      </PanelButton>
+                    </div>
+
+                    {formalResult?.omt ? (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "6px",
+                          borderTop: "1px solid var(--ms-divider)",
+                          paddingTop: "8px",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          <FormalStatusPill
+                            label={formalResult.omt.status.toUpperCase()}
+                            tone={
+                              formalResult.omt.status === "optimal"
+                                ? "success"
+                                : formalResult.omt.status === "unsat"
+                                  ? "danger"
+                                  : "warning"
+                            }
+                          />
+                          <span>
+                            {formalResult.omt.sense === "min" ? "min" : "max"}(
+                            <code style={{ fontFamily: "var(--ms-font-mono)" }}>{formalResult.omt.target}</code>)
+                            {formalResult.omt.optimalValue !== undefined ? (
+                              <>
+                                {" = "}
+                                <strong style={{ fontFamily: "var(--ms-font-mono)" }}>
+                                  {formalResult.omt.optimalValue}
+                                </strong>
+                              </>
+                            ) : null}
+                          </span>
+                          <span
+                            style={{
+                              marginLeft: "auto",
+                              fontSize: "11px",
+                              color: "var(--ms-text-3)",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            {formalResult.omt.durationMs.toFixed(1)} ms
+                          </span>
+                        </div>
+                        {formalResult.omt.reason && (
+                          <div style={{ fontSize: "11px", color: "var(--ms-text-2)" }}>{formalResult.omt.reason}</div>
+                        )}
+                        {formalResult.omt.witness && Object.keys(formalResult.omt.witness).length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                            {Object.entries(formalResult.omt.witness).map(([varName, val]) => (
+                              <span
+                                key={`omt-witness-${varName}`}
+                                style={{
+                                  fontFamily: "var(--ms-font-mono)",
+                                  fontSize: "11px",
+                                  padding: "2px 7px",
+                                  borderRadius: "4px",
+                                  background: "var(--ms-bg)",
+                                  border: "1px solid var(--ms-border)",
+                                }}
+                              >
+                                {varName} = <strong>{val}</strong>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: "11.5px", color: "var(--ms-text-2)" }}>
+                        Select a numeric attribute and click <strong>Minimize</strong> or <strong>Maximize</strong> to
+                        compute an exact-rational optimum and witness.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4. Cryptographic Proof Certificate Drawer */}
+                  <details
+                    open
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "6px",
+                      background: "var(--ms-bg-alt)",
+                      border: "1px solid var(--ms-border)",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <summary
+                      style={{
+                        cursor: "pointer",
+                        fontWeight: 600,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                        <span>Cryptographic Proof Certificate</span>
+                        {formalResult?.proof ? (
+                          <FormalStatusPill
+                            label={formalResult.proof.verified ? "VERIFIED" : "UNVERIFIED"}
+                            tone={formalResult.proof.verified ? "success" : "danger"}
+                          />
+                        ) : (
+                          <FormalStatusPill label="Pending" tone="neutral" />
+                        )}
+                        {formalResult?.proof?.tamperCheck && (
+                          <FormalStatusPill
+                            label={formalResult.proof.tamperCheck.valid ? "TAMPER CHECK: PASS" : "TAMPER CHECK: FAILED"}
+                            tone={formalResult.proof.tamperCheck.valid ? "success" : "danger"}
+                            title={formalResult.proof.tamperCheck.reason}
+                          />
+                        )}
+                      </span>
+                    </summary>
+
+                    <div
+                      style={{
+                        marginTop: "8px",
+                        paddingTop: "8px",
+                        borderTop: "1px solid var(--ms-divider)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "8px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+                          <span style={{ fontSize: "11px", color: "var(--ms-text-2)", marginRight: "6px" }}>
+                            SHA-256 Root Hash:
+                          </span>
+                          <code
+                            style={{
+                              fontFamily: "var(--ms-font-mono)",
+                              fontSize: "11px",
+                              wordBreak: "break-all",
+                              color: "var(--ms-text-1)",
+                            }}
+                          >
+                            {formalResult?.proof?.rootHash ?? "—"}
+                          </code>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <PanelButton
+                            disabled={!host.exportFile || !formalResult?.proof}
+                            onClick={handleDownloadProofJson}
+                          >
+                            Download Proof JSON
+                          </PanelButton>
+                          <PanelButton
+                            variant={simulateTamper ? "primary" : "default"}
+                            aria-pressed={simulateTamper}
+                            disabled={formalLoading}
+                            onClick={() => {
+                              const nextTamper = !simulateTamper;
+                              setSimulateTamper(nextTamper);
+                              void runFormalVerify({ simulateTamper: nextTamper });
+                            }}
+                          >
+                            {simulateTamper ? "Simulate Tamper: ON" : "Simulate Tamper"}
+                          </PanelButton>
+                        </div>
+                      </div>
+
+                      {(formalResult?.proof?.reason || formalResult?.proof?.tamperCheck?.reason) && (
+                        <div
+                          style={{
+                            fontSize: "11.5px",
+                            color:
+                              formalResult.proof.tamperCheck && !formalResult.proof.tamperCheck.valid
+                                ? "var(--ms-status-fail-fg, #e11d48)"
+                                : "var(--ms-text-2)",
+                          }}
+                        >
+                          {formalResult.proof.tamperCheck?.reason ?? formalResult.proof.reason}
+                        </div>
+                      )}
+
+                      {formalResult?.proof?.manifest && (
+                        <pre
+                          style={{
+                            margin: 0,
+                            padding: "8px 10px",
+                            borderRadius: "4px",
+                            background: "var(--ms-bg)",
+                            border: "1px solid var(--ms-border)",
+                            fontFamily: "var(--ms-font-mono)",
+                            fontSize: "10.5px",
+                            maxHeight: "200px",
+                            overflow: "auto",
+                          }}
+                        >
+                          {JSON.stringify(formalResult.proof.manifest, null, 2)}
+                        </pre>
+                      )}
+                    </div>
+                  </details>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
 

@@ -697,12 +697,39 @@ function hasPortionKeywordModifier(
   return true;
 }
 
+const individualDefBoolCache = new WeakMap<QueryDB, { revision: number; map: Map<number, boolean> }>();
+const incomparableIndDefsCache = new WeakMap<QueryDB, { revision: number; map: Map<number, SymbolEntry[]> }>();
+
+function getHygieneRevMap<V>(
+  cache: WeakMap<QueryDB, { revision: number; map: Map<number, V> }>,
+  db: QueryDB,
+): Map<number, V> {
+  const rev = typeof db.getRevision === "function" ? db.getRevision() : 0;
+  let bucket = cache.get(db);
+  if (!bucket || bucket.revision !== rev) {
+    bucket = { revision: rev, map: new Map<number, V>() };
+    cache.set(db, bucket);
+  }
+  return bucket.map;
+}
+
 function isIndividualClassifierDef(db: QueryDB, sym: SymbolEntry): boolean {
   if (sym.kind !== "Definition") return false;
-  return isTruthyMeta(sym, "isIndividual") || hasHeaderKeyword(db, sym, "individual");
+  const map = getHygieneRevMap(individualDefBoolCache, db);
+  const cached = map.get(sym.id);
+  if (cached !== undefined) return cached;
+  const res = isTruthyMeta(sym, "isIndividual") || hasHeaderKeyword(db, sym, "individual");
+  map.set(sym.id, res);
+  return res;
 }
 
 function collectIncomparableIndividualDefs(db: QueryDB, self: SymbolEntry): SymbolEntry[] {
+  const indMap = getHygieneRevMap(incomparableIndDefsCache, db);
+  const cached = indMap.get(self.id);
+  if (cached !== undefined) {
+    db.symbol(self.id);
+    return cached;
+  }
   const found = new Map<number, SymbolEntry>();
   const visited = new Set<number>();
 
@@ -732,15 +759,20 @@ function collectIncomparableIndividualDefs(db: QueryDB, self: SymbolEntry): Symb
 
   walk(self);
   const allInds = Array.from(found.values());
-  if (allInds.length <= 1) return allInds;
-
-  // Keep maximal incomparable individual definitions (drop supertypes of another individual definition in the set)
-  return allInds.filter(
-    (cand) =>
-      !allInds.some(
-        (other) => other.id !== cand.id && other.name && cand.name && isTypeAssignable(db, other.name, cand.name),
-      ),
-  );
+  let result: SymbolEntry[];
+  if (allInds.length <= 1) {
+    result = allInds;
+  } else {
+    // Keep maximal incomparable individual definitions (drop supertypes of another individual definition in the set)
+    result = allInds.filter(
+      (cand) =>
+        !allInds.some(
+          (other) => other.id !== cand.id && other.name && cand.name && isTypeAssignable(db, other.name, cand.name),
+        ),
+    );
+  }
+  indMap.set(self.id, result);
+  return result;
 }
 
 /**
@@ -761,6 +793,17 @@ export function checkIndividualAndPortionRules(db: QueryDB, self: SymbolEntry): 
   if (!hasIndividual && !hasSnapshot && !hasTimeslice) {
     // Still check if a usage/definition references > 1 distinct individual definitions via multiple typing/inheritance
     if (self.kind !== "Usage" && self.kind !== "Definition") return null;
+    const hasSpecChild = db
+      .childrenOf(self.id)
+      .some(
+        (ch) =>
+          ch.ruleName === "OwnedFeatureTyping" ||
+          ch.ruleName === "OwnedSubclassification" ||
+          ch.ruleName === "Subclassification" ||
+          ch.ruleName === "OwnedSubsetting" ||
+          ch.ruleName === "OwnedRedefinition",
+      );
+    if (!hasSpecChild) return null;
     const indDefs = collectIncomparableIndividualDefs(db, self);
     if (indDefs.length > 1) {
       const selfName = self.name && self.name !== "<anonymous>" ? self.name : self.ruleName;
@@ -1160,7 +1203,7 @@ function collectPortEndpointLinearAtoms(
 
   const ingestPortMember = (member: SymbolEntry, evalScope: number, allowOverride: boolean) => {
     if (member.kind !== "Usage") return;
-    let featName = member.name && member.name !== "<anonymous>" ? member.name : "";
+    let featName = member.name && member.name !== "<anonymous>" && member.name !== member.ruleName ? member.name : "";
     if (!featName) {
       const cls = extractSpecializationClauses(db, member);
       if (cls.length > 0) {

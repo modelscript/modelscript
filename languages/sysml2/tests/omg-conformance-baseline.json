@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "omgReleaseTag": "2026-09.1",
   "omgRepository": "https://github.com/Systems-Modeling/SysML-v2-Release.git",
-  "measuredAt": "2026-12-09T05:58:56.040Z",
+  "measuredAt": "2026-12-10T06:07:57.000Z",
   "stage1Stdlib": {
     "populated": true,
     "totalFiles": 94,
@@ -20,25 +20,19 @@
   "stage3Semantic": {
     "populated": true,
     "filesChecked": 310,
-    "semanticCleanFiles": 301,
-    "semanticCleanRate": 97.1,
-    "totalErrors": 12,
+    "semanticCleanFiles": 307,
+    "semanticCleanRate": 99.03,
+    "totalErrors": 4,
     "knownSemanticFailures": [
       "sysml/src/examples/Analysis Examples/Dynamics.sysml",
       "sysml/src/examples/Analysis Examples/Turbojet Stage Analysis.sysml",
-      "sysml/src/examples/Simple Tests/DecisionTest.sysml",
-      "sysml/src/examples/State Space Representation Examples/EVSample.sysml",
-      "sysml/src/examples/Variability Examples/VehicleVariabilityModel.sysml",
-      "sysml/src/examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
-      "sysml/src/training/30. Calculations/Calculation Definitions.sysml",
-      "sysml/src/validation/14-Language Extensions/14c-Language Extensions.sysml",
-      "kerml/src/examples/Variable Feature Examples/Enhancements/ExtendedOccurrences.kerml"
+      "sysml/src/training/30. Calculations/Calculation Definitions.sysml"
     ]
   },
   "stage4NormativeLint": {
     "populated": true,
     "filesChecked": 310,
-    "totalErrors": 1,
+    "totalErrors": 0,
     "totalWarnings": 0
   }
 }

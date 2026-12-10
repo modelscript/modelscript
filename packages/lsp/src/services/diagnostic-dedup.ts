@@ -29,13 +29,50 @@ export interface DiagnosticPluginLike {
     | undefined;
 }
 
-function asRuleDef(raw: unknown): { rule?: string | undefined; code?: number | undefined } | undefined {
+export interface PluginErrorCodeDef {
+  code?: number | undefined;
+  rule?: string | undefined;
+  severity?: string | undefined;
+  message?: ((...args: string[]) => string) | undefined;
+}
+
+function asRuleDef(raw: unknown): PluginErrorCodeDef | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const rec = raw as { rule?: unknown; code?: unknown };
+  const rec = raw as { rule?: unknown; code?: unknown; severity?: unknown; message?: unknown };
   return {
     rule: typeof rec.rule === "string" ? rec.rule : undefined,
     code: typeof rec.code === "number" ? rec.code : undefined,
+    severity: typeof rec.severity === "string" ? rec.severity : undefined,
+    message: typeof rec.message === "function" ? (rec.message as (...args: string[]) => string) : undefined,
   };
+}
+
+/**
+ * Resolves an error code definition from the active language plugin's `errorCodes`
+ * (supporting both numeric-keyed and name-keyed maps), falling back to Modelica's
+ * error table only for Modelica/ModelScript or when no language plugin is known.
+ */
+export function lookupPluginErrorCodeDef(
+  plugin: (DiagnosticPluginLike & { id?: string | undefined }) | null | undefined,
+  codeOrRule: string | number,
+  langId?: string,
+): PluginErrorCodeDef | undefined {
+  const errorCodes = plugin?.languageDef?.errorCodes;
+  if (errorCodes) {
+    const direct = asRuleDef(errorCodes[codeOrRule]);
+    if (direct) return direct;
+    for (const val of Object.values(errorCodes)) {
+      const def = asRuleDef(val);
+      if (!def) continue;
+      if (typeof codeOrRule === "number" && def.code === codeOrRule) return def;
+      if (typeof codeOrRule === "string" && def.rule === codeOrRule) return def;
+    }
+  }
+  const effectiveLang = (langId || plugin?.id || "").toLowerCase();
+  if (!effectiveLang || effectiveLang === "modelica" || effectiveLang === "modelscript") {
+    return asRuleDef(getModelicaErrorCodeDef(codeOrRule));
+  }
+  return undefined;
 }
 
 /**
@@ -65,27 +102,27 @@ export function normalizeModelicaDiagnosticCode(
 export function extractCanonicalErrorInfo(
   code: string | number | undefined,
   lintName?: string,
-  plugin?: DiagnosticPluginLike | null,
+  plugin?: (DiagnosticPluginLike & { id?: string | undefined }) | null,
 ): { codeNum?: number | undefined; ruleName?: string | undefined; raw: string } {
   const raw = String(code ?? lintName ?? "").trim();
   if (!raw) return { raw: "" };
 
   if (typeof code === "number") {
-    const def = asRuleDef(plugin?.languageDef?.errorCodes?.[code]) ?? getModelicaErrorCodeDef(code);
+    const def = lookupPluginErrorCodeDef(plugin, code);
     const rule = def?.rule ? normalizeRuleToken(def.rule) : undefined;
     return { codeNum: code, ruleName: rule, raw };
   }
 
   const num = parseMPrefixedCodeNumber(raw);
   if (num !== null) {
-    const def = asRuleDef(plugin?.languageDef?.errorCodes?.[num]) ?? getModelicaErrorCodeDef(num);
+    const def = lookupPluginErrorCodeDef(plugin, num);
     const rule = def?.rule ? normalizeRuleToken(def.rule) : undefined;
     return { codeNum: num, ruleName: rule, raw };
   }
 
   const normalizedRule = normalizeRuleToken(raw);
-  const def = getModelicaErrorCodeDef(raw);
-  if (def) {
+  const def = lookupPluginErrorCodeDef(plugin, raw);
+  if (def && def.code !== undefined) {
     return {
       codeNum: def.code,
       ruleName: def.rule ? normalizeRuleToken(def.rule) : normalizedRule,

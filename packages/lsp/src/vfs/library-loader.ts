@@ -111,6 +111,11 @@ export interface LoaderContext {
   registryUrl?: string | undefined;
   disableRemoteLookups?: boolean | undefined;
   federatedEndpoints: string[];
+  /**
+   * Invoked right after a bundle has been merged into the shared `SymbolIndex`, so callers can drop query
+   * memos (name-resolution results, including negative ones) that were computed against the partial index.
+   */
+  onIndexHydrated?: (() => void) | undefined;
 }
 
 export const REMOTE_LSP_CDN_BASE = "https://modelscript.org/lsp/server/dist";
@@ -397,6 +402,11 @@ function hydrateMultiLanguageBundle(
       undefined,
       mapResourceId,
     );
+  }
+  try {
+    ctx.onIndexHydrated?.();
+  } catch {
+    // Best-effort memo invalidation.
   }
   return rawSymbols.length;
 }
@@ -1265,6 +1275,20 @@ export async function loadMSL(
       const zipData = await fetchStdlibArchive(serverDistBase, zipFilename, cacheKey, ctx, {
         quietIfMissing: true,
       });
+
+      // A registry `lsp-bundle` load of the same library/version may have been in flight (or may have completed)
+      // while the zip was downloading. Mounting both would register two competing definitions of `Modelica.*`
+      // in the shared index (the lazily indexed zip copy shadows children of the hydrated copy and breaks
+      // scoped name resolution such as `Blocks.Math.Gain` from inside `PID`). Prefer the registry copy.
+      const concurrentRegistryLoad = inflightRegistryLoads.get(`${normalizeLibraryName("Modelica")}@${version}`);
+      if (concurrentRegistryLoad) {
+        await concurrentRegistryLoad.catch(() => undefined);
+      }
+      const metaAfterFetch = mountedLibraryMetadata.get("Modelica");
+      if (metaAfterFetch && metaAfterFetch.version === version) {
+        loadingLibraryState.delete("Modelica");
+        return;
+      }
 
       if (!zipData) {
         if (!ctx.disableRemoteLookups && !options?.skipRegistryRetry && (ctx.registryUrl || version !== "4.1.0")) {

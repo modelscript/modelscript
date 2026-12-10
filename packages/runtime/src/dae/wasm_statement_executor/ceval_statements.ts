@@ -66,7 +66,20 @@ export function executeArenaCEvalStatements(
             false,
             functionLookup,
           );
-          if (value === null) break;
+          if (value === null) {
+            if (arena.getExprKind(targetExprId) === ExprKind.Name) {
+              const name = arena.interner.resolve(arena.getExprData1(targetExprId));
+              if (name && name !== "_") {
+                const baseName = name.includes("[") ? name.slice(0, name.indexOf("[")) : name;
+                env.delete(baseName);
+                const prefixDot = `${baseName}.`;
+                for (const k of Array.from(env.keys())) {
+                  if (k.startsWith(prefixDot)) env.delete(k);
+                }
+              }
+            }
+            break;
+          }
 
           const targetKind = arena.getExprKind(targetExprId);
           if (targetKind === ExprKind.Name) {

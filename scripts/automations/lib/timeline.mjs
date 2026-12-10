@@ -227,10 +227,10 @@ function stageLogoAssets(projectOutDir) {
 
   /** @type {string | null} */
   let logoDark = null;
-  const darkSrc = path.join(DOCS_PUBLIC_DIR, "ms-logo-light.png");
+  const darkSrc = path.join(DOCS_PUBLIC_DIR, "ms-logo-on-dark.png");
   if (fs.existsSync(darkSrc)) {
-    fs.copyFileSync(darkSrc, path.join(overlaysDir, "ms-logo-light.png"));
-    logoDark = "media/overlays/ms-logo-light.png";
+    fs.copyFileSync(darkSrc, path.join(overlaysDir, "ms-logo-on-dark.png"));
+    logoDark = "media/overlays/ms-logo-on-dark.png";
   }
 
   /** @type {string | null} */

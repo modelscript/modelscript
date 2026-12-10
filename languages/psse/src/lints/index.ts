@@ -1488,6 +1488,66 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
     );
   }
 
+  // 16b. P1004: record-layout evidence vs declared REV (v33 vs v35 field layouts)
+  {
+    const rev = c.header.rev;
+    const ev = c.header.layoutEvidence;
+    const report = (detail: string, span: (typeof c.header)["span"]) =>
+      addDiag(
+        PsseErrorCode.RAW_VERSION_COLUMN_MISMATCH.severity,
+        PsseErrorCode.RAW_VERSION_COLUMN_MISMATCH.code,
+        PsseErrorCode.RAW_VERSION_COLUMN_MISMATCH.message(rev, detail),
+        span ?? c.header.span,
+      );
+    if (ev && rev >= 35) {
+      if (ev.branchRecords > 0 && ev.branchNamed === 0) {
+        report(
+          `all ${ev.branchRecords} branch records use the v33 layout (no 'NAME' field, 3 ratings) but the header declares v${rev}, which requires 'NAME' and RATE1-RATE12`,
+          c.branches[0]?.span,
+        );
+      }
+      if (ev.xfmrWindingRecords > 0 && ev.xfmrWindingExtended === 0) {
+        report(
+          `all ${ev.xfmrWindingRecords} transformer winding records use the v33 layout (RATA-RATC only) but the header declares v${rev}, which requires RATE1-RATE12`,
+          c.transformers[0]?.span,
+        );
+      }
+      if (ev.switchedShuntRecords > 0 && ev.switchedShuntWithId === 0) {
+        report(
+          `all ${ev.switchedShuntRecords} switched shunt records omit the quoted 'ID' field required by v${rev}`,
+          c.switchedShunts[0]?.span,
+        );
+      }
+    } else if (ev && rev <= 33) {
+      if (ev.branchNamed > 0) {
+        report(
+          `${ev.branchNamed} of ${ev.branchRecords} branch records carry a v34+ 'NAME' field but the header declares v${rev}`,
+          c.branches[0]?.span,
+        );
+      }
+      if (ev.xfmrWindingExtended > 0) {
+        report(
+          `${ev.xfmrWindingExtended} of ${ev.xfmrWindingRecords} transformer winding records use the v34+ RATE1-RATE12 layout but the header declares v${rev}`,
+          c.transformers[0]?.span,
+        );
+      }
+      if (ev.switchedShuntWithId > 0) {
+        report(
+          `${ev.switchedShuntWithId} of ${ev.switchedShuntRecords} switched shunt records carry a v35 'ID' field but the header declares v${rev}`,
+          c.switchedShunts[0]?.span,
+        );
+      }
+    }
+    // Generator records: v35 inserts NREG before MBASE. A column shift makes STAT/GTAP implausible.
+    const shiftedGens = c.generators.filter((g) => (g.stat !== 0 && g.stat !== 1) || g.gtap <= 0 || g.mbase <= 0);
+    if (shiftedGens.length > 0) {
+      report(
+        `${shiftedGens.length} generator record(s) have implausible STAT/GTAP/MBASE values (first: bus ${shiftedGens[0]!.i}, STAT=${shiftedGens[0]!.stat}, GTAP=${shiftedGens[0]!.gtap}, MBASE=${shiftedGens[0]!.mbase}), which suggests the record layout (e.g. the v35 'NREG' column) does not match the declared REV`,
+        shiftedGens[0]!.span,
+      );
+    }
+  }
+
   // 17. P7003: Provable static power-transfer upper bound (Jabr/Thévenin pocket solvability certificate)
   if (c.buses.size >= 2) {
     const pqLoadByBus = new Map<number, { p: number; q: number; span?: (typeof c.header)["span"] }>();

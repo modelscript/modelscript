@@ -665,6 +665,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
             await context.parserService.ensureLanguageParserLoaded(target).catch(() => {});
           }
         }
+        const afterEnsureParserMs = Date.now() - syntaxCheckStart;
 
         const langId = (
           openDocLanguageId ||
@@ -1131,6 +1132,11 @@ export function registerAnalysisEndpoints(context: LspContext) {
             }
           }
           const fastDurationMs = Date.now() - syntaxCheckStart;
+          if (fastDurationMs > 300) {
+            context.connection.console.info(
+              `[verifyAll:fast] uri=${params.uri} total=${fastDurationMs}ms ensureParser=${afterEnsureParserMs}ms`,
+            );
+          }
           const syntaxPassed = compilerViolations.length === 0;
           const fastReport: UnifiedVerificationReport = {
             timestamp: new Date().toISOString(),

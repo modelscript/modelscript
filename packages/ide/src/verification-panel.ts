@@ -16,6 +16,7 @@ export class VerificationPanel extends BaseWebviewPanel {
 
   private lastTargetUri: string | undefined;
   private lastGeneratedModel: { fileName: string; content: string; docUri?: vscode.Uri | undefined } | null = null;
+  private lastAnalysisResult: unknown = null;
 
   private constructor(
     panel: vscode.WebviewPanel,
@@ -24,9 +25,51 @@ export class VerificationPanel extends BaseWebviewPanel {
   ) {
     super(panel, extensionUri);
 
+    const sendActiveContext = async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+      const uri = editor.document.uri.toString();
+      const languageId = editor.document.languageId || "";
+      this.lastTargetUri = uri;
+      this._panel.webview.postMessage({
+        type: "activeContext",
+        uri,
+        languageId,
+        fileName: editor.document.fileName,
+      });
+      try {
+        const requirements = await this.client.sendRequest<unknown>("modelscript/getRequirements", { uri });
+        if (Array.isArray(requirements) && requirements.length > 0) {
+          this._panel.webview.postMessage({
+            type: "verificationComplete",
+            requirements,
+            unifiedReport: null,
+          });
+        }
+      } catch {
+        // Best-effort initial requirements load
+      }
+    };
+
+    this._disposables.push(
+      vscode.window.onDidChangeActiveTextEditor(() => {
+        void sendActiveContext();
+      }),
+    );
+
     this._panel.webview.onDidReceiveMessage(
       async (msg) => {
         switch (msg.type) {
+          case "ready": {
+            if (this.lastAnalysisResult) {
+              this._panel.webview.postMessage({
+                type: "analysisComplete",
+                analysisResult: this.lastAnalysisResult,
+              });
+            }
+            await sendActiveContext();
+            break;
+          }
           case "runVerification": {
             const editor = vscode.window.activeTextEditor;
             if (!editor) {
@@ -276,6 +319,14 @@ export class VerificationPanel extends BaseWebviewPanel {
       type: "verificationComplete",
       requirements,
       unifiedReport,
+    });
+  }
+
+  public showAnalysisResult(analysisResult: unknown): void {
+    this.lastAnalysisResult = analysisResult;
+    this._panel.webview.postMessage({
+      type: "analysisComplete",
+      analysisResult,
     });
   }
 

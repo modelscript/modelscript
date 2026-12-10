@@ -89,7 +89,7 @@ ${cats}
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>ModelScript Engineering Blog</title>
+    <title>ModelScript Research &amp; Engineering Blog</title>
     <link>${SITE_URL}/</link>
     <description>Engineering deep dives on polyglot simulation, WebAssembly compilers, and interactive ModelScript artifacts.</description>
     <language>en-us</language>
@@ -118,7 +118,7 @@ function generateAtom(posts: BlogPostRecord[]): string {
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
-  <title>ModelScript Engineering Blog</title>
+  <title>ModelScript Research &amp; Engineering Blog</title>
   <link href="${SITE_URL}/" />
   <link href="${SITE_URL}/atom.xml" rel="self" />
   <id>${SITE_URL}/</id>

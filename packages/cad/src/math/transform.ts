@@ -129,6 +129,13 @@ export function quaternionFromMatrix3x3(r: number[] | Float64Array | Float32Arra
   const m21 = isTranspose ? r[5]! : r[7]!;
   const m22 = r[8]!;
 
+  // A valid rotation matrix has Frobenius norm² = 3 (orthonormal rows). An all-zero / non-finite matrix means the
+  // orientation was never bound (e.g. `Frames.Orientation R` with no equations): treat it as "no rotation" instead
+  // of letting the degenerate branch below return a 180° flip about Z.
+  const frobSq =
+    m00 * m00 + m01 * m01 + m02 * m02 + m10 * m10 + m11 * m11 + m12 * m12 + m20 * m20 + m21 * m21 + m22 * m22;
+  if (!Number.isFinite(frobSq) || frobSq < 0.5) return [...QUAT_IDENTITY];
+
   const trace = m00 + m11 + m22;
   let qx = 0,
     qy = 0,

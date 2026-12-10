@@ -238,6 +238,11 @@ export function getOrCreateLoaderContextImpl(host: StdlibLoaderHost): LoaderCont
     registryUrl: host.getRegistryUrl(),
     disableRemoteLookups: Boolean(host.isDisableRemoteLookups?.()),
     federatedEndpoints,
+    onIndexHydrated: () => {
+      const engine = host.workspaceManager.getQueryEngine?.("modelica") as
+        { clearMemos?: () => void } | null | undefined;
+      engine?.clearMemos?.();
+    },
   };
   host.setLoaderCtx(createdLoaderCtx);
   // Minimal test-compatibility bridge: asserted by packages/lsp/tests/libraries-panel-unified.test.ts.
@@ -928,12 +933,42 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
 
 const inflightLibrarySyncByUri = new Map<string, Promise<void>>();
 const lastSyncedDepsSigByUri = new Map<string, string>();
+let lastMemoClearLibrarySig = "";
+
+/**
+ * Library bundles (registry `lsp-bundle`, local MSL zip) are hydrated into the shared `SymbolIndex` in place.
+ * Salsa memoizes name-resolution results (including "not found") keyed on the index state at query time, so a
+ * resolution cached while a bundle was still loading (e.g. `Blocks.Math.Gain` from inside `PID`) would otherwise
+ * stay stale after hydration completes. Drop the Modelica engine's memos whenever the mounted-library set changes.
+ */
+function invalidateModelicaMemosIfLibrariesChanged(host: StdlibLoaderHost): void {
+  const sig = Array.from(mountedLibraryMetadata.entries())
+    .map(([k, v]) => `${k}@${v.version}`)
+    .sort()
+    .join(",");
+  if (sig === lastMemoClearLibrarySig) return;
+  lastMemoClearLibrarySig = sig;
+  try {
+    const engine = host.workspaceManager.getQueryEngine?.("modelica") as { clearMemos?: () => void } | null | undefined;
+    engine?.clearMemos?.();
+  } catch {
+    // Best-effort cache invalidation.
+  }
+}
 
 export async function syncDocumentLibraryVersionsImpl(
   host: StdlibLoaderHost,
   uri: string,
   text: string,
 ): Promise<void> {
+  try {
+    await syncDocumentLibraryVersionsCore(host, uri, text);
+  } finally {
+    invalidateModelicaMemosIfLibrariesChanged(host);
+  }
+}
+
+async function syncDocumentLibraryVersionsCore(host: StdlibLoaderHost, uri: string, text: string): Promise<void> {
   if (host.isDisableRemoteLookups?.() && !host.isUseLocalMsl()) return;
   const existingSync = inflightLibrarySyncByUri.get(uri);
   if (existingSync) {

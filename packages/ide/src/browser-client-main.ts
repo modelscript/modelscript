@@ -22,6 +22,7 @@ import { registerSysmlRunnerCommands } from "./controllers/sysml-runner-controll
 import { TreeViewController } from "./controllers/tree-view-controller.js";
 import { registerWorkspaceConfigController } from "./controllers/workspace-config-controller.js";
 import { CosimViewProvider } from "./cosim-panel.js";
+import { registerGitHubWorkspaceLoader } from "./github-workspace-loader.js";
 import { HardwareDongleStatusBar } from "./hardware-dongle-status-bar.js";
 import { maybeShowHomeOnStartup, registerHomePanel } from "./home-panel.js";
 import { registerLLMProvider } from "./llm-provider.js";
@@ -37,6 +38,7 @@ import { LspClientManager } from "./services/lsp-client-manager.js";
 import { MarkdownPreviewService } from "./services/markdown-preview-service.js";
 import { StepCompilationService } from "./services/step-compilation-service.js";
 import { initWorkspaceAndTree, registerVirtualFileSystems } from "./services/virtual-fs-service.js";
+import { VerificationPanel } from "./verification-panel.js";
 import { TrainingStudioPanelProvider } from "./webview/training-studio-panel.js";
 
 let lspManager: LspClientManager | undefined;
@@ -172,6 +174,21 @@ export async function activate(context: vscode.ExtensionContext) {
     safeRegisterCommand("modelscript.openBioChemStudio", (uri?: string) => {
       BioChemStudioPanel.createOrShow(context.extensionUri, lspManager?.client, uri);
     }),
+    safeRegisterCommand("modelscript.runSysmlAnalysis", async (uri?: string, analysisName?: string) => {
+      const client = lspManager?.client;
+      if (!client) return;
+      const targetUri = uri || vscode.window.activeTextEditor?.document.uri.toString();
+      if (!analysisName) {
+        vscode.window.showWarningMessage("Click '▶ Run Analysis' above a concrete SysML v2 analysis case.");
+        return;
+      }
+      VerificationPanel.createOrShow(context.extensionUri, client);
+      const res = await client.sendRequest<unknown>("modelscript/evaluateAnalysis", {
+        uri: targetUri,
+        analysisName,
+      });
+      VerificationPanel.currentPanel?.showAnalysisResult(res);
+    }),
   );
 
   // 11. LSP Notification Handlers & Language Server Startup
@@ -232,6 +249,8 @@ export async function activate(context: vscode.ExtensionContext) {
   initWorkspaceAndTree(treeController.libraryTreeProvider, treeController.libraryTreeView, memFs).catch((e) => {
     console.warn("[workspace-init] Non-fatal initialization error:", e);
   });
+
+  registerGitHubWorkspaceLoader(context, safeRegisterCommand);
 
   void maybeShowHomeOnStartup(context, memFs).catch((e) => {
     console.warn("[home-panel] Failed to auto-open Home page:", e);

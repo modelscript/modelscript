@@ -233,10 +233,37 @@ export function applyDiagnosticFiltersImpl(
     );
   };
 
+  const lang = (context?.langId ?? "").toLowerCase();
+  const isSysmlFamily = lang === "sysml2" || lang === "sysml" || lang === "kerml";
+  const lintProfile = diagnosticsConfig.lintProfile ?? "default";
+  const suppressSysmlHygieneNaming = isSysmlFamily && (lintProfile === "default" || lintProfile === "relaxed");
+
   let filtered = afterSuppressions;
-  if (disabledSet || driftMode) {
+  if (disabledSet || driftMode || suppressSysmlHygieneNaming) {
     filtered = [];
     for (const d of afterSuppressions) {
+      if (suppressSysmlHygieneNaming) {
+        const rawCode = d.code !== undefined ? String(d.code).trim().toUpperCase() : "";
+        const dataRule =
+          typeof (d.data as { rule?: unknown } | undefined)?.rule === "string"
+            ? String((d.data as { rule: string }).rule)
+                .trim()
+                .toLowerCase()
+            : "";
+        if (
+          rawCode === "1003" ||
+          rawCode === "1004" ||
+          rawCode === "1005" ||
+          rawCode === "S1003" ||
+          rawCode === "S1004" ||
+          rawCode === "S1005" ||
+          dataRule === "definitionnaming" ||
+          dataRule === "usagenaming" ||
+          dataRule === "packagenaming"
+        ) {
+          continue;
+        }
+      }
       if (disabledSet) {
         const codeStr = d.code !== undefined ? String(d.code).toLowerCase() : "";
         const mCodeStr = typeof d.code === "number" ? `m${d.code}` : "";

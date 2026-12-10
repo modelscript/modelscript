@@ -33,6 +33,16 @@ interface ContentResponse {
   size: number;
 }
 
+interface BundleResponse {
+  owner?: string;
+  repo?: string;
+  ref?: string;
+  sha?: string;
+  truncated?: boolean;
+  tree?: TreeEntry[];
+  files?: Record<string, string>;
+}
+
 // ── Caches ──
 
 interface CachedTree {
@@ -49,19 +59,63 @@ const TREE_TTL = 5 * 60 * 1000; // 5 minutes
 const MAX_FILE_CACHE_SIZE = 100 * 1024 * 1024; // 100 MB
 let fileCacheSize = 0;
 let sameOriginProxyAvailable: boolean | null = null;
+const textEncoder = new TextEncoder();
+
+function putFileInCache(cacheKey: string, content: Uint8Array): void {
+  const existing = FILE_CACHE.get(cacheKey);
+  if (existing) {
+    fileCacheSize -= existing.length;
+    FILE_CACHE.delete(cacheKey);
+  }
+  if (fileCacheSize + content.length > MAX_FILE_CACHE_SIZE) {
+    const entries = Array.from(FILE_CACHE.entries());
+    while (fileCacheSize + content.length > MAX_FILE_CACHE_SIZE && entries.length > 0) {
+      const oldest = entries.shift();
+      if (!oldest) break;
+      const [key, val] = oldest;
+      fileCacheSize -= val.length;
+      FILE_CACHE.delete(key);
+    }
+  }
+  FILE_CACHE.set(cacheKey, content);
+  fileCacheSize += content.length;
+}
 
 // ── API helpers ──
 
-function getApiBase(forceDirect = false): { baseUrl: string; isSameOriginProxy: boolean } {
-  // Use the proxy on the same origin as the extension host worker when available
-  if (
-    !forceDirect &&
+function hasSameOriginProxyOrigin(): boolean {
+  return Boolean(
     sameOriginProxyAvailable !== false &&
     typeof self !== "undefined" &&
     self.location &&
     self.location.origin &&
-    self.location.origin !== "null"
-  ) {
+    self.location.origin !== "null",
+  );
+}
+
+function buildGitHubHeaders(
+  isSameOriginProxy: boolean,
+  accept = "application/vnd.github.v3+json",
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: accept,
+    "User-Agent": "ModelScript-IDE",
+  };
+  const ghToken = vscode.workspace.getConfiguration("github-fs").get<string>("token")?.trim();
+  const msConfig = vscode.workspace.getConfiguration("modelscript");
+  const modelscriptToken = msConfig.get<string>("cloud.authToken")?.trim() || msConfig.get<string>("apiKey")?.trim();
+  if (ghToken) {
+    headers["Authorization"] = `Bearer ${ghToken}`;
+  } else if (isSameOriginProxy && modelscriptToken) {
+    // Authenticate private/internal ModelScript Spaces via the same-origin /api/github endpoint
+    headers["Authorization"] = `Bearer ${modelscriptToken}`;
+  }
+  return headers;
+}
+
+function getApiBase(forceDirect = false): { baseUrl: string; isSameOriginProxy: boolean } {
+  // Use the proxy on the same origin as the extension host worker when available
+  if (!forceDirect && hasSameOriginProxyOrigin()) {
     return { baseUrl: `${self.location.origin}/api/github`, isSameOriginProxy: true };
   }
   const airgapped = vscode.workspace.getConfiguration("modelscript").get<boolean>("network.airgapped", false);
@@ -78,19 +132,7 @@ async function githubFetch(apiPath: string): Promise<Response> {
   const sendRequest = async (forceDirect: boolean): Promise<Response> => {
     const { baseUrl, isSameOriginProxy } = getApiBase(forceDirect);
     const url = `${baseUrl}${apiPath}`;
-    const headers: Record<string, string> = {
-      Accept: "application/vnd.github.v3+json",
-      "User-Agent": "ModelScript-IDE",
-    };
-    const ghToken = vscode.workspace.getConfiguration("github-fs").get<string>("token")?.trim();
-    const msConfig = vscode.workspace.getConfiguration("modelscript");
-    const modelscriptToken = msConfig.get<string>("cloud.authToken")?.trim() || msConfig.get<string>("apiKey")?.trim();
-    if (ghToken) {
-      headers["Authorization"] = `Bearer ${ghToken}`;
-    } else if (isSameOriginProxy && modelscriptToken) {
-      // Authenticate private/internal ModelScript Spaces via the same-origin /api/github endpoint
-      headers["Authorization"] = `Bearer ${modelscriptToken}`;
-    }
+    const headers = buildGitHubHeaders(isSameOriginProxy);
 
     const response = await fetch(url, {
       headers,
@@ -176,8 +218,77 @@ function treeKey(owner: string, repo: string, ref: string): string {
 
 // ── Fetch and cache the full recursive tree ──
 
-async function fetchTreeWithFallback(owner: string, repo: string, ref: string): Promise<CachedTree> {
-  const key = treeKey(owner, repo, ref);
+function populateCachedTree(
+  owner: string,
+  repo: string,
+  ref: string,
+  resolvedRef: string,
+  rawTree: TreeEntry[],
+): CachedTree {
+  const entries = new Map<string, TreeEntry>();
+  for (const entry of rawTree) {
+    entries.set("/" + entry.path, entry);
+  }
+  const cached: CachedTree = { entries, timestamp: Date.now(), resolvedRef };
+  TREE_CACHE.set(treeKey(owner, repo, ref), cached);
+  if (resolvedRef !== ref) {
+    TREE_CACHE.set(treeKey(owner, repo, resolvedRef), cached);
+  }
+  return cached;
+}
+
+async function tryFetchBundleTree(owner: string, repo: string, ref: string): Promise<CachedTree | null> {
+  if (!hasSameOriginProxyOrigin()) {
+    return null;
+  }
+
+  try {
+    const bundleUrl = `${self.location.origin}/api/github/bundle/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?ref=${encodeURIComponent(ref)}`;
+    const response = await fetch(bundleUrl, {
+      headers: buildGitHubHeaders(true, "application/json"),
+      credentials: "include" as RequestCredentials,
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return null;
+    }
+
+    const bundle = (await response.json()) as BundleResponse;
+    if (!bundle || !Array.isArray(bundle.tree) || !bundle.files || typeof bundle.files !== "object") {
+      return null;
+    }
+
+    sameOriginProxyAvailable = true;
+    const resolvedRef = typeof bundle.ref === "string" && bundle.ref ? bundle.ref : ref;
+    const cached = populateCachedTree(owner, repo, ref, resolvedRef, bundle.tree);
+
+    for (const [rawPath, content] of Object.entries(bundle.files)) {
+      if (typeof content !== "string") continue;
+      const normalizedPath = rawPath.startsWith("/") ? rawPath : "/" + rawPath;
+      const bytes = textEncoder.encode(content);
+      putFileInCache(`${owner}/${repo}@${ref}:${normalizedPath}`, bytes);
+      if (resolvedRef !== ref) {
+        putFileInCache(`${owner}/${repo}@${resolvedRef}:${normalizedPath}`, bytes);
+      }
+    }
+
+    return cached;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureTree(owner: string, repo: string, ref: string): Promise<CachedTree> {
+  const bundleCached = await tryFetchBundleTree(owner, repo, ref);
+  if (bundleCached) {
+    return bundleCached;
+  }
+
   let resolvedRef = ref;
   let response: Response;
   try {
@@ -201,17 +312,7 @@ async function fetchTreeWithFallback(owner: string, repo: string, ref: string): 
     console.warn(`[github-fs] Repository tree for ${owner}/${repo}@${resolvedRef} was truncated by the GitHub API.`);
   }
 
-  const entries = new Map<string, TreeEntry>();
-  for (const entry of data.tree || []) {
-    entries.set("/" + entry.path, entry);
-  }
-
-  const cached: CachedTree = { entries, timestamp: Date.now(), resolvedRef };
-  TREE_CACHE.set(key, cached);
-  if (resolvedRef !== ref) {
-    TREE_CACHE.set(treeKey(owner, repo, resolvedRef), cached);
-  }
-  return cached;
+  return populateCachedTree(owner, repo, ref, resolvedRef, data.tree || []);
 }
 
 async function getTreeWithMeta(owner: string, repo: string, ref: string): Promise<CachedTree> {
@@ -226,7 +327,7 @@ async function getTreeWithMeta(owner: string, repo: string, ref: string): Promis
     return inflight;
   }
 
-  const promise = fetchTreeWithFallback(owner, repo, ref).finally(() => {
+  const promise = ensureTree(owner, repo, ref).finally(() => {
     INFLIGHT_TREES.delete(key);
   });
   INFLIGHT_TREES.set(key, promise);
@@ -384,24 +485,11 @@ export class GitHubFileSystemProvider implements vscode.FileSystemProvider {
         }
       } else {
         // Plain text
-        const encoder = new TextEncoder();
-        content = encoder.encode(data.content ?? "");
+        content = textEncoder.encode(data.content ?? "");
       }
 
       // Cache with LRU eviction
-      if (fileCacheSize + content.length > MAX_FILE_CACHE_SIZE) {
-        // Evict oldest entries
-        const entries = Array.from(FILE_CACHE.entries());
-        while (fileCacheSize + content.length > MAX_FILE_CACHE_SIZE && entries.length > 0) {
-          const oldest = entries.shift();
-          if (!oldest) break;
-          const [key, val] = oldest;
-          fileCacheSize -= val.length;
-          FILE_CACHE.delete(key);
-        }
-      }
-      FILE_CACHE.set(cacheKey, content);
-      fileCacheSize += content.length;
+      putFileInCache(cacheKey, content);
 
       return content;
     })().finally(() => {

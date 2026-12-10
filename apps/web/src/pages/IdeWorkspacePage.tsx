@@ -47,10 +47,14 @@ const HeaderSection = styled.div`
 
 const ActionTilesGrid = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 16px;
   padding: 16px 20px;
 `;
+
+const APOLLO_11_REPO = "airbus/apollo-11-sysml-v2";
+const APOLLO_11_REF = "main";
+const APOLLO_11_ENTRY_FILE = "Analysis/CalculationsPackage.sysml";
 
 const ActionTile = styled.div`
   display: flex;
@@ -335,6 +339,18 @@ export const IdeWorkspacePage: React.FC = () => {
   const fromArtifactParam = searchParams.get("fromArtifact");
   const editPostIdParam = searchParams.get("editPostId");
   const replyToPostIdParam = searchParams.get("replyToPostId");
+  const repoParam = searchParams.get("repo")?.trim() || "";
+  const refParam = searchParams.get("ref")?.trim() || "";
+  const openParam = searchParams.get("open")?.trim() || "";
+
+  const parsedRepoTarget = useMemo(() => {
+    if (!repoParam) return null;
+    try {
+      return parseStudioGitTarget(repoParam, refParam || undefined);
+    } catch {
+      return null;
+    }
+  }, [repoParam, refParam]);
 
   const editPostId = editPostIdParam ? Number(editPostIdParam) : undefined;
   const replyToPostId = replyToPostIdParam ? Number(replyToPostIdParam) : undefined;
@@ -507,6 +523,7 @@ export const IdeWorkspacePage: React.FC = () => {
 
   const hasSpecificHandoff = Boolean(
     (namespace && project) ||
+    parsedRepoTarget ||
     templateId ||
     searchParams.get("template") ||
     sourceParam ||
@@ -515,7 +532,7 @@ export const IdeWorkspacePage: React.FC = () => {
   );
 
   // Compute folder hash and title for handoff workspace
-  const { folderHash, displayTitle, branchName } = useMemo(() => {
+  const { folderHash, displayTitle, branchName, explicitFolderQuery } = useMemo(() => {
     if (namespace && project) {
       const ref = searchParams.get("ref") || "main";
       const fullRepo = `${namespace}/${project}`;
@@ -523,6 +540,16 @@ export const IdeWorkspacePage: React.FC = () => {
         folderHash: `#${fullRepo}@${ref}`,
         displayTitle: fullRepo,
         branchName: ref,
+        explicitFolderQuery: openParam ? `github:///${fullRepo}?ref=${ref}` : undefined,
+      };
+    }
+
+    if (parsedRepoTarget) {
+      return {
+        folderHash: `#${parsedRepoTarget.fullRepo}@${parsedRepoTarget.ref}`,
+        displayTitle: parsedRepoTarget.fullRepo,
+        branchName: parsedRepoTarget.ref,
+        explicitFolderQuery: `github:///${parsedRepoTarget.fullRepo}?ref=${parsedRepoTarget.ref}`,
       };
     }
 
@@ -533,6 +560,7 @@ export const IdeWorkspacePage: React.FC = () => {
         folderHash: `#memfs:${tId}`,
         displayTitle: friendlyName,
         branchName: undefined,
+        explicitFolderQuery: undefined,
       };
     }
 
@@ -542,6 +570,7 @@ export const IdeWorkspacePage: React.FC = () => {
         folderHash: "#memfs:scratch",
         displayTitle: title,
         branchName: undefined,
+        explicitFolderQuery: undefined,
       };
     }
 
@@ -558,10 +587,13 @@ export const IdeWorkspacePage: React.FC = () => {
       folderHash: customHash,
       displayTitle: title,
       branchName: undefined,
+      explicitFolderQuery: undefined,
     };
   }, [
     namespace,
     project,
+    parsedRepoTarget,
+    openParam,
     searchParams,
     templateId,
     location.hash,
@@ -574,10 +606,13 @@ export const IdeWorkspacePage: React.FC = () => {
 
   usePageTitle(hasSpecificHandoff ? `${displayTitle} — Studio` : "Studio");
 
-  const workbenchUrl = useMemo(
-    () => `/vscode/workbench?theme=${encodeURIComponent(theme)}${folderHash}`,
-    [folderHash, theme],
-  );
+  const workbenchUrl = useMemo(() => {
+    if (explicitFolderQuery) {
+      const openQuery = openParam ? `&open=${encodeURIComponent(openParam)}` : "";
+      return `/vscode/workbench?theme=${encodeURIComponent(theme)}&folder=${encodeURIComponent(explicitFolderQuery)}${openQuery}`;
+    }
+    return `/vscode/workbench?theme=${encodeURIComponent(theme)}${folderHash}`;
+  }, [explicitFolderQuery, folderHash, openParam, theme]);
 
   // When navigated to /studio with a package handoff hash, redirect directly to the VS Code Web workbench
   useEffect(() => {
@@ -849,7 +884,7 @@ export const IdeWorkspacePage: React.FC = () => {
     handleLaunchVsCodeUrl(workbenchUrl);
   };
 
-  const canOpenInModelScript = !namespace && !project && !isMultiFileArtifact(artifactMetadata);
+  const canOpenInModelScript = !namespace && !project && !parsedRepoTarget && !isMultiFileArtifact(artifactMetadata);
 
   const handleOpenInModelScriptEditor = () => {
     const url = buildEditorUrlForArtifact({
@@ -870,6 +905,12 @@ export const IdeWorkspacePage: React.FC = () => {
 
   const handleOpenBlankWorkspace = () => {
     handleLaunchVsCodeUrl(`/vscode/workbench?theme=${encodeURIComponent(theme)}#memfs:empty`);
+  };
+
+  const handleOpenApollo11Demo = () => {
+    const folderUri = `github:///${APOLLO_11_REPO}?ref=${APOLLO_11_REF}`;
+    const url = `/vscode/workbench?theme=${encodeURIComponent(theme)}&folder=${encodeURIComponent(folderUri)}&open=${encodeURIComponent(APOLLO_11_ENTRY_FILE)}`;
+    handleLaunchVsCodeUrl(url);
   };
 
   const handleOwnerChange = (val: string) => {
@@ -1017,6 +1058,17 @@ export const IdeWorkspacePage: React.FC = () => {
                     }}
                   >
                     @{branchName}
+                  </span>
+                )}
+                {openParam && (
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      fontFamily: "var(--font-mono, monospace)",
+                      color: "var(--color-accent-cyan, #38bdf8)",
+                    }}
+                  >
+                    {openParam}
                   </span>
                 )}
               </Box>
@@ -1327,6 +1379,105 @@ export const IdeWorkspacePage: React.FC = () => {
                 <Text style={{ fontSize: "12px", color: "#f87171", margin: "2px 0 0" }}>{gitUrlError}</Text>
               )}
             </Box>
+          </Box>
+        </ActionTile>
+
+        {/* Tile 3: Apollo 11 SysML v2 (Airbus) Featured Demo */}
+        <ActionTile
+          role="button"
+          tabIndex={0}
+          onClick={handleOpenApollo11Demo}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              handleOpenApollo11Demo();
+            }
+          }}
+          style={{
+            cursor: "pointer",
+            borderColor: "rgba(99, 102, 241, 0.45)",
+            background: "linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(14, 165, 233, 0.08))",
+          }}
+          aria-label="Launch Apollo 11 SysML v2 (Airbus) Demo in Studio"
+        >
+          <Box display="flex" flexDirection="column" gap={1.5}>
+            <Box display="flex" justifyContent="space-between" alignItems="center" gap={2}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: "linear-gradient(135deg, rgba(99, 102, 241, 0.24), rgba(56, 189, 248, 0.18))",
+                  border: "1px solid rgba(129, 140, 248, 0.45)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#818cf8",
+                }}
+              >
+                <MarkGithubIcon size={20} />
+              </div>
+              <Box display="flex" alignItems="center" gap={1.5}>
+                <span
+                  style={{
+                    fontSize: "10px",
+                    fontWeight: 700,
+                    fontFamily: "var(--font-mono, monospace)",
+                    padding: "2px 7px",
+                    borderRadius: "6px",
+                    background: "rgba(99, 102, 241, 0.18)",
+                    color: "#a5b4fc",
+                    border: "1px solid rgba(129, 140, 248, 0.35)",
+                  }}
+                >
+                  SysML v2 · Featured Demo
+                </span>
+                <span
+                  style={{
+                    fontSize: "14px",
+                    fontWeight: 700,
+                    color: "var(--color-accent-cyan, #38bdf8)",
+                  }}
+                >
+                  ↗
+                </span>
+              </Box>
+            </Box>
+
+            <Heading as="h3" style={{ fontSize: "16px", fontWeight: 700, margin: "8px 0 2px" }}>
+              Apollo 11 SysML v2 (Airbus)
+            </Heading>
+
+            <Text style={{ fontSize: "13px", color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
+              Explore Airbus&apos;s open-source Apollo 11 Lunar Mission SysML v2 architecture directly from GitHub with
+              single-request bundle hydration, multi-file indexing, and live Problems diagnostics.
+            </Text>
+          </Box>
+
+          <Box mt={3} display="flex" alignItems="center" justifyContent="space-between" gap={2}>
+            <Text
+              style={{
+                fontSize: "11px",
+                fontFamily: "var(--font-mono, monospace)",
+                color: "var(--color-text-muted)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {APOLLO_11_REPO} · {APOLLO_11_ENTRY_FILE}
+            </Text>
+            <LaunchButton
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenApollo11Demo();
+              }}
+              style={{ padding: "5px 12px", fontSize: "12px", flexShrink: 0 }}
+            >
+              <PlayIcon size={12} />
+              <span>Launch Demo ↗</span>
+            </LaunchButton>
           </Box>
         </ActionTile>
       </ActionTilesGrid>

@@ -156,8 +156,9 @@ function collectPublicConstructorFeatures(
       if (!fname || fname === "<anonymous>") continue;
       if (byName.has(fname)) continue;
       byName.set(fname, c);
-      // `ref` usages (ReferenceUsage) are valid named bindings but do not occupy positional slots before composite attributes.
-      if (c.ruleName !== "ReferenceUsage") {
+      // `ref` usages (ReferenceUsage or `ref` DefaultReferenceUsage) are valid named bindings but do not occupy positional slots before composite attributes.
+      const isRefUsage = c.ruleName === "ReferenceUsage" || isTruthyMeta(c, "isRef") || hasHeaderKeyword(db, c, "ref");
+      if (!isRefUsage) {
         features.push(c);
       }
     }

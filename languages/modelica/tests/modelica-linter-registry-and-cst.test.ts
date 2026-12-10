@@ -785,6 +785,18 @@ end ParamNoDesc;
       );
     });
 
+    it("extracts bare parameter name when modifiers are present (M4131)", () => {
+      const diags = getCstDiagnostics(`
+model ParamModNoDesc "Valid model description"
+  parameter Real isp(unit = "s") = 314.0;
+equation
+end ParamModNoDesc;
+`);
+      const diag = diags.find((d) => d.code === ModelicaErrorCode.PARAMETER_MISSING_DESCRIPTION.code);
+      assert.ok(diag, `Expected M4131 in ${JSON.stringify(diags)}`);
+      assert.ok(diag.message.includes("'isp'"), `Expected message to contain 'isp', got: ${diag.message}`);
+    });
+
     it("warns on public constant missing a description string (M4132)", () => {
       const diags = getCstDiagnostics(`
 model ConstNoDesc "Valid model description"

@@ -10,19 +10,23 @@ import { renderOgMotif, selectOgMotif, type OgMotifId } from "./og-motifs.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const publicRoot = path.resolve(here, "../docs/public");
-const logoPngPath = path.resolve(publicRoot, "ms-logo-light.png");
+// `ms-logo.png` is the dark badge (white MS) for light surfaces.
+// `ms-logo-on-dark.png` is the light badge (black MS) for dark surfaces.
+const logoOnLightPngPath = path.resolve(publicRoot, "ms-logo.png");
+const logoOnDarkPngPath = path.resolve(publicRoot, "ms-logo-on-dark.png");
 
-let cachedLogoDataUri: string | null | undefined;
+const cachedLogoDataUris: Partial<Record<"light" | "dark", string | null>> = {};
 
-function getLogoDataUri(): string | null {
-  if (cachedLogoDataUri !== undefined) return cachedLogoDataUri;
+function getLogoDataUri(theme: "light" | "dark"): string | null {
+  if (theme in cachedLogoDataUris) return cachedLogoDataUris[theme] ?? null;
+  const imgPath = theme === "light" ? logoOnLightPngPath : logoOnDarkPngPath;
   try {
-    const buf = fs.readFileSync(logoPngPath);
-    cachedLogoDataUri = `data:image/png;base64,${buf.toString("base64")}`;
+    const buf = fs.readFileSync(imgPath);
+    cachedLogoDataUris[theme] = `data:image/png;base64,${buf.toString("base64")}`;
   } catch {
-    cachedLogoDataUri = null;
+    cachedLogoDataUris[theme] = null;
   }
-  return cachedLogoDataUri;
+  return cachedLogoDataUris[theme] ?? null;
 }
 
 export interface OgCardOptions {
@@ -41,17 +45,159 @@ export interface OgCardOptions {
   languageGroup?: string;
   matchTags?: string[];
   backgroundImagePath?: string;
+  backgroundLayout?: "center" | "left";
   theme?: "dark" | "light";
 }
 
+type Rgb = [number, number, number];
+
+function parseHexColor(hex: string): Rgb | null {
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length === 3) {
+    const r = Number.parseInt(clean[0]! + clean[0]!, 16);
+    const g = Number.parseInt(clean[1]! + clean[1]!, 16);
+    const b = Number.parseInt(clean[2]! + clean[2]!, 16);
+    return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r, g, b];
+  }
+  if (clean.length !== 6) return null;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r, g, b];
+}
+
+function toHexColor([r, g, b]: Rgb): string {
+  const clamp = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+}
+
+function relativeLuminance([r, g, b]: Rgb): number {
+  const linearize = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+}
+
+function contrastRatio(a: Rgb, b: Rgb): number {
+  const l1 = relativeLuminance(a);
+  const l2 = relativeLuminance(b);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+function rgbToHsl([r, g, b]: Rgb): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+  else if (max === gn) h = (bn - rn) / d + 2;
+  else h = (rn - gn) / d + 4;
+  return [h / 6, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): Rgb {
+  if (s === 0) {
+    const v = l * 255;
+    return [v, v, v];
+  }
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [hue2rgb(p, q, h + 1 / 3) * 255, hue2rgb(p, q, h) * 255, hue2rgb(p, q, h - 1 / 3) * 255];
+}
+
+/**
+ * Adjusts any hex accent color's lightness (preserving hue and saturation)
+ * until it meets `minContrast` against `bgRgb`, guaranteeing readable text and
+ * badges for arbitrary future post accents.
+ */
+function resolveAccessibleAccent(hex: string, bgRgb: Rgb, minContrast: number, mode: "darken" | "lighten"): string {
+  const rgb = parseHexColor(hex) ?? ([2, 132, 199] as Rgb);
+  if (contrastRatio(rgb, bgRgb) >= minContrast) return toHexColor(rgb);
+
+  const [h, s, l] = rgbToHsl(rgb);
+  let lo = mode === "darken" ? 0 : l;
+  let hi = mode === "darken" ? l : 1;
+  let best = hslToRgb(h, s, mode === "darken" ? 0.12 : 0.92);
+
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) / 2;
+    const candidate = hslToRgb(h, s, mid);
+    if (contrastRatio(candidate, bgRgb) >= minContrast) {
+      best = candidate;
+      if (mode === "darken") lo = mid;
+      else hi = mid;
+    } else {
+      if (mode === "darken") hi = mid;
+      else lo = mid;
+    }
+  }
+  return toHexColor(best);
+}
+
 function resolveLightAccent(hex: string): string {
-  const lower = hex.trim().toLowerCase();
-  if (lower === "#38bdf8" || lower === "#22d3ee") return "#0284c7";
-  if (lower === "#818cf8" || lower === "#a78bfa") return "#4f46e5";
-  if (lower === "#34d399" || lower === "#10b981") return "#059669";
-  if (lower === "#fbbf24" || lower === "#f59e0b") return "#d97706";
-  if (lower === "#f472b6" || lower === "#fb7185") return "#e11d48";
-  return "#0284c7";
+  return resolveAccessibleAccent(hex, [255, 255, 255], 4.8, "darken");
+}
+
+interface EyebrowPillColors {
+  bg: string;
+  bgOpacity: string;
+  fg: string;
+  dot: string;
+  stroke: string;
+  strokeOpacity: string;
+}
+
+function resolveEyebrowPillColors(accent: string, isLight: boolean, overPhoto: boolean): EyebrowPillColors {
+  const accentRgb = parseHexColor(accent) ?? ([56, 189, 248] as Rgb);
+  if (isLight) {
+    // High-opacity light tinted pill surface so busy photos never bleed through small text.
+    const bgRgb = mixRgb(accentRgb, [255, 255, 255], 0.9);
+    const fg = resolveAccessibleAccent(accent, bgRgb, 6.8, "darken");
+    const dot = resolveAccessibleAccent(accent, bgRgb, 4.6, "darken");
+    return {
+      bg: toHexColor(bgRgb),
+      bgOpacity: overPhoto ? "0.92" : "0.96",
+      fg,
+      dot,
+      stroke: fg,
+      strokeOpacity: overPhoto ? "0.38" : "0.32",
+    };
+  }
+  const bgRgb = mixRgb([15, 23, 42], accentRgb, 0.14);
+  const fg = resolveAccessibleAccent(accent, bgRgb, 6.8, "lighten");
+  return {
+    bg: toHexColor(bgRgb),
+    bgOpacity: overPhoto ? "0.82" : "0.88",
+    fg,
+    dot: fg,
+    stroke: fg,
+    strokeOpacity: overPhoto ? "0.48" : "0.40",
+  };
 }
 
 function getImageDataUri(imgPath: string): string | null {
@@ -176,11 +322,13 @@ function layoutTitle(rawTitle: string): {
 }
 
 function renderBrandMark(logoDataUri: string | null, isLight = false): string {
-  const strokeColor = isLight ? "#94a3b8" : "#ffffff";
-  const strokeOp = isLight ? "0.4" : "0.24";
+  const backingFill = isLight ? "#18181b" : "#e2e8f0";
+  const textFill = isLight ? "#ffffff" : "#0f172a";
+  const strokeColor = isLight ? "#0f172a" : "#ffffff";
+  const strokeOp = isLight ? "0.18" : "0.24";
   if (logoDataUri) {
     return `<g>
-    <rect x="88" y="78" width="44" height="44" rx="10" fill="#e2e8f0" />
+    <rect x="88" y="78" width="44" height="44" rx="10" fill="${backingFill}" />
     <image href="${logoDataUri}" x="88" y="78" width="44" height="44" clip-path="url(#ms-logo-clip)" preserveAspectRatio="xMidYMid slice" />
     <rect x="88" y="78" width="44" height="44" rx="10" fill="none" stroke="${strokeColor}" stroke-opacity="${strokeOp}" stroke-width="1.2" />
   </g>`;
@@ -188,8 +336,8 @@ function renderBrandMark(logoDataUri: string | null, isLight = false): string {
 
   // Vector fallback matching the crisp ModelScript "MS" square badge
   return `<g>
-    <rect x="88" y="78" width="44" height="44" rx="10" fill="#e2e8f0" stroke="${strokeColor}" stroke-opacity="${strokeOp}" stroke-width="1.2" />
-    <text x="126" y="114" text-anchor="end" fill="#0f172a" font-family="'Inter', 'DejaVu Sans', sans-serif" font-size="21" font-weight="900" letter-spacing="-0.8">MS</text>
+    <rect x="88" y="78" width="44" height="44" rx="10" fill="${backingFill}" stroke="${strokeColor}" stroke-opacity="${strokeOp}" stroke-width="1.2" />
+    <text x="126" y="114" text-anchor="end" fill="${textFill}" font-family="'Inter', 'DejaVu Sans', sans-serif" font-size="21" font-weight="900" letter-spacing="-0.8">MS</text>
   </g>`;
 }
 
@@ -197,14 +345,12 @@ function renderEyebrowPill(eyebrow: string, accent: string, isLight = false): st
   const label = normalizeText(eyebrow).toUpperCase().slice(0, 34);
   const pillWidth = Math.max(132, Math.round(label.length * 10.6 + 58));
   const pillX = 1112 - pillWidth;
-  const fg = isLight ? resolveLightAccent(accent) : accent;
-  const fillOp = isLight ? "0.1" : "0.12";
-  const strokeOp = isLight ? "0.32" : "0.38";
+  const pill = resolveEyebrowPillColors(accent, isLight, false);
   return `<g>
-    <rect x="${pillX}" y="82" width="${pillWidth}" height="36" rx="18" fill="${fg}" fill-opacity="${fillOp}" stroke="${fg}" stroke-opacity="${strokeOp}" stroke-width="1.2" />
-    <circle cx="${pillX + 20}" cy="100" r="7" fill="${fg}" fill-opacity="0.22" />
-    <circle cx="${pillX + 20}" cy="100" r="3.5" fill="${fg}" />
-    <text x="${pillX + 35}" y="105" fill="${fg}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="700" letter-spacing="1.4">${escapeXml(label)}</text>
+    <rect x="${pillX}" y="82" width="${pillWidth}" height="36" rx="18" fill="${pill.bg}" fill-opacity="${pill.bgOpacity}" stroke="${pill.stroke}" stroke-opacity="${pill.strokeOpacity}" stroke-width="1.2" />
+    <circle cx="${pillX + 20}" cy="100" r="7" fill="${pill.dot}" fill-opacity="0.22" />
+    <circle cx="${pillX + 20}" cy="100" r="3.5" fill="${pill.dot}" />
+    <text x="${pillX + 35}" y="105" fill="${pill.fg}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="700" letter-spacing="1.4">${escapeXml(label)}</text>
   </g>`;
 }
 
@@ -238,7 +384,8 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
   const accent = opts.accent || "#38bdf8";
   const accentSecondary = opts.accentSecondary || "#818cf8";
   const pillAccent = isLight ? resolveLightAccent(accent) : accent;
-  const logoDataUri = getLogoDataUri();
+  const eyebrowPill = resolveEyebrowPillColors(accent, isLight, true);
+  const logoDataUri = getLogoDataUri(isLight ? "light" : "dark");
 
   const titleLines = wrapLines(opts.title, 38, 3);
   const titleFontSize = titleLines.length >= 3 ? 29 : titleLines.length === 2 ? 34 : 38;
@@ -290,13 +437,20 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
     })
     .join("\n  ");
 
+  const logoBackingFill = isLight ? "#18181b" : "#e2e8f0";
+  const logoFallbackText = isLight ? "#ffffff" : "#0f172a";
+  const logoStrokeColor = isLight ? "#0f172a" : "#ffffff";
+  const logoStrokeOp = isLight ? "0.2" : "0.35";
   const logoMark = logoDataUri
     ? `<g>
-    <rect x="242" y="143" width="32" height="32" rx="8" fill="#e2e8f0" />
+    <rect x="242" y="143" width="32" height="32" rx="8" fill="${logoBackingFill}" />
     <image href="${logoDataUri}" x="242" y="143" width="32" height="32" clip-path="url(#ms-glass-logo-clip)" preserveAspectRatio="xMidYMid slice" />
-    <rect x="242" y="143" width="32" height="32" rx="8" fill="none" stroke="${isLight ? "#94a3b8" : "#ffffff"}" stroke-opacity="0.35" stroke-width="1" />
+    <rect x="242" y="143" width="32" height="32" rx="8" fill="none" stroke="${logoStrokeColor}" stroke-opacity="${logoStrokeOp}" stroke-width="1" />
   </g>`
-    : `<rect x="242" y="143" width="32" height="32" rx="8" fill="#e2e8f0" />`;
+    : `<g>
+    <rect x="242" y="143" width="32" height="32" rx="8" fill="${logoBackingFill}" stroke="${logoStrokeColor}" stroke-opacity="${logoStrokeOp}" stroke-width="1" />
+    <text x="270" y="169" text-anchor="end" fill="${logoFallbackText}" font-family="'Inter', 'DejaVu Sans', sans-serif" font-size="15" font-weight="900" letter-spacing="-0.6">MS</text>
+  </g>`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
@@ -345,9 +499,9 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
   ${logoMark}
   <text x="284" y="166" fill="${titleColor}" font-family="'Inter', 'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="19" font-weight="700" letter-spacing="-0.4">ModelScript</text>
   <g>
-    <rect x="${958 - eyebrowW}" y="145" width="${eyebrowW}" height="28" rx="14" fill="${pillAccent}" fill-opacity="${isLight ? "0.11" : "0.15"}" stroke="${pillAccent}" stroke-opacity="${isLight ? "0.38" : "0.45"}" stroke-width="1.2" />
-    <circle cx="${958 - eyebrowW + 16}" cy="159" r="3" fill="${pillAccent}" />
-    <text x="${958 - eyebrowW + 27}" y="163" fill="${pillAccent}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="700" letter-spacing="1.2">${escapeXml(eyebrowLabel)}</text>
+    <rect x="${958 - eyebrowW}" y="145" width="${eyebrowW}" height="28" rx="14" fill="${eyebrowPill.bg}" fill-opacity="${eyebrowPill.bgOpacity}" stroke="${eyebrowPill.stroke}" stroke-opacity="${eyebrowPill.strokeOpacity}" stroke-width="1.2" />
+    <circle cx="${958 - eyebrowW + 16}" cy="159" r="3" fill="${eyebrowPill.dot}" />
+    <text x="${958 - eyebrowW + 27}" y="163" fill="${eyebrowPill.fg}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="700" letter-spacing="1.2">${escapeXml(eyebrowLabel)}</text>
   </g>
 
   <!-- Centered headline, subtitle & metadata pills -->
@@ -364,10 +518,201 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
 `;
 }
 
+function renderLeftPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string {
+  const isLight = opts.theme === "light";
+  const accent = opts.accent || "#38bdf8";
+  const accentSecondary = opts.accentSecondary || "#818cf8";
+  const pillAccent = isLight ? resolveLightAccent(accent) : accent;
+  const eyebrowPill = resolveEyebrowPillColors(accent, isLight, true);
+  const logoDataUri = getLogoDataUri(isLight ? "light" : "dark");
+
+  const cardX = 34;
+  const cardY = 96;
+  const cardW = 604;
+  const cardH = 458;
+  const innerX = cardX + 28;
+  const innerRight = cardX + cardW - 28;
+
+  const titleLines = wrapLines(opts.title, 37, 4);
+  const titleFontSize = titleLines.length >= 4 ? 26.5 : titleLines.length === 3 ? 29.5 : 33;
+  const titleLineHeight = Math.round(titleFontSize * 1.25);
+  const titleStartY = titleLines.length >= 4 ? 202 : titleLines.length === 3 ? 216 : 236;
+
+  const subLines = wrapLines(opts.subtitle, 66, 3);
+  const subStartY = titleStartY + (titleLines.length - 1) * titleLineHeight + 28;
+
+  const eyebrowLabel = normalizeText(opts.eyebrow).toUpperCase().slice(0, 30);
+  const eyebrowW = Math.max(114, Math.round(eyebrowLabel.length * 8.4 + 42));
+
+  const titleColor = isLight ? "#0f172a" : "#f8fafc";
+  const subColor = isLight ? "#334155" : "#cbd5e1";
+  const pillBg = isLight ? "#f1f5f9" : "#0f172a";
+  const pillBgOp = isLight ? "0.84" : "0.72";
+  const pillText = isLight ? "#0f172a" : "#e2e8f0";
+
+  const titleSvg = titleLines
+    .map(
+      (line, idx) =>
+        `<text x="${innerX}" y="${titleStartY + idx * titleLineHeight}" fill="${titleColor}" font-family="'Inter', 'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="${titleFontSize}" font-weight="800" letter-spacing="-0.6">${escapeXml(line)}</text>`,
+    )
+    .join("\n  ");
+
+  const subSvg = subLines
+    .map(
+      (line, idx) =>
+        `<text x="${innerX}" y="${subStartY + idx * 22}" fill="${subColor}" font-family="'Inter', 'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="15" font-weight="400">${escapeXml(line)}</text>`,
+    )
+    .join("\n  ");
+
+  const tags = (opts.tags ?? [])
+    .slice(0, 4)
+    .map((t) => normalizeText(t).slice(0, 22))
+    .filter(Boolean);
+  let pillX = innerX;
+  const pillY = Math.min(440, subStartY + subLines.length * 22 + 18);
+  const pillParts: string[] = [];
+  for (const label of tags) {
+    const w = Math.max(68, Math.round(label.length * 7.6 + 24));
+    if (pillX + w > innerRight) break;
+    pillParts.push(`<g transform="translate(${pillX}, ${pillY})">
+    <rect width="${w}" height="26" rx="13" fill="${pillBg}" fill-opacity="${pillBgOp}" stroke="${pillAccent}" stroke-opacity="0.40" stroke-width="1.2" />
+    <text x="${w / 2}" y="17" text-anchor="middle" fill="${pillText}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="600">${escapeXml(label)}</text>
+  </g>`);
+    pillX += w + 8;
+  }
+  const pillsSvg = pillParts.join("\n  ");
+
+  const logoBackingFill = isLight ? "#18181b" : "#e2e8f0";
+  const logoFallbackText = isLight ? "#ffffff" : "#0f172a";
+  const logoStrokeColor = isLight ? "#0f172a" : "#ffffff";
+  const logoStrokeOp = isLight ? "0.2" : "0.35";
+  const logoMark = logoDataUri
+    ? `<g>
+    <rect x="${innerX}" y="122" width="32" height="32" rx="8" fill="${logoBackingFill}" />
+    <image href="${logoDataUri}" x="${innerX}" y="122" width="32" height="32" clip-path="url(#ms-left-glass-logo-clip)" preserveAspectRatio="xMidYMid slice" />
+    <rect x="${innerX}" y="122" width="32" height="32" rx="8" fill="none" stroke="${logoStrokeColor}" stroke-opacity="${logoStrokeOp}" stroke-width="1" />
+  </g>`
+    : `<g>
+    <rect x="${innerX}" y="122" width="32" height="32" rx="8" fill="${logoBackingFill}" stroke="${logoStrokeColor}" stroke-opacity="${logoStrokeOp}" stroke-width="1" />
+    <text x="${innerX + 28}" y="148" text-anchor="end" fill="${logoFallbackText}" font-family="'Inter', 'DejaVu Sans', sans-serif" font-size="15" font-weight="900" letter-spacing="-0.6">MS</text>
+  </g>`;
+
+  const rawTel = normalizeText(opts.motifTelemetry || "SYSML2 · EXACT SMT");
+  const telemetryText = rawTel.length <= 28 ? rawTel : "SYSML2 · EXACT SMT";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <!-- Seamless vertical sky-to-earth extension behind the left edge so 16:9 photo sits unclipped at 1120x630 -->
+    <linearGradient id="left-edge-backdrop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#08244b" />
+      <stop offset="32%" stop-color="#133d6b" />
+      <stop offset="56%" stop-color="#2c4e6b" />
+      <stop offset="65%" stop-color="#2b2718" />
+      <stop offset="100%" stop-color="#14150d" />
+    </linearGradient>
+    <!-- Feather the left 90px of the 1120x630 photo cleanly into the backdrop -->
+    <linearGradient id="photo-left-feather-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="8%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="18%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="1" />
+    </linearGradient>
+    <mask id="photo-left-feather">
+      <rect x="0" y="0" width="1200" height="630" fill="url(#photo-left-feather-grad)" />
+    </mask>
+    <linearGradient id="scrim-vert-fade" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="11%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="20%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="84%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="93%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <mask id="scrim-vert-mask">
+      <rect x="0" y="0" width="1200" height="630" fill="url(#scrim-vert-fade)" />
+    </mask>
+    <!-- Directional left scrim fading completely away before the rocket plume and tombstone -->
+    <linearGradient id="left-scrim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="${isLight ? "#0f172a" : "#030712"}" stop-opacity="${isLight ? "0.26" : "0.52"}" />
+      <stop offset="48%" stop-color="${isLight ? "#0f172a" : "#030712"}" stop-opacity="${isLight ? "0.14" : "0.34"}" />
+      <stop offset="66%" stop-color="${isLight ? "#0f172a" : "#030712"}" stop-opacity="0" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </linearGradient>
+    <!-- Left-aligned frosted glass fill with subtle right-edge fade -->
+    <linearGradient id="left-glass-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${isLight ? "#ffffff" : "#0a1122"}" stop-opacity="${isLight ? "0.78" : "0.78"}" />
+      <stop offset="68%" stop-color="${isLight ? "#f8fafc" : "#09101f"}" stop-opacity="${isLight ? "0.70" : "0.70"}" />
+      <stop offset="100%" stop-color="${isLight ? "#f1f5f9" : "#070d1a"}" stop-opacity="${isLight ? "0.56" : "0.54"}" />
+    </linearGradient>
+    <linearGradient id="left-glass-sheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="${isLight ? "0.28" : "0.12"}" />
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="${isLight ? "0.06" : "0.03"}" />
+      <stop offset="100%" stop-color="${accent}" stop-opacity="0.06" />
+    </linearGradient>
+    <linearGradient id="left-glass-border" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="${isLight ? "0.85" : "0.34"}" />
+      <stop offset="72%" stop-color="#ffffff" stop-opacity="${isLight ? "0.62" : "0.22"}" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="${isLight ? "0.38" : "0.12"}" />
+    </linearGradient>
+    <linearGradient id="left-accent-bar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#14b8a6" />
+      <stop offset="55%" stop-color="${accent}" />
+      <stop offset="100%" stop-color="${accentSecondary}" stop-opacity="0.45" />
+    </linearGradient>
+    <clipPath id="left-glass-clip">
+      <rect x="${cardX}" y="${cardY}" width="${cardW}" height="${cardH}" rx="22" />
+    </clipPath>
+    <clipPath id="ms-left-glass-logo-clip">
+      <rect x="${innerX}" y="122" width="32" height="32" rx="8" />
+    </clipPath>
+  </defs>
+
+  <!-- Full-canvas backdrop + uncropped 16:9 photo aligned cleanly to the right so rocket & tombstone shine -->
+  <rect width="1200" height="630" fill="url(#left-edge-backdrop)" />
+  <image href="${bgDataUri}" x="80" y="0" width="1120" height="630" preserveAspectRatio="xMidYMid meet" mask="url(#photo-left-feather)" />
+  <rect x="0" y="0" width="1200" height="630" fill="url(#left-scrim)" mask="url(#scrim-vert-mask)" />
+
+  <!-- Left-aligned frosted glass card strictly below top ayah and above bottom quote -->
+  <rect x="${cardX + 3}" y="${cardY + 8}" width="${cardW}" height="${cardH}" rx="22" fill="#000000" fill-opacity="${isLight ? "0.20" : "0.42"}" />
+  <rect x="${cardX}" y="${cardY}" width="${cardW}" height="${cardH}" rx="22" fill="url(#left-glass-fill)" />
+  <rect x="${cardX}" y="${cardY}" width="${cardW}" height="${cardH}" rx="22" fill="url(#left-glass-sheen)" />
+  <g clip-path="url(#left-glass-clip)">
+    <rect x="${cardX}" y="${cardY}" width="${cardW}" height="4" fill="url(#left-accent-bar)" />
+    <rect x="${cardX}" y="${cardY + 4}" width="${cardW}" height="1" fill="#ffffff" fill-opacity="${isLight ? "0.75" : "0.18"}" />
+  </g>
+  <rect x="${cardX}" y="${cardY}" width="${cardW}" height="${cardH}" rx="22" fill="none" stroke="url(#left-glass-border)" stroke-width="1.4" />
+
+  <!-- Card top bar -->
+  ${logoMark}
+  <text x="${innerX + 42}" y="145" fill="${titleColor}" font-family="'Inter', 'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="18.5" font-weight="700" letter-spacing="-0.4">ModelScript</text>
+  <g>
+    <rect x="${innerRight - eyebrowW}" y="124" width="${eyebrowW}" height="28" rx="14" fill="${eyebrowPill.bg}" fill-opacity="${eyebrowPill.bgOpacity}" stroke="${eyebrowPill.stroke}" stroke-opacity="${eyebrowPill.strokeOpacity}" stroke-width="1.2" />
+    <circle cx="${innerRight - eyebrowW + 16}" cy="138" r="3" fill="${eyebrowPill.dot}" />
+    <text x="${innerRight - eyebrowW + 27}" y="142" fill="${eyebrowPill.fg}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="700" letter-spacing="1.1">${escapeXml(eyebrowLabel)}</text>
+  </g>
+
+  <!-- Left-aligned headline, subtitle & metadata pills -->
+  ${titleSvg}
+  ${subSvg}
+  ${pillsSvg}
+
+  <!-- Card footer -->
+  <line x1="${innerX}" y1="496" x2="${innerRight}" y2="496" stroke="${isLight ? "#94a3b8" : "#ffffff"}" stroke-opacity="${isLight ? "0.38" : "0.16"}" stroke-width="1" />
+  <text x="${innerX}" y="527" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5">
+    <tspan fill="${isLight ? "#0f172a" : "#f1f5f9"}" font-weight="600">modelscript.org</tspan><tspan fill="#64748b">  ·  </tspan><tspan fill="${isLight ? "#475569" : "#cbd5e1"}">${escapeXml(opts.footerMeta)}</tspan>
+  </text>
+  <text x="${innerRight}" y="527" text-anchor="end" fill="${pillAccent}" fill-opacity="0.88" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="600">${escapeXml(telemetryText)}</text>
+</svg>
+`;
+}
+
 export function renderOgCardSvg(opts: OgCardOptions): string {
   if (opts.backgroundImagePath) {
     const bgDataUri = getImageDataUri(opts.backgroundImagePath);
     if (bgDataUri) {
+      if (opts.backgroundLayout === "left") {
+        return renderLeftPhotoGlassCardSvg(opts, bgDataUri);
+      }
       return renderPhotoGlassCardSvg(opts, bgDataUri);
     }
   }
@@ -375,7 +720,7 @@ export function renderOgCardSvg(opts: OgCardOptions): string {
   const accent = opts.accent || "#22d3ee";
   const accentSecondary = opts.accentSecondary || "#818cf8";
   const displayAccent = isLight ? resolveLightAccent(accent) : accent;
-  const logoDataUri = getLogoDataUri();
+  const logoDataUri = getLogoDataUri(isLight ? "light" : "dark");
 
   const titleLayout = layoutTitle(opts.title);
   const subMaxLines = 2;
@@ -416,6 +761,7 @@ export function renderOgCardSvg(opts: OgCardOptions): string {
     accentSecondary: isLight ? resolveLightAccent(accentSecondary) : accentSecondary,
     telemetryLabel: opts.motifTelemetry,
     watermarkText: opts.motifWatermark,
+    theme: isLight ? "light" : "dark",
   });
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">

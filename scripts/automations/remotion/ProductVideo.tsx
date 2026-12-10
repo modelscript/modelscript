@@ -166,7 +166,7 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ timeline, mediaBaseU
   const isLight = theme === "light";
   const frame = useCurrentFrame();
   void frame;
-  const logoUrl = joinMediaUrl(mediaBaseUrl, media.logoDark ?? "media/overlays/ms-logo-light.png");
+  const logoUrl = joinMediaUrl(mediaBaseUrl, media.logoDark ?? "media/overlays/ms-logo-on-dark.png");
 
   const { hook, showcase, outro } = useMemo(() => deriveFallbackActs(timeline), [timeline]);
   const mergedSpeech = useMemo(

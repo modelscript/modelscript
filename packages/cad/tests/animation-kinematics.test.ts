@@ -15,6 +15,20 @@ import {
 } from "../src/index.js";
 
 describe("CAD Kinematics & Spatial Orientation Solvers", () => {
+  it("treats an unbound all-zero rotation matrix as identity (no 180° flip)", () => {
+    for (const transpose of [true, false]) {
+      const q = quaternionFromMatrix3x3([0, 0, 0, 0, 0, 0, 0, 0, 0], transpose);
+      assert.ok(Math.abs(q[0]) < 1e-9 && Math.abs(q[1]) < 1e-9 && Math.abs(q[2]) < 1e-9);
+      assert.ok(Math.abs(q[3] - 1.0) < 1e-9);
+    }
+    const qNaN = quaternionFromMatrix3x3([NaN, 0, 0, 0, NaN, 0, 0, 0, NaN], true);
+    assert.deepEqual(
+      qNaN.map((v) => Math.abs(v) < 1e-9 || Math.abs(v - 1) < 1e-9),
+      [true, true, true, true],
+    );
+    assert.ok(Math.abs(qNaN[3] - 1.0) < 1e-9);
+  });
+
   it("converts 3×3 identity matrix to identity quaternion", () => {
     const identity3x3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
     const q = quaternionFromMatrix3x3(identity3x3, false);
@@ -281,5 +295,22 @@ describe("Unified Animation Controller", () => {
     const arrow1 = ctrl.getTransform("forceArrow");
     assert.ok(Math.abs(arrow1.position[1] - -4.0) < 1e-5);
     assert.ok(Math.abs(arrow1.scale[0] - 4.0) < 1e-5);
+  });
+
+  it("reports hasComponentAnimation only for components with bindings, defaults, deformation, or attachments", () => {
+    const ctrl = new AnimationController();
+    assert.equal(ctrl.hasComponentAnimation("upper_arm"), false);
+
+    ctrl.setBindings([
+      {
+        componentName: "bound_link",
+        bindings: [{ property: "position", index: 0, variable: "x" }],
+      },
+    ]);
+    ctrl.setDefault("default_link", { position: [0, 1, 0] });
+
+    assert.equal(ctrl.hasComponentAnimation("bound_link"), true);
+    assert.equal(ctrl.hasComponentAnimation("default_link"), true);
+    assert.equal(ctrl.hasComponentAnimation("upper_arm"), false);
   });
 });

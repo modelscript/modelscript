@@ -4312,7 +4312,10 @@ export function calculateShortCircuit(
       } = {},
 ): ShortCircuitAnalysisResult {
   const opts = typeof options === "string" ? { caseTitle: options } : options;
-  const cFactor = opts.cFactor ?? 1.05;
+  // IEC 60909-0 Table 1: c_max = 1.10 for systems above 1 kV (1.05 for LV with +6% tolerance).
+  // An explicit `cFactor` option overrides the voltage-dependent default for every bus.
+  const cFactorOverride = opts.cFactor;
+  const cFactor = cFactorOverride ?? 1.1;
   const sbase = psseCase.header.sbase > 0 ? psseCase.header.sbase : 100.0;
   const netlist = extractPowerFlowNetlist(psseCase);
   const pf = solvePowerFlow(psseCase);
@@ -4677,7 +4680,7 @@ export function calculateShortCircuit(
     const baseKv = bus && bus.baseKv > 0 ? bus.baseKv : 138.0;
     const pfBus = pf.buses[i];
     const prefaultVm = pfBus ? pfBus.vm : bus?.vm && bus.vm > 0 ? bus.vm : 1.0;
-    const vTh = cFactor * prefaultVm;
+    const vTh = (cFactorOverride ?? (baseKv > 1.0 ? 1.1 : 1.05)) * prefaultVm;
 
     // Base current in kA: I_base = S_base(MVA) / (sqrt(3) * V_base(kV))
     const iBaseKa = sbase / (Math.SQRT2 * Math.sqrt(1.5) * baseKv);

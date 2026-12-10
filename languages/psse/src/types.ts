@@ -33,7 +33,25 @@ export interface CaseIdentification {
   rawMetadataDetected?: boolean | undefined;
   minBusColumnCount?: number | undefined;
   maxBusColumnCount?: number | undefined;
+  /** Structural evidence of which RAW record layout (v33 vs v35) each section actually uses. */
+  layoutEvidence?: RawLayoutEvidence | undefined;
   span?: SourceSpan | undefined;
+}
+
+/**
+ * Per-section counters collected while parsing, used by the `raw-version-column-mismatch`
+ * lint to compare the declared `REV` against the record layouts actually present.
+ */
+export interface RawLayoutEvidence {
+  /** Branch records seen / those carrying a quoted `NAME` field at column 7 (v34+ layout). */
+  branchRecords: number;
+  branchNamed: number;
+  /** Transformer winding-1 lines seen / those with the 12-rating (v34+) layout (>= 23 columns). */
+  xfmrWindingRecords: number;
+  xfmrWindingExtended: number;
+  /** Switched shunt records seen / those carrying a quoted `'ID'` at column 2 (v35+ layout). */
+  switchedShuntRecords: number;
+  switchedShuntWithId: number;
 }
 
 /**

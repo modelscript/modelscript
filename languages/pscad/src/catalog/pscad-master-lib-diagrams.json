@@ -1,7 +1,10 @@
 [
   {
     "namePath": "master:Station",
-    "aliases": ["Station", "master:Station"],
+    "aliases": [
+      "Station",
+      "master:Station"
+    ],
     "label": "Station",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -12,7 +15,10 @@
   },
   {
     "namePath": "master:abcdq0",
-    "aliases": ["abcdq0", "master:abcdq0"],
+    "aliases": [
+      "abcdq0",
+      "master:abcdq0"
+    ],
     "label": "Abcdq0",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -108,7 +114,10 @@
   },
   {
     "namePath": "master:abs",
-    "aliases": ["abs", "master:abs"],
+    "aliases": [
+      "abs",
+      "master:abs"
+    ],
     "label": "Abs",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -155,7 +164,10 @@
   },
   {
     "namePath": "master:ammeter",
-    "aliases": ["ammeter", "master:ammeter"],
+    "aliases": [
+      "ammeter",
+      "master:ammeter"
+    ],
     "label": "Ammeter",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -181,7 +193,10 @@
   },
   {
     "namePath": "master:angle_resolver",
-    "aliases": ["angle_resolver", "master:angle_resolver"],
+    "aliases": [
+      "angle_resolver",
+      "master:angle_resolver"
+    ],
     "label": "Angle Resolver",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -207,7 +222,10 @@
   },
   {
     "namePath": "master:annotation",
-    "aliases": ["annotation", "master:annotation"],
+    "aliases": [
+      "annotation",
+      "master:annotation"
+    ],
     "label": "Annotation",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -218,7 +236,10 @@
   },
   {
     "namePath": "master:annotation2",
-    "aliases": ["annotation2", "master:annotation2"],
+    "aliases": [
+      "annotation2",
+      "master:annotation2"
+    ],
     "label": "Annotation2",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -229,7 +250,10 @@
   },
   {
     "namePath": "master:appg1",
-    "aliases": ["appg1", "master:appg1"],
+    "aliases": [
+      "appg1",
+      "master:appg1"
+    ],
     "label": "Appg1",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -269,7 +293,10 @@
   },
   {
     "namePath": "master:apple21",
-    "aliases": ["apple21", "master:apple21"],
+    "aliases": [
+      "apple21",
+      "master:apple21"
+    ],
     "label": "Apple21",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -302,7 +329,12 @@
   },
   {
     "namePath": "master:arrester",
-    "aliases": ["arrester", "master:arrester", "mov", "surge_arrester"],
+    "aliases": [
+      "arrester",
+      "master:arrester",
+      "mov",
+      "surge_arrester"
+    ],
     "label": "ZnO Metal-Oxide Surge Arrester",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -321,7 +353,10 @@
   },
   {
     "namePath": "master:arrow_a",
-    "aliases": ["arrow_a", "master:arrow_a"],
+    "aliases": [
+      "arrow_a",
+      "master:arrow_a"
+    ],
     "label": "Arrow A",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -332,7 +367,10 @@
   },
   {
     "namePath": "master:arrow_c",
-    "aliases": ["arrow_c", "master:arrow_c"],
+    "aliases": [
+      "arrow_c",
+      "master:arrow_c"
+    ],
     "label": "Arrow C",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -343,7 +381,10 @@
   },
   {
     "namePath": "master:arrow_s",
-    "aliases": ["arrow_s", "master:arrow_s"],
+    "aliases": [
+      "arrow_s",
+      "master:arrow_s"
+    ],
     "label": "Arrow S",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -354,7 +395,10 @@
   },
   {
     "namePath": "master:backlash",
-    "aliases": ["backlash", "master:backlash"],
+    "aliases": [
+      "backlash",
+      "master:backlash"
+    ],
     "label": "Backlash",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -380,7 +424,10 @@
   },
   {
     "namePath": "master:battery",
-    "aliases": ["battery", "master:battery"],
+    "aliases": [
+      "battery",
+      "master:battery"
+    ],
     "label": "Battery",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -406,7 +453,10 @@
   },
   {
     "namePath": "master:bin_delay",
-    "aliases": ["bin_delay", "master:bin_delay"],
+    "aliases": [
+      "bin_delay",
+      "master:bin_delay"
+    ],
     "label": "Bin Delay",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -446,7 +496,10 @@
   },
   {
     "namePath": "master:block_avg",
-    "aliases": ["block_avg", "master:block_avg"],
+    "aliases": [
+      "block_avg",
+      "master:block_avg"
+    ],
     "label": "Block Avg",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -486,7 +539,10 @@
   },
   {
     "namePath": "master:breaker1",
-    "aliases": ["breaker1", "master:breaker1"],
+    "aliases": [
+      "breaker1",
+      "master:breaker1"
+    ],
     "label": "Breaker1",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -512,7 +568,12 @@
   },
   {
     "namePath": "master:breaker3",
-    "aliases": ["breaker3", "master:breaker3", "breaker", "brk"],
+    "aliases": [
+      "breaker3",
+      "master:breaker3",
+      "breaker",
+      "brk"
+    ],
     "label": "3-Phase Circuit Breaker",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -538,7 +599,10 @@
   },
   {
     "namePath": "master:breakout",
-    "aliases": ["breakout", "master:breakout"],
+    "aliases": [
+      "breakout",
+      "master:breakout"
+    ],
     "label": "Breakout",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -592,7 +656,10 @@
   },
   {
     "namePath": "master:breakout2",
-    "aliases": ["breakout2", "master:breakout2"],
+    "aliases": [
+      "breakout2",
+      "master:breakout2"
+    ],
     "label": "Breakout2",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -625,7 +692,10 @@
   },
   {
     "namePath": "master:buffer",
-    "aliases": ["buffer", "master:buffer"],
+    "aliases": [
+      "buffer",
+      "master:buffer"
+    ],
     "label": "Buffer",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -658,7 +728,10 @@
   },
   {
     "namePath": "master:Cable_Coax",
-    "aliases": ["Cable_Coax", "master:Cable_Coax"],
+    "aliases": [
+      "Cable_Coax",
+      "master:Cable_Coax"
+    ],
     "label": "Cable Coax",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -669,7 +742,10 @@
   },
   {
     "namePath": "master:Cable_CoaxSimpl",
-    "aliases": ["Cable_CoaxSimpl", "master:Cable_CoaxSimpl"],
+    "aliases": [
+      "Cable_CoaxSimpl",
+      "master:Cable_CoaxSimpl"
+    ],
     "label": "Cable CoaxSimpl",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -680,7 +756,10 @@
   },
   {
     "namePath": "master:cable_interface",
-    "aliases": ["cable_interface", "master:cable_interface"],
+    "aliases": [
+      "cable_interface",
+      "master:cable_interface"
+    ],
     "label": "Cable Interface",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -1315,7 +1394,10 @@
   },
   {
     "namePath": "master:Cable_PipeType",
-    "aliases": ["Cable_PipeType", "master:Cable_PipeType"],
+    "aliases": [
+      "Cable_PipeType",
+      "master:Cable_PipeType"
+    ],
     "label": "Cable PipeType",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -1326,7 +1408,10 @@
   },
   {
     "namePath": "master:capacitive_load",
-    "aliases": ["capacitive_load", "master:capacitive_load"],
+    "aliases": [
+      "capacitive_load",
+      "master:capacitive_load"
+    ],
     "label": "Capacitive Load",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -1352,7 +1437,11 @@
   },
   {
     "namePath": "master:capacitor",
-    "aliases": ["capacitor", "master:capacitor", "c"],
+    "aliases": [
+      "capacitor",
+      "master:capacitor",
+      "c"
+    ],
     "label": "3-Phase Capacitor Bank",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -1378,7 +1467,10 @@
   },
   {
     "namePath": "master:caps",
-    "aliases": ["caps", "master:caps"],
+    "aliases": [
+      "caps",
+      "master:caps"
+    ],
     "label": "Caps",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -1425,7 +1517,10 @@
   },
   {
     "namePath": "master:cfilter",
-    "aliases": ["cfilter", "master:cfilter"],
+    "aliases": [
+      "cfilter",
+      "master:cfilter"
+    ],
     "label": "Cfilter",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -1458,7 +1553,10 @@
   },
   {
     "namePath": "master:cinj",
-    "aliases": ["cinj", "master:cinj"],
+    "aliases": [
+      "cinj",
+      "master:cinj"
+    ],
     "label": "Cinj",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -1505,7 +1603,10 @@
   },
   {
     "namePath": "master:clarke",
-    "aliases": ["clarke", "master:clarke"],
+    "aliases": [
+      "clarke",
+      "master:clarke"
+    ],
     "label": "Clarke",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1601,7 +1702,10 @@
   },
   {
     "namePath": "master:cmplx",
-    "aliases": ["cmplx", "master:cmplx"],
+    "aliases": [
+      "cmplx",
+      "master:cmplx"
+    ],
     "label": "Cmplx",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1627,7 +1731,11 @@
   },
   {
     "namePath": "master:compar",
-    "aliases": ["compar", "master:compar", "relay"],
+    "aliases": [
+      "compar",
+      "master:compar",
+      "relay"
+    ],
     "label": "Threshold Comparator / Relay",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1653,7 +1761,10 @@
   },
   {
     "namePath": "master:compare",
-    "aliases": ["compare", "master:compare"],
+    "aliases": [
+      "compare",
+      "master:compare"
+    ],
     "label": "Compare",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1693,7 +1804,10 @@
   },
   {
     "namePath": "master:complex",
-    "aliases": ["complex", "master:complex"],
+    "aliases": [
+      "complex",
+      "master:complex"
+    ],
     "label": "Complex",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1719,7 +1833,10 @@
   },
   {
     "namePath": "master:conjugate",
-    "aliases": ["conjugate", "master:conjugate"],
+    "aliases": [
+      "conjugate",
+      "master:conjugate"
+    ],
     "label": "Conjugate",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1745,7 +1862,11 @@
   },
   {
     "namePath": "master:const",
-    "aliases": ["const", "master:const", "constant"],
+    "aliases": [
+      "const",
+      "master:const",
+      "constant"
+    ],
     "label": "Constant Setpoint Source",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1764,7 +1885,10 @@
   },
   {
     "namePath": "master:constc",
-    "aliases": ["constc", "master:constc"],
+    "aliases": [
+      "constc",
+      "master:constc"
+    ],
     "label": "Constc",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1783,7 +1907,10 @@
   },
   {
     "namePath": "master:consti",
-    "aliases": ["consti", "master:consti"],
+    "aliases": [
+      "consti",
+      "master:consti"
+    ],
     "label": "Consti",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1802,7 +1929,10 @@
   },
   {
     "namePath": "master:constl",
-    "aliases": ["constl", "master:constl"],
+    "aliases": [
+      "constl",
+      "master:constl"
+    ],
     "label": "Constl",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1821,7 +1951,10 @@
   },
   {
     "namePath": "master:Cosimulation",
-    "aliases": ["Cosimulation", "master:Cosimulation"],
+    "aliases": [
+      "Cosimulation",
+      "master:Cosimulation"
+    ],
     "label": "Cosimulation",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1854,7 +1987,10 @@
   },
   {
     "namePath": "master:counter",
-    "aliases": ["counter", "master:counter"],
+    "aliases": [
+      "counter",
+      "master:counter"
+    ],
     "label": "Counter",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -1887,7 +2023,10 @@
   },
   {
     "namePath": "master:coupled_2lines",
-    "aliases": ["coupled_2lines", "master:coupled_2lines"],
+    "aliases": [
+      "coupled_2lines",
+      "master:coupled_2lines"
+    ],
     "label": "Coupled 2lines",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -1941,7 +2080,10 @@
   },
   {
     "namePath": "master:coupled_3lines",
-    "aliases": ["coupled_3lines", "master:coupled_3lines"],
+    "aliases": [
+      "coupled_3lines",
+      "master:coupled_3lines"
+    ],
     "label": "Coupled 3lines",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -2037,7 +2179,10 @@
   },
   {
     "namePath": "master:ct_single",
-    "aliases": ["ct_single", "master:ct_single"],
+    "aliases": [
+      "ct_single",
+      "master:ct_single"
+    ],
     "label": "Ct Single",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -2063,7 +2208,10 @@
   },
   {
     "namePath": "master:ct_double",
-    "aliases": ["ct_double", "master:ct_double"],
+    "aliases": [
+      "ct_double",
+      "master:ct_double"
+    ],
     "label": "Ct Double",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -2103,7 +2251,10 @@
   },
   {
     "namePath": "master:current_scaler",
-    "aliases": ["current_scaler", "master:current_scaler"],
+    "aliases": [
+      "current_scaler",
+      "master:current_scaler"
+    ],
     "label": "Current Scaler",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -2136,7 +2287,10 @@
   },
   {
     "namePath": "master:currenttf",
-    "aliases": ["currenttf", "master:currenttf"],
+    "aliases": [
+      "currenttf",
+      "master:currenttf"
+    ],
     "label": "Currenttf",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -2162,7 +2316,10 @@
   },
   {
     "namePath": "master:ccvt1",
-    "aliases": ["ccvt1", "master:ccvt1"],
+    "aliases": [
+      "ccvt1",
+      "master:ccvt1"
+    ],
     "label": "Ccvt1",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -2188,7 +2345,12 @@
   },
   {
     "namePath": "master:datalabel",
-    "aliases": ["datalabel", "master:datalabel", "data_label", "radio_link"],
+    "aliases": [
+      "datalabel",
+      "master:datalabel",
+      "data_label",
+      "radio_link"
+    ],
     "label": "Wireless Data Label (Signal Net)",
     "category": "Meters, Probes & Buses",
     "domain": "control",
@@ -2207,7 +2369,10 @@
   },
   {
     "namePath": "master:datamerge",
-    "aliases": ["datamerge", "master:datamerge"],
+    "aliases": [
+      "datamerge",
+      "master:datamerge"
+    ],
     "label": "Datamerge",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3031,7 +3196,10 @@
   },
   {
     "namePath": "master:datatap",
-    "aliases": ["datatap", "master:datatap"],
+    "aliases": [
+      "datatap",
+      "master:datatap"
+    ],
     "label": "Datatap",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3099,7 +3267,10 @@
   },
   {
     "namePath": "master:datatap2",
-    "aliases": ["datatap2", "master:datatap2"],
+    "aliases": [
+      "datatap2",
+      "master:datatap2"
+    ],
     "label": "Datatap2",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3110,7 +3281,10 @@
   },
   {
     "namePath": "master:db_xfmr_3p2w",
-    "aliases": ["db_xfmr_3p2w", "master:db_xfmr_3p2w"],
+    "aliases": [
+      "db_xfmr_3p2w",
+      "master:db_xfmr_3p2w"
+    ],
     "label": "Db Xfmr 3p2w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -3346,7 +3520,10 @@
   },
   {
     "namePath": "master:dc_mac_2w",
-    "aliases": ["dc_mac_2w", "master:dc_mac_2w"],
+    "aliases": [
+      "dc_mac_2w",
+      "master:dc_mac_2w"
+    ],
     "label": "Dc Mac 2w",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -3414,7 +3591,10 @@
   },
   {
     "namePath": "master:deadband",
-    "aliases": ["deadband", "master:deadband"],
+    "aliases": [
+      "deadband",
+      "master:deadband"
+    ],
     "label": "Deadband",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3440,7 +3620,10 @@
   },
   {
     "namePath": "master:delay",
-    "aliases": ["delay", "master:delay"],
+    "aliases": [
+      "delay",
+      "master:delay"
+    ],
     "label": "Delay",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3480,7 +3663,10 @@
   },
   {
     "namePath": "master:delta-t",
-    "aliases": ["delta-t", "master:delta-t"],
+    "aliases": [
+      "delta-t",
+      "master:delta-t"
+    ],
     "label": "Delta T",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3499,7 +3685,10 @@
   },
   {
     "namePath": "master:derivative",
-    "aliases": ["derivative", "master:derivative"],
+    "aliases": [
+      "derivative",
+      "master:derivative"
+    ],
     "label": "Derivative",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3525,7 +3714,10 @@
   },
   {
     "namePath": "master:detect_change",
-    "aliases": ["detect_change", "master:detect_change"],
+    "aliases": [
+      "detect_change",
+      "master:detect_change"
+    ],
     "label": "Detect Change",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3565,7 +3757,10 @@
   },
   {
     "namePath": "master:diffpole",
-    "aliases": ["diffpole", "master:diffpole"],
+    "aliases": [
+      "diffpole",
+      "master:diffpole"
+    ],
     "label": "Diffpole",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3598,7 +3793,10 @@
   },
   {
     "namePath": "master:dir_neg32",
-    "aliases": ["dir_neg32", "master:dir_neg32"],
+    "aliases": [
+      "dir_neg32",
+      "master:dir_neg32"
+    ],
     "label": "Dir Neg32",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -3652,7 +3850,10 @@
   },
   {
     "namePath": "master:discretizer",
-    "aliases": ["discretizer", "master:discretizer"],
+    "aliases": [
+      "discretizer",
+      "master:discretizer"
+    ],
     "label": "Discretizer",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3678,7 +3879,10 @@
   },
   {
     "namePath": "master:div",
-    "aliases": ["div", "master:div"],
+    "aliases": [
+      "div",
+      "master:div"
+    ],
     "label": "Div",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3732,7 +3936,10 @@
   },
   {
     "namePath": "master:Dload",
-    "aliases": ["Dload", "master:Dload"],
+    "aliases": [
+      "Dload",
+      "master:Dload"
+    ],
     "label": "Dload",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -3758,7 +3965,10 @@
   },
   {
     "namePath": "master:Dload_3branch",
-    "aliases": ["Dload_3branch", "master:Dload_3branch"],
+    "aliases": [
+      "Dload_3branch",
+      "master:Dload_3branch"
+    ],
     "label": "Dload 3branch",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -3798,7 +4008,10 @@
   },
   {
     "namePath": "master:doblestate",
-    "aliases": ["doblestate", "master:doblestate"],
+    "aliases": [
+      "doblestate",
+      "master:doblestate"
+    ],
     "label": "Doblestate",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3838,7 +4051,10 @@
   },
   {
     "namePath": "master:dot_product",
-    "aliases": ["dot_product", "master:dot_product"],
+    "aliases": [
+      "dot_product",
+      "master:dot_product"
+    ],
     "label": "Dot Product",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3913,7 +4129,10 @@
   },
   {
     "namePath": "master:downramp",
-    "aliases": ["downramp", "master:downramp"],
+    "aliases": [
+      "downramp",
+      "master:downramp"
+    ],
     "label": "Downramp",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -3939,7 +4158,10 @@
   },
   {
     "namePath": "master:dq0",
-    "aliases": ["dq0", "master:dq0"],
+    "aliases": [
+      "dq0",
+      "master:dq0"
+    ],
     "label": "Dq0",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -4035,7 +4257,10 @@
   },
   {
     "namePath": "master:dscd87",
-    "aliases": ["dscd87", "master:dscd87"],
+    "aliases": [
+      "dscd87",
+      "master:dscd87"
+    ],
     "label": "Dscd87",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -4082,7 +4307,10 @@
   },
   {
     "namePath": "master:dwt",
-    "aliases": ["dwt", "master:dwt"],
+    "aliases": [
+      "dwt",
+      "master:dwt"
+    ],
     "label": "Dwt",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -4115,7 +4343,10 @@
   },
   {
     "namePath": "master:dynamic_datatap",
-    "aliases": ["dynamic_datatap", "master:dynamic_datatap"],
+    "aliases": [
+      "dynamic_datatap",
+      "master:dynamic_datatap"
+    ],
     "label": "Dynamic Datatap",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -4190,7 +4421,10 @@
   },
   {
     "namePath": "master:edge",
-    "aliases": ["edge", "master:edge"],
+    "aliases": [
+      "edge",
+      "master:edge"
+    ],
     "label": "Edge",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -4216,7 +4450,10 @@
   },
   {
     "namePath": "master:electrical_tap",
-    "aliases": ["electrical_tap", "master:electrical_tap"],
+    "aliases": [
+      "electrical_tap",
+      "master:electrical_tap"
+    ],
     "label": "Electrical Tap",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -4242,7 +4479,10 @@
   },
   {
     "namePath": "master:emtconst",
-    "aliases": ["emtconst", "master:emtconst"],
+    "aliases": [
+      "emtconst",
+      "master:emtconst"
+    ],
     "label": "Emtconst",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -4261,7 +4501,10 @@
   },
   {
     "namePath": "master:excac",
-    "aliases": ["excac", "master:excac"],
+    "aliases": [
+      "excac",
+      "master:excac"
+    ],
     "label": "Excac",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -4322,7 +4565,10 @@
   },
   {
     "namePath": "master:excac_2016",
-    "aliases": ["excac_2016", "master:excac_2016"],
+    "aliases": [
+      "excac_2016",
+      "master:excac_2016"
+    ],
     "label": "Excac 2016",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -4383,7 +4629,10 @@
   },
   {
     "namePath": "master:excdc",
-    "aliases": ["excdc", "master:excdc"],
+    "aliases": [
+      "excdc",
+      "master:excdc"
+    ],
     "label": "Excdc",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -4451,7 +4700,10 @@
   },
   {
     "namePath": "master:excdc_2016",
-    "aliases": ["excdc_2016", "master:excdc_2016"],
+    "aliases": [
+      "excdc_2016",
+      "master:excdc_2016"
+    ],
     "label": "Excdc 2016",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -4526,7 +4778,10 @@
   },
   {
     "namePath": "master:exci35defn",
-    "aliases": ["exci35defn", "master:exci35defn"],
+    "aliases": [
+      "exci35defn",
+      "master:exci35defn"
+    ],
     "label": "Exci35defn",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -4587,7 +4842,10 @@
   },
   {
     "namePath": "master:excst",
-    "aliases": ["excst", "master:excst"],
+    "aliases": [
+      "excst",
+      "master:excst"
+    ],
     "label": "Excst",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -4669,7 +4927,10 @@
   },
   {
     "namePath": "master:excst_2016",
-    "aliases": ["excst_2016", "master:excst_2016"],
+    "aliases": [
+      "excst_2016",
+      "master:excst_2016"
+    ],
     "label": "Excst 2016",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -4730,7 +4991,10 @@
   },
   {
     "namePath": "master:exc_scrx",
-    "aliases": ["exc_scrx", "master:exc_scrx"],
+    "aliases": [
+      "exc_scrx",
+      "master:exc_scrx"
+    ],
     "label": "Exc Scrx",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -4777,7 +5041,10 @@
   },
   {
     "namePath": "master:exp",
-    "aliases": ["exp", "master:exp"],
+    "aliases": [
+      "exp",
+      "master:exp"
+    ],
     "label": "Exp",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -4817,7 +5084,10 @@
   },
   {
     "namePath": "master:export",
-    "aliases": ["export", "master:export"],
+    "aliases": [
+      "export",
+      "master:export"
+    ],
     "label": "Export",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -4836,7 +5106,10 @@
   },
   {
     "namePath": "master:fault_sw",
-    "aliases": ["fault_sw", "master:fault_sw"],
+    "aliases": [
+      "fault_sw",
+      "master:fault_sw"
+    ],
     "label": "Fault Sw",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -4862,7 +5135,10 @@
   },
   {
     "namePath": "master:fdne",
-    "aliases": ["fdne", "master:fdne"],
+    "aliases": [
+      "fdne",
+      "master:fdne"
+    ],
     "label": "Fdne",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -5049,7 +5325,10 @@
   },
   {
     "namePath": "master:fdtf",
-    "aliases": ["fdtf", "master:fdtf"],
+    "aliases": [
+      "fdtf",
+      "master:fdtf"
+    ],
     "label": "Fdtf",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -5075,7 +5354,10 @@
   },
   {
     "namePath": "master:fft",
-    "aliases": ["fft", "master:fft"],
+    "aliases": [
+      "fft",
+      "master:fft"
+    ],
     "label": "Fft",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6228,7 +6510,10 @@
   },
   {
     "namePath": "master:ff_d",
-    "aliases": ["ff_d", "master:ff_d"],
+    "aliases": [
+      "ff_d",
+      "master:ff_d"
+    ],
     "label": "Ff D",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6268,7 +6553,10 @@
   },
   {
     "namePath": "master:ff_jk",
-    "aliases": ["ff_jk", "master:ff_jk"],
+    "aliases": [
+      "ff_jk",
+      "master:ff_jk"
+    ],
     "label": "Ff Jk",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6315,7 +6603,10 @@
   },
   {
     "namePath": "master:ff_rs",
-    "aliases": ["ff_rs", "master:ff_rs"],
+    "aliases": [
+      "ff_rs",
+      "master:ff_rs"
+    ],
     "label": "Ff Rs",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6362,7 +6653,10 @@
   },
   {
     "namePath": "master:ff_t",
-    "aliases": ["ff_t", "master:ff_t"],
+    "aliases": [
+      "ff_t",
+      "master:ff_t"
+    ],
     "label": "Ff T",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6402,7 +6696,10 @@
   },
   {
     "namePath": "master:fileread",
-    "aliases": ["fileread", "master:fileread"],
+    "aliases": [
+      "fileread",
+      "master:fileread"
+    ],
     "label": "Fileread",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -6421,7 +6718,10 @@
   },
   {
     "namePath": "master:filter",
-    "aliases": ["filter", "master:filter"],
+    "aliases": [
+      "filter",
+      "master:filter"
+    ],
     "label": "Filter",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -6447,7 +6747,10 @@
   },
   {
     "namePath": "master:filter-band",
-    "aliases": ["filter-band", "master:filter-band"],
+    "aliases": [
+      "filter-band",
+      "master:filter-band"
+    ],
     "label": "Filter Band",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -6473,7 +6776,10 @@
   },
   {
     "namePath": "master:filter-hp",
-    "aliases": ["filter-hp", "master:filter-hp"],
+    "aliases": [
+      "filter-hp",
+      "master:filter-hp"
+    ],
     "label": "Filter Hp",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -6499,7 +6805,10 @@
   },
   {
     "namePath": "master:fixed_load",
-    "aliases": ["fixed_load", "master:fixed_load"],
+    "aliases": [
+      "fixed_load",
+      "master:fixed_load"
+    ],
     "label": "Fixed Load",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -6525,7 +6834,10 @@
   },
   {
     "namePath": "master:fixed_load1",
-    "aliases": ["fixed_load1", "master:fixed_load1"],
+    "aliases": [
+      "fixed_load1",
+      "master:fixed_load1"
+    ],
     "label": "Fixed Load1",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -6551,7 +6863,10 @@
   },
   {
     "namePath": "master:flip_flop",
-    "aliases": ["flip_flop", "master:flip_flop"],
+    "aliases": [
+      "flip_flop",
+      "master:flip_flop"
+    ],
     "label": "Flip Flop",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6633,7 +6948,10 @@
   },
   {
     "namePath": "master:flipflop",
-    "aliases": ["flipflop", "master:flipflop"],
+    "aliases": [
+      "flipflop",
+      "master:flipflop"
+    ],
     "label": "Flipflop",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6694,7 +7012,10 @@
   },
   {
     "namePath": "master:fload",
-    "aliases": ["fload", "master:fload"],
+    "aliases": [
+      "fload",
+      "master:fload"
+    ],
     "label": "Fload",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6720,7 +7041,10 @@
   },
   {
     "namePath": "master:force_dsdyn",
-    "aliases": ["force_dsdyn", "master:force_dsdyn"],
+    "aliases": [
+      "force_dsdyn",
+      "master:force_dsdyn"
+    ],
     "label": "Force Dsdyn",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6788,7 +7112,10 @@
   },
   {
     "namePath": "master:force_dsout",
-    "aliases": ["force_dsout", "master:force_dsout"],
+    "aliases": [
+      "force_dsout",
+      "master:force_dsout"
+    ],
     "label": "Force Dsout",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6856,7 +7183,10 @@
   },
   {
     "namePath": "master:fplogic",
-    "aliases": ["fplogic", "master:fplogic"],
+    "aliases": [
+      "fplogic",
+      "master:fplogic"
+    ],
     "label": "Fplogic",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -6903,7 +7233,10 @@
   },
   {
     "namePath": "master:fp_int",
-    "aliases": ["fp_int", "master:fp_int"],
+    "aliases": [
+      "fp_int",
+      "master:fp_int"
+    ],
     "label": "Fp Int",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -7076,7 +7409,10 @@
   },
   {
     "namePath": "master:freq-meas",
-    "aliases": ["freq-meas", "master:freq-meas"],
+    "aliases": [
+      "freq-meas",
+      "master:freq-meas"
+    ],
     "label": "Freq Meas",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -7137,7 +7473,10 @@
   },
   {
     "namePath": "master:g6p200",
-    "aliases": ["g6p200", "master:g6p200"],
+    "aliases": [
+      "g6p200",
+      "master:g6p200"
+    ],
     "label": "G6p200",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -7415,7 +7754,10 @@
   },
   {
     "namePath": "master:g6p200_2",
-    "aliases": ["g6p200_2", "master:g6p200_2"],
+    "aliases": [
+      "g6p200_2",
+      "master:g6p200_2"
+    ],
     "label": "G6p200 2",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -7693,7 +8035,10 @@
   },
   {
     "namePath": "master:gain",
-    "aliases": ["gain", "master:gain"],
+    "aliases": [
+      "gain",
+      "master:gain"
+    ],
     "label": "Scalar Gain Amplifier (K)",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -7719,7 +8064,10 @@
   },
   {
     "namePath": "master:ground",
-    "aliases": ["ground", "master:ground"],
+    "aliases": [
+      "ground",
+      "master:ground"
+    ],
     "label": "Ground",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -7738,7 +8086,10 @@
   },
   {
     "namePath": "master:hardlimit",
-    "aliases": ["hardlimit", "master:hardlimit"],
+    "aliases": [
+      "hardlimit",
+      "master:hardlimit"
+    ],
     "label": "Hardlimit",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -7778,7 +8129,10 @@
   },
   {
     "namePath": "master:harmdiffmag",
-    "aliases": ["harmdiffmag", "master:harmdiffmag"],
+    "aliases": [
+      "harmdiffmag",
+      "master:harmdiffmag"
+    ],
     "label": "Harmdiffmag",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -7818,7 +8172,10 @@
   },
   {
     "namePath": "master:hgov90defn",
-    "aliases": ["hgov90defn", "master:hgov90defn"],
+    "aliases": [
+      "hgov90defn",
+      "master:hgov90defn"
+    ],
     "label": "Hgov90defn",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -7886,7 +8243,10 @@
   },
   {
     "namePath": "master:hydro_gov",
-    "aliases": ["hydro_gov", "master:hydro_gov"],
+    "aliases": [
+      "hydro_gov",
+      "master:hydro_gov"
+    ],
     "label": "Hydro Gov",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -7926,7 +8286,10 @@
   },
   {
     "namePath": "master:hy_gov",
-    "aliases": ["hy_gov", "master:hy_gov"],
+    "aliases": [
+      "hy_gov",
+      "master:hy_gov"
+    ],
     "label": "Hy Gov",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -7980,7 +8343,10 @@
   },
   {
     "namePath": "master:hy_tur",
-    "aliases": ["hy_tur", "master:hy_tur"],
+    "aliases": [
+      "hy_tur",
+      "master:hy_tur"
+    ],
     "label": "Hy Tur",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -8041,7 +8407,10 @@
   },
   {
     "namePath": "master:hysteresis_reactor",
-    "aliases": ["hysteresis_reactor", "master:hysteresis_reactor"],
+    "aliases": [
+      "hysteresis_reactor",
+      "master:hysteresis_reactor"
+    ],
     "label": "Hysteresis Reactor",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8067,7 +8436,10 @@
   },
   {
     "namePath": "master:ic_engine",
-    "aliases": ["ic_engine", "master:ic_engine"],
+    "aliases": [
+      "ic_engine",
+      "master:ic_engine"
+    ],
     "label": "Ic Engine",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -8107,7 +8479,10 @@
   },
   {
     "namePath": "master:import",
-    "aliases": ["import", "master:import"],
+    "aliases": [
+      "import",
+      "master:import"
+    ],
     "label": "Import",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -8126,7 +8501,10 @@
   },
   {
     "namePath": "master:impulse",
-    "aliases": ["impulse", "master:impulse"],
+    "aliases": [
+      "impulse",
+      "master:impulse"
+    ],
     "label": "Impulse",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8152,7 +8530,11 @@
   },
   {
     "namePath": "master:inductor",
-    "aliases": ["inductor", "master:inductor", "l"],
+    "aliases": [
+      "inductor",
+      "master:inductor",
+      "l"
+    ],
     "label": "3-Phase Inductor",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8178,7 +8560,10 @@
   },
   {
     "namePath": "master:integral",
-    "aliases": ["integral", "master:integral"],
+    "aliases": [
+      "integral",
+      "master:integral"
+    ],
     "label": "Integral",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8239,7 +8624,10 @@
   },
   {
     "namePath": "master:inv",
-    "aliases": ["inv", "master:inv"],
+    "aliases": [
+      "inv",
+      "master:inv"
+    ],
     "label": "Inv",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8279,7 +8667,10 @@
   },
   {
     "namePath": "master:itoc51",
-    "aliases": ["itoc51", "master:itoc51"],
+    "aliases": [
+      "itoc51",
+      "master:itoc51"
+    ],
     "label": "Itoc51",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -8312,7 +8703,10 @@
   },
   {
     "namePath": "master:jumper",
-    "aliases": ["jumper", "master:jumper"],
+    "aliases": [
+      "jumper",
+      "master:jumper"
+    ],
     "label": "Jumper",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8338,7 +8732,10 @@
   },
   {
     "namePath": "master:jumper2",
-    "aliases": ["jumper2", "master:jumper2"],
+    "aliases": [
+      "jumper2",
+      "master:jumper2"
+    ],
     "label": "Jumper2",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8364,7 +8761,10 @@
   },
   {
     "namePath": "master:jumper3",
-    "aliases": ["jumper3", "master:jumper3"],
+    "aliases": [
+      "jumper3",
+      "master:jumper3"
+    ],
     "label": "Jumper3",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8390,7 +8790,10 @@
   },
   {
     "namePath": "master:l2g_imp",
-    "aliases": ["l2g_imp", "master:l2g_imp"],
+    "aliases": [
+      "l2g_imp",
+      "master:l2g_imp"
+    ],
     "label": "L2g Imp",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -8458,7 +8861,10 @@
   },
   {
     "namePath": "master:l2l_imp",
-    "aliases": ["l2l_imp", "master:l2l_imp"],
+    "aliases": [
+      "l2l_imp",
+      "master:l2l_imp"
+    ],
     "label": "L2l Imp",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -8540,7 +8946,10 @@
   },
   {
     "namePath": "master:latch",
-    "aliases": ["latch", "master:latch"],
+    "aliases": [
+      "latch",
+      "master:latch"
+    ],
     "label": "Latch",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8601,7 +9010,10 @@
   },
   {
     "namePath": "master:leadlag",
-    "aliases": ["leadlag", "master:leadlag"],
+    "aliases": [
+      "leadlag",
+      "master:leadlag"
+    ],
     "label": "Leadlag",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8634,7 +9046,10 @@
   },
   {
     "namePath": "master:lens21",
-    "aliases": ["lens21", "master:lens21"],
+    "aliases": [
+      "lens21",
+      "master:lens21"
+    ],
     "label": "Lens21",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -8667,7 +9082,10 @@
   },
   {
     "namePath": "master:Line_Berg_Options",
-    "aliases": ["Line_Berg_Options", "master:Line_Berg_Options"],
+    "aliases": [
+      "Line_Berg_Options",
+      "master:Line_Berg_Options"
+    ],
     "label": "Line Berg Options",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8678,7 +9096,10 @@
   },
   {
     "namePath": "master:Line_BusWork_1",
-    "aliases": ["Line_BusWork_1", "master:Line_BusWork_1"],
+    "aliases": [
+      "Line_BusWork_1",
+      "master:Line_BusWork_1"
+    ],
     "label": "Line BusWork 1",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8689,7 +9110,10 @@
   },
   {
     "namePath": "master:Line_BusWork_3H",
-    "aliases": ["Line_BusWork_3H", "master:Line_BusWork_3H"],
+    "aliases": [
+      "Line_BusWork_3H",
+      "master:Line_BusWork_3H"
+    ],
     "label": "Line BusWork 3H",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8700,7 +9124,10 @@
   },
   {
     "namePath": "master:Line_BusWork_3V",
-    "aliases": ["Line_BusWork_3V", "master:Line_BusWork_3V"],
+    "aliases": [
+      "Line_BusWork_3V",
+      "master:Line_BusWork_3V"
+    ],
     "label": "Line BusWork 3V",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8711,7 +9138,10 @@
   },
   {
     "namePath": "master:Line_Constants_Debug",
-    "aliases": ["Line_Constants_Debug", "master:Line_Constants_Debug"],
+    "aliases": [
+      "Line_Constants_Debug",
+      "master:Line_Constants_Debug"
+    ],
     "label": "Line Constants Debug",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8722,7 +9152,10 @@
   },
   {
     "namePath": "master:Line_FreDep_Options",
-    "aliases": ["Line_FreDep_Options", "master:Line_FreDep_Options"],
+    "aliases": [
+      "Line_FreDep_Options",
+      "master:Line_FreDep_Options"
+    ],
     "label": "Line FreDep Options",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8733,7 +9166,10 @@
   },
   {
     "namePath": "master:Line_FrePhase_Options",
-    "aliases": ["Line_FrePhase_Options", "master:Line_FrePhase_Options"],
+    "aliases": [
+      "Line_FrePhase_Options",
+      "master:Line_FrePhase_Options"
+    ],
     "label": "Line FrePhase Options",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8744,7 +9180,10 @@
   },
   {
     "namePath": "master:Line_Ground",
-    "aliases": ["Line_Ground", "master:Line_Ground"],
+    "aliases": [
+      "Line_Ground",
+      "master:Line_Ground"
+    ],
     "label": "Line Ground",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8755,7 +9194,10 @@
   },
   {
     "namePath": "master:Line_ManualYZ",
-    "aliases": ["Line_ManualYZ", "master:Line_ManualYZ"],
+    "aliases": [
+      "Line_ManualYZ",
+      "master:Line_ManualYZ"
+    ],
     "label": "Line ManualYZ",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8766,7 +9208,10 @@
   },
   {
     "namePath": "master:Line_Out_Disp",
-    "aliases": ["Line_Out_Disp", "master:Line_Out_Disp"],
+    "aliases": [
+      "Line_Out_Disp",
+      "master:Line_Out_Disp"
+    ],
     "label": "Line Out Disp",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8777,7 +9222,10 @@
   },
   {
     "namePath": "master:Line_Tower_1",
-    "aliases": ["Line_Tower_1", "master:Line_Tower_1"],
+    "aliases": [
+      "Line_Tower_1",
+      "master:Line_Tower_1"
+    ],
     "label": "Line Tower 1",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8788,7 +9236,10 @@
   },
   {
     "namePath": "master:Line_Tower_12_Vert",
-    "aliases": ["Line_Tower_12_Vert", "master:Line_Tower_12_Vert"],
+    "aliases": [
+      "Line_Tower_12_Vert",
+      "master:Line_Tower_12_Vert"
+    ],
     "label": "Line Tower 12 Vert",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8799,7 +9250,10 @@
   },
   {
     "namePath": "master:Line_Tower_2_Flat",
-    "aliases": ["Line_Tower_2_Flat", "master:Line_Tower_2_Flat"],
+    "aliases": [
+      "Line_Tower_2_Flat",
+      "master:Line_Tower_2_Flat"
+    ],
     "label": "Line Tower 2 Flat",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8810,7 +9264,10 @@
   },
   {
     "namePath": "master:Line_Tower_3-Flat",
-    "aliases": ["Line_Tower_3-Flat", "master:Line_Tower_3-Flat"],
+    "aliases": [
+      "Line_Tower_3-Flat",
+      "master:Line_Tower_3-Flat"
+    ],
     "label": "Line Tower 3 Flat",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8821,7 +9278,10 @@
   },
   {
     "namePath": "master:Line_Tower_3_Concent",
-    "aliases": ["Line_Tower_3_Concent", "master:Line_Tower_3_Concent"],
+    "aliases": [
+      "Line_Tower_3_Concent",
+      "master:Line_Tower_3_Concent"
+    ],
     "label": "Line Tower 3 Concent",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8832,7 +9292,10 @@
   },
   {
     "namePath": "master:Line_Tower_3_Delta",
-    "aliases": ["Line_Tower_3_Delta", "master:Line_Tower_3_Delta"],
+    "aliases": [
+      "Line_Tower_3_Delta",
+      "master:Line_Tower_3_Delta"
+    ],
     "label": "Line Tower 3 Delta",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8843,7 +9306,10 @@
   },
   {
     "namePath": "master:Line_Tower_3_Offset",
-    "aliases": ["Line_Tower_3_Offset", "master:Line_Tower_3_Offset"],
+    "aliases": [
+      "Line_Tower_3_Offset",
+      "master:Line_Tower_3_Offset"
+    ],
     "label": "Line Tower 3 Offset",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8854,7 +9320,10 @@
   },
   {
     "namePath": "master:Line_Tower_3_Vert",
-    "aliases": ["Line_Tower_3_Vert", "master:Line_Tower_3_Vert"],
+    "aliases": [
+      "Line_Tower_3_Vert",
+      "master:Line_Tower_3_Vert"
+    ],
     "label": "Line Tower 3 Vert",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8865,7 +9334,10 @@
   },
   {
     "namePath": "master:Line_Tower_6_Concent",
-    "aliases": ["Line_Tower_6_Concent", "master:Line_Tower_6_Concent"],
+    "aliases": [
+      "Line_Tower_6_Concent",
+      "master:Line_Tower_6_Concent"
+    ],
     "label": "Line Tower 6 Concent",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8876,7 +9348,10 @@
   },
   {
     "namePath": "master:Line_Tower_6_Delta",
-    "aliases": ["Line_Tower_6_Delta", "master:Line_Tower_6_Delta"],
+    "aliases": [
+      "Line_Tower_6_Delta",
+      "master:Line_Tower_6_Delta"
+    ],
     "label": "Line Tower 6 Delta",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8887,7 +9362,10 @@
   },
   {
     "namePath": "master:Line_Tower_6_Flat",
-    "aliases": ["Line_Tower_6_Flat", "master:Line_Tower_6_Flat"],
+    "aliases": [
+      "Line_Tower_6_Flat",
+      "master:Line_Tower_6_Flat"
+    ],
     "label": "Line Tower 6 Flat",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8898,7 +9376,10 @@
   },
   {
     "namePath": "master:Line_Tower_6_Offset",
-    "aliases": ["Line_Tower_6_Offset", "master:Line_Tower_6_Offset"],
+    "aliases": [
+      "Line_Tower_6_Offset",
+      "master:Line_Tower_6_Offset"
+    ],
     "label": "Line Tower 6 Offset",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8909,7 +9390,10 @@
   },
   {
     "namePath": "master:LIne_Tower_6_Vert",
-    "aliases": ["LIne_Tower_6_Vert", "master:LIne_Tower_6_Vert"],
+    "aliases": [
+      "LIne_Tower_6_Vert",
+      "master:LIne_Tower_6_Vert"
+    ],
     "label": "LIne Tower 6 Vert",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8920,7 +9404,10 @@
   },
   {
     "namePath": "master:Line_Tower_6_Vert1",
-    "aliases": ["Line_Tower_6_Vert1", "master:Line_Tower_6_Vert1"],
+    "aliases": [
+      "Line_Tower_6_Vert1",
+      "master:Line_Tower_6_Vert1"
+    ],
     "label": "Line Tower 6 Vert1",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8931,7 +9418,10 @@
   },
   {
     "namePath": "master:Line_Tower_Universal",
-    "aliases": ["Line_Tower_Universal", "master:Line_Tower_Universal"],
+    "aliases": [
+      "Line_Tower_Universal",
+      "master:Line_Tower_Universal"
+    ],
     "label": "Line Tower Universal",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -8942,7 +9432,10 @@
   },
   {
     "namePath": "master:log",
-    "aliases": ["log", "master:log"],
+    "aliases": [
+      "log",
+      "master:log"
+    ],
     "label": "Log",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -8982,7 +9475,10 @@
   },
   {
     "namePath": "master:logic",
-    "aliases": ["logic", "master:logic"],
+    "aliases": [
+      "logic",
+      "master:logic"
+    ],
     "label": "Logic",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -9015,7 +9511,10 @@
   },
   {
     "namePath": "master:logic_mult",
-    "aliases": ["logic_mult", "master:logic_mult"],
+    "aliases": [
+      "logic_mult",
+      "master:logic_mult"
+    ],
     "label": "Logic Mult",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -9181,7 +9680,10 @@
   },
   {
     "namePath": "master:macdefn",
-    "aliases": ["macdefn", "master:macdefn"],
+    "aliases": [
+      "macdefn",
+      "master:macdefn"
+    ],
     "label": "Macdefn",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -9375,7 +9877,10 @@
   },
   {
     "namePath": "master:maxmin",
-    "aliases": ["maxmin", "master:maxmin"],
+    "aliases": [
+      "maxmin",
+      "master:maxmin"
+    ],
     "label": "Maxmin",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -9499,7 +10004,10 @@
   },
   {
     "namePath": "master:maxmin_array",
-    "aliases": ["maxmin_array", "master:maxmin_array"],
+    "aliases": [
+      "maxmin_array",
+      "master:maxmin_array"
+    ],
     "label": "Maxmin Array",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -9546,7 +10054,10 @@
   },
   {
     "namePath": "master:mesgam",
-    "aliases": ["mesgam", "master:mesgam"],
+    "aliases": [
+      "mesgam",
+      "master:mesgam"
+    ],
     "label": "Mesgam",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -9593,7 +10104,10 @@
   },
   {
     "namePath": "master:mho_circle",
-    "aliases": ["mho_circle", "master:mho_circle"],
+    "aliases": [
+      "mho_circle",
+      "master:mho_circle"
+    ],
     "label": "Mho Circle",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -9626,7 +10140,10 @@
   },
   {
     "namePath": "master:mingam",
-    "aliases": ["mingam", "master:mingam"],
+    "aliases": [
+      "mingam",
+      "master:mingam"
+    ],
     "label": "Mingam",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -9652,7 +10169,10 @@
   },
   {
     "namePath": "master:mmc_FiringFullBridge",
-    "aliases": ["mmc_FiringFullBridge", "master:mmc_FiringFullBridge"],
+    "aliases": [
+      "mmc_FiringFullBridge",
+      "master:mmc_FiringFullBridge"
+    ],
     "label": "Mmc FiringFullBridge",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -9720,7 +10240,10 @@
   },
   {
     "namePath": "master:mmc_FiringHalfBridge",
-    "aliases": ["mmc_FiringHalfBridge", "master:mmc_FiringHalfBridge"],
+    "aliases": [
+      "mmc_FiringHalfBridge",
+      "master:mmc_FiringHalfBridge"
+    ],
     "label": "Mmc FiringHalfBridge",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -9788,7 +10311,10 @@
   },
   {
     "namePath": "master:mmc_FullCell",
-    "aliases": ["mmc_FullCell", "master:mmc_FullCell"],
+    "aliases": [
+      "mmc_FullCell",
+      "master:mmc_FullCell"
+    ],
     "label": "Mmc FullCell",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -9877,7 +10403,10 @@
   },
   {
     "namePath": "master:mmc_HalfCell",
-    "aliases": ["mmc_HalfCell", "master:mmc_HalfCell"],
+    "aliases": [
+      "mmc_HalfCell",
+      "master:mmc_HalfCell"
+    ],
     "label": "Mmc HalfCell",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -9959,7 +10488,10 @@
   },
   {
     "namePath": "master:mmc_MultiDimCarrierGen",
-    "aliases": ["mmc_MultiDimCarrierGen", "master:mmc_MultiDimCarrierGen"],
+    "aliases": [
+      "mmc_MultiDimCarrierGen",
+      "master:mmc_MultiDimCarrierGen"
+    ],
     "label": "Mmc MultiDimCarrierGen",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -9985,7 +10517,10 @@
   },
   {
     "namePath": "master:mmc_MultiDimComparator",
-    "aliases": ["mmc_MultiDimComparator", "master:mmc_MultiDimComparator"],
+    "aliases": [
+      "mmc_MultiDimComparator",
+      "master:mmc_MultiDimComparator"
+    ],
     "label": "Mmc MultiDimComparator",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -10046,7 +10581,10 @@
   },
   {
     "namePath": "master:mod",
-    "aliases": ["mod", "master:mod"],
+    "aliases": [
+      "mod",
+      "master:mod"
+    ],
     "label": "Mod",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10086,7 +10624,10 @@
   },
   {
     "namePath": "master:modulator",
-    "aliases": ["modulator", "master:modulator"],
+    "aliases": [
+      "modulator",
+      "master:modulator"
+    ],
     "label": "Modulator",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10126,7 +10667,10 @@
   },
   {
     "namePath": "master:modulo",
-    "aliases": ["modulo", "master:modulo"],
+    "aliases": [
+      "modulo",
+      "master:modulo"
+    ],
     "label": "Modulo",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10166,7 +10710,10 @@
   },
   {
     "namePath": "master:monostable",
-    "aliases": ["monostable", "master:monostable"],
+    "aliases": [
+      "monostable",
+      "master:monostable"
+    ],
     "label": "Monostable",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10206,7 +10753,10 @@
   },
   {
     "namePath": "master:mppt",
-    "aliases": ["mppt", "master:mppt"],
+    "aliases": [
+      "mppt",
+      "master:mppt"
+    ],
     "label": "Mppt",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -10239,7 +10789,10 @@
   },
   {
     "namePath": "master:mrun",
-    "aliases": ["mrun", "master:mrun"],
+    "aliases": [
+      "mrun",
+      "master:mrun"
+    ],
     "label": "Mrun",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -10468,7 +11021,10 @@
   },
   {
     "namePath": "master:mrun_extra",
-    "aliases": ["mrun_extra", "master:mrun_extra"],
+    "aliases": [
+      "mrun_extra",
+      "master:mrun_extra"
+    ],
     "label": "Mrun Extra",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -10494,7 +11050,10 @@
   },
   {
     "namePath": "master:mult",
-    "aliases": ["mult", "master:mult"],
+    "aliases": [
+      "mult",
+      "master:mult"
+    ],
     "label": "Mult",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10569,7 +11128,10 @@
   },
   {
     "namePath": "master:multimass",
-    "aliases": ["multimass", "master:multimass"],
+    "aliases": [
+      "multimass",
+      "master:multimass"
+    ],
     "label": "Multimass",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10616,7 +11178,10 @@
   },
   {
     "namePath": "master:multimass2",
-    "aliases": ["multimass2", "master:multimass2"],
+    "aliases": [
+      "multimass2",
+      "master:multimass2"
+    ],
     "label": "Multimass2",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -10663,7 +11228,10 @@
   },
   {
     "namePath": "master:multimassdefn",
-    "aliases": ["multimassdefn", "master:multimassdefn"],
+    "aliases": [
+      "multimassdefn",
+      "master:multimassdefn"
+    ],
     "label": "Multimassdefn",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10731,7 +11299,14 @@
   },
   {
     "namePath": "master:multimeter",
-    "aliases": ["multimeter", "master:multimeter", "voltmeter", "ammeter", "master:voltmeter", "master:ammeter"],
+    "aliases": [
+      "multimeter",
+      "master:multimeter",
+      "voltmeter",
+      "ammeter",
+      "master:voltmeter",
+      "master:ammeter"
+    ],
     "label": "3-Phase Digital Multimeter (V, I, P, Q)",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -10764,7 +11339,10 @@
   },
   {
     "namePath": "master:mux",
-    "aliases": ["mux", "master:mux"],
+    "aliases": [
+      "mux",
+      "master:mux"
+    ],
     "label": "Mux",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10930,7 +11508,10 @@
   },
   {
     "namePath": "master:mux1",
-    "aliases": ["mux1", "master:mux1"],
+    "aliases": [
+      "mux1",
+      "master:mux1"
+    ],
     "label": "Mux1",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -10977,7 +11558,10 @@
   },
   {
     "namePath": "master:mux_array",
-    "aliases": ["mux_array", "master:mux_array"],
+    "aliases": [
+      "mux_array",
+      "master:mux_array"
+    ],
     "label": "Mux Array",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -11038,7 +11622,10 @@
   },
   {
     "namePath": "master:newpi",
-    "aliases": ["newpi", "master:newpi"],
+    "aliases": [
+      "newpi",
+      "master:newpi"
+    ],
     "label": "Newpi",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -11183,7 +11770,10 @@
   },
   {
     "namePath": "master:nl-gain",
-    "aliases": ["nl-gain", "master:nl-gain"],
+    "aliases": [
+      "nl-gain",
+      "master:nl-gain"
+    ],
     "label": "Nl Gain",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -11209,7 +11799,10 @@
   },
   {
     "namePath": "master:nl_tfun",
-    "aliases": ["nl_tfun", "master:nl_tfun"],
+    "aliases": [
+      "nl_tfun",
+      "master:nl_tfun"
+    ],
     "label": "Nl Tfun",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -11235,7 +11828,10 @@
   },
   {
     "namePath": "master:nodelabel",
-    "aliases": ["nodelabel", "master:nodelabel"],
+    "aliases": [
+      "nodelabel",
+      "master:nodelabel"
+    ],
     "label": "Nodelabel",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -11254,7 +11850,10 @@
   },
   {
     "namePath": "master:nodeloop",
-    "aliases": ["nodeloop", "master:nodeloop"],
+    "aliases": [
+      "nodeloop",
+      "master:nodeloop"
+    ],
     "label": "Nodeloop",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -11322,7 +11921,10 @@
   },
   {
     "namePath": "master:num_run",
-    "aliases": ["num_run", "master:num_run"],
+    "aliases": [
+      "num_run",
+      "master:num_run"
+    ],
     "label": "Num Run",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -11341,7 +11943,10 @@
   },
   {
     "namePath": "master:oos_lens68",
-    "aliases": ["oos_lens68", "master:oos_lens68"],
+    "aliases": [
+      "oos_lens68",
+      "master:oos_lens68"
+    ],
     "label": "Oos Lens68",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -11381,7 +11986,10 @@
   },
   {
     "namePath": "master:oos_mho68",
-    "aliases": ["oos_mho68", "master:oos_mho68"],
+    "aliases": [
+      "oos_mho68",
+      "master:oos_mho68"
+    ],
     "label": "Oos Mho68",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -11414,7 +12022,10 @@
   },
   {
     "namePath": "master:oos_poly68",
-    "aliases": ["oos_poly68", "master:oos_poly68"],
+    "aliases": [
+      "oos_poly68",
+      "master:oos_poly68"
+    ],
     "label": "Oos Poly68",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -11454,7 +12065,10 @@
   },
   {
     "namePath": "master:optimum_run",
-    "aliases": ["optimum_run", "master:optimum_run"],
+    "aliases": [
+      "optimum_run",
+      "master:optimum_run"
+    ],
     "label": "Optimum Run",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -11515,7 +12129,10 @@
   },
   {
     "namePath": "master:over_current",
-    "aliases": ["over_current", "master:over_current"],
+    "aliases": [
+      "over_current",
+      "master:over_current"
+    ],
     "label": "Over Current",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -11541,7 +12158,10 @@
   },
   {
     "namePath": "master:overcurrent",
-    "aliases": ["overcurrent", "master:overcurrent"],
+    "aliases": [
+      "overcurrent",
+      "master:overcurrent"
+    ],
     "label": "Overcurrent",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -11581,7 +12201,10 @@
   },
   {
     "namePath": "master:pause",
-    "aliases": ["pause", "master:pause"],
+    "aliases": [
+      "pause",
+      "master:pause"
+    ],
     "label": "Pause",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -11600,7 +12223,10 @@
   },
   {
     "namePath": "master:peswitch",
-    "aliases": ["peswitch", "master:peswitch"],
+    "aliases": [
+      "peswitch",
+      "master:peswitch"
+    ],
     "label": "Peswitch",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -11640,7 +12266,12 @@
   },
   {
     "namePath": "master:pgb",
-    "aliases": ["pgb", "master:pgb", "probe", "oscilloscope"],
+    "aliases": [
+      "pgb",
+      "master:pgb",
+      "probe",
+      "oscilloscope"
+    ],
     "label": "Output Channel / Oscilloscope Probe (PGB)",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -11659,7 +12290,10 @@
   },
   {
     "namePath": "master:phasediff",
-    "aliases": ["phasediff", "master:phasediff"],
+    "aliases": [
+      "phasediff",
+      "master:phasediff"
+    ],
     "label": "Phasediff",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -11734,7 +12368,10 @@
   },
   {
     "namePath": "master:phasorimp",
-    "aliases": ["phasorimp", "master:phasorimp"],
+    "aliases": [
+      "phasorimp",
+      "master:phasorimp"
+    ],
     "label": "Phasorimp",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -11753,7 +12390,10 @@
   },
   {
     "namePath": "master:phdx",
-    "aliases": ["phdx", "master:phdx"],
+    "aliases": [
+      "phdx",
+      "master:phdx"
+    ],
     "label": "Phdx",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -11786,7 +12426,10 @@
   },
   {
     "namePath": "master:photovoltaic_source",
-    "aliases": ["photovoltaic_source", "master:photovoltaic_source"],
+    "aliases": [
+      "photovoltaic_source",
+      "master:photovoltaic_source"
+    ],
     "label": "Photovoltaic Source",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -11826,7 +12469,10 @@
   },
   {
     "namePath": "master:pi-section",
-    "aliases": ["pi-section", "master:pi-section"],
+    "aliases": [
+      "pi-section",
+      "master:pi-section"
+    ],
     "label": "Pi Section",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -11894,7 +12540,10 @@
   },
   {
     "namePath": "master:pin",
-    "aliases": ["pin", "master:pin"],
+    "aliases": [
+      "pin",
+      "master:pin"
+    ],
     "label": "Pin",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -11913,7 +12562,11 @@
   },
   {
     "namePath": "master:pi_ctlr",
-    "aliases": ["pi_ctlr", "master:pi_ctlr", "pi"],
+    "aliases": [
+      "pi_ctlr",
+      "master:pi_ctlr",
+      "pi"
+    ],
     "label": "PI Controller (Proportional-Integral)",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -11939,7 +12592,10 @@
   },
   {
     "namePath": "master:pi_double_cct",
-    "aliases": ["pi_double_cct", "master:pi_double_cct"],
+    "aliases": [
+      "pi_double_cct",
+      "master:pi_double_cct"
+    ],
     "label": "Pi Double Cct",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -12070,7 +12726,10 @@
   },
   {
     "namePath": "master:pi_section2",
-    "aliases": ["pi_section2", "master:pi_section2"],
+    "aliases": [
+      "pi_section2",
+      "master:pi_section2"
+    ],
     "label": "Pi Section2",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -12166,7 +12825,10 @@
   },
   {
     "namePath": "master:pm_machine",
-    "aliases": ["pm_machine", "master:pm_machine"],
+    "aliases": [
+      "pm_machine",
+      "master:pm_machine"
+    ],
     "label": "Pm Machine",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -12227,7 +12889,10 @@
   },
   {
     "namePath": "master:polar_rec",
-    "aliases": ["polar_rec", "master:polar_rec"],
+    "aliases": [
+      "polar_rec",
+      "master:polar_rec"
+    ],
     "label": "Polar Rec",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -12295,7 +12960,10 @@
   },
   {
     "namePath": "master:polpi5",
-    "aliases": ["polpi5", "master:polpi5"],
+    "aliases": [
+      "polpi5",
+      "master:polpi5"
+    ],
     "label": "Polpi5",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -12335,7 +13003,10 @@
   },
   {
     "namePath": "master:power",
-    "aliases": ["power", "master:power"],
+    "aliases": [
+      "power",
+      "master:power"
+    ],
     "label": "Power",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -12375,7 +13046,10 @@
   },
   {
     "namePath": "master:prod_array",
-    "aliases": ["prod_array", "master:prod_array"],
+    "aliases": [
+      "prod_array",
+      "master:prod_array"
+    ],
     "label": "Prod Array",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -12429,7 +13103,10 @@
   },
   {
     "namePath": "master:pss",
-    "aliases": ["pss", "master:pss"],
+    "aliases": [
+      "pss",
+      "master:pss"
+    ],
     "label": "Pss",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -12574,7 +13251,10 @@
   },
   {
     "namePath": "master:pt1",
-    "aliases": ["pt1", "master:pt1"],
+    "aliases": [
+      "pt1",
+      "master:pt1"
+    ],
     "label": "Pt1",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -12600,7 +13280,10 @@
   },
   {
     "namePath": "master:pudot",
-    "aliases": ["pudot", "master:pudot"],
+    "aliases": [
+      "pudot",
+      "master:pudot"
+    ],
     "label": "Pudot",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -12626,7 +13309,10 @@
   },
   {
     "namePath": "master:PUImpedanceBranch",
-    "aliases": ["PUImpedanceBranch", "master:PUImpedanceBranch"],
+    "aliases": [
+      "PUImpedanceBranch",
+      "master:PUImpedanceBranch"
+    ],
     "label": "PUImpedanceBranch",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -12652,7 +13338,10 @@
   },
   {
     "namePath": "master:pwm_hcc",
-    "aliases": ["pwm_hcc", "master:pwm_hcc"],
+    "aliases": [
+      "pwm_hcc",
+      "master:pwm_hcc"
+    ],
     "label": "Pwm Hcc",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -12769,7 +13458,10 @@
   },
   {
     "namePath": "master:radiolink",
-    "aliases": ["radiolink", "master:radiolink"],
+    "aliases": [
+      "radiolink",
+      "master:radiolink"
+    ],
     "label": "Radiolink",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -12809,7 +13501,10 @@
   },
   {
     "namePath": "master:random",
-    "aliases": ["random", "master:random"],
+    "aliases": [
+      "random",
+      "master:random"
+    ],
     "label": "Random",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -12835,7 +13530,10 @@
   },
   {
     "namePath": "master:range",
-    "aliases": ["range", "master:range"],
+    "aliases": [
+      "range",
+      "master:range"
+    ],
     "label": "Range",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -12868,7 +13566,10 @@
   },
   {
     "namePath": "master:rank_number",
-    "aliases": ["rank_number", "master:rank_number"],
+    "aliases": [
+      "rank_number",
+      "master:rank_number"
+    ],
     "label": "Rank Number",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -12887,7 +13588,10 @@
   },
   {
     "namePath": "master:ratio_changer_2w",
-    "aliases": ["ratio_changer_2w", "master:ratio_changer_2w"],
+    "aliases": [
+      "ratio_changer_2w",
+      "master:ratio_changer_2w"
+    ],
     "label": "Ratio Changer 2w",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -12927,7 +13631,10 @@
   },
   {
     "namePath": "master:ratelimit",
-    "aliases": ["ratelimit", "master:ratelimit"],
+    "aliases": [
+      "ratelimit",
+      "master:ratelimit"
+    ],
     "label": "Ratelimit",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -12953,7 +13660,10 @@
   },
   {
     "namePath": "master:reactive_load",
-    "aliases": ["reactive_load", "master:reactive_load"],
+    "aliases": [
+      "reactive_load",
+      "master:reactive_load"
+    ],
     "label": "Reactive Load",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -12979,7 +13689,11 @@
   },
   {
     "namePath": "master:realpole",
-    "aliases": ["realpole", "master:realpole", "lag"],
+    "aliases": [
+      "realpole",
+      "master:realpole",
+      "lag"
+    ],
     "label": "Real Pole (First-Order Low-Pass Lag)",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13005,7 +13719,10 @@
   },
   {
     "namePath": "master:recorder2_0",
-    "aliases": ["recorder2_0", "master:recorder2_0"],
+    "aliases": [
+      "recorder2_0",
+      "master:recorder2_0"
+    ],
     "label": "Recorder2 0",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -13234,7 +13951,10 @@
   },
   {
     "namePath": "master:resistive_load",
-    "aliases": ["resistive_load", "master:resistive_load"],
+    "aliases": [
+      "resistive_load",
+      "master:resistive_load"
+    ],
     "label": "Resistive Load",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -13260,7 +13980,11 @@
   },
   {
     "namePath": "master:resistor",
-    "aliases": ["resistor", "master:resistor", "r"],
+    "aliases": [
+      "resistor",
+      "master:resistor",
+      "r"
+    ],
     "label": "3-Phase Resistor",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -13286,7 +14010,10 @@
   },
   {
     "namePath": "master:rms-inst",
-    "aliases": ["rms-inst", "master:rms-inst"],
+    "aliases": [
+      "rms-inst",
+      "master:rms-inst"
+    ],
     "label": "Rms Inst",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -13312,7 +14039,10 @@
   },
   {
     "namePath": "master:rms3ph",
-    "aliases": ["rms3ph", "master:rms3ph"],
+    "aliases": [
+      "rms3ph",
+      "master:rms3ph"
+    ],
     "label": "Rms3ph",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -13338,7 +14068,10 @@
   },
   {
     "namePath": "master:rrl",
-    "aliases": ["rrl", "master:rrl"],
+    "aliases": [
+      "rrl",
+      "master:rrl"
+    ],
     "label": "Rrl",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13371,7 +14104,10 @@
   },
   {
     "namePath": "master:rsff",
-    "aliases": ["rsff", "master:rsff"],
+    "aliases": [
+      "rsff",
+      "master:rsff"
+    ],
     "label": "Rsff",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13411,7 +14147,10 @@
   },
   {
     "namePath": "master:rtcbranch",
-    "aliases": ["rtcbranch", "master:rtcbranch"],
+    "aliases": [
+      "rtcbranch",
+      "master:rtcbranch"
+    ],
     "label": "Rtcbranch",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -13437,7 +14176,10 @@
   },
   {
     "namePath": "master:run_num",
-    "aliases": ["run_num", "master:run_num"],
+    "aliases": [
+      "run_num",
+      "master:run_num"
+    ],
     "label": "Run Num",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -13456,7 +14198,10 @@
   },
   {
     "namePath": "master:sampler",
-    "aliases": ["sampler", "master:sampler"],
+    "aliases": [
+      "sampler",
+      "master:sampler"
+    ],
     "label": "Sampler",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13496,7 +14241,10 @@
   },
   {
     "namePath": "master:sandhdefn",
-    "aliases": ["sandhdefn", "master:sandhdefn"],
+    "aliases": [
+      "sandhdefn",
+      "master:sandhdefn"
+    ],
     "label": "Sandhdefn",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13543,7 +14291,10 @@
   },
   {
     "namePath": "master:sat_reac",
-    "aliases": ["sat_reac", "master:sat_reac"],
+    "aliases": [
+      "sat_reac",
+      "master:sat_reac"
+    ],
     "label": "Sat Reac",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -13569,7 +14320,10 @@
   },
   {
     "namePath": "master:scale_changer",
-    "aliases": ["scale_changer", "master:scale_changer"],
+    "aliases": [
+      "scale_changer",
+      "master:scale_changer"
+    ],
     "label": "Scale Changer",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13595,7 +14349,10 @@
   },
   {
     "namePath": "master:select",
-    "aliases": ["select", "master:select"],
+    "aliases": [
+      "select",
+      "master:select"
+    ],
     "label": "Select",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13677,7 +14434,10 @@
   },
   {
     "namePath": "master:Sequencer_Breaker",
-    "aliases": ["Sequencer_Breaker", "master:Sequencer_Breaker"],
+    "aliases": [
+      "Sequencer_Breaker",
+      "master:Sequencer_Breaker"
+    ],
     "label": "Sequencer Breaker",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -13703,7 +14463,10 @@
   },
   {
     "namePath": "master:Sequencer_Fault",
-    "aliases": ["Sequencer_Fault", "master:Sequencer_Fault"],
+    "aliases": [
+      "Sequencer_Fault",
+      "master:Sequencer_Fault"
+    ],
     "label": "Sequencer Fault",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -13729,7 +14492,10 @@
   },
   {
     "namePath": "master:Sequencer_SetVar",
-    "aliases": ["Sequencer_SetVar", "master:Sequencer_SetVar"],
+    "aliases": [
+      "Sequencer_SetVar",
+      "master:Sequencer_SetVar"
+    ],
     "label": "Sequencer SetVar",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13755,7 +14521,10 @@
   },
   {
     "namePath": "master:Sequencer_Start",
-    "aliases": ["Sequencer_Start", "master:Sequencer_Start"],
+    "aliases": [
+      "Sequencer_Start",
+      "master:Sequencer_Start"
+    ],
     "label": "Sequencer Start",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13781,7 +14550,10 @@
   },
   {
     "namePath": "master:Sequencer_Wait",
-    "aliases": ["Sequencer_Wait", "master:Sequencer_Wait"],
+    "aliases": [
+      "Sequencer_Wait",
+      "master:Sequencer_Wait"
+    ],
     "label": "Sequencer Wait",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13807,7 +14579,10 @@
   },
   {
     "namePath": "master:sequential",
-    "aliases": ["sequential", "master:sequential"],
+    "aliases": [
+      "sequential",
+      "master:sequential"
+    ],
     "label": "Sequential",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13833,7 +14608,10 @@
   },
   {
     "namePath": "master:seq_filter",
-    "aliases": ["seq_filter", "master:seq_filter"],
+    "aliases": [
+      "seq_filter",
+      "master:seq_filter"
+    ],
     "label": "Seq Filter",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -13929,7 +14707,10 @@
   },
   {
     "namePath": "master:shiftreg",
-    "aliases": ["shiftreg", "master:shiftreg"],
+    "aliases": [
+      "shiftreg",
+      "master:shiftreg"
+    ],
     "label": "Shiftreg",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -13983,7 +14764,10 @@
   },
   {
     "namePath": "master:short",
-    "aliases": ["short", "master:short"],
+    "aliases": [
+      "short",
+      "master:short"
+    ],
     "label": "Short",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -14009,7 +14793,10 @@
   },
   {
     "namePath": "master:sign",
-    "aliases": ["sign", "master:sign"],
+    "aliases": [
+      "sign",
+      "master:sign"
+    ],
     "label": "Sign",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -14035,7 +14822,10 @@
   },
   {
     "namePath": "master:signalgen",
-    "aliases": ["signalgen", "master:signalgen"],
+    "aliases": [
+      "signalgen",
+      "master:signalgen"
+    ],
     "label": "Signalgen",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -14061,7 +14851,10 @@
   },
   {
     "namePath": "master:sig_gen",
-    "aliases": ["sig_gen", "master:sig_gen"],
+    "aliases": [
+      "sig_gen",
+      "master:sig_gen"
+    ],
     "label": "Sig Gen",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -14087,7 +14880,10 @@
   },
   {
     "namePath": "master:sorter",
-    "aliases": ["sorter", "master:sorter"],
+    "aliases": [
+      "sorter",
+      "master:sorter"
+    ],
     "label": "Sorter",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -14134,7 +14930,10 @@
   },
   {
     "namePath": "master:source1",
-    "aliases": ["source1", "master:source1"],
+    "aliases": [
+      "source1",
+      "master:source1"
+    ],
     "label": "Source1",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14181,7 +14980,14 @@
   },
   {
     "namePath": "master:source3",
-    "aliases": ["source3", "master:source3", "source_3", "source_3p", "source_1", "vsrc"],
+    "aliases": [
+      "source3",
+      "master:source3",
+      "source_3",
+      "source_3p",
+      "source_1",
+      "vsrc"
+    ],
     "label": "3-Phase Voltage Source",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14200,7 +15006,10 @@
   },
   {
     "namePath": "master:source3R",
-    "aliases": ["source3R", "master:source3R"],
+    "aliases": [
+      "source3R",
+      "master:source3R"
+    ],
     "label": "Source3R",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14275,7 +15084,10 @@
   },
   {
     "namePath": "master:source_1",
-    "aliases": ["source_1", "master:source_1"],
+    "aliases": [
+      "source_1",
+      "master:source_1"
+    ],
     "label": "Source 1",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14329,7 +15141,10 @@
   },
   {
     "namePath": "master:source_3",
-    "aliases": ["source_3", "master:source_3"],
+    "aliases": [
+      "source_3",
+      "master:source_3"
+    ],
     "label": "Source 3",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14439,7 +15254,10 @@
   },
   {
     "namePath": "master:source_vltg_dependent_voltage",
-    "aliases": ["source_vltg_dependent_voltage", "master:source_vltg_dependent_voltage"],
+    "aliases": [
+      "source_vltg_dependent_voltage",
+      "master:source_vltg_dependent_voltage"
+    ],
     "label": "Source Vltg Dependent Voltage",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14479,7 +15297,10 @@
   },
   {
     "namePath": "master:spark_gap",
-    "aliases": ["spark_gap", "master:spark_gap"],
+    "aliases": [
+      "spark_gap",
+      "master:spark_gap"
+    ],
     "label": "Spark Gap",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -14505,7 +15326,10 @@
   },
   {
     "namePath": "master:spim_uw",
-    "aliases": ["spim_uw", "master:spim_uw"],
+    "aliases": [
+      "spim_uw",
+      "master:spim_uw"
+    ],
     "label": "Spim Uw",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14594,7 +15418,10 @@
   },
   {
     "namePath": "master:sqc100",
-    "aliases": ["sqc100", "master:sqc100"],
+    "aliases": [
+      "sqc100",
+      "master:sqc100"
+    ],
     "label": "Sqc100",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14683,7 +15510,10 @@
   },
   {
     "namePath": "master:sqrt",
-    "aliases": ["sqrt", "master:sqrt"],
+    "aliases": [
+      "sqrt",
+      "master:sqrt"
+    ],
     "label": "Sqrt",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -14723,7 +15553,10 @@
   },
   {
     "namePath": "master:square",
-    "aliases": ["square", "master:square"],
+    "aliases": [
+      "square",
+      "master:square"
+    ],
     "label": "Square",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -14777,7 +15610,10 @@
   },
   {
     "namePath": "master:src_ccin_1",
-    "aliases": ["src_ccin_1", "master:src_ccin_1"],
+    "aliases": [
+      "src_ccin_1",
+      "master:src_ccin_1"
+    ],
     "label": "Src Ccin 1",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14810,7 +15646,10 @@
   },
   {
     "namePath": "master:src_ccin_3",
-    "aliases": ["src_ccin_3", "master:src_ccin_3"],
+    "aliases": [
+      "src_ccin_3",
+      "master:src_ccin_3"
+    ],
     "label": "Src Ccin 3",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14843,7 +15682,10 @@
   },
   {
     "namePath": "master:src_current_dependent_current",
-    "aliases": ["src_current_dependent_current", "master:src_current_dependent_current"],
+    "aliases": [
+      "src_current_dependent_current",
+      "master:src_current_dependent_current"
+    ],
     "label": "Src Current Dependent Current",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14883,7 +15725,10 @@
   },
   {
     "namePath": "master:src_voltage_dependent_current",
-    "aliases": ["src_voltage_dependent_current", "master:src_voltage_dependent_current"],
+    "aliases": [
+      "src_voltage_dependent_current",
+      "master:src_voltage_dependent_current"
+    ],
     "label": "Src Voltage Dependent Current",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -14923,7 +15768,10 @@
   },
   {
     "namePath": "master:sregis",
-    "aliases": ["sregis", "master:sregis"],
+    "aliases": [
+      "sregis",
+      "master:sregis"
+    ],
     "label": "Sregis",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -14956,7 +15804,10 @@
   },
   {
     "namePath": "master:statistical_breaker",
-    "aliases": ["statistical_breaker", "master:statistical_breaker"],
+    "aliases": [
+      "statistical_breaker",
+      "master:statistical_breaker"
+    ],
     "label": "Statistical Breaker",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -14996,7 +15847,10 @@
   },
   {
     "namePath": "master:stop",
-    "aliases": ["stop", "master:stop"],
+    "aliases": [
+      "stop",
+      "master:stop"
+    ],
     "label": "Stop",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -15015,7 +15869,10 @@
   },
   {
     "namePath": "master:sumjct",
-    "aliases": ["sumjct", "master:sumjct"],
+    "aliases": [
+      "sumjct",
+      "master:sumjct"
+    ],
     "label": "Sumjct",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -15195,7 +16052,10 @@
   },
   {
     "namePath": "master:sum_array",
-    "aliases": ["sum_array", "master:sum_array"],
+    "aliases": [
+      "sum_array",
+      "master:sum_array"
+    ],
     "label": "Sum Array",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -15249,7 +16109,10 @@
   },
   {
     "namePath": "master:surge",
-    "aliases": ["surge", "master:surge"],
+    "aliases": [
+      "surge",
+      "master:surge"
+    ],
     "label": "Surge",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -15275,7 +16138,10 @@
   },
   {
     "namePath": "master:surge1",
-    "aliases": ["surge1", "master:surge1"],
+    "aliases": [
+      "surge1",
+      "master:surge1"
+    ],
     "label": "Surge1",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -15294,7 +16160,10 @@
   },
   {
     "namePath": "master:svc",
-    "aliases": ["svc", "master:svc"],
+    "aliases": [
+      "svc",
+      "master:svc"
+    ],
     "label": "Svc",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -15439,7 +16308,10 @@
   },
   {
     "namePath": "master:svcalloc1",
-    "aliases": ["svcalloc1", "master:svcalloc1"],
+    "aliases": [
+      "svcalloc1",
+      "master:svcalloc1"
+    ],
     "label": "Svcalloc1",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -15479,7 +16351,10 @@
   },
   {
     "namePath": "master:svm",
-    "aliases": ["svm", "master:svm"],
+    "aliases": [
+      "svm",
+      "master:svm"
+    ],
     "label": "Svm",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -15596,7 +16471,10 @@
   },
   {
     "namePath": "master:switch",
-    "aliases": ["switch", "master:switch"],
+    "aliases": [
+      "switch",
+      "master:switch"
+    ],
     "label": "Switch",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -15629,7 +16507,12 @@
   },
   {
     "namePath": "master:sync_machine",
-    "aliases": ["sync_machine", "master:sync_machine", "synchronous_machine", "syncgen"],
+    "aliases": [
+      "sync_machine",
+      "master:sync_machine",
+      "synchronous_machine",
+      "syncgen"
+    ],
     "label": "Synchronous Machine (Subtransient)",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -15662,7 +16545,10 @@
   },
   {
     "namePath": "master:tbreak",
-    "aliases": ["tbreak", "master:tbreak"],
+    "aliases": [
+      "tbreak",
+      "master:tbreak"
+    ],
     "label": "Tbreak",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -15681,7 +16567,10 @@
   },
   {
     "namePath": "master:tbreakn",
-    "aliases": ["tbreakn", "master:tbreakn"],
+    "aliases": [
+      "tbreakn",
+      "master:tbreakn"
+    ],
     "label": "Tbreakn",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -15700,7 +16589,10 @@
   },
   {
     "namePath": "master:tdelay",
-    "aliases": ["tdelay", "master:tdelay"],
+    "aliases": [
+      "tdelay",
+      "master:tdelay"
+    ],
     "label": "Tdelay",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -15726,7 +16618,10 @@
   },
   {
     "namePath": "master:tfault",
-    "aliases": ["tfault", "master:tfault"],
+    "aliases": [
+      "tfault",
+      "master:tfault"
+    ],
     "label": "Tfault",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -15745,7 +16640,10 @@
   },
   {
     "namePath": "master:tfaultn",
-    "aliases": ["tfaultn", "master:tfaultn"],
+    "aliases": [
+      "tfaultn",
+      "master:tfaultn"
+    ],
     "label": "Tfaultn",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -15764,7 +16662,10 @@
   },
   {
     "namePath": "master:thd",
-    "aliases": ["thd", "master:thd"],
+    "aliases": [
+      "thd",
+      "master:thd"
+    ],
     "label": "Thd",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -15895,7 +16796,10 @@
   },
   {
     "namePath": "master:th_gov",
-    "aliases": ["th_gov", "master:th_gov"],
+    "aliases": [
+      "th_gov",
+      "master:th_gov"
+    ],
     "label": "Th Gov",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -15949,7 +16853,10 @@
   },
   {
     "namePath": "master:th_tur",
-    "aliases": ["th_tur", "master:th_tur"],
+    "aliases": [
+      "th_tur",
+      "master:th_tur"
+    ],
     "label": "Th Tur",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -16003,7 +16910,10 @@
   },
   {
     "namePath": "master:time-enab",
-    "aliases": ["time-enab", "master:time-enab"],
+    "aliases": [
+      "time-enab",
+      "master:time-enab"
+    ],
     "label": "Time Enab",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16022,7 +16932,10 @@
   },
   {
     "namePath": "master:time-sig",
-    "aliases": ["time-sig", "master:time-sig"],
+    "aliases": [
+      "time-sig",
+      "master:time-sig"
+    ],
     "label": "Time Sig",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16041,7 +16954,10 @@
   },
   {
     "namePath": "master:timer",
-    "aliases": ["timer", "master:timer"],
+    "aliases": [
+      "timer",
+      "master:timer"
+    ],
     "label": "Timer",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16081,7 +16997,10 @@
   },
   {
     "namePath": "master:timerdefn",
-    "aliases": ["timerdefn", "master:timerdefn"],
+    "aliases": [
+      "timerdefn",
+      "master:timerdefn"
+    ],
     "label": "Timerdefn",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16100,7 +17019,10 @@
   },
   {
     "namePath": "master:tline_interface",
-    "aliases": ["tline_interface", "master:tline_interface"],
+    "aliases": [
+      "tline_interface",
+      "master:tline_interface"
+    ],
     "label": "Tline Interface",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -16350,7 +17272,10 @@
   },
   {
     "namePath": "master:tline_interface_v2",
-    "aliases": ["tline_interface_v2", "master:tline_interface_v2"],
+    "aliases": [
+      "tline_interface_v2",
+      "master:tline_interface_v2"
+    ],
     "label": "Tline Interface V2",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -16439,7 +17364,11 @@
   },
   {
     "namePath": "master:tpflt",
-    "aliases": ["tpflt", "master:tpflt", "fault"],
+    "aliases": [
+      "tpflt",
+      "master:tpflt",
+      "fault"
+    ],
     "label": "3-Phase Timed Fault",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -16458,7 +17387,10 @@
   },
   {
     "namePath": "master:trans_fcn",
-    "aliases": ["trans_fcn", "master:trans_fcn"],
+    "aliases": [
+      "trans_fcn",
+      "master:trans_fcn"
+    ],
     "label": "Trans Fcn",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16484,7 +17416,10 @@
   },
   {
     "namePath": "master:trans_filt",
-    "aliases": ["trans_filt", "master:trans_filt"],
+    "aliases": [
+      "trans_filt",
+      "master:trans_filt"
+    ],
     "label": "Trans Filt",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16510,7 +17445,10 @@
   },
   {
     "namePath": "master:trig",
-    "aliases": ["trig", "master:trig"],
+    "aliases": [
+      "trig",
+      "master:trig"
+    ],
     "label": "Trig",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16536,7 +17474,10 @@
   },
   {
     "namePath": "master:trip_polygon",
-    "aliases": ["trip_polygon", "master:trip_polygon"],
+    "aliases": [
+      "trip_polygon",
+      "master:trip_polygon"
+    ],
     "label": "Trip Polygon",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -16569,7 +17510,10 @@
   },
   {
     "namePath": "master:trv",
-    "aliases": ["trv", "master:trv"],
+    "aliases": [
+      "trv",
+      "master:trv"
+    ],
     "label": "Trv",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -16637,7 +17581,10 @@
   },
   {
     "namePath": "master:tsc_control",
-    "aliases": ["tsc_control", "master:tsc_control"],
+    "aliases": [
+      "tsc_control",
+      "master:tsc_control"
+    ],
     "label": "Tsc Control",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -16677,7 +17624,10 @@
   },
   {
     "namePath": "master:tvekt",
-    "aliases": ["tvekt", "master:tvekt"],
+    "aliases": [
+      "tvekt",
+      "master:tvekt"
+    ],
     "label": "Tvekt",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16724,7 +17674,10 @@
   },
   {
     "namePath": "master:tvekta",
-    "aliases": ["tvekta", "master:tvekta"],
+    "aliases": [
+      "tvekta",
+      "master:tvekta"
+    ],
     "label": "Tvekta",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16785,7 +17738,10 @@
   },
   {
     "namePath": "master:twist",
-    "aliases": ["twist", "master:twist"],
+    "aliases": [
+      "twist",
+      "master:twist"
+    ],
     "label": "Twist",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -16839,7 +17795,10 @@
   },
   {
     "namePath": "master:txferfnc",
-    "aliases": ["txferfnc", "master:txferfnc"],
+    "aliases": [
+      "txferfnc",
+      "master:txferfnc"
+    ],
     "label": "Txferfnc",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -16865,7 +17824,10 @@
   },
   {
     "namePath": "master:umec-xfmr-2w",
-    "aliases": ["umec-xfmr-2w", "master:umec-xfmr-2w"],
+    "aliases": [
+      "umec-xfmr-2w",
+      "master:umec-xfmr-2w"
+    ],
     "label": "Umec Xfmr 2w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -16933,7 +17895,10 @@
   },
   {
     "namePath": "master:umec-xfmr-3w",
-    "aliases": ["umec-xfmr-3w", "master:umec-xfmr-3w"],
+    "aliases": [
+      "umec-xfmr-3w",
+      "master:umec-xfmr-3w"
+    ],
     "label": "Umec Xfmr 3w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -17029,7 +17994,10 @@
   },
   {
     "namePath": "master:umec-xfmr-3w2",
-    "aliases": ["umec-xfmr-3w2", "master:umec-xfmr-3w2"],
+    "aliases": [
+      "umec-xfmr-3w2",
+      "master:umec-xfmr-3w2"
+    ],
     "label": "Umec Xfmr 3w2",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -17125,7 +18093,10 @@
   },
   {
     "namePath": "master:umec-xfmr-4w",
-    "aliases": ["umec-xfmr-4w", "master:umec-xfmr-4w"],
+    "aliases": [
+      "umec-xfmr-4w",
+      "master:umec-xfmr-4w"
+    ],
     "label": "Umec Xfmr 4w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -17249,7 +18220,10 @@
   },
   {
     "namePath": "master:umec-xfmr-6w5L",
-    "aliases": ["umec-xfmr-6w5L", "master:umec-xfmr-6w5L"],
+    "aliases": [
+      "umec-xfmr-6w5L",
+      "master:umec-xfmr-6w5L"
+    ],
     "label": "Umec Xfmr 6w5L",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -17457,7 +18431,10 @@
   },
   {
     "namePath": "master:unity",
-    "aliases": ["unity", "master:unity"],
+    "aliases": [
+      "unity",
+      "master:unity"
+    ],
     "label": "Unity",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -17560,7 +18537,10 @@
   },
   {
     "namePath": "master:upramp",
-    "aliases": ["upramp", "master:upramp"],
+    "aliases": [
+      "upramp",
+      "master:upramp"
+    ],
     "label": "Upramp",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -17586,7 +18566,10 @@
   },
   {
     "namePath": "master:var",
-    "aliases": ["var", "master:var"],
+    "aliases": [
+      "var",
+      "master:var"
+    ],
     "label": "Var",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -17605,7 +18588,10 @@
   },
   {
     "namePath": "master:varrlc",
-    "aliases": ["varrlc", "master:varrlc"],
+    "aliases": [
+      "varrlc",
+      "master:varrlc"
+    ],
     "label": "Varrlc",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -17631,7 +18617,10 @@
   },
   {
     "namePath": "master:var_button",
-    "aliases": ["var_button", "master:var_button"],
+    "aliases": [
+      "var_button",
+      "master:var_button"
+    ],
     "label": "Var Button",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -17650,7 +18639,10 @@
   },
   {
     "namePath": "master:var_impedance",
-    "aliases": ["var_impedance", "master:var_impedance"],
+    "aliases": [
+      "var_impedance",
+      "master:var_impedance"
+    ],
     "label": "Var Impedance",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -17676,7 +18668,10 @@
   },
   {
     "namePath": "master:var_plotstep",
-    "aliases": ["var_plotstep", "master:var_plotstep"],
+    "aliases": [
+      "var_plotstep",
+      "master:var_plotstep"
+    ],
     "label": "Var Plotstep",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -17695,7 +18690,10 @@
   },
   {
     "namePath": "master:var_pot",
-    "aliases": ["var_pot", "master:var_pot"],
+    "aliases": [
+      "var_pot",
+      "master:var_pot"
+    ],
     "label": "Var Pot",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -17721,7 +18719,10 @@
   },
   {
     "namePath": "master:var_switch",
-    "aliases": ["var_switch", "master:var_switch"],
+    "aliases": [
+      "var_switch",
+      "master:var_switch"
+    ],
     "label": "Var Switch",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -17747,7 +18748,10 @@
   },
   {
     "namePath": "master:vco",
-    "aliases": ["vco", "master:vco"],
+    "aliases": [
+      "vco",
+      "master:vco"
+    ],
     "label": "Vco",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -17787,7 +18791,10 @@
   },
   {
     "namePath": "master:vdcl",
-    "aliases": ["vdcl", "master:vdcl"],
+    "aliases": [
+      "vdcl",
+      "master:vdcl"
+    ],
     "label": "Vdcl",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -17820,7 +18827,10 @@
   },
   {
     "namePath": "master:vdvoci",
-    "aliases": ["vdvoci", "master:vdvoci"],
+    "aliases": [
+      "vdvoci",
+      "master:vdvoci"
+    ],
     "label": "Vdvoci",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -17888,7 +18898,10 @@
   },
   {
     "namePath": "master:vdvocr",
-    "aliases": ["vdvocr", "master:vdvocr"],
+    "aliases": [
+      "vdvocr",
+      "master:vdvocr"
+    ],
     "label": "Vdvocr",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -17928,7 +18941,10 @@
   },
   {
     "namePath": "master:vector",
-    "aliases": ["vector", "master:vector"],
+    "aliases": [
+      "vector",
+      "master:vector"
+    ],
     "label": "Vector",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -20404,7 +21420,10 @@
   },
   {
     "namePath": "master:vector_interlace",
-    "aliases": ["vector_interlace", "master:vector_interlace"],
+    "aliases": [
+      "vector_interlace",
+      "master:vector_interlace"
+    ],
     "label": "Vector Interlace",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -20437,7 +21456,10 @@
   },
   {
     "namePath": "master:vector_merge",
-    "aliases": ["vector_merge", "master:vector_merge"],
+    "aliases": [
+      "vector_merge",
+      "master:vector_merge"
+    ],
     "label": "Vector Merge",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -20512,7 +21534,10 @@
   },
   {
     "namePath": "master:vg6p18",
-    "aliases": ["vg6p18", "master:vg6p18"],
+    "aliases": [
+      "vg6p18",
+      "master:vg6p18"
+    ],
     "label": "Vg6p18",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -20559,7 +21584,10 @@
   },
   {
     "namePath": "master:voltlvl",
-    "aliases": ["voltlvl", "master:voltlvl"],
+    "aliases": [
+      "voltlvl",
+      "master:voltlvl"
+    ],
     "label": "Voltlvl",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -20599,7 +21627,10 @@
   },
   {
     "namePath": "master:voltmeter",
-    "aliases": ["voltmeter", "master:voltmeter"],
+    "aliases": [
+      "voltmeter",
+      "master:voltmeter"
+    ],
     "label": "Voltmeter",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -20625,7 +21656,10 @@
   },
   {
     "namePath": "master:voltmetergnd",
-    "aliases": ["voltmetergnd", "master:voltmetergnd"],
+    "aliases": [
+      "voltmetergnd",
+      "master:voltmetergnd"
+    ],
     "label": "Voltmetergnd",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -20644,7 +21678,10 @@
   },
   {
     "namePath": "master:wind_governor",
-    "aliases": ["wind_governor", "master:wind_governor"],
+    "aliases": [
+      "wind_governor",
+      "master:wind_governor"
+    ],
     "label": "Wind Governor",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -20677,7 +21714,10 @@
   },
   {
     "namePath": "master:wind_source",
-    "aliases": ["wind_source", "master:wind_source"],
+    "aliases": [
+      "wind_source",
+      "master:wind_source"
+    ],
     "label": "Wind Source",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -20703,7 +21743,10 @@
   },
   {
     "namePath": "master:wind_turbine",
-    "aliases": ["wind_turbine", "master:wind_turbine"],
+    "aliases": [
+      "wind_turbine",
+      "master:wind_turbine"
+    ],
     "label": "Wind Turbine",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -20757,7 +21800,10 @@
   },
   {
     "namePath": "master:wound_rotor",
-    "aliases": ["wound_rotor", "master:wound_rotor"],
+    "aliases": [
+      "wound_rotor",
+      "master:wound_rotor"
+    ],
     "label": "Wound Rotor",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -20972,7 +22018,10 @@
   },
   {
     "namePath": "master:x_power_y",
-    "aliases": ["x_power_y", "master:x_power_y"],
+    "aliases": [
+      "x_power_y",
+      "master:x_power_y"
+    ],
     "label": "X Power Y",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -21012,7 +22061,10 @@
   },
   {
     "namePath": "master:xfmr-2w",
-    "aliases": ["xfmr-2w", "master:xfmr-2w"],
+    "aliases": [
+      "xfmr-2w",
+      "master:xfmr-2w"
+    ],
     "label": "Xfmr 2w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21059,7 +22111,10 @@
   },
   {
     "namePath": "master:xfmr_2w_auto",
-    "aliases": ["xfmr_2w_auto", "master:xfmr_2w_auto"],
+    "aliases": [
+      "xfmr_2w_auto",
+      "master:xfmr_2w_auto"
+    ],
     "label": "Xfmr 2w Auto",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21106,7 +22161,10 @@
   },
   {
     "namePath": "master:xfmr_3w_auto",
-    "aliases": ["xfmr_3w_auto", "master:xfmr_3w_auto"],
+    "aliases": [
+      "xfmr_3w_auto",
+      "master:xfmr_3w_auto"
+    ],
     "label": "Xfmr 3w Auto",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21167,7 +22225,10 @@
   },
   {
     "namePath": "master:xfmr_3p2w_auto",
-    "aliases": ["xfmr_3p2w_auto", "master:xfmr_3p2w_auto"],
+    "aliases": [
+      "xfmr_3p2w_auto",
+      "master:xfmr_3p2w_auto"
+    ],
     "label": "Xfmr 3p2w Auto",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21207,7 +22268,10 @@
   },
   {
     "namePath": "master:xfmr_3p3w_auto",
-    "aliases": ["xfmr_3p3w_auto", "master:xfmr_3p3w_auto"],
+    "aliases": [
+      "xfmr_3p3w_auto",
+      "master:xfmr_3p3w_auto"
+    ],
     "label": "Xfmr 3p3w Auto",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21261,7 +22325,12 @@
   },
   {
     "namePath": "master:xfmr-3p2w",
-    "aliases": ["xfmr-3p2w", "master:xfmr-3p2w", "xfmr_3p2w", "transformer"],
+    "aliases": [
+      "xfmr-3p2w",
+      "master:xfmr-3p2w",
+      "xfmr_3p2w",
+      "transformer"
+    ],
     "label": "3-Phase 2-Winding Transformer",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21287,7 +22356,10 @@
   },
   {
     "namePath": "master:xfmr-3p3w",
-    "aliases": ["xfmr-3p3w", "master:xfmr-3p3w"],
+    "aliases": [
+      "xfmr-3p3w",
+      "master:xfmr-3p3w"
+    ],
     "label": "Xfmr 3p3w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21460,7 +22532,10 @@
   },
   {
     "namePath": "master:xfmr-3p3w2",
-    "aliases": ["xfmr-3p3w2", "master:xfmr-3p3w2"],
+    "aliases": [
+      "xfmr-3p3w2",
+      "master:xfmr-3p3w2"
+    ],
     "label": "Xfmr 3p3w2",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21633,7 +22708,10 @@
   },
   {
     "namePath": "master:xfmr-3p4w",
-    "aliases": ["xfmr-3p4w", "master:xfmr-3p4w"],
+    "aliases": [
+      "xfmr-3p4w",
+      "master:xfmr-3p4w"
+    ],
     "label": "Xfmr 3p4w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -21862,7 +22940,10 @@
   },
   {
     "namePath": "master:xfmr-3p4w2",
-    "aliases": ["xfmr-3p4w2", "master:xfmr-3p4w2"],
+    "aliases": [
+      "xfmr-3p4w2",
+      "master:xfmr-3p4w2"
+    ],
     "label": "Xfmr 3p4w2",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -22091,7 +23172,10 @@
   },
   {
     "namePath": "master:xfmr-3w",
-    "aliases": ["xfmr-3w", "master:xfmr-3w"],
+    "aliases": [
+      "xfmr-3w",
+      "master:xfmr-3w"
+    ],
     "label": "Xfmr 3w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -22152,7 +23236,10 @@
   },
   {
     "namePath": "master:xfmr-3w2",
-    "aliases": ["xfmr-3w2", "master:xfmr-3w2"],
+    "aliases": [
+      "xfmr-3w2",
+      "master:xfmr-3w2"
+    ],
     "label": "Xfmr 3w2",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -22213,7 +23300,10 @@
   },
   {
     "namePath": "master:xfmr-4w",
-    "aliases": ["xfmr-4w", "master:xfmr-4w"],
+    "aliases": [
+      "xfmr-4w",
+      "master:xfmr-4w"
+    ],
     "label": "Xfmr 4w",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -22288,7 +23378,10 @@
   },
   {
     "namePath": "master:xfmr_Nw",
-    "aliases": ["xfmr_Nw", "master:xfmr_Nw"],
+    "aliases": [
+      "xfmr_Nw",
+      "master:xfmr_Nw"
+    ],
     "label": "Xfmr Nw",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -22475,7 +23568,11 @@
   },
   {
     "namePath": "master:xnode",
-    "aliases": ["xnode", "master:xnode", "pin"],
+    "aliases": [
+      "xnode",
+      "master:xnode",
+      "pin"
+    ],
     "label": "Wireless Electrical Node (XNode / Pin)",
     "category": "Meters, Probes & Buses",
     "domain": "electrical",
@@ -22494,7 +23591,10 @@
   },
   {
     "namePath": "master:xyz_tf",
-    "aliases": ["xyz_tf", "master:xyz_tf"],
+    "aliases": [
+      "xyz_tf",
+      "master:xyz_tf"
+    ],
     "label": "Xyz Tf",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -22527,7 +23627,10 @@
   },
   {
     "namePath": "master:xy_table",
-    "aliases": ["xy_table", "master:xy_table"],
+    "aliases": [
+      "xy_table",
+      "master:xy_table"
+    ],
     "label": "Xy Table",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -22553,7 +23656,10 @@
   },
   {
     "namePath": "master:xy_transfer_function",
-    "aliases": ["xy_transfer_function", "master:xy_transfer_function"],
+    "aliases": [
+      "xy_transfer_function",
+      "master:xy_transfer_function"
+    ],
     "label": "Xy Transfer Function",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -22579,7 +23685,10 @@
   },
   {
     "namePath": "master:Yload",
-    "aliases": ["Yload", "master:Yload"],
+    "aliases": [
+      "Yload",
+      "master:Yload"
+    ],
     "label": "Yload",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -22640,7 +23749,10 @@
   },
   {
     "namePath": "master:Yload_3branch",
-    "aliases": ["Yload_3branch", "master:Yload_3branch"],
+    "aliases": [
+      "Yload_3branch",
+      "master:Yload_3branch"
+    ],
     "label": "Yload 3branch",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -22694,7 +23806,10 @@
   },
   {
     "namePath": "master:zerodetect",
-    "aliases": ["zerodetect", "master:zerodetect"],
+    "aliases": [
+      "zerodetect",
+      "master:zerodetect"
+    ],
     "label": "Zerodetect",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -22727,7 +23842,10 @@
   },
   {
     "namePath": "master:zminusone",
-    "aliases": ["zminusone", "master:zminusone"],
+    "aliases": [
+      "zminusone",
+      "master:zminusone"
+    ],
     "label": "Zminusone",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -22795,7 +23913,10 @@
   },
   {
     "namePath": "master:Zdelay",
-    "aliases": ["Zdelay", "master:Zdelay"],
+    "aliases": [
+      "Zdelay",
+      "master:Zdelay"
+    ],
     "label": "Zdelay",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -22828,7 +23949,10 @@
   },
   {
     "namePath": "master:Zderivative",
-    "aliases": ["Zderivative", "master:Zderivative"],
+    "aliases": [
+      "Zderivative",
+      "master:Zderivative"
+    ],
     "label": "Zderivative",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -22861,7 +23985,10 @@
   },
   {
     "namePath": "master:Zdiffpole",
-    "aliases": ["Zdiffpole", "master:Zdiffpole"],
+    "aliases": [
+      "Zdiffpole",
+      "master:Zdiffpole"
+    ],
     "label": "Zdiffpole",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -22901,7 +24028,10 @@
   },
   {
     "namePath": "master:Zintegral",
-    "aliases": ["Zintegral", "master:Zintegral"],
+    "aliases": [
+      "Zintegral",
+      "master:Zintegral"
+    ],
     "label": "Zintegral",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -22941,7 +24071,10 @@
   },
   {
     "namePath": "master:Zleadlag",
-    "aliases": ["Zleadlag", "master:Zleadlag"],
+    "aliases": [
+      "Zleadlag",
+      "master:Zleadlag"
+    ],
     "label": "Zleadlag",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -22981,7 +24114,10 @@
   },
   {
     "namePath": "master:Zpi_ctlr",
-    "aliases": ["Zpi_ctlr", "master:Zpi_ctlr"],
+    "aliases": [
+      "Zpi_ctlr",
+      "master:Zpi_ctlr"
+    ],
     "label": "Zpi Ctlr",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23021,7 +24157,10 @@
   },
   {
     "namePath": "master:Zrealpole",
-    "aliases": ["Zrealpole", "master:Zrealpole"],
+    "aliases": [
+      "Zrealpole",
+      "master:Zrealpole"
+    ],
     "label": "Zrealpole",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23061,7 +24200,10 @@
   },
   {
     "namePath": "master:Ztrans_fcnZ",
-    "aliases": ["Ztrans_fcnZ", "master:Ztrans_fcnZ"],
+    "aliases": [
+      "Ztrans_fcnZ",
+      "master:Ztrans_fcnZ"
+    ],
     "label": "Ztrans FcnZ",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23094,7 +24236,10 @@
   },
   {
     "namePath": "master:Data_recorders_Readers",
-    "aliases": ["Data_recorders_Readers", "master:Data_recorders_Readers"],
+    "aliases": [
+      "Data_recorders_Readers",
+      "master:Data_recorders_Readers"
+    ],
     "label": "Data Recorders Readers",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23105,7 +24250,10 @@
   },
   {
     "namePath": "master:Imports_Exports_Labels",
-    "aliases": ["Imports_Exports_Labels", "master:Imports_Exports_Labels"],
+    "aliases": [
+      "Imports_Exports_Labels",
+      "master:Imports_Exports_Labels"
+    ],
     "label": "Imports Exports Labels",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23116,7 +24264,10 @@
   },
   {
     "namePath": "master:Protection",
-    "aliases": ["Protection", "master:Protection"],
+    "aliases": [
+      "Protection",
+      "master:Protection"
+    ],
     "label": "Protection",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23127,7 +24278,10 @@
   },
   {
     "namePath": "master:Sequencer",
-    "aliases": ["Sequencer", "master:Sequencer"],
+    "aliases": [
+      "Sequencer",
+      "master:Sequencer"
+    ],
     "label": "Sequencer",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23138,7 +24292,10 @@
   },
   {
     "namePath": "master:Logical",
-    "aliases": ["Logical", "master:Logical"],
+    "aliases": [
+      "Logical",
+      "master:Logical"
+    ],
     "label": "Logical",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23149,7 +24306,10 @@
   },
   {
     "namePath": "master:CSMF",
-    "aliases": ["CSMF", "master:CSMF"],
+    "aliases": [
+      "CSMF",
+      "master:CSMF"
+    ],
     "label": "CSMF",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23160,7 +24320,10 @@
   },
   {
     "namePath": "master:Miscellaneous",
-    "aliases": ["Miscellaneous", "master:Miscellaneous"],
+    "aliases": [
+      "Miscellaneous",
+      "master:Miscellaneous"
+    ],
     "label": "Miscellaneous",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23171,7 +24334,10 @@
   },
   {
     "namePath": "master:HVDC_FACTS_PE",
-    "aliases": ["HVDC_FACTS_PE", "master:HVDC_FACTS_PE"],
+    "aliases": [
+      "HVDC_FACTS_PE",
+      "master:HVDC_FACTS_PE"
+    ],
     "label": "HVDC FACTS PE",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23182,7 +24348,10 @@
   },
   {
     "namePath": "master:Machines",
-    "aliases": ["Machines", "master:Machines"],
+    "aliases": [
+      "Machines",
+      "master:Machines"
+    ],
     "label": "Machines",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -23193,7 +24362,10 @@
   },
   {
     "namePath": "master:PI_sections",
-    "aliases": ["PI_sections", "master:PI_sections"],
+    "aliases": [
+      "PI_sections",
+      "master:PI_sections"
+    ],
     "label": "PI Sections",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23204,7 +24376,10 @@
   },
   {
     "namePath": "master:Cables",
-    "aliases": ["Cables", "master:Cables"],
+    "aliases": [
+      "Cables",
+      "master:Cables"
+    ],
     "label": "Cables",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -23215,7 +24390,10 @@
   },
   {
     "namePath": "master:Cable1",
-    "aliases": ["Cable1", "master:Cable1"],
+    "aliases": [
+      "Cable1",
+      "master:Cable1"
+    ],
     "label": "Cable1",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -23226,7 +24404,10 @@
   },
   {
     "namePath": "master:Tlines",
-    "aliases": ["Tlines", "master:Tlines"],
+    "aliases": [
+      "Tlines",
+      "master:Tlines"
+    ],
     "label": "Tlines",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -23237,7 +24418,13 @@
   },
   {
     "namePath": "master:TLine",
-    "aliases": ["TLine", "master:TLine", "tline", "pi_line", "bergeron_line"],
+    "aliases": [
+      "TLine",
+      "master:TLine",
+      "tline",
+      "pi_line",
+      "bergeron_line"
+    ],
     "label": "Overhead Transmission Line",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -23263,7 +24450,10 @@
   },
   {
     "namePath": "master:Breakers_Faults",
-    "aliases": ["Breakers_Faults", "master:Breakers_Faults"],
+    "aliases": [
+      "Breakers_Faults",
+      "master:Breakers_Faults"
+    ],
     "label": "Breakers Faults",
     "category": "Switchgear & Protection",
     "domain": "electrical",
@@ -23274,7 +24464,10 @@
   },
   {
     "namePath": "master:Transformers",
-    "aliases": ["Transformers", "master:Transformers"],
+    "aliases": [
+      "Transformers",
+      "master:Transformers"
+    ],
     "label": "Transformers",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -23285,7 +24478,10 @@
   },
   {
     "namePath": "master:I/O_Devices",
-    "aliases": ["I/O_Devices", "master:I/O_Devices"],
+    "aliases": [
+      "I/O_Devices",
+      "master:I/O_Devices"
+    ],
     "label": "I/O Devices",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23296,7 +24492,10 @@
   },
   {
     "namePath": "master:Meters",
-    "aliases": ["Meters", "master:Meters"],
+    "aliases": [
+      "Meters",
+      "master:Meters"
+    ],
     "label": "Meters",
     "category": "Meters, Probes & Buses",
     "domain": "meter",
@@ -23307,7 +24506,10 @@
   },
   {
     "namePath": "master:Sources",
-    "aliases": ["Sources", "master:Sources"],
+    "aliases": [
+      "Sources",
+      "master:Sources"
+    ],
     "label": "Sources",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -23318,7 +24520,10 @@
   },
   {
     "namePath": "master:Passive",
-    "aliases": ["Passive", "master:Passive"],
+    "aliases": [
+      "Passive",
+      "master:Passive"
+    ],
     "label": "Passive",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23329,7 +24534,10 @@
   },
   {
     "namePath": "master:Main",
-    "aliases": ["Main", "master:Main"],
+    "aliases": [
+      "Main",
+      "master:Main"
+    ],
     "label": "Main",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23340,7 +24548,12 @@
   },
   {
     "namePath": "master:ind_machine",
-    "aliases": ["ind_machine", "induction_machine", "dfig", "master:dfig"],
+    "aliases": [
+      "ind_machine",
+      "induction_machine",
+      "dfig",
+      "master:dfig"
+    ],
     "label": "Induction Machine / DFIG",
     "category": "Sources & Rotating Machines",
     "domain": "electrical",
@@ -23359,7 +24572,11 @@
   },
   {
     "namePath": "master:cable",
-    "aliases": ["cable", "coax_cable", "submarine_cable"],
+    "aliases": [
+      "cable",
+      "coax_cable",
+      "submarine_cable"
+    ],
     "label": "Underground / Submarine Coaxial Cable",
     "category": "Transformers, Lines & Cables",
     "domain": "electrical",
@@ -23385,7 +24602,10 @@
   },
   {
     "namePath": "master:vsc_pwm",
-    "aliases": ["vsc_pwm", "vsc"],
+    "aliases": [
+      "vsc_pwm",
+      "vsc"
+    ],
     "label": "Two-Level VSC PWM Converter",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -23404,7 +24624,10 @@
   },
   {
     "namePath": "master:lcc_6pulse",
-    "aliases": ["lcc_6pulse", "lcc"],
+    "aliases": [
+      "lcc_6pulse",
+      "lcc"
+    ],
     "label": "6-Pulse Graetz LCC HVDC Bridge",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -23423,7 +24646,10 @@
   },
   {
     "namePath": "master:mmc_thevenin",
-    "aliases": ["mmc_thevenin", "mmc"],
+    "aliases": [
+      "mmc_thevenin",
+      "mmc"
+    ],
     "label": "Modular Multilevel Converter (MMC)",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -23442,7 +24668,11 @@
   },
   {
     "namePath": "master:fmu_ibr",
-    "aliases": ["fmu_ibr", "inverter_fmu", "ibr"],
+    "aliases": [
+      "fmu_ibr",
+      "inverter_fmu",
+      "ibr"
+    ],
     "label": "OEM Black-Box IBR FMU (FMI 2.0/3.0)",
     "category": "Power Electronics, HVDC & FACTS",
     "domain": "electrical",
@@ -23461,7 +24691,10 @@
   },
   {
     "namePath": "master:sum",
-    "aliases": ["sum", "add"],
+    "aliases": [
+      "sum",
+      "add"
+    ],
     "label": "Summing Junction (Σ)",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23494,7 +24727,10 @@
   },
   {
     "namePath": "master:limit",
-    "aliases": ["limit", "limiter"],
+    "aliases": [
+      "limit",
+      "limiter"
+    ],
     "label": "Hard Limiter / Saturation",
     "category": "CSMF Control Blocks",
     "domain": "control",
@@ -23520,7 +24756,10 @@
   },
   {
     "namePath": "Bus",
-    "aliases": ["bus", "master:bus"],
+    "aliases": [
+      "bus",
+      "master:bus"
+    ],
     "label": "3-Phase Electrical Busbar",
     "category": "Meters, Probes & Buses",
     "domain": "bus",

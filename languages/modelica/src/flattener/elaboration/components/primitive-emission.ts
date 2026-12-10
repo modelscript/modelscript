@@ -18,6 +18,7 @@ import {
 } from "@modelscript/runtime";
 import { Cst, type SyntaxNode } from "../../../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../../../errors.js";
+import { isScalarPredefined } from "../../../predefined-types.js";
 import { validateEnumeration } from "../../../queries.js";
 import {
   castToRealExpr,
@@ -255,7 +256,12 @@ export function elaboratePrimitiveAndArray(
             base = resolveExtendsBase(flattener, extChild, currId);
           }
         }
-        if (!base || base.id === currId) break;
+        if (!base || base.id === currId) {
+          if (!base && extChild?.name && isScalarPredefined(extChild.name)) {
+            walkedTypeSpec = extChild.name;
+          }
+          break;
+        }
         walkedTypeSpec = base.name;
         currId = isClassType(flattener, base.id) ? base.id : null;
       }
@@ -327,7 +333,16 @@ export function elaboratePrimitiveAndArray(
     }
     if (!enumSym) {
       const typeTargets = flattener.db.byName(effectiveTypeSpec.split(".").pop()!);
-      if (typeTargets.length > 0) enumSym = typeTargets[0]!;
+      if (typeTargets.length > 0) {
+        const wantedFqn = effectiveTypeSpec.replace(/^\.+/, "");
+        enumSym =
+          (wantedFqn.includes(".")
+            ? typeTargets.find((s) => {
+                const q = getSymbolQualifiedName(flattener.db, s.id).replace(/^\.+/, "");
+                return q === wantedFqn || q.endsWith(`.${wantedFqn}`);
+              })
+            : undefined) ?? typeTargets[0]!;
+      }
     }
     if (enumSym) {
       const baseEnumSym = getBaseEnumSymbol(flattener.db, enumSym) ?? enumSym;
@@ -1326,7 +1341,16 @@ export function elaboratePrimitiveAndArray(
                 const rhsTypeSyms = flattener.db
                   .byName(rhsShortName)
                   .filter((s) => s.kind === "Class" || s.kind === "Type");
-                rhsTypeSym = rhsTypeSyms.find((s) => s.kind === "Class") ?? rhsTypeSyms[0];
+                // Short-name collisions (e.g. `Init` in Blocks.Types vs Media.Interfaces.Choices) must be
+                // disambiguated by qualified name; index load order must never decide which type wins.
+                const normalizedRhsPath = rhsTypePath.replace(/^\.+/, "");
+                const exactFqn = rhsTypeSyms.find(
+                  (s) => getSymbolQualifiedName(flattener.db, s.id).replace(/^\.+/, "") === normalizedRhsPath,
+                );
+                const suffixFqn = rhsTypeSyms.find((s) =>
+                  getSymbolQualifiedName(flattener.db, s.id).endsWith(`.${normalizedRhsPath}`),
+                );
+                rhsTypeSym = exactFqn ?? suffixFqn ?? rhsTypeSyms.find((s) => s.kind === "Class") ?? rhsTypeSyms[0];
               }
             }
             const baseRhsSym = rhsTypeSym ? (getBaseEnumSymbol(flattener.db, rhsTypeSym) ?? rhsTypeSym) : null;

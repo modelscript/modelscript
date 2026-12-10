@@ -322,7 +322,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
           aria-label="ModelScript"
         >
           <img
-            src={customLogoSrc || (theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png")}
+            src={customLogoSrc || (theme === "dark" ? "/ms-logo-on-dark.png" : "/ms-logo.png")}
             alt="ModelScript"
             height={22}
             style={{
@@ -798,7 +798,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                   title={`ModelScript Account (@${user.username || "user"})`}
                 >
                   <img
-                    src={user.avatar_url || (theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png")}
+                    src={user.avatar_url || (theme === "dark" ? "/ms-logo-on-dark.png" : "/ms-logo.png")}
                     alt={user.username || "User"}
                     width={22}
                     height={22}

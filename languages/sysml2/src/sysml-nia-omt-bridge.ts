@@ -33,6 +33,7 @@ import {
   SysML2ModelEvaluator,
 } from "./model-evaluator.js";
 import { getConstraintKind } from "./queries.js";
+import { solveSysmlDisjunctiveCdclT } from "./sysml-unsat-core.js";
 
 // ─────────────────────────────────────────────────────────────────────
 // Public Types
@@ -124,6 +125,7 @@ interface VarDomain {
   hiOpen: boolean;
   unitScale?: Rational | undefined;
   unitDisplay?: string | undefined;
+  enumMeta?: { typeName: string; literals: readonly string[] } | undefined;
 }
 
 interface RatInterval {
@@ -494,6 +496,24 @@ function normalizeAstWithDb(
     case "Identifier": {
       if (pinnedVars.has(node.name)) return node;
       const sym = resolveMemberChainSymbol(evaluator, node.name, scopeSym);
+      if (
+        sym &&
+        (sym.ruleName === "EnumeratedValue" || sym.ruleName === "EnumerationUsage") &&
+        sym.parentId !== null &&
+        sym.parentId !== undefined
+      ) {
+        const parentSym = evaluator.db.symbol(sym.parentId);
+        if (parentSym?.ruleName === "EnumerationDefinition") {
+          const literals = evaluator.db
+            .childrenOf(parentSym.id)
+            .filter((c) => (c.ruleName === "EnumeratedValue" || c.ruleName === "EnumerationUsage") && c.name)
+            .map((c) => c.name);
+          const idx = literals.indexOf(sym.name);
+          if (idx >= 0) {
+            return { kind: "NumberLiteral", value: idx, raw: String(idx) };
+          }
+        }
+      }
       if (sym && !visiting.has(sym.id)) {
         const exprText = extractFeatureValueExpressionText(evaluator.db, sym);
         if (exprText !== null) {
@@ -587,6 +607,7 @@ function inferVarDomainFromDb(
   let hi: Rational | null = null;
   let loOpen = false;
   let hiOpen = false;
+  let enumMeta: { typeName: string; literals: readonly string[] } | undefined;
 
   const explicitType = varTypes?.get(name);
   if (explicitType) {
@@ -637,6 +658,19 @@ function inferVarDomainFromDb(
           isInteger = false;
           break;
         }
+        if (t.ruleName === "EnumerationDefinition") {
+          const literals = evaluator.db
+            .childrenOf(t.id)
+            .filter((c) => (c.ruleName === "EnumeratedValue" || c.ruleName === "EnumerationUsage") && c.name)
+            .map((c) => c.name);
+          if (literals.length > 0) {
+            isInteger = true;
+            lo = Rational.ZERO;
+            hi = new Rational(BigInt(literals.length - 1), 1n, true);
+            enumMeta = { typeName: t.name, literals };
+            break;
+          }
+        }
       }
     }
   }
@@ -681,6 +715,7 @@ function inferVarDomainFromDb(
     loOpen,
     hiOpen,
     ...(unitInfo ? { unitScale: unitInfo.scale, unitDisplay: unitInfo.display } : {}),
+    ...(enumMeta ? { enumMeta } : {}),
   });
 }
 
@@ -1903,6 +1938,14 @@ function rationalMapToWitness(
   const out: Record<string, SysML2Value> = {};
   for (const [name, r] of vals) {
     const dom = domains.get(name);
+    if (dom?.enumMeta && r.isInteger()) {
+      const idx = Number(r.num);
+      const lit = dom.enumMeta.literals[idx];
+      if (lit !== undefined) {
+        out[name] = { kind: "enum", typeName: dom.enumMeta.typeName, literal: lit };
+        continue;
+      }
+    }
     if (dom?.isBoolean) {
       out[name] = { kind: "boolean", value: !r.isZero() };
     } else if (dom?.isInteger) {
@@ -1945,12 +1988,21 @@ function verifyWitnessWithEvaluator(
   domains: ReadonlyMap<string, VarDomain>,
   scopeSym?: SymbolEntry | null,
 ): boolean {
+  const normalizedWitness: Record<string, SysML2Value> = { ...witness };
   for (const [name, dom] of domains) {
     const v = witness[name];
     if (!v) return false;
     let r: Rational | null = null;
-    if (v.kind === "boolean") r = v.value ? Rational.ONE : Rational.ZERO;
-    else r = toRational(v);
+    if (v.kind === "boolean") {
+      r = v.value ? Rational.ONE : Rational.ZERO;
+    } else if (v.kind === "enum" && dom.enumMeta) {
+      const idx = dom.enumMeta.literals.indexOf(v.literal);
+      if (idx < 0) return false;
+      r = new Rational(BigInt(idx), 1n, true);
+      normalizedWitness[name] = { kind: "integer", value: BigInt(idx) };
+    } else {
+      r = toRational(v);
+    }
     if (!r) return false;
     if (dom.isInteger && !r.isInteger()) return false;
     if (dom.isBoolean && !r.isZero() && !r.equals(Rational.ONE)) return false;
@@ -1965,7 +2017,7 @@ function verifyWitnessWithEvaluator(
   }
 
   const stack = scopeSym && !isPackageLike(scopeSym) ? [scopeSym] : [];
-  const locals = buildDottedLocalBindings(witness);
+  const locals = buildDottedLocalBindings(normalizedWitness);
   const ctx = evaluator.createContext(stack, locals);
   const val = evaluator.evaluateAst(normalizedAst, ctx, scopeSym?.id ?? null);
   return val.kind === "boolean" && val.value === true;
@@ -2593,10 +2645,15 @@ export function solveSysmlQfNia(
 // Public API 2: optimizeSysmlObjective (Exact-Rational OMT)
 // ─────────────────────────────────────────────────────────────────────
 
-function collectModelAssertedConstraints(db: QueryDB, scopeSym?: SymbolEntry | null): SysmlOmtConstraintInput[] {
+function collectModelAssertedConstraints(
+  db: QueryDB,
+  scopeSym?: SymbolEntry | null,
+): Array<SysmlOmtConstraintInput & { isAssert: boolean }> {
   const evaluator = new SysML2ModelEvaluator(db);
   const scopePrefix = scopeSym ? evaluator.getQualifiedName(scopeSym) : null;
-  const out: SysmlOmtConstraintInput[] = [];
+  const isRequirementScope =
+    scopeSym?.ruleName === "RequirementDefinition" || scopeSym?.ruleName === "RequirementUsage";
+  const all: Array<SysmlOmtConstraintInput & { isAssert: boolean }> = [];
   for (const sym of db.allEntries()) {
     if (sym.resourceId?.startsWith("sysml2://stdlib/")) continue;
     if (
@@ -2616,9 +2673,34 @@ function collectModelAssertedConstraints(db: QueryDB, scopeSym?: SymbolEntry | n
     if (/^\s*assume\b/i.test(txt)) continue;
     const expr = extractBodyResultExpressionText(db, sym);
     if (!expr) continue;
-    out.push({ name: sym.name, expr, scopeSym: sym });
+    const isAssert =
+      sym.ruleName === "AssertConstraintUsage" || sym.ruleName === "Invariant" || /^\s*assert\b/i.test(txt);
+    all.push({ name: sym.name, expr, scopeSym: sym, isAssert });
   }
-  return out;
+  if (!isRequirementScope) {
+    const strictAsserts = all.filter((c) => c.isAssert);
+    if (strictAsserts.length > 0) return strictAsserts;
+  }
+  return all;
+}
+
+function inferCommonConstraintScope(
+  db: QueryDB,
+  constraints: ReadonlyArray<SysmlOmtConstraintInput>,
+): SymbolEntry | undefined {
+  let commonParent: SymbolEntry | undefined;
+  for (const c of constraints) {
+    const pid = c.scopeSym?.parentId;
+    if (pid === null || pid === undefined) continue;
+    const parent = db.symbol(pid);
+    if (!parent || isPackageLike(parent)) continue;
+    if (!commonParent) {
+      commonParent = parent;
+    } else if (commonParent.id !== parent.id) {
+      return undefined;
+    }
+  }
+  return commonParent;
 }
 
 function evalObjectiveRational(
@@ -2718,15 +2800,89 @@ export function optimizeSysmlObjective(
 
   const unitScales = new Map<string, { scale: Rational; display: string }>();
   const rawObjAst = parseKermlExpression(options.objectiveExpr);
-  const objAst = normalizeAstWithDb(rawObjAst, evaluator, options.scopeSym, pinnedVars, new Set(), unitScales);
-
+  const autoCollected = options.constraints === undefined;
   const constraintInputs = options.constraints ?? collectModelAssertedConstraints(db, options.scopeSym);
+  const effectiveScopeSym = options.scopeSym ?? inferCommonConstraintScope(db, constraintInputs);
+  const objAst = normalizeAstWithDb(rawObjAst, evaluator, effectiveScopeSym, pinnedVars, new Set(), unitScales);
+
+  const rawConstraintAsts: SysML2ExprAst[] = [];
   const normalizedConstraintAsts: SysML2ExprAst[] = [];
   for (const c of constraintInputs) {
     const cAst = parseKermlExpression(c.expr);
-    normalizedConstraintAsts.push(
-      normalizeAstWithDb(cAst, evaluator, c.scopeSym ?? options.scopeSym, pinnedVars, new Set(), unitScales),
+    const normAst = normalizeAstWithDb(
+      cAst,
+      evaluator,
+      c.scopeSym ?? effectiveScopeSym,
+      pinnedVars,
+      new Set(),
+      unitScales,
     );
+    rawConstraintAsts.push(cAst);
+    normalizedConstraintAsts.push(normAst);
+  }
+
+  // When constraints are auto-collected across a multi-file workspace, unrelated components
+  // (e.g. temporal `isDuring(...)` assertions in an execution trace) may lie outside QF_NIA/QF_NIRA.
+  // Keep every constraint in the objective's connected component (failing honestly if any of those
+  // are unsupported) and keep all supported constraints in other components, while skipping
+  // disconnected constraints that lie outside QF_NIA/QF_NIRA.
+  if (autoCollected && normalizedConstraintAsts.length > 0) {
+    const varSets = normalizedConstraintAsts.map((ast) => collectVariablesFromAst(ast));
+    const reachableVars = new Set<string>(collectVariablesFromAst(objAst));
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const vs of varSets) {
+        let touches = false;
+        for (const v of vs) {
+          if (reachableVars.has(v)) {
+            touches = true;
+            break;
+          }
+        }
+        if (touches) {
+          for (const v of vs) {
+            if (!reachableVars.has(v)) {
+              reachableVars.add(v);
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    const keptRaw: SysML2ExprAst[] = [];
+    const keptNorm: SysML2ExprAst[] = [];
+    for (let i = 0; i < normalizedConstraintAsts.length; i++) {
+      const vs = varSets[i]!;
+      let inObjComponent = false;
+      for (const v of vs) {
+        if (reachableVars.has(v)) {
+          inObjComponent = true;
+          break;
+        }
+      }
+      if (inObjComponent || !expandToDnf(normalizedConstraintAsts[i]!, false, 16).unsupported) {
+        keptRaw.push(rawConstraintAsts[i]!);
+        keptNorm.push(normalizedConstraintAsts[i]!);
+      }
+    }
+    rawConstraintAsts.length = 0;
+    rawConstraintAsts.push(...keptRaw);
+    normalizedConstraintAsts.length = 0;
+    normalizedConstraintAsts.push(...keptNorm);
+  }
+
+  let rawCombinedConstraintsAst: SysML2ExprAst = { kind: "BooleanLiteral", value: true };
+  if (rawConstraintAsts.length > 0) {
+    rawCombinedConstraintsAst = rawConstraintAsts[0]!;
+    for (let i = 1; i < rawConstraintAsts.length; i++) {
+      rawCombinedConstraintsAst = {
+        kind: "BinaryExpr",
+        op: "and",
+        left: rawCombinedConstraintsAst,
+        right: rawConstraintAsts[i]!,
+      };
+    }
   }
 
   let combinedConstraintsAst: SysML2ExprAst = { kind: "BooleanLiteral", value: true };
@@ -2751,7 +2907,7 @@ export function optimizeSysmlObjective(
     const dom = inferVarDomainFromDb(
       v,
       evaluator,
-      options.scopeSym,
+      effectiveScopeSym,
       options.narrowedRanges,
       options.varTypes,
       false,
@@ -2770,7 +2926,7 @@ export function optimizeSysmlObjective(
   // Constant objective fast path
   if (objPoly && objPoly.vars.size === 0) {
     const constObj = polyConstantTerm(objPoly);
-    const sat = solveSysmlQfNia(db, combinedConstraintsAst, options.scopeSym, options.narrowedRanges, {
+    const sat = solveSysmlQfNia(db, combinedConstraintsAst, effectiveScopeSym, options.narrowedRanges, {
       maxNodes,
       nlpCandidateHint: options.nlpCandidateHint,
       varTypes: options.varTypes,
@@ -2809,7 +2965,9 @@ export function optimizeSysmlObjective(
     }
   }
 
-  // Helper to solve `constraints && (obj op bound)` using exact LP/MILP or QF_NIA
+  const canUseDisjunctiveCdclT = !isPureLinearMilp && objLin !== null && !options.varTypes && !options.narrowedRanges;
+
+  // Helper to solve `constraints && (obj op bound)` using exact LP/MILP, Lazy CDCL(T), or QF_NIA
   let iterations = 0;
   const checkBoundFeasible = (
     op: "<=" | "<" | ">=" | ">",
@@ -2825,10 +2983,10 @@ export function optimizeSysmlObjective(
       if (res.status === "unsat") return { status: "unsat" };
       if (res.status === "unknown" || !res.model) return { status: "unknown" };
       const witness = rationalMapToWitness(res.model, domains);
-      if (!verifyWitnessWithEvaluator(evaluator, combinedConstraintsAst, witness, domains, options.scopeSym)) {
+      if (!verifyWitnessWithEvaluator(evaluator, combinedConstraintsAst, witness, domains, effectiveScopeSym)) {
         return { status: "unknown" };
       }
-      const objVal = evalObjectiveRational(evaluator, objAst, witness, options.scopeSym);
+      const objVal = evalObjectiveRational(evaluator, objAst, witness, effectiveScopeSym);
       if (objVal === null) return { status: "unknown" };
       return { status: "sat", witness, objVal };
     }
@@ -2839,17 +2997,33 @@ export function optimizeSysmlObjective(
       left: objAst,
       right: rationalToAst(bound),
     };
+
+    if (canUseDisjunctiveCdclT) {
+      const rawQueryAst: SysML2ExprAst =
+        rawConstraintAsts.length === 0
+          ? boundAst
+          : { kind: "BinaryExpr", op: "and", left: rawCombinedConstraintsAst, right: boundAst };
+      const cdclRes = solveSysmlDisjunctiveCdclT(db, rawQueryAst, effectiveScopeSym);
+      if (cdclRes.status === "unsatisfiable") return { status: "unsat" };
+      if (cdclRes.status === "satisfiable") {
+        const objVal = evalObjectiveRational(evaluator, objAst, cdclRes.witness, effectiveScopeSym);
+        if (objVal !== null) {
+          return { status: "sat", witness: cdclRes.witness, objVal };
+        }
+      }
+    }
+
     const queryAst: SysML2ExprAst =
       normalizedConstraintAsts.length === 0
         ? boundAst
         : { kind: "BinaryExpr", op: "and", left: combinedConstraintsAst, right: boundAst };
-    const res = solveSysmlQfNia(db, queryAst, options.scopeSym, options.narrowedRanges, {
+    const res = solveSysmlQfNia(db, queryAst, effectiveScopeSym, options.narrowedRanges, {
       maxNodes,
       varTypes: options.varTypes,
     });
     if (res.status === "unsatisfiable") return { status: "unsat" };
     if (res.status === "unknown") return { status: "unknown", reason: res.reason };
-    const objVal = evalObjectiveRational(evaluator, objAst, res.witness, options.scopeSym);
+    const objVal = evalObjectiveRational(evaluator, objAst, res.witness, effectiveScopeSym);
     if (objVal === null) return { status: "unknown" };
     return { status: "sat", witness: res.witness, objVal };
   };
@@ -2864,11 +3038,11 @@ export function optimizeSysmlObjective(
       combinedConstraintsAst,
       domains,
       evaluator,
-      options.scopeSym,
+      effectiveScopeSym,
       { expr: options.objectiveExpr, ast: objAst, direction: options.direction },
     );
     if (hint) {
-      const hv = evalObjectiveRational(evaluator, objAst, hint, options.scopeSym);
+      const hv = evalObjectiveRational(evaluator, objAst, hint, effectiveScopeSym);
       if (hv !== null) {
         bestWitness = hint;
         bestObj = hv;
@@ -2885,17 +3059,29 @@ export function optimizeSysmlObjective(
       }
       if (initSimplex.status === "sat" && initSimplex.model) {
         const w = rationalMapToWitness(initSimplex.model, domains);
-        if (verifyWitnessWithEvaluator(evaluator, combinedConstraintsAst, w, domains, options.scopeSym)) {
-          const ov = evalObjectiveRational(evaluator, objAst, w, options.scopeSym);
+        if (verifyWitnessWithEvaluator(evaluator, combinedConstraintsAst, w, domains, effectiveScopeSym)) {
+          const ov = evalObjectiveRational(evaluator, objAst, w, effectiveScopeSym);
           if (ov !== null) {
             bestWitness = w;
             bestObj = ov;
           }
         }
       }
+    } else if (canUseDisjunctiveCdclT && rawConstraintAsts.length > 0) {
+      const initCdcl = solveSysmlDisjunctiveCdclT(db, rawCombinedConstraintsAst, effectiveScopeSym);
+      if (initCdcl.status === "unsatisfiable") {
+        return { status: "unsatisfiable", iterations, reason: "Disjunctive CDCL(T) constraints are unsatisfiable" };
+      }
+      if (initCdcl.status === "satisfiable") {
+        const ov = evalObjectiveRational(evaluator, objAst, initCdcl.witness, effectiveScopeSym);
+        if (ov !== null) {
+          bestWitness = initCdcl.witness;
+          bestObj = ov;
+        }
+      }
     }
     if (!bestWitness || bestObj === undefined) {
-      const initQfnia = solveSysmlQfNia(db, combinedConstraintsAst, options.scopeSym, options.narrowedRanges, {
+      const initQfnia = solveSysmlQfNia(db, combinedConstraintsAst, effectiveScopeSym, options.narrowedRanges, {
         maxNodes,
         nlpCandidateHint: options.nlpCandidateHint,
         varTypes: options.varTypes,
@@ -2906,7 +3092,7 @@ export function optimizeSysmlObjective(
       if (initQfnia.status === "unknown") {
         return { status: "unknown", iterations, reason: initQfnia.reason };
       }
-      const ov = evalObjectiveRational(evaluator, objAst, initQfnia.witness, options.scopeSym);
+      const ov = evalObjectiveRational(evaluator, objAst, initQfnia.witness, effectiveScopeSym);
       if (ov === null) {
         return { status: "unknown", iterations, reason: "Could not evaluate objective exactly at feasible witness" };
       }

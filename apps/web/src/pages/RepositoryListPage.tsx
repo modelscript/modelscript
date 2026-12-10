@@ -321,7 +321,7 @@ export const RepoAvatarBadge: React.FC<RepoAvatarBadgeProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   // Ignore human persona portraits (/avatars/...) and generic instance logo (/ms-logo.png) on repositories
   const isPersonaOrGenericLogo = Boolean(
-    url && (url.startsWith("/avatars/") || url === "/ms-logo.png" || url === "/ms-logo-light.png"),
+    url && (url.startsWith("/avatars/") || url === "/ms-logo.png" || url === "/ms-logo-on-dark.png"),
   );
   const showImage = Boolean(url && !isPersonaOrGenericLogo && !imgFailed);
   const tags = inferRepoDomainTags({

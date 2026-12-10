@@ -1635,7 +1635,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       ed.focus();
     };
     if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => applyReveal(6));
+      requestAnimationFrame(() => applyReveal(30));
     } else {
       applyReveal(0);
     }

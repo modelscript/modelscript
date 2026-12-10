@@ -650,6 +650,13 @@ export function CadModel({
   useFrame(() => {
     if (!groupRef.current || !animationController || isDraggingGizmo) return;
     if (animationController.mode === "stopped" && !component.defaults) return;
+    if (
+      typeof animationController.hasComponentAnimation === "function" &&
+      !animationController.hasComponentAnimation(component.name) &&
+      !component.defaults
+    ) {
+      return;
+    }
 
     const tf = animationController.getTransform(component.name);
     groupRef.current.position.set(tf.position[0], tf.position[1], tf.position[2]);

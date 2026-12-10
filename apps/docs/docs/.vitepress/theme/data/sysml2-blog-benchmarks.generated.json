@@ -1,0 +1,133 @@
+{
+  "measuredAt": "2026-12-10T11:56:55.765Z",
+  "model": {
+    "file": "Apollo11MissionSubset.sysml",
+    "lineCount": 262,
+    "parseErrors": 0,
+    "normativeErrors": 0,
+    "constraintCount": 19
+  },
+  "timingsMs": {
+    "wasmGlrParseMedianMs": 51.1,
+    "verifyModelConstraintsMedianMs": 13.99,
+    "cdclTSatMedianMs": 1.67,
+    "quickXplainMusMedianMs": 12.61,
+    "deletionMusMedianMs": 10.2,
+    "omtMinimizationMedianMs": 5.26,
+    "proofManifestMs": 8.62
+  },
+  "nominalSat": {
+    "status": "satisfiable",
+    "cdclIterations": 1,
+    "violatedCount": 0,
+    "satisfiedCount": 20,
+    "undecidedCount": 7,
+    "witness": {
+      "dualGuidanceRedundant": "true",
+      "powerMode": "PowerBusMode::FuelCellNominal",
+      "trajectoryMode": "TliTrajectoryMode::FreeReturn",
+      "activeFuelCells": "3",
+      "csmPowerGenerated": "3000",
+      "tliTransitTime": "252000",
+      "cmMass": "5840",
+      "smDryMass": "6160",
+      "smPropellantMass": "18440",
+      "lmDescentMass": "10350",
+      "lmAscentMass": "4590",
+      "csmMass": "30440",
+      "lmMass": "14940",
+      "adapterMass": "1840",
+      "lunarSampleMass": "20",
+      "csmPowerLoad": "2500",
+      "csmPowerMargin": "400",
+      "lmPowerGenerated": "2800",
+      "lmPowerLoad": "2200",
+      "lmPowerMargin": "500",
+      "smMaxThrust": "91000",
+      "verticalLandingVelocity": "0",
+      "horizontalLandingVelocity": "0",
+      "tliDeltaVAccuracy": "0",
+      "maxBlackoutDuration": "2520",
+      "tliPayloadMass": "45380",
+      "totalTliStackMass": "47220"
+    }
+  },
+  "tightenedMus": {
+    "edit": "tliPayloadMass <= 46000 [kg] -> tliPayloadMass <= 43500 [kg]",
+    "isUnsat": true,
+    "coreIds": [
+      "spacecraftMassFloors",
+      "tliPayloadRollup",
+      "maxTliPayloadMass"
+    ],
+    "quickXplainIterations": 18,
+    "deletionIterations": 20,
+    "irreducibilityChecks": [
+      {
+        "dropped": "spacecraftMassFloors",
+        "isUnsat": false
+      },
+      {
+        "dropped": "tliPayloadRollup",
+        "isUnsat": false
+      },
+      {
+        "dropped": "maxTliPayloadMass",
+        "isUnsat": false
+      }
+    ]
+  },
+  "omtMinimization": {
+    "objective": "tliPayloadMass",
+    "status": "optimal",
+    "objectiveValue": "45380",
+    "iterations": 3,
+    "witness": {
+      "dualGuidanceRedundant": "true",
+      "powerMode": "PowerBusMode::FuelCellNominal",
+      "trajectoryMode": "TliTrajectoryMode::FreeReturn",
+      "activeFuelCells": "3",
+      "csmPowerGenerated": "3000",
+      "tliTransitTime": "252000",
+      "cmMass": "5840",
+      "smDryMass": "6160",
+      "smPropellantMass": "18440",
+      "lmDescentMass": "10350",
+      "lmAscentMass": "4590",
+      "csmMass": "30440",
+      "lmMass": "14940",
+      "adapterMass": "1840",
+      "lunarSampleMass": "20",
+      "csmPowerLoad": "2500",
+      "csmPowerMargin": "400",
+      "lmPowerGenerated": "2800",
+      "lmPowerLoad": "2200",
+      "lmPowerMargin": "500",
+      "smMaxThrust": "91000",
+      "verticalLandingVelocity": "0",
+      "horizontalLandingVelocity": "0",
+      "tliDeltaVAccuracy": "0",
+      "maxBlackoutDuration": "2520",
+      "tliPayloadMass": "45380",
+      "totalTliStackMass": "47220"
+    }
+  },
+  "unitRescaling": {
+    "lunarSample20000gInKg": "20",
+    "csmPower3kWInW": "3000",
+    "dimensionConflictsDetected": 1,
+    "dimensionConflictMessage": "Dimension conflict for 'tliPayloadMass': SysML v2 declares 'MassValue' (M) whereas fea provides 'kW' (L^2·M·T^-3)"
+  },
+  "discretePruning": {
+    "totalCombinationsChecked": 8,
+    "feasibleCount": 2,
+    "prunedCount": 6
+  },
+  "proofManifest": {
+    "digestSha256": "85813eddc19fd16c644b303ea72124b9e76113e24a49e9876755ea50189bbd3c",
+    "isCertifiedCompliant": true,
+    "validBeforeTamper": true,
+    "validAfterTamper": false,
+    "tamperReason": "Artifact SHA-256 mismatch for 'file:///workspace/Apollo11MissionSubset.sysml': expected aa9ebf77ac81b0d95a81ad1df3b2532340862981913a317f863cfd8b077edbce, got 90130b601339320525e01720b6ba4efd88a4e122fc518319d4b3204e66b292c0."
+  }
+}

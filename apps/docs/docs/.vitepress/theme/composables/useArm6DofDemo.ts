@@ -707,7 +707,7 @@ export function useArm6DofDemo(deps: UseArm6DofDemoDeps) {
         {
           mujocoWasmUrl: getMujocoWasmAssetUrl(),
           seed: 1337,
-          iterations: 40,
+          iterations: 85,
           mjcfXml: ov.mjcfXml,
           goalPos: ov.goalPos,
           keepOutMin: ov.keepOutMin,

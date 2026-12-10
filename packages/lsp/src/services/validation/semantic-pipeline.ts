@@ -2,6 +2,7 @@
 
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import { QueryEngine, type SymbolIndex, type UnifiedWorkspace } from "@modelscript/runtime";
+import { createSysml2LintFilter } from "@modelscript/sysml2";
 import { Connection, Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge, PositionIndex } from "../../lsp-bridge.js";
@@ -193,17 +194,23 @@ export function syncWorkspaceStateAfterIndexImpl(
           changedIds?: Set<number>,
           structuralChangedIds?: Set<number>,
           changedNames?: Set<string>,
-        ) => void;
+        ) => SymbolIndex;
       })
     | undefined;
   if (uw && typeof uw.updateQueryEngines === "function") {
     try {
-      uw.updateQueryEngines(
+      const merged = uw.updateQueryEngines(
         effectiveUri,
         changedIds ?? undefined,
         structuralChangedIds ?? undefined,
         changedNames ?? undefined,
       );
+      const modelicaEngine = workspaceManager?.getQueryEngine?.("modelica");
+      if (modelicaEngine?.index) {
+        injectPredefinedTypes(modelicaEngine.index);
+      } else if (merged && workspaceManager?.getWorkspaceIndex?.("modelica")) {
+        injectPredefinedTypes(merged);
+      }
     } catch {
       // Best-effort query engine refresh
     }
@@ -641,7 +648,13 @@ export async function runUnifiedSemanticPipelineImpl(
         vEngine.setCancellationChecker(isStale, 64);
       }
       try {
-        engineDiags = await vEngine.runAllLintsAsync(effectiveUri, yieldAndCheckStale, viewportRange);
+        const isSysml = langId === "sysml2" || langId === "sysml";
+        const lintProfile = ctx.diagnosticsConfig.lintProfile ?? "default";
+        const lintOptions =
+          isSysml && (lintProfile === "default" || lintProfile === "relaxed")
+            ? { lintFilter: createSysml2LintFilter(["semantic"]), tiers: ["semantic"] as const }
+            : undefined;
+        engineDiags = await vEngine.runAllLintsAsync(effectiveUri, yieldAndCheckStale, viewportRange, lintOptions);
       } finally {
         if (typeof vEngine.setCancellationChecker === "function") {
           vEngine.setCancellationChecker(null);

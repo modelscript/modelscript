@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { inBrowser, useData, useRoute } from "vitepress";
 import DefaultTheme from "vitepress/theme";
-import { computed, defineAsyncComponent, nextTick, onMounted, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, watch } from "vue";
 import DocBreadcrumbs from "./components/DocBreadcrumbs.vue";
 import LanguageHeader from "./components/LanguageHeader.vue";
 import PostFooter from "./components/PostFooter.vue";
@@ -81,15 +81,33 @@ function syncLocalOriginLinks(): void {
   });
 }
 
+function syncNavScrollState(): void {
+  if (!inBrowser || typeof window === "undefined" || typeof document === "undefined") return;
+  document.documentElement.classList.toggle("ms-nav-scrolled", window.scrollY > 8);
+}
+
 onMounted(() => {
   syncLocalOriginLinks();
   recordDocsPageView(route.path);
+  syncNavScrollState();
+  if (inBrowser && typeof window !== "undefined") {
+    window.addEventListener("scroll", syncNavScrollState, { passive: true });
+  }
+});
+
+onUnmounted(() => {
+  if (inBrowser && typeof window !== "undefined") {
+    window.removeEventListener("scroll", syncNavScrollState);
+  }
 });
 
 watch(
   [() => route.path, editorUrl, studioUrl, isDark, networkOrigin],
   ([nextPath]) => {
-    nextTick(() => syncLocalOriginLinks());
+    nextTick(() => {
+      syncLocalOriginLinks();
+      syncNavScrollState();
+    });
     recordDocsPageView(nextPath);
   },
   { flush: "post" },

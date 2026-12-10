@@ -556,6 +556,16 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
         const toBus = parseNum(toks[col("J", 1)], 0);
         if (fromBus > 0 && toBus !== 0) {
           // PSS/E v35/v36 inserts NAME at toks[6] and uses 12 RATE columns (toks[7..18]) before GI..BJ & STAT
+          const ev = (header.layoutEvidence ??= {
+            branchRecords: 0,
+            branchNamed: 0,
+            xfmrWindingRecords: 0,
+            xfmrWindingExtended: 0,
+            switchedShuntRecords: 0,
+            switchedShuntWithId: 0,
+          });
+          ev.branchRecords++;
+          if (cstFields[6]?.tokenType === "QuotedString" || currentSectionCols.has("NAME")) ev.branchNamed++;
           const isFullV35 = header.rev >= 35 && toks.length >= 26;
           const rateOff = isFullV35 ? 1 : 0;
           const off = isFullV35 ? 10 : 0;
@@ -658,6 +668,18 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
           const czOff = hasCzCol ? 1 : 0;
 
           // PSS/E v35+ inserts RATE4..RATE12 (9 columns) between RATE3/RATC1 and COD1 on Line 3
+          {
+            const ev = (header.layoutEvidence ??= {
+              branchRecords: 0,
+              branchNamed: 0,
+              xfmrWindingRecords: 0,
+              xfmrWindingExtended: 0,
+              switchedShuntRecords: 0,
+              switchedShuntWithId: 0,
+            });
+            ev.xfmrWindingRecords++;
+            if (xfmrL3Cols.has("RATE4") || toks3.length >= 23) ev.xfmrWindingExtended++;
+          }
           const l3Off = xfmrL3Cols.has("RATE4") || (header.rev >= 35 && toks3.length >= 23) ? 9 : 0;
           const l3Col = (name: string, fallback: number): number => xfmrL3Cols.get(name) ?? fallback;
 
@@ -1052,6 +1074,16 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
         const busNum = parseNum(toks[col("I", 0)], 0);
         if (busNum > 0 && toks.length >= 10) {
           const hasSwId = currentSectionCols.has("ID") || cstFields[1]?.tokenType === "QuotedString";
+          const swEv = (header.layoutEvidence ??= {
+            branchRecords: 0,
+            branchNamed: 0,
+            xfmrWindingRecords: 0,
+            xfmrWindingExtended: 0,
+            switchedShuntRecords: 0,
+            switchedShuntWithId: 0,
+          });
+          swEv.switchedShuntRecords++;
+          if (hasSwId) swEv.switchedShuntWithId++;
           const swOff = hasSwId ? 1 : 0;
           const stepStart = col("N1", 10 + swOff);
           const optNum = (idx: number, def = 0): number | undefined =>

@@ -29,6 +29,7 @@ export interface Sysml2CodeLensContext {
     showVerification?: boolean;
     showPolyglotLinks?: boolean;
     showDiagram?: boolean;
+    showSimulate?: boolean;
     scaffolding?: boolean;
     demos?: boolean;
   };
@@ -45,7 +46,7 @@ export interface Sysml2CodeLensContext {
   };
 }
 
-type SysmlDefKind = "part" | "requirement" | "verification" | "action" | "state" | "constraint";
+type SysmlDefKind = "part" | "requirement" | "verification" | "action" | "state" | "constraint" | "analysis";
 
 const SYSML_DEF_KEYWORD_MAP: Record<string, SysmlDefKind> = {
   part: "part",
@@ -109,6 +110,14 @@ function matchSysmlDefLine(line: string): { kind: SysmlDefKind; name: string } |
       return cname ? { kind: "constraint", name: cname.token } : undefined;
     }
   }
+  if (word.token === "analysis") {
+    const afterAnalysis = skipWs(line, word.next);
+    if (afterAnalysis > word.next && !line.startsWith("def", afterAnalysis)) {
+      const aname = readAlnumIdent(line, afterAnalysis);
+      return aname ? { kind: "analysis", name: aname.token } : undefined;
+    }
+    return undefined;
+  }
   const kind = SYSML_DEF_KEYWORD_MAP[word.token];
   if (!kind) return undefined;
   const defStart = skipWs(line, word.next);
@@ -133,10 +142,24 @@ export function getSysml2CodeLenses(text: string, uri: string, ctx?: Sysml2CodeL
   const showVerification = flags.showVerification ?? false;
   const showPolyglotLinks = flags.showPolyglotLinks ?? false;
   const showDiagram = flags.showDiagram ?? false;
+  const showSimulate = flags.showSimulate ?? true;
   const scaffolding = flags.scaffolding ?? false;
   const demos = flags.demos ?? false;
 
   const emitSysmlDefLenses = (kind: SysmlDefKind, name: string, range: Sysml2CodeLens["range"]) => {
+    if (kind === "analysis") {
+      if (showSimulate) {
+        lenses.push({
+          range,
+          command: {
+            title: "▶ Run Analysis",
+            command: "modelscript.runSysmlAnalysis",
+            arguments: [uri, name],
+          },
+        });
+      }
+      return;
+    }
     if (kind === "part") {
       const threadEntries =
         showPolyglotLinks && ctx?.workspaceManager?.getThreadsForUri ? ctx.workspaceManager.getThreadsForUri(uri) : [];
@@ -301,13 +324,27 @@ export function getSysml2CodeLenses(text: string, uri: string, ctx?: Sysml2CodeL
       statedefinition: "state",
       constraintusage: "constraint",
       assertconstraintusage: "constraint",
+      analysiscaseusage: "analysis",
+    };
+    const findNameNode = (n: Sysml2CstNodeLike): Sysml2CstNodeLike | undefined => {
+      const direct = n.childForFieldName?.("declaredName") ?? n.children?.find((c) => c.type === "Name");
+      if (direct) return direct;
+      if (!n.children) return undefined;
+      for (const ch of n.children) {
+        const ct = ch.type || "";
+        if (ct === "_UsageDeclaration" || ct === "_Identification" || ct === "Identification") {
+          const hit = findNameNode(ch);
+          if (hit) return hit;
+        }
+      }
+      return undefined;
     };
     const visitSysml = (node: Sysml2CstNodeLike | undefined) => {
       if (!node) return;
       const normType = (node.type || "").toLowerCase();
       const kind = cstTypeToKind[normType];
       if (kind) {
-        const nameNode = node.childForFieldName?.("declaredName") ?? node.children?.find((c) => c.type === "Name");
+        const nameNode = findNameNode(node);
         const name = nameNode?.text?.trim();
         if (name) {
           usedSysmlCst = true;

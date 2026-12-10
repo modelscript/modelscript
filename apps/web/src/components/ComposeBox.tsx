@@ -1410,7 +1410,9 @@ export default function ComposeBox(props: ComposeBoxProps) {
                     width: 40,
                     height: 40,
                     borderRadius:
-                      user?.avatar_url === "/ms-logo.png" || user?.avatar_url === "/ms-logo-light.png" ? "10px" : "50%",
+                      user?.avatar_url === "/ms-logo.png" || user?.avatar_url === "/ms-logo-on-dark.png"
+                        ? "10px"
+                        : "50%",
                     flexShrink: 0,
                     objectFit: "cover",
                     backgroundColor: "var(--ms-surface-hover, rgba(255, 255, 255, 0.05))",

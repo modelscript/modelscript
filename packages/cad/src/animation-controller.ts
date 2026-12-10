@@ -418,6 +418,20 @@ export class AnimationController {
   // ── Kinematic Evaluation ───────────────────────────────────────────────────
 
   /**
+   * Returns true if the controller has any bindings, defaults, deformation,
+   * or attachment rules registered for the given component.
+   */
+  hasComponentAnimation(componentName: string): boolean {
+    const componentBindings = this.bindings.get(componentName);
+    return Boolean(
+      (componentBindings && componentBindings.length > 0) ||
+      this.defaults.has(componentName) ||
+      this.deformationConfigs.has(componentName) ||
+      this.attachmentRules.has(componentName),
+    );
+  }
+
+  /**
    * Get the interpolated transform for a component at the current simulation time.
    */
   getTransform(componentName: string, _visited?: Set<string>): ComponentTransform {

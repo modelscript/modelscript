@@ -25,6 +25,7 @@ export const PanelShell: React.FC<PanelShellProps> = ({ mode, colorMode, isFullS
       style={{
         display: "flex",
         flexDirection: "column",
+        flex: isArtifactCard ? undefined : 1,
         width: "100%",
         height: isArtifactCard ? "480px" : "100%",
         minHeight: isArtifactCard ? "360px" : 0,
@@ -161,27 +162,89 @@ export function PanelTabBar<T extends string = string>({
   onSelect,
   trailing,
 }: PanelTabBarProps<T>): React.ReactElement {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollButtons = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    updateScrollButtons();
+    const el = listRef.current;
+    if (!el) return;
+    el.addEventListener("scroll", updateScrollButtons, { passive: true });
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(updateScrollButtons);
+      ro.observe(el);
+    }
+    return () => {
+      el.removeEventListener("scroll", updateScrollButtons);
+      ro?.disconnect();
+    };
+  }, [updateScrollButtons, tabs.length]);
+
+  const scrollTabsBy = useCallback((delta: number) => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: "smooth" });
+  }, []);
+
+  const arrowBtnStyle = (visible: boolean): React.CSSProperties => ({
+    appearance: "none",
+    display: visible ? "inline-flex" : "none",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "22px",
+    height: "24px",
+    padding: 0,
+    flexShrink: 0,
+    borderRadius: "4px",
+    border: "1px solid var(--ms-border, rgba(148,163,184,0.25))",
+    background: "var(--ms-bg, transparent)",
+    color: "var(--ms-text-2, #64748b)",
+    cursor: "pointer",
+    fontSize: "12px",
+    lineHeight: 1,
+  });
+
   return (
     <div
       style={{
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        gap: "8px",
-        padding: "0 10px",
+        gap: "4px",
+        padding: "0 8px",
         background: "var(--ms-bg-alt, #f6f8fa)",
         borderBottom: "1px solid var(--ms-border, rgba(148,163,184,0.2))",
         flexShrink: 0,
         minWidth: 0,
       }}
     >
+      <button
+        type="button"
+        aria-label="Scroll subtabs left"
+        title="Scroll tabs left"
+        onClick={() => scrollTabsBy(-180)}
+        style={arrowBtnStyle(canScrollLeft)}
+      >
+        ‹
+      </button>
       <div
+        ref={listRef}
         role="tablist"
         style={{
           display: "flex",
           alignItems: "center",
           gap: "2px",
           overflowX: "auto",
+          flex: 1,
           minWidth: 0,
           scrollbarWidth: "none",
         }}
@@ -233,6 +296,15 @@ export function PanelTabBar<T extends string = string>({
           );
         })}
       </div>
+      <button
+        type="button"
+        aria-label="Scroll subtabs right"
+        title="Scroll tabs right"
+        onClick={() => scrollTabsBy(180)}
+        style={arrowBtnStyle(canScrollRight)}
+      >
+        ›
+      </button>
       {trailing && <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>{trailing}</div>}
     </div>
   );
@@ -1006,7 +1078,7 @@ export function PanelDataGrid<T>({
         {pageRows.length === 0 ? (
           <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--ms-text-2)" }}>{emptyMessage}</div>
         ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11.5px" }}>
+          <table style={{ width: "100%", display: "table", margin: 0, borderCollapse: "collapse", fontSize: "11.5px" }}>
             <thead>
               <tr
                 style={{
