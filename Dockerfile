@@ -621,10 +621,11 @@ FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bb
 # gcc + musl-dev are required at runtime to compile & execute Modelica / FMI C binaries
 RUN apk add --no-cache tini bash gcc musl-dev
 WORKDIR /app
-RUN mkdir -p /app/apps/api/dist/services/hpc /tmp/sim-jobs \
+RUN mkdir -p /app/apps/api/dist/services/hpc /app/apps/api/dist/util /tmp/sim-jobs \
   && chown -R node:node /app /tmp/sim-jobs
 COPY --from=build-api --chown=node:node /app/apps/api/package.json apps/api/package.json
 COPY --from=build-api --chown=node:node /app/apps/api/dist/services/hpc/sidecar-server.js apps/api/dist/services/hpc/sidecar-server.js
+COPY --from=build-api --chown=node:node /app/apps/api/dist/util/logger.js apps/api/dist/util/logger.js
 USER node
 EXPOSE 3009
 ENV NODE_ENV=production \
