@@ -135,7 +135,7 @@ jobs:
       - name: Run Lint
         run: |
           if [ "${{ inputs.full_sweep }}" = "true" ]; then
-            npx nx run-many -t lint --excludeTaskDependencies --parallel=2
+            npx nx run-many -t lint --excludeTaskDependencies --parallel=4
           else
             if [ "${{ github.event_name }}" = "pull_request" ]; then
               export NX_BASE="${{ github.event.pull_request.base.sha }}"
@@ -148,7 +148,7 @@ jobs:
             if [ -z "$NX_BASE" ] || ! git rev-parse --verify "$NX_BASE" >/dev/null 2>&1; then
               export NX_BASE="HEAD~1"
             fi
-            npx nx affected -t lint --base="$NX_BASE" --head=HEAD --excludeTaskDependencies --parallel=2
+            npx nx affected -t lint --base="$NX_BASE" --head=HEAD --excludeTaskDependencies --parallel=4
           fi
       - name: Run Typecheck
         run: |

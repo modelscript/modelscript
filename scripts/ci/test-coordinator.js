@@ -230,8 +230,9 @@ export function partitionProjectsIntoShards(
         const testsCount =
           countTestFiles(path.join(pkgDir, "tests"), { skipNightly }) +
           countTestFiles(path.join(pkgDir, "validation"), { skipNightly });
-        // Fallback: estimate 4s per test file when empirical baseline duration is not recorded
-        weight = Math.max(1, Math.round(testsCount * 4));
+        // Fallback: in-process language suites average ~0.5s/file; isolated suites ~4s/file
+        const perFileSec = isPackageIsolationNone(pkgDir) ? 0.5 : 4;
+        weight = Math.max(1, Math.round(testsCount * perFileSec));
       } else {
         weight = 1;
       }
