@@ -402,7 +402,7 @@ export const PrDiff: CommandModule<{}, PrDiffArgs> = {
           if (/[&|<>^"`\r\n]/.test(outFile)) {
             console.warn(`Could not automatically open browser for unsafe path: ${outFile}`);
           } else {
-            execFile("cmd", ["/c", "start", "", outFile], { shell: false }).on("error", () => {
+            execFile("rundll32.exe", ["url.dll,FileProtocolHandler", outFile], { shell: false }).on("error", () => {
               console.warn(`Could not automatically open browser for: ${outFile}`);
             });
           }

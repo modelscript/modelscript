@@ -526,7 +526,7 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
         if (cParts) {
           if (argCount >= 2) {
             const phi0 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
-            return `((w, p0) => p0 === 0 ? w : w + 6.283185307179586 * Math.floor((3.141592653589793 + p0 - w) / 6.283185307179586))(Math.atan2(${cParts.imJs}, ${cParts.reJs}), ${phi0})`;
+            return `helpers.unwrapAngle(Math.atan2(${cParts.imJs}, ${cParts.reJs}), ${phi0})`;
           }
           return `Math.atan2(${cParts.imJs}, ${cParts.reJs})`;
         }
@@ -546,7 +546,7 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
         const vElems = resolveArrayElementsJs(arena, firstArg);
         const iElems = resolveArrayElementsJs(arena, arena.getExprLeft(exprId + 1));
         if (vElems && iElems && vElems.length === 3 && iElems.length === 3) {
-          return `((v1, v2, v3, i1, i2, i3) => { const vx = v1 - 0.5 * (v2 + v3); const vy = 0.8660254037844386 * (v2 - v3); const ix = i1 - 0.5 * (i2 + i3); const iy = 0.8660254037844386 * (i2 - i3); return (2 / 3) * (vx * ix + vy * iy); })(${vElems[0]}, ${vElems[1]}, ${vElems[2]}, ${iElems[0]}, ${iElems[1]}, ${iElems[2]})`;
+          return `helpers.spacePhasorActivePower(${vElems[0]}, ${vElems[1]}, ${vElems[2]}, ${iElems[0]}, ${iElems[1]}, ${iElems[2]})`;
         }
       }
 
@@ -591,7 +591,7 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
       if (cleanFn === "round") return `Math.round(${arg})`;
       if (cleanFn === "wrapAngle") {
         const pos = argCount >= 2 ? arenaExprToJs(arena, arena.getExprLeft(exprId + 1)) : "0";
-        return `((u, pos) => { const y = u - Math.floor(u / 6.283185307179586) * 6.283185307179586; return (y > 3.141592653589793 && pos === 0) ? y - 6.283185307179586 : y; })(${arg}, ${pos})`;
+        return `helpers.wrapAngle(${arg}, ${pos})`;
       }
       if (
         cleanFn === "noEvent" ||
@@ -621,22 +621,22 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
         if (cleanFn === "atan2" || cleanFn === "atan3") return `Math.atan2(${arg}, ${arg1})`;
         if (cleanFn === "max" || cleanFn === "$OMC$PositiveMax") return `Math.max(${arg}, ${arg1})`;
         if (cleanFn === "min") return `Math.min(${arg}, ${arg1})`;
-        if (cleanFn === "mod") return `((a, b) => b !== 0 ? a - Math.floor(a / b) * b : 0)(${arg}, ${arg1})`;
-        if (cleanFn === "rem") return `((a, b) => b !== 0 ? a - Math.trunc(a / b) * b : 0)(${arg}, ${arg1})`;
-        if (cleanFn === "div") return `((a, b) => b !== 0 ? Math.trunc(a / b) : 0)(${arg}, ${arg1})`;
+        if (cleanFn === "mod") return `helpers.mod(${arg}, ${arg1})`;
+        if (cleanFn === "rem") return `helpers.rem(${arg}, ${arg1})`;
+        if (cleanFn === "div") return `helpers.div(${arg}, ${arg1})`;
         if (cleanFn === "pow") return `Math.pow(${arg}, ${arg1})`;
       }
 
       if (argCount >= 3 && cleanFn === "atan3") {
         const arg1 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
         const arg2 = arenaExprToJs(arena, arena.getExprLeft(exprId + 2));
-        return `((w, y0) => y0 === 0 ? w : w + 6.283185307179586 * Math.floor((3.141592653589793 + y0 - w) / 6.283185307179586))(Math.atan2(${arg}, ${arg1}), ${arg2})`;
+        return `helpers.unwrapAngle(Math.atan2(${arg}, ${arg1}), ${arg2})`;
       }
 
       if (argCount >= 3 && cleanFn === "semiLinear") {
         const arg1 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
         const arg2 = arenaExprToJs(arena, arena.getExprLeft(exprId + 2));
-        return `((x, kp, kn) => x >= 0 ? kp * x : kn * x)(${arg}, ${arg1}, ${arg2})`;
+        return `helpers.semiLinear(${arg}, ${arg1}, ${arg2})`;
       }
 
       if (fnName.includes("getTable1DValue") || fnName.includes("CombiTable1D_getValue")) {
@@ -719,6 +719,23 @@ function createBlockEvalHelpers(
   const arena = host.arena;
   const timeId = arena.interner.intern("time");
   return {
+    unwrapAngle: (w: number, p0: number) =>
+      p0 === 0 ? w : w + 6.283185307179586 * Math.floor((3.141592653589793 + p0 - w) / 6.283185307179586),
+    spacePhasorActivePower: (v1: number, v2: number, v3: number, i1: number, i2: number, i3: number) => {
+      const vx = v1 - 0.5 * (v2 + v3);
+      const vy = 0.8660254037844386 * (v2 - v3);
+      const ix = i1 - 0.5 * (i2 + i3);
+      const iy = 0.8660254037844386 * (i2 - i3);
+      return (2 / 3) * (vx * ix + vy * iy);
+    },
+    wrapAngle: (u: number, pos: number) => {
+      const y = u - Math.floor(u / 6.283185307179586) * 6.283185307179586;
+      return y > 3.141592653589793 && pos === 0 ? y - 6.283185307179586 : y;
+    },
+    mod: (a: number, b: number) => (b !== 0 ? a - Math.floor(a / b) * b : 0),
+    rem: (a: number, b: number) => (b !== 0 ? a - Math.trunc(a / b) * b : 0),
+    div: (a: number, b: number) => (b !== 0 ? Math.trunc(a / b) : 0),
+    semiLinear: (x: number, kp: number, kn: number) => (x >= 0 ? kp * x : kn * x),
     getTimeTableValue: (tableIdStrId: number, icol: number, timeIn: number) => {
       const cached = getOrCreateCachedTable(arena, tableIdStrId);
       return evalTimeTableValue(cached, icol, timeIn);

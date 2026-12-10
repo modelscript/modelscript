@@ -995,8 +995,19 @@ export async function proxyGitHubApiRequest(
 
     const safeBaseUrl = "https://api.github.com";
     const safePath = upstreamUrl.pathname;
-    const safeSearch = upstreamUrl.search;
-    const targetUrl = `${safeBaseUrl}${safePath}${safeSearch}`;
+    const allowedSearchParams = new URLSearchParams();
+    for (const key of ["ref", "recursive", "per_page", "page"] as const) {
+      const val = upstreamUrl.searchParams.get(key);
+      if (val !== null) {
+        allowedSearchParams.set(key, val);
+      }
+    }
+    const safeSearch = allowedSearchParams.size > 0 ? `?${allowedSearchParams.toString()}` : "";
+    const targetUrl = new URL(`${safePath}${safeSearch}`, safeBaseUrl);
+    if (targetUrl.origin !== safeBaseUrl) {
+      res.status(403).json({ error: "Invalid upstream GitHub API URL" });
+      return;
+    }
 
     let response = await fetch(targetUrl, {
       method: req.method,
@@ -1005,15 +1016,15 @@ export async function proxyGitHubApiRequest(
 
     // Automatic main -> master fallback on upstream 404 for git/trees/main or contents/...?ref=main
     if (response.status === 404) {
-      let retryUrl: string | null = null;
+      let retryUrl: URL | null = null;
       if (safePath.endsWith("/git/trees/main")) {
-        retryUrl = `${safeBaseUrl}${safePath.replace(/\/git\/trees\/main$/, "/git/trees/master")}${safeSearch}`;
-      } else if (upstreamUrl.searchParams.get("ref") === "main") {
-        const retryParams = new URLSearchParams(upstreamUrl.searchParams);
+        retryUrl = new URL(`${safePath.replace(/\/git\/trees\/main$/, "/git/trees/master")}${safeSearch}`, safeBaseUrl);
+      } else if (allowedSearchParams.get("ref") === "main") {
+        const retryParams = new URLSearchParams(allowedSearchParams);
         retryParams.set("ref", "master");
-        retryUrl = `${safeBaseUrl}${safePath}?${retryParams.toString()}`;
+        retryUrl = new URL(`${safePath}?${retryParams.toString()}`, safeBaseUrl);
       }
-      if (retryUrl) {
+      if (retryUrl && retryUrl.origin === safeBaseUrl) {
         const retryRes = await fetch(retryUrl, { method: req.method, headers });
         if (retryRes.ok) {
           response = retryRes;

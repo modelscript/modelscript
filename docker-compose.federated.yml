@@ -72,7 +72,7 @@ services:
     cap_drop:
       - ALL
     mem_limit: 2g
-    cpus: "2.0"
+    cpus: "${API_CPUS:-1.0}"
     pids_limit: 256
     logging:
       driver: json-file

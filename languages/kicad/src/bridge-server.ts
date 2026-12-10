@@ -519,8 +519,8 @@ export function createKiCadBridgeServer(options?: KiCadBridgeServerOptions): KiC
         sendJson(res, err.statusCode, { error: err.message }, err.statusCode === 413);
         return;
       }
-      const message = err instanceof Error ? err.message : String(err);
-      sendJson(res, 500, { error: message });
+      console.error("[kicad-bridge] Unhandled request error:", err);
+      sendJson(res, 500, { error: "Internal server error" });
     }
   }
 

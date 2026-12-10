@@ -465,8 +465,8 @@ export async function startRlvrHttpServer(
 
       sendJson(res, 404, { error: `Unknown route ${method} ${pathname}` });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      sendJson(res, 500, { error: msg });
+      console.error("[rlvr-serve] Unhandled request error:", err);
+      sendJson(res, 500, { error: "Internal server error" });
     }
   });
 

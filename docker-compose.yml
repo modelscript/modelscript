@@ -185,7 +185,7 @@ services:
     cap_drop:
       - ALL
     mem_limit: 2g
-    cpus: "2.0"
+    cpus: "${API_CPUS:-1.0}"
     pids_limit: 256
     logging:
       driver: json-file
@@ -328,7 +328,7 @@ services:
       - no-new-privileges:true
     pids_limit: 128
     mem_limit: 1g
-    cpus: "2.0"
+    cpus: "${SIM_RUNNER_CPUS:-1.0}"
     logging:
       driver: json-file
       options:
@@ -524,7 +524,7 @@ services:
     cap_drop:
       - ALL
     mem_limit: 4g
-    cpus: "2.0"
+    cpus: "${APPLIANCE_CPUS:-1.0}"
     pids_limit: 256
     logging:
       driver: json-file

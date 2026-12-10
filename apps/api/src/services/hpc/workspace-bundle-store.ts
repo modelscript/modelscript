@@ -83,14 +83,15 @@ function writeFileAtomic(targetPath: string, data: Buffer | string): void {
 }
 
 function parseBufferPayload(buf: Buffer): unknown {
-  if (!Buffer.isBuffer(buf)) {
+  if (typeof buf === "string" || Array.isArray(buf) || !Buffer.isBuffer(buf)) {
     throw new TypeError("Expected Buffer workspace bundle payload.");
   }
-  if (buf.length === 0) {
+  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (bytes.byteLength === 0) {
     throw new Error("Empty workspace bundle payload.");
   }
 
-  const isGzip = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+  const isGzip = bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
   let jsonText: string;
   if (isGzip) {
     try {

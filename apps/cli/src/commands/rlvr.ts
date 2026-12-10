@@ -950,7 +950,8 @@ export function createRlvrHttpServer(options: CreateRlvrHttpServerOptions): http
 
       sendJson(res, 404, { error: `Unknown endpoint: ${method} ${pathname}` });
     } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      console.error("[rlvr] Unhandled request error:", err);
+      sendJson(res, 500, { error: "Internal server error" });
     }
   });
 
