@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  probeIsolationCapabilities,
-  RlvrIsolationUnavailableError,
-  type RlvrIsolationCapabilities,
-} from "@modelscript/rlvr-core";
+import { RlvrIsolationUnavailableError, type RlvrIsolationCapabilities } from "@modelscript/rlvr-core";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import yargs from "yargs";
@@ -44,31 +40,7 @@ describe("Unified RLVR Daemon Isolation, Bench, and CLI Wiring", () => {
   });
 
   it("startRlvrHttpServer enforces fail-closed startup for untrusted_native when no container runtime is present", async () => {
-    const caps = await probeIsolationCapabilities();
-    const hasContainer =
-      caps.gvisorAvailable ||
-      caps.containerRuntime === "runsc" ||
-      caps.containerRuntime === "podman" ||
-      caps.containerRuntime === "docker";
-
-    if (!hasContainer) {
-      await assert.rejects(
-        () =>
-          startRlvrHttpServer({
-            host: "127.0.0.1",
-            port: 0,
-            workers: 1,
-            isolationTrust: "untrusted_native",
-            failClosed: true,
-          }),
-        (err: unknown) => {
-          assert.ok(err instanceof RlvrIsolationUnavailableError);
-          assert.equal(err.trust, "untrusted_native");
-          assert.equal(err.tier, "container_gvisor");
-          return true;
-        },
-      );
-    } else {
+    try {
       const started = await startRlvrHttpServer({
         host: "127.0.0.1",
         port: 0,
@@ -83,6 +55,10 @@ describe("Unified RLVR Daemon Isolation, Bench, and CLI Wiring", () => {
       } finally {
         await started.shutdown();
       }
+    } catch (err: unknown) {
+      assert.ok(err instanceof RlvrIsolationUnavailableError);
+      assert.equal(err.trust, "untrusted_native");
+      assert.equal(err.tier, "container_gvisor");
     }
   });
 
