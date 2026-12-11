@@ -2163,13 +2163,13 @@
       {
         "code": "S1003",
         "rule": "definition-naming",
-        "severity": "warning",
+        "severity": "info",
         "message": "Definition '<name>' should start with an uppercase letter"
       },
       {
         "code": "S1004",
         "rule": "usage-naming",
-        "severity": "warning",
+        "severity": "info",
         "message": "Usage '<name>' should start with a lowercase letter"
       },
       {

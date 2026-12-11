@@ -692,8 +692,8 @@ Systems architecture & requirements. **121 rules** · `@modelscript/sysml2` · S
 | :------------------------------------- | :------------------ | :-------------------------------------- | :--------------------------------------------------------------------------- |
 | <span id="sysml2-s1001"></span>`S1001` | `parse-error`       | <Badge type="danger" text="error" />    | Parse error: <code>&lt;detail&gt;</code>.                                    |
 | <span id="sysml2-s1002"></span>`S1002` | `parse-missing`     | <Badge type="danger" text="error" />    | Expected token missing: '<code>&lt;expected&gt;</code>'.                     |
-| <span id="sysml2-s1003"></span>`S1003` | `definition-naming` | <Badge type="warning" text="warning" /> | Definition '<code>&lt;name&gt;</code>' should start with an uppercase letter |
-| <span id="sysml2-s1004"></span>`S1004` | `usage-naming`      | <Badge type="warning" text="warning" /> | Usage '<code>&lt;name&gt;</code>' should start with a lowercase letter       |
+| <span id="sysml2-s1003"></span>`S1003` | `definition-naming` | <Badge type="info" text="info" />       | Definition '<code>&lt;name&gt;</code>' should start with an uppercase letter |
+| <span id="sysml2-s1004"></span>`S1004` | `usage-naming`      | <Badge type="info" text="info" />       | Usage '<code>&lt;name&gt;</code>' should start with a lowercase letter       |
 | <span id="sysml2-s1005"></span>`S1005` | `package-naming`    | <Badge type="warning" text="warning" /> | Package '<code>&lt;name&gt;</code>' should start with an uppercase letter    |
 
 **`S2xxx` — Scoping & name resolution**

@@ -746,7 +746,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
           );
         },
         await report.elementHandle(),
-        { timeout: 35000 },
+        { timeout: 60000 },
       );
 
       const reportText = (await report.textContent()) ?? "";

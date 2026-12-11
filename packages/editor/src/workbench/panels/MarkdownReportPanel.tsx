@@ -614,8 +614,8 @@ export const MarkdownReportPanel: React.FC<MarkdownReportPanelProps> = ({
       .join("|");
     if (!pscxKey || pscxKey === lastAutoEmtKeyRef.current) return;
     if (!content.includes("pscad.sim") && !content.includes("movEnergyKj")) return;
-    lastAutoEmtKeyRef.current = pscxKey;
     const timer = setTimeout(() => {
+      lastAutoEmtKeyRef.current = pscxKey;
       void runLiveEmt();
     }, 60);
     return () => clearTimeout(timer);
