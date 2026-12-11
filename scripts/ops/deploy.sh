@@ -285,13 +285,18 @@ if [ "${ROLLOUT_FAILED}" = "false" ]; then
   fi
 
   if ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps --status running --services 2>/dev/null | grep -q "^caddy$"; then
+    echo "    Reloading Caddy reverse proxy configuration..."
+    if ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null; then
+      echo "🚨 FAIL: Caddy configuration reload failed."
+      ROLLOUT_FAILED=true
+    fi
     echo "    Checking Caddy reverse proxy (${PUBLIC_DOMAIN} & ${DOCS_DOMAIN})..."
-    if ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T caddy wget -q --spider http://127.0.0.1:2019/config/ \
+    if [ "${ROLLOUT_FAILED}" = "false" ] && ( ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T caddy wget -q --spider http://127.0.0.1:2019/config/ \
       || ! curl --fail --silent --show-error --insecure --resolve "${PUBLIC_DOMAIN}:443:127.0.0.1" "https://${PUBLIC_DOMAIN}/healthz" >/dev/null \
-      || ! curl --fail --silent --show-error --insecure --resolve "${DOCS_DOMAIN}:443:127.0.0.1" "https://${DOCS_DOMAIN}/" >/dev/null; then
+      || ! curl --fail --silent --show-error --insecure --resolve "${DOCS_DOMAIN}:443:127.0.0.1" "https://${DOCS_DOMAIN}/" >/dev/null ); then
       echo "🚨 FAIL: Caddy ingress smoke probe failed."
       ROLLOUT_FAILED=true
-    else
+    elif [ "${ROLLOUT_FAILED}" = "false" ]; then
       echo "    ✓ Caddy reverse proxy ingress is healthy for ${PUBLIC_DOMAIN} and ${DOCS_DOMAIN}."
     fi
   fi
