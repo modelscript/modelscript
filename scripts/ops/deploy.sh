@@ -138,13 +138,13 @@ if [ -n "${BACKUP_SCRIPT}" ] && [ -f "${BACKUP_SCRIPT}" ]; then
   LATEST_BACKUP="$(ls -1t "${TARGET_DIR}/backups"/snapshot-pre-deploy-*.db 2>/dev/null | head -n1 || true)"
   # Retain only the 5 most recent pre-deploy snapshots to prevent disk exhaustion
   if [ -d "${TARGET_DIR}/backups" ]; then
-    ls -1dt "${TARGET_DIR}/backups"/snapshot-pre-deploy-*.db 2>/dev/null | tail -n +6 | while IFS= read -r OLD_SNAP; do
+    (ls -1dt "${TARGET_DIR}/backups"/snapshot-pre-deploy-*.db 2>/dev/null || true) | tail -n +6 | while IFS= read -r OLD_SNAP; do
       rm -f "${OLD_SNAP}" "${OLD_SNAP}.sha256" "${OLD_SNAP}-wal" "${OLD_SNAP}-shm" 2>/dev/null || true
     done
-    ls -1dt "${TARGET_DIR}/backups"/volumes-pre-deploy-*.tar.gz 2>/dev/null | tail -n +6 | while IFS= read -r OLD_VOL; do
+    (ls -1dt "${TARGET_DIR}/backups"/volumes-pre-deploy-*.tar.gz 2>/dev/null || true) | tail -n +6 | while IFS= read -r OLD_VOL; do
       rm -f "${OLD_VOL}" "${OLD_VOL}.sha256" 2>/dev/null || true
     done
-    ls -1dt "${TARGET_DIR}/backups"/timescaledb-pre-deploy-*.sql.gz 2>/dev/null | tail -n +6 | while IFS= read -r OLD_TS; do
+    (ls -1dt "${TARGET_DIR}/backups"/timescaledb-pre-deploy-*.sql.gz 2>/dev/null || true) | tail -n +6 | while IFS= read -r OLD_TS; do
       rm -f "${OLD_TS}" "${OLD_TS}.sha256" 2>/dev/null || true
     done
   fi
