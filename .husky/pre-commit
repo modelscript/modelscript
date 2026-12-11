@@ -5,7 +5,7 @@ set -e
 
 # 1. Lint root scripts only when scripts/ or eslint.config.ts are staged
 if git diff --cached --name-only | grep -Eq '^(scripts/|eslint\.config\.ts$)'; then
-  pnpm run lint:scripts
+  NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=8192}" pnpm run lint:scripts
 fi
 
 # 2. Run filename lint, cached batched ESLint, and cached Prettier on staged files

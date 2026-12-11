@@ -136,16 +136,23 @@ if [ -n "${BACKUP_SCRIPT}" ] && [ -f "${BACKUP_SCRIPT}" ]; then
     exit 1
   fi
   LATEST_BACKUP="$(ls -1t "${TARGET_DIR}/backups"/snapshot-pre-deploy-*.db 2>/dev/null | head -n1 || true)"
-  # Retain only the 5 most recent pre-deploy database snapshots to prevent disk exhaustion
+  # Retain only the 5 most recent pre-deploy snapshots to prevent disk exhaustion
   if [ -d "${TARGET_DIR}/backups" ]; then
     ls -1dt "${TARGET_DIR}/backups"/snapshot-pre-deploy-*.db 2>/dev/null | tail -n +6 | while IFS= read -r OLD_SNAP; do
       rm -f "${OLD_SNAP}" "${OLD_SNAP}.sha256" "${OLD_SNAP}-wal" "${OLD_SNAP}-shm" 2>/dev/null || true
     done
+    ls -1dt "${TARGET_DIR}/backups"/volumes-pre-deploy-*.tar.gz 2>/dev/null | tail -n +6 | while IFS= read -r OLD_VOL; do
+      rm -f "${OLD_VOL}" "${OLD_VOL}.sha256" 2>/dev/null || true
+    done
+    ls -1dt "${TARGET_DIR}/backups"/timescaledb-pre-deploy-*.sql.gz 2>/dev/null | tail -n +6 | while IFS= read -r OLD_TS; do
+      rm -f "${OLD_TS}" "${OLD_TS}.sha256" 2>/dev/null || true
+    done
   fi
 fi
 
-# Step 2b: Host disk headroom check (prune only stopped containers/build cache pre-rollout;
-# image pruning is deferred until AFTER a healthy rollout so rollback images remain intact).
+# Step 2b: Host disk headroom check (prune stopped containers, build cache, and when disk
+# headroom is low, unused Docker images pre-rollout; `docker image prune -af` never removes
+# images used by currently running containers, so rollback images remain intact).
 echo "==> Auditing host disk headroom..."
 docker container prune -f >/dev/null 2>&1 || true
 docker builder prune -f --keep-storage=1GB >/dev/null 2>&1 || true
@@ -153,7 +160,11 @@ docker builder prune -f --keep-storage=1GB >/dev/null 2>&1 || true
 AVAIL_KB=$(df -k "${TARGET_DIR}" 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
 echo "    Available disk space: $((AVAIL_KB / 1024)) MB"
 if [ "${AVAIL_KB:-0}" -lt 4194304 ]; then
-  echo "⚠️  Warning: Low disk space (<4GB). Historical images will be pruned after healthy rollout."
+  echo "⚠️  Low disk space (<4GB). Pruning unused Docker images and build cache before pull..."
+  docker builder prune -af >/dev/null 2>&1 || true
+  docker image prune -af >/dev/null 2>&1 || true
+  AVAIL_KB=$(df -k "${TARGET_DIR}" 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
+  echo "    Available disk space after prune: $((AVAIL_KB / 1024)) MB"
 fi
 
 # Step 3: Pull target Docker images
@@ -332,9 +343,14 @@ if [ "${ROLLOUT_FAILED}" = "true" ]; then
 fi
 
 # Step 7: Success & post-rollout image cleanup
-echo "==> Pruning dangling and historical container images older than 24 hours..."
+echo "==> Pruning dangling and historical container images..."
 docker image prune -f >/dev/null 2>&1 || true
 docker image prune -af --filter 'until=24h' >/dev/null 2>&1 || true
+POST_AVAIL_KB=$(df -k "${TARGET_DIR}" 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
+if [ "${POST_AVAIL_KB:-0}" -lt 4194304 ]; then
+  echo "    Low disk space after rollout ($((POST_AVAIL_KB / 1024)) MB < 4096 MB); pruning all unused images..."
+  docker image prune -af >/dev/null 2>&1 || true
+fi
 
 echo "================================================================================"
 echo "✓ DEPLOYMENT COMPLETE: ${IMAGE_TAG} successfully active on production!"
