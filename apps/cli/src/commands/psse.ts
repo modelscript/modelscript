@@ -34,6 +34,7 @@ import {
   parseRaw,
   parseRawx,
   parseSubFile,
+  projectPsseToOpenIpsl,
   psseToModelica,
   searchCriticalClearingTime,
   solveContinuationPowerFlow,
@@ -898,6 +899,7 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
         case "to-modelica": {
           const target = argv["target"] === "openipsl" ? "openipsl" : "analog";
           const scope = argv["scope"] === "plant" ? "plant" : "full";
+          let dyrArtifact: string | undefined;
           if (!parsed.dyr) {
             const dyrOpt = argv["dyr"] as string | undefined;
             const siblingDyr = absPath.replace(/\.raw$/i, ".dyr");
@@ -907,14 +909,39 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
                 ? siblingDyr
                 : undefined;
             if (dyrPath && fs.existsSync(dyrPath)) {
+              dyrArtifact = path.basename(dyrPath);
               parsed.dyr = parseDyr(fs.readFileSync(dyrPath, "utf-8"));
             }
           }
           const baseModelName = path.basename(absPath).replace(/\.[^.]+$/, "");
-          const mo = psseToModelica(parsed, { target, scope, modelName: baseModelName });
-          writeOrPreviewTextOutput(mo, out, {
-            writtenMessage: (outPath) => `✔ Modelica (${target}) projection written to: ${outPath}`,
-          });
+          if (target === "openipsl") {
+            const proj = projectPsseToOpenIpsl(parsed, {
+              scope,
+              modelName: baseModelName,
+              dyrArtifact,
+            });
+            for (const w of proj.warnings) {
+              console.warn(`[psse] Warning: ${w}`);
+            }
+            if (out && out.endsWith(".mo")) {
+              writeOrPreviewTextOutput(proj.source, out, {
+                writtenMessage: (outPath) => `✔ Modelica (${target}) projection written to: ${outPath}`,
+              });
+            } else {
+              const pkgDir = path.resolve(process.cwd(), out ?? proj.packageFiles.packageName);
+              for (const [relPath, content] of Object.entries(proj.packageFiles.files)) {
+                const fullFile = path.join(pkgDir, relPath);
+                fs.mkdirSync(path.dirname(fullFile), { recursive: true });
+                fs.writeFileSync(fullFile, content, "utf-8");
+              }
+              console.log(`✔ OpenIPSL 3.1.0 package written to: ${pkgDir}/`);
+            }
+          } else {
+            const mo = psseToModelica(parsed, { target, scope, modelName: baseModelName });
+            writeOrPreviewTextOutput(mo, out, {
+              writtenMessage: (outPath) => `✔ Modelica (${target}) projection written to: ${outPath}`,
+            });
+          }
           break;
         }
 

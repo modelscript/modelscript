@@ -14,6 +14,7 @@ import { ModelicaDiagramBackend } from "../diagram/modelica-diagram-backend.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { CstNodeLike, CstTreeLike } from "../utils/ast-utils.js";
 import { isIdentContCode, isWsCode, readIdentAt, skipWs } from "../utils/lexical-utils.js";
+import { detectPolyglotLanguage } from "../utils/polyglot-detector.js";
 import { DocumentManager } from "./document-manager.js";
 import { WorkspaceManager } from "./workspace-manager.js";
 
@@ -754,7 +755,11 @@ export class DiagramService {
           }
         }
         const isPsseUri = /\.(raw|dyr|sld|drw)($|\?|#)/i.test(params.uri);
-        await this.parserService?.ensureLanguageParserLoaded?.(params.uri);
+        const docLangId = this.documentManager.documents.get(params.uri)?.languageId;
+        const detectedSlug = effectiveText ? detectPolyglotLanguage(effectiveText, params.uri)?.slug : undefined;
+        const parserTarget =
+          detectedSlug || (docLangId && docLangId !== "plaintext" ? docLangId : undefined) || params.uri;
+        await this.parserService?.ensureLanguageParserLoaded?.(parserTarget);
         if (!isPsseUri && this.validationService && params.documentText !== undefined) {
           const lastIndexed = this.validationService.lastIndexedText?.get(params.uri);
           if (lastIndexed === undefined || params.documentText !== lastIndexed) {
@@ -767,7 +772,9 @@ export class DiagramService {
         }
         let result: DiagramDataLike | null = null;
         try {
-          result = (await this.getDiagramDispatch().getData(params)) as DiagramDataLike | null;
+          const dispatchParams =
+            params.documentText === undefined && effectiveText ? { ...params, documentText: effectiveText } : params;
+          result = (await this.getDiagramDispatch().getData(dispatchParams)) as DiagramDataLike | null;
         } catch (err) {
           this.connection?.console?.warn?.(
             `[diagram] Failed to build diagram for ${params.uri}: ${err instanceof Error ? err.message : String(err)}`,

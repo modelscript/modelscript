@@ -2,6 +2,7 @@
 
 import type { Orchestrator } from "@modelscript/exchange/cosim";
 import type { LspContext } from "../lsp-context.js";
+import { detectPolyglotLanguage } from "../utils/polyglot-detector.js";
 import { executeSimulateRequest } from "./simulation/arena-sim-runner.js";
 import { registerCosimAndDebugHandlers } from "./simulation/cosim-debug-handlers.js";
 import { computeModelReachability } from "./simulation/reachability.js";
@@ -40,7 +41,9 @@ export function registerSimulationEndpoints(context: LspContext): void {
         `[simulate] Requested simulation for URI: ${params.uri} class: ${params.className}`,
       );
       const doc = context.documents.get(params.uri);
-      await context.parserService.ensureLanguageParserLoaded(doc?.languageId || params.uri);
+      const detectedSlug = doc ? detectPolyglotLanguage(doc.getText(), params.uri)?.slug : undefined;
+      const docLang = doc?.languageId && doc.languageId !== "plaintext" ? doc.languageId : undefined;
+      await context.parserService.ensureLanguageParserLoaded(detectedSlug || docLang || params.uri);
       if (doc && doc.uri.endsWith(".mo") && doc.getText().includes("uses")) {
         await context.parserService.syncDocumentLibraryVersions?.(doc.uri, doc.getText());
       }

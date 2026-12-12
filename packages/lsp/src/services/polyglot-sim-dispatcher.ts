@@ -725,7 +725,7 @@ async function resolvePolyglotSlug(
     return { slug: "modelica", plugin: undefined };
   }
 
-  // Ensure lazy language cluster is loaded
+  // Ensure lazy language cluster and WASM parser are loaded
   const loadTarget = slug || uri;
   if (loadTarget) {
     try {
@@ -736,6 +736,11 @@ async function resolvePolyglotSlug(
       });
     } catch {
       // ignore lazy load errors
+    }
+    try {
+      await context.parserService?.ensureLanguageParserLoaded?.(loadTarget);
+    } catch {
+      // ignore parser load errors
     }
   }
 

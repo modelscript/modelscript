@@ -370,6 +370,21 @@ export interface PsseDyrRecord {
 }
 
 /**
+ * Digital-thread traceability annotation extracted from `// @thread:` comments in `.dyr` sources.
+ */
+export interface DyrThreadAnnotation {
+  raw: string;
+  lhs: string;
+  operator: string;
+  rhs: string;
+  bus?: number | undefined;
+  model?: string | undefined;
+  id?: string | undefined;
+  parameter?: string | undefined;
+  line?: number | undefined;
+}
+
+/**
  * Parsed PSS/E `.dyr` Dynamic Data Collection.
  */
 export interface PsseDyrCase {
@@ -383,6 +398,7 @@ export interface PsseDyrCase {
   limitersByBusId?: Map<string, PsseDyrRecord[]> | undefined;
   relaysByKey?: Map<string, PsseDyrRecord[]> | undefined;
   hvdcByName?: Map<string, PsseDyrRecord> | undefined;
+  threads?: DyrThreadAnnotation[] | undefined;
 }
 
 /**

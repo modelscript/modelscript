@@ -54,6 +54,8 @@ export interface PsseOpenIpslOptions {
   powerFlow?: PowerFlowSolution | undefined;
   /** Load modeling strategy (`"constant_z"` forces `Shunt`, `"zip"` forces `Loads.PSSE.Load`, default auto-selects `Load` when `ip/iq/yp/yq` are non-zero). */
   loadModel?: "constant_z" | "zip" | undefined;
+  /** Source `.dyr` artifact filename for `Meta/traceability.json` (defaults to `<modelName>.dyr`). */
+  dyrArtifact?: string | undefined;
 }
 
 export interface ProjectedSignalMap {
@@ -78,6 +80,13 @@ export interface PsseOpenIpslUnmappedModel {
   fallback: string;
 }
 
+export interface PsseOpenIpslPackageFiles {
+  /** Top-level Modelica package name (e.g. `SyriaGrid400kV`). */
+  packageName: string;
+  /** Relative file paths inside `<packageName>/` mapped to their text contents. */
+  files: Record<string, string>;
+}
+
 export interface PsseOpenIpslProjectionResult {
   filename: string;
   modelName: string;
@@ -94,6 +103,8 @@ export interface PsseOpenIpslProjectionResult {
   warnings: string[];
   /** Structured records of `.dyr` equipment that fell back to simplified OpenIPSL models. */
   unmappedModels: PsseOpenIpslUnmappedModel[];
+  /** Multi-file OpenIPSL 3.1.0 package (`package.mo`, `Network.mo`, `PFRecord.mo`, `PF_00.mo`, `Meta/powerflow_meta.json`, `Meta/traceability.json`). */
+  packageFiles: PsseOpenIpslPackageFiles;
 }
 
 /**
@@ -681,8 +692,11 @@ export function projectPsseToOpenIpsl(
   const pf = scope === "full" && options.powerFlow ? options.powerFlow : solvePowerFlow(effectiveCase);
 
   const rawTitle = options.modelName ?? (effectiveCase.title1 || "PowerGrid");
-  const modelName = sanitizeModelicaId(rawTitle, "PowerGrid") + (scope === "plant" ? "_SMIB" : "_OpenIPSL");
+  const basePackageName = sanitizeModelicaId(rawTitle, "PowerGrid");
+  const packageName = basePackageName + (scope === "plant" ? "_SMIB" : "");
+  const modelName = basePackageName + (scope === "plant" ? "_SMIB" : "_OpenIPSL");
   const filename = `${modelName}.openipsl.mo`;
+  const dyrArtifactName = options.dyrArtifact ?? `${basePackageName}.dyr`;
 
   const sbase = effectiveCase.header.sbase > 0 ? effectiveCase.header.sbase : 100.0;
   const fn = effectiveCase.header.basfrq > 0 ? effectiveCase.header.basfrq : 50.0;
@@ -703,20 +717,33 @@ export function projectPsseToOpenIpsl(
   }
 
   const declarations: string[] = [];
+  const netDeclarations: string[] = [];
+  const pfRecordFields: string[] = [];
+  const pf00Bindings: string[] = [];
   const equations: string[] = [];
   const signalMap: ProjectedSignalMap[] = [];
   const rawTrace: Record<string, { startIdx: number; endIdx: number }> = {};
   const warnings: string[] = [];
+  const zsorceHeaderNotes: string[] = [];
   const unmappedModels: PsseOpenIpslUnmappedModel[] = [];
+  let hasConstantZLoads = false;
 
-  const pushDecl = (traceKey: string | undefined, lines: string[]) => {
+  const pushDecl = (traceKey: string | undefined, lines: string[], netLines?: string[]) => {
     const startIdx = declarations.length;
     declarations.push(...lines);
     const endIdx = declarations.length - 1;
     if (traceKey && endIdx >= startIdx) {
       rawTrace[traceKey] = { startIdx, endIdx };
     }
+    netDeclarations.push(...(netLines ?? lines));
   };
+
+  const addPfParam = (paramName: string, formattedValue: string) => {
+    pfRecordFields.push(`  parameter Real ${paramName};`);
+    pf00Bindings.push(`    ${paramName} = ${formattedValue}`);
+  };
+
+  netDeclarations.push(`  replaceable PF_00 pf constrainedby PFRecord "Active solved power-flow operating point";`);
 
   pushDecl("sysdata", [
     `  inner OpenIPSL.Electrical.SystemBase SysData(S_b = ${fmtWatts(sbase)}, fn = ${fmtNum(fn, 2)});`,
@@ -728,6 +755,7 @@ export function projectPsseToOpenIpsl(
 
   // 1. Buses
   declarations.push(``, `  // --- Substation Busbars ---`);
+  netDeclarations.push(``, `  // --- Substation Busbars ---`);
   const trackedBuses: number[] = [];
   for (const bus of effectiveCase.buses.values()) {
     const bPf = pfByBus.get(bus.i);
@@ -735,9 +763,19 @@ export function projectPsseToOpenIpsl(
     const vaRad = ((bPf ? bPf.va : bus.va) * Math.PI) / 180.0;
     const cleanBusName = bus.name.trim() || `BUS_${bus.i}`;
     const traceKey = `bus:${bus.i}`;
-    pushDecl(traceKey, [
-      `  OpenIPSL.Electrical.Buses.Bus bus_${bus.i}(v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)}) "Bus ${bus.i} [${cleanBusName}]";`,
-    ]);
+    const v0Key = `bus_${bus.i}_v_0`;
+    const ang0Key = `bus_${bus.i}_angle_0`;
+    addPfParam(v0Key, fmtNum(vm, 6));
+    addPfParam(ang0Key, fmtNum(vaRad, 6));
+    pushDecl(
+      traceKey,
+      [
+        `  OpenIPSL.Electrical.Buses.Bus bus_${bus.i}(v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)}) "Bus ${bus.i} [${cleanBusName}]";`,
+      ],
+      [
+        `  OpenIPSL.Electrical.Buses.Bus bus_${bus.i}(v_0 = pf.${v0Key}, angle_0 = pf.${ang0Key}) "Bus ${bus.i} [${cleanBusName}]";`,
+      ],
+    );
     if (trackedBuses.length < 10) {
       trackedBuses.push(bus.i);
       signalMap.push({
@@ -754,6 +792,7 @@ export function projectPsseToOpenIpsl(
 
   // 2. Generators + .dyr dynamic controls
   declarations.push(``, `  // --- Synchronous Generators & Dynamic Controls ---`);
+  netDeclarations.push(``, `  // --- Synchronous Generators & Dynamic Controls ---`);
   const genCountAtBus = new Map<number, number>();
   for (const g of onlineGens) {
     genCountAtBus.set(g.i, (genCountAtBus.get(g.i) ?? 0) + 1);
@@ -768,6 +807,30 @@ export function projectPsseToOpenIpsl(
     if (icsCode === 5) return "ETERM";
     if (icsCode === 1 || icsCode === 2 || icsCode === 4) return "SPEED";
     return defaultPin;
+  };
+
+  const allThreads = dyr?.threads ?? [];
+  const threadsForGen = (busNum: number, genId: string, modelNameUpper: string): string[] => {
+    const matched: string[] = [];
+    for (const th of allThreads) {
+      if (th.bus !== busNum) continue;
+      if (th.id && th.id !== genId) continue;
+      if (th.model && th.model.toUpperCase() !== modelNameUpper) continue;
+      matched.push(th.raw);
+    }
+    return matched;
+  };
+  const appendVendorThreadAnnotation = (lines: string[], threads: string[]): string[] => {
+    if (threads.length === 0 || lines.length === 0) return lines;
+    const out = [...lines];
+    const lastIdx = out.length - 1;
+    const last = out[lastIdx]!;
+    const escaped = threads.map((t) => `"${t.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(", ");
+    if (last.endsWith(";")) {
+      out[lastIdx] = last.slice(0, -1);
+      out.push(`    annotation(__modelscript(threads = {${escaped}}));`);
+    }
+    return out;
   };
 
   for (const g of onlineGens) {
@@ -786,6 +849,15 @@ export function projectPsseToOpenIpsl(
     const genVar = `gen_${g.i}_${idTag}`;
     const nativeLabel = cleanId === "1" && count === 1 ? `Bus${g.i}` : `Bus${g.i}_${cleanId}`;
     const traceKey = `gen:${g.i}:${cleanId}`;
+
+    const genP0Key = `${genVar}_P_0`;
+    const genQ0Key = `${genVar}_Q_0`;
+    const genV0Key = `${genVar}_v_0`;
+    const genAng0Key = `${genVar}_angle_0`;
+    addPfParam(genP0Key, fmtWatts(pgMw));
+    addPfParam(genQ0Key, fmtWatts(qgMvar));
+    addPfParam(genV0Key, fmtNum(vm, 6));
+    addPfParam(genAng0Key, fmtNum(vaRad, 6));
 
     const dyrGen = dyrLookup(dyr?.generatorsByBusId, g.i, cleanId);
     const dyrExc = dyrLookup(dyr?.excitersByBusId, g.i, cleanId);
@@ -811,7 +883,14 @@ export function projectPsseToOpenIpsl(
       const tpq0 = Math.max(0.05, p["Tq0p"] ?? 0.6);
       const tppq0 = Math.max(0.005, p["Tq0pp"] ?? 0.05);
       const hVal = Math.max(0.5, p["H"] ?? 4.5);
-      const dVal = Math.max(0.0, p["D"] ?? 1.0);
+      const schemaD = genSchema?.params.find((param) => param.name === "D")?.default;
+      const rawD = p["D"] ?? schemaD;
+      if (rawD === undefined) {
+        throw new Error(
+          `Missing damping parameter D for ${genModelUpper} at bus ${g.i} (id '${cleanId}') and no schema default found.`,
+        );
+      }
+      const dVal = Math.max(0.0, rawD);
       const xd = Math.max(0.1, p["Xd"] ?? (useGensal ? 1.2 : 1.8));
       const xq = Math.max(0.1, p["Xq"] ?? (useGensal ? 0.8 : 1.7));
       const xpd = Math.max(0.02, p["Xdp"] ?? 0.28);
@@ -824,52 +903,114 @@ export function projectPsseToOpenIpsl(
       const ra = Math.max(0.0, p["Ra"] ?? g.zr);
       const kis = Math.max(0.0, p["Kis"] ?? 0.05);
 
+      if (g.zx > 0 && Math.abs(g.zx - xppd) > 1e-4) {
+        const warnMsg = `Machine at bus ${g.i} (id '${cleanId}') has ZSORCE X=${fmtNum(g.zx, 4)} != X''d=${fmtNum(xppd, 4)} in .raw; OpenIPSL ${genModelUpper} has no ZSORCE parameter (uses X''d=${fmtNum(xppd, 4)}).`;
+        warnings.push(warnMsg);
+        zsorceHeaderNotes.push(`// Warning: ${warnMsg}`);
+      }
+
+      const genThreads = threadsForGen(g.i, cleanId, genModelUpper);
+
       if (useGenrou) {
         if (isGentpj) {
-          pushDecl(traceKey, [
-            `  OpenIPSL.Electrical.Machines.PSSE.GENTPJ ${genVar}(`,
-            `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
-            `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
-            `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
-            `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
-            `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
-            `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
-            `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xl = ${fmtNum(xl, 4)},`,
-            `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)}, Kis = ${fmtNum(kis, 4)});`,
-          ]);
+          const inlineLines = appendVendorThreadAnnotation(
+            [
+              `  OpenIPSL.Electrical.Machines.PSSE.GENTPJ ${genVar}(`,
+              `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
+              `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
+              `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
+              `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
+              `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
+              `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
+              `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xl = ${fmtNum(xl, 4)},`,
+              `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)}, Kis = ${fmtNum(kis, 4)});`,
+            ],
+            genThreads,
+          );
+          const netLines = appendVendorThreadAnnotation(
+            [
+              `  OpenIPSL.Electrical.Machines.PSSE.GENTPJ ${genVar}(`,
+              `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
+              `    P_0 = pf.${genP0Key}, Q_0 = pf.${genQ0Key},`,
+              `    v_0 = pf.${genV0Key}, angle_0 = pf.${genAng0Key},`,
+              `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
+              `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
+              `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
+              `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xl = ${fmtNum(xl, 4)},`,
+              `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)}, Kis = ${fmtNum(kis, 4)});`,
+            ],
+            genThreads,
+          );
+          pushDecl(traceKey, inlineLines, netLines);
         } else {
           const modelCls =
             genModelUpper === "GENROE"
               ? "OpenIPSL.Electrical.Machines.PSSE.GENROE"
               : "OpenIPSL.Electrical.Machines.PSSE.GENROU";
-          pushDecl(traceKey, [
-            `  ${modelCls} ${genVar}(`,
-            `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
-            `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
-            `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
-            `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
-            `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
-            `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
-            `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xpp = ${fmtNum(xppd, 4)}, Xl = ${fmtNum(xl, 4)},`,
-            `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
-          ]);
+          const inlineLines = appendVendorThreadAnnotation(
+            [
+              `  ${modelCls} ${genVar}(`,
+              `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
+              `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
+              `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
+              `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
+              `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
+              `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
+              `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xpp = ${fmtNum(xppd, 4)}, Xl = ${fmtNum(xl, 4)},`,
+              `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
+            ],
+            genThreads,
+          );
+          const netLines = appendVendorThreadAnnotation(
+            [
+              `  ${modelCls} ${genVar}(`,
+              `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
+              `    P_0 = pf.${genP0Key}, Q_0 = pf.${genQ0Key},`,
+              `    v_0 = pf.${genV0Key}, angle_0 = pf.${genAng0Key},`,
+              `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tpq0 = ${fmtNum(tpq0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
+              `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
+              `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)}, Xpq = ${fmtNum(xpq, 4)},`,
+              `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xpp = ${fmtNum(xppd, 4)}, Xl = ${fmtNum(xl, 4)},`,
+              `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
+            ],
+            genThreads,
+          );
+          pushDecl(traceKey, inlineLines, netLines);
         }
       } else {
         const salientCls =
           genModelUpper === "GENSAE"
             ? "OpenIPSL.Electrical.Machines.PSSE.GENSAE"
             : "OpenIPSL.Electrical.Machines.PSSE.GENSAL";
-        pushDecl(traceKey, [
-          `  ${salientCls} ${genVar}(`,
-          `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
-          `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
-          `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
-          `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
-          `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
-          `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)},`,
-          `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xl = ${fmtNum(xl, 4)},`,
-          `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
-        ]);
+        const inlineLines = appendVendorThreadAnnotation(
+          [
+            `  ${salientCls} ${genVar}(`,
+            `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
+            `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
+            `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
+            `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
+            `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
+            `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)},`,
+            `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xl = ${fmtNum(xl, 4)},`,
+            `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
+          ],
+          genThreads,
+        );
+        const netLines = appendVendorThreadAnnotation(
+          [
+            `  ${salientCls} ${genVar}(`,
+            `    M_b = ${fmtWatts(mbase)}, S_b = SysData.S_b,`,
+            `    P_0 = pf.${genP0Key}, Q_0 = pf.${genQ0Key},`,
+            `    v_0 = pf.${genV0Key}, angle_0 = pf.${genAng0Key},`,
+            `    Tpd0 = ${fmtNum(tpd0, 4)}, Tppd0 = ${fmtNum(tppd0, 4)}, Tppq0 = ${fmtNum(tppq0, 4)},`,
+            `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, R_a = ${fmtNum(ra, 5)},`,
+            `    Xd = ${fmtNum(xd, 4)}, Xq = ${fmtNum(xq, 4)}, Xpd = ${fmtNum(xpd, 4)},`,
+            `    Xppd = ${fmtNum(xppd, 4)}, Xppq = ${fmtNum(xppq, 4)}, Xl = ${fmtNum(xl, 4)},`,
+            `    S10 = ${fmtNum(s10, 4)}, S12 = ${fmtNum(s12, 4)});`,
+          ],
+          genThreads,
+        );
+        pushDecl(traceKey, inlineLines, netLines);
       }
 
       // Determine PSS mapping before wiring exciter so exciter VOTHSG can be connected cleanly
@@ -1366,18 +1507,39 @@ export function projectPsseToOpenIpsl(
         );
       }
 
-      const hVal = dyrGen?.namedParams["H"] ?? 4.0;
-      const dVal = dyrGen?.namedParams["D"] ?? 1.0;
+      const genclsSchema = resolveDyrModelSchema("GENCLS");
+      const hVal = dyrGen?.namedParams["H"] ?? genclsSchema?.params.find((param) => param.name === "H")?.default ?? 4.0;
+      const dVal = Math.max(
+        0.0,
+        dyrGen?.namedParams["D"] ?? genclsSchema?.params.find((param) => param.name === "D")?.default ?? 0.0,
+      );
       const xdPrime = Math.max(0.01, dyrGen?.namedParams["Xdp"] ?? (g.zx > 0 ? g.zx : 0.2));
       const ra = Math.max(0.0, g.zr);
+      const genThreads = threadsForGen(g.i, cleanId, "GENCLS");
 
-      pushDecl(traceKey, [
-        `  OpenIPSL.Electrical.Machines.PSSE.GENCLS ${genVar}(`,
-        `    M_b = ${fmtWatts(mbase)},`,
-        `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
-        `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
-        `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, X_d = ${fmtNum(xdPrime, 4)}, R_a = ${fmtNum(ra, 5)});`,
-      ]);
+      pushDecl(
+        traceKey,
+        appendVendorThreadAnnotation(
+          [
+            `  OpenIPSL.Electrical.Machines.PSSE.GENCLS ${genVar}(`,
+            `    M_b = ${fmtWatts(mbase)},`,
+            `    P_0 = ${fmtWatts(pgMw)}, Q_0 = ${fmtWatts(qgMvar)},`,
+            `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
+            `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, X_d = ${fmtNum(xdPrime, 4)}, R_a = ${fmtNum(ra, 5)});`,
+          ],
+          genThreads,
+        ),
+        appendVendorThreadAnnotation(
+          [
+            `  OpenIPSL.Electrical.Machines.PSSE.GENCLS ${genVar}(`,
+            `    M_b = ${fmtWatts(mbase)},`,
+            `    P_0 = pf.${genP0Key}, Q_0 = pf.${genQ0Key},`,
+            `    v_0 = pf.${genV0Key}, angle_0 = pf.${genAng0Key},`,
+            `    H = ${fmtNum(hVal, 4)}, D = ${fmtNum(dVal, 4)}, X_d = ${fmtNum(xdPrime, 4)}, R_a = ${fmtNum(ra, 5)});`,
+          ],
+          genThreads,
+        ),
+      );
       equations.push(`  connect(${genVar}.p, bus_${g.i}.p);`);
 
       signalMap.push(
@@ -1405,19 +1567,24 @@ export function projectPsseToOpenIpsl(
 
   if (needsExcConstants || needsMinusInfConstant) {
     declarations.push(``, `  // --- Exciter Limiter Reference Constants ---`);
+    netDeclarations.push(``, `  // --- Exciter Limiter Reference Constants ---`);
     if (needsExcConstants) {
-      declarations.push(
+      const excConstLines = [
         `  Modelica.Blocks.Sources.Constant _constZero(k = 0);`,
         `  Modelica.Blocks.Sources.Constant _constInf(k = Modelica.Constants.inf);`,
-      );
+      ];
+      declarations.push(...excConstLines);
+      netDeclarations.push(...excConstLines);
     }
     if (needsMinusInfConstant) {
       declarations.push(`  Modelica.Blocks.Sources.Constant _constMinusInf(k = -Modelica.Constants.inf);`);
+      netDeclarations.push(`  Modelica.Blocks.Sources.Constant _constMinusInf(k = -Modelica.Constants.inf);`);
     }
   }
 
   // 3. Loads (ZIP via Loads.PSSE.Load when requested or ip/iq/yp/yq != 0, otherwise constant-Z Shunt)
   declarations.push(``, `  // --- Electrical Loads ---`);
+  netDeclarations.push(``, `  // --- Electrical Loads ---`);
   let loadIdx = 0;
   for (const load of effectiveCase.loads) {
     if (load.status === 0 || !effectiveCase.buses.has(load.i)) continue;
@@ -1434,25 +1601,57 @@ export function projectPsseToOpenIpsl(
     const useZipLoad = options.loadModel === "zip" || (options.loadModel !== "constant_z" && hasZipTerms);
 
     if (useZipLoad) {
-      pushDecl(loadTraceKey, [
-        `  OpenIPSL.Electrical.Loads.PSSE.Load ${loadId}(`,
-        `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
-        `    P_0 = ${fmtWatts(load.pl)}, Q_0 = ${fmtWatts(load.ql)},`,
-        `    S_p = Complex(${fmtWatts(load.pl)}, ${fmtWatts(load.ql)}),`,
-        `    S_i = Complex(${fmtWatts(load.ip)}, ${fmtWatts(load.iq)}),`,
-        `    S_y = Complex(${fmtWatts(load.yp)}, ${fmtWatts(-load.yq)}),`,
-        `    a = Complex(0.0, 0.0), b = Complex(0.0, 0.0)) "ZIP Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
-      ]);
+      const lv0Key = `${loadId}_v_0`;
+      const lang0Key = `${loadId}_angle_0`;
+      const lp0Key = `${loadId}_P_0`;
+      const lq0Key = `${loadId}_Q_0`;
+      addPfParam(lv0Key, fmtNum(vm, 6));
+      addPfParam(lang0Key, fmtNum(vaRad, 6));
+      addPfParam(lp0Key, fmtWatts(load.pl));
+      addPfParam(lq0Key, fmtWatts(load.ql));
+      pushDecl(
+        loadTraceKey,
+        [
+          `  OpenIPSL.Electrical.Loads.PSSE.Load ${loadId}(`,
+          `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
+          `    P_0 = ${fmtWatts(load.pl)}, Q_0 = ${fmtWatts(load.ql)},`,
+          `    S_p = Complex(${fmtWatts(load.pl)}, ${fmtWatts(load.ql)}),`,
+          `    S_i = Complex(${fmtWatts(load.ip)}, ${fmtWatts(load.iq)}),`,
+          `    S_y = Complex(${fmtWatts(load.yp)}, ${fmtWatts(-load.yq)}),`,
+          `    a = Complex(0.0, 0.0), b = Complex(0.0, 0.0)) "ZIP Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
+        ],
+        [
+          `  OpenIPSL.Electrical.Loads.PSSE.Load ${loadId}(`,
+          `    v_0 = pf.${lv0Key}, angle_0 = pf.${lang0Key},`,
+          `    P_0 = pf.${lp0Key}, Q_0 = pf.${lq0Key},`,
+          `    S_p = Complex(pf.${lp0Key}, pf.${lq0Key}),`,
+          `    S_i = Complex(${fmtWatts(load.ip)}, ${fmtWatts(load.iq)}),`,
+          `    S_y = Complex(${fmtWatts(load.yp)}, ${fmtWatts(-load.yq)}),`,
+          `    a = Complex(0.0, 0.0), b = Complex(0.0, 0.0)) "ZIP Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
+        ],
+      );
     } else {
+      hasConstantZLoads = true;
       const vSq = Math.max(0.25, vm * vm);
       const pTot = load.pl + load.ip * vm + load.yp * vm * vm;
       const qTot = load.ql + load.iq * vm - load.yq * vm * vm;
       const gLoadPu = pTot / sbase / vSq;
       const bLoadPu = -(qTot / sbase) / vSq;
-      pushDecl(loadTraceKey, [
-        `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${loadId}(`,
-        `    G = ${fmtNum(gLoadPu, 6)}, B = ${fmtNum(bLoadPu, 6)}) "Constant-Z Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
-      ]);
+      const lgKey = `${loadId}_G`;
+      const lbKey = `${loadId}_B`;
+      addPfParam(lgKey, fmtNum(gLoadPu, 6));
+      addPfParam(lbKey, fmtNum(bLoadPu, 6));
+      pushDecl(
+        loadTraceKey,
+        [
+          `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${loadId}(`,
+          `    G = ${fmtNum(gLoadPu, 6)}, B = ${fmtNum(bLoadPu, 6)}) "Constant-Z Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
+        ],
+        [
+          `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${loadId}(`,
+          `    G = pf.${lgKey}, B = pf.${lbKey}) "Constant-Z Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
+        ],
+      );
     }
     equations.push(`  connect(${loadId}.p, bus_${load.i}.p);`);
   }
@@ -1466,6 +1665,7 @@ export function projectPsseToOpenIpsl(
   );
   if (activeFixedShunts.length > 0 || activeSwitchedShunts.length > 0) {
     declarations.push(``, `  // --- Fixed & Switched Shunts ---`);
+    netDeclarations.push(``, `  // --- Fixed & Switched Shunts ---`);
     let shIdx = 0;
     for (const sh of activeFixedShunts) {
       shIdx++;
@@ -1489,6 +1689,7 @@ export function projectPsseToOpenIpsl(
 
   // 4. Transmission Lines (PwLine uses half shunt susceptance B/2)
   declarations.push(``, `  // --- Transmission Lines (Pi-Model) ---`);
+  netDeclarations.push(``, `  // --- Transmission Lines (Pi-Model) ---`);
   let brIdx = 0;
   for (const br of effectiveCase.branches) {
     if (br.st === 0) continue;
@@ -1509,6 +1710,7 @@ export function projectPsseToOpenIpsl(
   // 5. Power Transformers (2-Winding & 3-Winding Star Decomposition)
   if (effectiveCase.transformers.length > 0) {
     declarations.push(``, `  // --- Power Transformers ---`);
+    netDeclarations.push(``, `  // --- Power Transformers ---`);
     let xfIdx = 0;
     for (const xf of effectiveCase.transformers) {
       if (xf.stat === 0) continue;
@@ -1556,8 +1758,15 @@ export function projectPsseToOpenIpsl(
 
         const xfBase = `xfmr_${xf.i}_${xf.j}_${xf.k}_${cktTag}_${xfIdx}`;
         const starBusVar = `${xfBase}_star`;
+        const starV0Key = `${starBusVar}_v_0`;
+        const starAng0Key = `${starBusVar}_angle_0`;
+        addPfParam(starV0Key, fmtNum(vStar, 6));
+        addPfParam(starAng0Key, fmtNum(aStarRad, 6));
         const declLines = [
           `  OpenIPSL.Electrical.Buses.Bus ${starBusVar}(v_0 = ${fmtNum(vStar, 6)}, angle_0 = ${fmtNum(aStarRad, 6)}) "3-Winding Star Bus ${xf.i}-${xf.j}-${xf.k}";`,
+        ];
+        const netDeclLines = [
+          `  OpenIPSL.Electrical.Buses.Bus ${starBusVar}(v_0 = pf.${starV0Key}, angle_0 = pf.${starAng0Key}) "3-Winding Star Bus ${xf.i}-${xf.j}-${xf.k}";`,
         ];
 
         const legs: Array<{
@@ -1577,24 +1786,26 @@ export function projectPsseToOpenIpsl(
         for (const leg of legs) {
           if (xf.stat === leg.openStat) continue;
           const legVar = `${xfBase}_${leg.suffix}`;
-          declLines.push(
+          const legLines = [
             `  OpenIPSL.Electrical.Branches.PSSE.TwoWindingTransformer ${legVar}(`,
             `    CZ = 1, CW = 1, R = ${fmtNum(leg.r, 6)}, X = ${fmtNum(leg.x, 6)},`,
             `    G = 0.0, B = 0.0, t1 = ${fmtNum(leg.t, 5)}, t2 = 1.0, ANG1 = ${fmtNum(leg.angRad, 6)},`,
             `    VB1 = ${fmtNum(leg.vb, 1)}, VB2 = ${fmtNum(vb1, 1)});`,
-          );
+          ];
+          declLines.push(...legLines);
+          netDeclLines.push(...legLines);
           equations.push(`  connect(bus_${leg.busNum}.p, ${legVar}.p);`);
           equations.push(`  connect(${legVar}.n, ${starBusVar}.p);`);
         }
 
         if (Math.abs(gMag) >= 1e-6 || Math.abs(bMag) >= 1e-6) {
           const magVar = `${xfBase}_mag`;
-          declLines.push(
-            `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${magVar}(G = ${fmtNum(gMag, 6)}, B = ${fmtNum(bMag, 6)});`,
-          );
+          const magLine = `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${magVar}(G = ${fmtNum(gMag, 6)}, B = ${fmtNum(bMag, 6)});`;
+          declLines.push(magLine);
+          netDeclLines.push(magLine);
           equations.push(`  connect(${magVar}.p, ${starBusVar}.p);`);
         }
-        pushDecl(traceKey, declLines);
+        pushDecl(traceKey, declLines, netDeclLines);
       } else {
         const xfVar = `xfmr_${xf.i}_${xf.j}_${cktTag}_${xfIdx}`;
         const ang1Rad = (xf.ang1 * Math.PI) / 180.0;
@@ -1629,6 +1840,7 @@ export function projectPsseToOpenIpsl(
 
   // 6. Disturbance Fault Event
   declarations.push(``, `  // --- Transient Disturbance Event ---`);
+  netDeclarations.push(``, `  // --- Transient Disturbance Event ---`);
   pushDecl("fault:1", [
     `  OpenIPSL.Electrical.Events.PwFault fault_1(`,
     `    R = ${fmtNum(faultR, 6)}, X = ${fmtNum(faultX, 6)},`,
@@ -1636,8 +1848,16 @@ export function projectPsseToOpenIpsl(
   ]);
   equations.push(`  connect(fault_1.p, bus_${faultBus}.p);`);
 
+  const diagnosticHeaderLines: string[] = [...zsorceHeaderNotes];
+  if (hasConstantZLoads) {
+    diagnosticHeaderLines.push(
+      `// Note: Converted loads (OpenIPSL.Electrical.Banks.PSSE.Shunt) represent a post-solve CONL constant-admittance snapshot at one operating point, not scalable constant-PQ loads.`,
+    );
+  }
+
   const headerLines = [
     `// Auto-generated by ModelScript @modelscript/psse -> OpenIPSL 3.1.0`,
+    ...diagnosticHeaderLines,
     `model ${modelName}`,
     `  "OpenIPSL v3.1.0 phasor time-domain model projected from PSS/E (${scope})"`,
     ``,
@@ -1663,6 +1883,185 @@ export function projectPsseToOpenIpsl(
 
   const source = [...headerLines, ...declarations, ...footerLines].join("\n");
 
+  // Multi-file OpenIPSL 3.1.0 package files
+  const packageMo = [
+    `within ;`,
+    `package ${packageName}`,
+    `  "OpenIPSL v3.1.0 multi-file transient stability package projected from PSS/E (${scope})"`,
+    `  annotation (uses(Modelica(version="4.1.0"), OpenIPSL(version="3.1.0")));`,
+    `end ${packageName};`,
+    ``,
+  ].join("\n");
+
+  const pfRecordMo = [
+    `within ${packageName};`,
+    `partial record PFRecord`,
+    `  "Schema for one solved PSS/E power-flow operating point (OP)"`,
+    ...pfRecordFields,
+    `end PFRecord;`,
+    ``,
+  ].join("\n");
+
+  const pf00Mo = [
+    `within ${packageName};`,
+    `record PF_00 "Solved base operating point (OP 0)"`,
+    `  extends PFRecord(`,
+    pf00Bindings.join(",\n"),
+    `  );`,
+    `end PF_00;`,
+    ``,
+  ].join("\n");
+
+  const networkMo = [
+    `within ${packageName};`,
+    `// Auto-generated by ModelScript @modelscript/psse -> OpenIPSL 3.1.0`,
+    ...diagnosticHeaderLines,
+    `model Network`,
+    `  "OpenIPSL v3.1.0 network topology and dynamic models with replaceable PFRecord"`,
+    ``,
+    ...netDeclarations,
+    ``,
+    `equation`,
+    ...equations,
+    ``,
+    `  annotation (uses(Modelica(version="4.1.0"), OpenIPSL(version="3.1.0")));`,
+    `end Network;`,
+    ``,
+  ].join("\n");
+
+  const busTypeLabel = (ide: number): "swing" | "PV" | "PQ" | "isolated" => {
+    if (ide === 3) return "swing";
+    if (ide === 2) return "PV";
+    if (ide === 4) return "isolated";
+    return "PQ";
+  };
+
+  const powerflowMetaJson = JSON.stringify(
+    {
+      packageName,
+      scope,
+      sbaseMva: sbase,
+      frequencyHz: fn,
+      solution: {
+        converged: pf.converged,
+        iterations: pf.iterations,
+        maxMismatchPu: pf.maxMismatchPu,
+        totalGenMw: pf.totalGenMw,
+        totalLoadMw: pf.totalLoadMw,
+        totalLossMw: pf.totalLossMw,
+      },
+      buses: Array.from(effectiveCase.buses.values()).map((b) => {
+        const solved = pfByBus.get(b.i);
+        return {
+          busNumber: b.i,
+          name: b.name.trim(),
+          baseKv: b.baseKv,
+          ide: b.ide,
+          busType: busTypeLabel(b.ide),
+          vmPu: solved?.vm ?? b.vm,
+          vaDeg: solved?.va ?? b.va,
+          nvhi: b.nvhi ?? null,
+          nvlo: b.nvlo ?? null,
+          evhi: b.evhi ?? null,
+          evlo: b.evlo ?? null,
+        };
+      }),
+      loads: effectiveCase.loads.map((l) => ({
+        busNumber: l.i,
+        id: l.id.trim() || "1",
+        status: l.status,
+        nominalPMw: l.pl,
+        nominalQMvar: l.ql,
+        ipMw: l.ip,
+        iqMvar: l.iq,
+        ypMw: l.yp,
+        yqMvar: l.yq,
+      })),
+      generators: effectiveCase.generators.map((g) => ({
+        busNumber: g.i,
+        id: g.id.trim() || "1",
+        status: g.stat,
+        pgMw: g.pg,
+        qgMvar: g.qg,
+        qtMvar: g.qt,
+        qbMvar: g.qb,
+        ptMw: g.pt,
+        pbMw: g.pb,
+        vsPu: g.vs,
+        ireg: g.ireg,
+        mbaseMva: g.mbase,
+        zrPu: g.zr,
+        zxPu: g.zx,
+      })),
+      switchedShunts: effectiveCase.switchedShunts.map((sw) => {
+        const steps: Array<{ n: number; bMvar: number }> = [];
+        const pairs: Array<[number | undefined, number | undefined]> = [
+          [sw.n1, sw.b1],
+          [sw.n2, sw.b2],
+          [sw.n3, sw.b3],
+          [sw.n4, sw.b4],
+          [sw.n5, sw.b5],
+          [sw.n6, sw.b6],
+          [sw.n7, sw.b7],
+          [sw.n8, sw.b8],
+        ];
+        for (const [n, b] of pairs) {
+          if (n !== undefined && n > 0 && b !== undefined) {
+            steps.push({ n, bMvar: b });
+          }
+        }
+        return {
+          busNumber: sw.i,
+          id: sw.id?.trim() || "1",
+          status: sw.stat,
+          modsw: sw.modsw,
+          adjm: sw.adjm,
+          vswhiPu: sw.vswhi,
+          vswloPu: sw.vswlo,
+          swrem: sw.swrem,
+          rmpct: sw.rmpct,
+          rmidnt: sw.rmidnt,
+          binitMvar: sw.binit,
+          steps,
+        };
+      }),
+    },
+    null,
+    2,
+  );
+
+  const traceabilityJson = JSON.stringify(
+    {
+      packageName,
+      artifact: dyrArtifactName,
+      threads: allThreads.map((th) => ({
+        raw: th.raw,
+        lhs: th.lhs,
+        operator: th.operator,
+        rhs: th.rhs,
+        artifact: dyrArtifactName,
+        bus: th.bus ?? null,
+        model: th.model ?? null,
+        id: th.id ?? null,
+        parameter: th.parameter ?? null,
+      })),
+    },
+    null,
+    2,
+  );
+
+  const packageFiles: PsseOpenIpslPackageFiles = {
+    packageName,
+    files: {
+      "package.mo": packageMo,
+      "Network.mo": networkMo,
+      "PFRecord.mo": pfRecordMo,
+      "PF_00.mo": pf00Mo,
+      "Meta/powerflow_meta.json": powerflowMetaJson,
+      "Meta/traceability.json": traceabilityJson,
+    },
+  };
+
   return {
     filename,
     modelName,
@@ -1676,5 +2075,6 @@ export function projectPsseToOpenIpsl(
     effectiveCase,
     warnings,
     unmappedModels,
+    packageFiles,
   };
 }

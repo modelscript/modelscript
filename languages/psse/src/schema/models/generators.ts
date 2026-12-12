@@ -8,7 +8,7 @@ const STD_ROUND_PARAMS = [
   p("Tq0p", "s", "q-axis transient open-circuit time constant T'q0", 1.0, 0.02, 15),
   p("Tq0pp", "s", "q-axis subtransient open-circuit time constant T''q0", 0.05, 0.002, 2),
   p("H", "MW·s/MVA", "Inertia constant H", 4.0, 0.0, 100),
-  p("D", "p.u.", "Speed damping coefficient D", 1.0, 0.0, 50),
+  p("D", "p.u.", "Speed damping coefficient D", 2.0, 0.0, 50),
   p("Xd", "p.u.", "d-axis synchronous reactance Xd", 1.8, 0.05, 10),
   p("Xq", "p.u.", "q-axis synchronous reactance Xq", 1.7, 0.05, 10),
   p("Xdp", "p.u.", "d-axis transient reactance X'd", 0.3, 0.01, 5),

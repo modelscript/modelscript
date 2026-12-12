@@ -608,34 +608,38 @@ APPROXIMATE SYNTHETIC MODEL FROM GEOJSON COORDINATES - NOT OPERATIONAL DATA
 0 / END OF INDUCTION MACHINE DATA
 Q`;
 
+const SYRIA_GENROU_DAMPING_PU = 2.0;
+const SYRIA_D = SYRIA_GENROU_DAMPING_PU.toFixed(1);
+
 const SYRIA_GRID_400KV_DYR = `// @modelscript/psse-std-lib IEEE 50 Hz Dynamic Models for SyriaGrid400kV.raw
 // @thread: 101.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.deirAliInertiaSec
 // @thread: 211.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.baniyasInertiaSec
-101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 10.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
+// @thread: 101.D <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.genrouDampingPu
+101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 ${SYRIA_D} 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
 101 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 101 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 ${SYRIA_D} 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
 103 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 103 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-104 'GENROU' 1  6.00 0.035 0.55 0.050 4.50 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+104 'GENROU' 1  6.00 0.035 0.55 0.050 4.50 ${SYRIA_D} 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
 104 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 104 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-107 'GENROU' 1  6.10 0.035 0.55 0.050 4.60 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+107 'GENROU' 1  6.10 0.035 0.55 0.050 4.60 ${SYRIA_D} 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
 107 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 107 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-211 'GENROU' 1  6.40 0.035 0.58 0.052 5.00 10.0 1.82 1.72 0.25 0.45 0.18 0.12 0.10 0.34 /
+211 'GENROU' 1  6.40 0.035 0.58 0.052 5.00 ${SYRIA_D} 1.82 1.72 0.25 0.45 0.18 0.12 0.10 0.34 /
 211 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 211 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-214 'GENROU' 1  5.50 0.040 0.50 0.050 3.80 10.0 1.40 1.20 0.30 0.55 0.22 0.15 0.12 0.30 /
+214 'GENROU' 1  5.50 0.040 0.50 0.050 3.80 ${SYRIA_D} 1.40 1.20 0.30 0.55 0.22 0.15 0.12 0.30 /
 214 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 214 'TGOV1'  1  0.06 0.55 1.05 0.12 1.0 3.2 0.0 /
-218 'GENROU' 1  5.20 0.040 0.50 0.050 3.20 10.0 1.75 1.65 0.28 0.48 0.19 0.13 0.10 0.30 /
+218 'GENROU' 1  5.20 0.040 0.50 0.050 3.20 ${SYRIA_D} 1.75 1.65 0.28 0.48 0.19 0.13 0.10 0.30 /
 218 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 218 'TGOV1'  1  0.05 0.45 1.05 0.10 1.0 2.6 0.0 /
-301 'GENROU' 1  6.50 0.035 0.60 0.055 6.00 10.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+301 'GENROU' 1  6.50 0.035 0.60 0.055 6.00 ${SYRIA_D} 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
 301 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 301 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-401 'GENROU' 1  7.00 0.035 0.60 0.055 8.00 10.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+401 'GENROU' 1  7.00 0.035 0.60 0.055 8.00 ${SYRIA_D} 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
 401 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 401 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /`;
 
@@ -731,11 +735,13 @@ const SYRIA_SYSML_STUDY = `package SyriaReconstructionStudy {
   part def SyriaBackboneGrid {
     // @thread: deirAliInertiaSec <-> PSSE::SyriaGrid400kV::101.H
     // @thread: baniyasInertiaSec <-> PSSE::SyriaGrid400kV::211.H
+    // @thread: genrouDampingPu <-> PSSE::SyriaGrid400kV::101.D
     attribute nominalFreqHz : Real = 50.0;
     attribute vMinLimitPu : Real = 0.90;
     attribute vMaxLimitPu : Real = 1.10;
     attribute deirAliInertiaSec : Real = 5.2;
     attribute baniyasInertiaSec : Real = 5.0;
+    attribute genrouDampingPu : Real = ${SYRIA_D};
   }
 
   requirement def VoltageBoundsReq {

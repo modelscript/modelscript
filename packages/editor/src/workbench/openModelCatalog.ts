@@ -195,10 +195,10 @@ SYNTHETIC RECONSTRUCTION WORKSPACE
 0 / END OF TRANSFORMER DATA
 Q`,
       "SyriaGrid400kV.dyr": `// @thread: 101.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.deirAliInertiaSec
-101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 10.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
+101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 2.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
 101 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 101 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 2.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
 103 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 103 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /`,
       "palmyra_gfm_vsg.f90": `! @thread: h_vsg <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.vsgInertiaSec
@@ -269,6 +269,7 @@ end SyriaPalmyraPlant;`,
     attribute vMinLimitPu : Real = 0.90;
     attribute vMaxLimitPu : Real = 1.10;
     attribute deirAliInertiaSec : Real = 5.2;
+    attribute genrouDampingPu : Real = 2.0;
   }
   requirement def VoltageBoundsReq {
     doc /* National 400/230 kV backbone steady-state bus voltages shall remain within 0.90 to 1.10 pu. */

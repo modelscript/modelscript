@@ -15,7 +15,7 @@ import {
   type DyrModelSchema,
   type DyrSubCategory,
 } from "../schema/index.js";
-import type { PsseDyrCase } from "../types.js";
+import type { DyrThreadAnnotation, PsseDyrCase, PsseDyrRecord } from "../types.js";
 import { materializeDyrCaseFromSoa, parseDyrSoa, type PsseDyrSoaTables } from "./dyr-soa.js";
 
 export {
@@ -219,7 +219,82 @@ export function parseDyr(source: string): PsseDyrCase {
     }
   }
 
+  const threads = extractDyrThreads(source, dyrCase.records);
+  if (threads.length > 0) {
+    dyrCase.threads = threads;
+  }
+
   return dyrCase;
+}
+
+/**
+ * Extracts `// @thread:` traceability directives from a `.dyr` source string and
+ * resolves each link to its corresponding `(bus, model, id, parameter)` record.
+ */
+export function extractDyrThreads(source: string, records: PsseDyrRecord[]): DyrThreadAnnotation[] {
+  const threads: DyrThreadAnnotation[] = [];
+  const lines = source.split(/\r?\n/);
+  for (let idx = 0; idx < lines.length; idx++) {
+    const lineText = lines[idx]!;
+    const m = lineText.match(/^\s*\/\/\s*@thread:\s*(.+)$/i);
+    if (!m) continue;
+    const raw = m[1]!.trim();
+    const relMatch = raw.match(/^(.+?)\s*(<->|->|<-)\s*(.+)$/);
+    const lhs = relMatch ? relMatch[1]!.trim() : raw;
+    const operator = relMatch ? relMatch[2]! : "<->";
+    const rhs = relMatch ? relMatch[3]!.trim() : "";
+
+    let bus: number | undefined;
+    let id: string | undefined;
+    let model: string | undefined;
+    let parameter: string | undefined;
+
+    const twoPart = lhs.match(/^(\d+)\.([A-Za-z0-9_]+)$/);
+    const threePart = lhs.match(/^(\d+)\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)$/);
+    if (twoPart) {
+      bus = Number.parseInt(twoPart[1]!, 10);
+      parameter = twoPart[2]!;
+    } else if (threePart) {
+      bus = Number.parseInt(threePart[1]!, 10);
+      const mid = threePart[2]!;
+      parameter = threePart[3]!;
+      if (/^[A-Za-z]/.test(mid)) {
+        model = mid.toUpperCase();
+      } else {
+        id = mid;
+      }
+    }
+
+    if (bus !== undefined) {
+      const candidates = records.filter((r) => r.ibus === bus);
+      const matched =
+        candidates.find((r) => {
+          if (model && r.model.toUpperCase() !== model) return false;
+          if (id && (r.id.trim() || "1") !== id) return false;
+          if (!parameter) return true;
+          if (r.namedParams[parameter] !== undefined) return true;
+          const schema = resolveDyrModelSchema(r.model);
+          return Boolean(schema?.params.some((p) => p.name === parameter));
+        }) ?? candidates[0];
+      if (matched) {
+        model = matched.model;
+        id = matched.id.trim() || "1";
+      }
+    }
+
+    threads.push({
+      raw,
+      lhs,
+      operator,
+      rhs,
+      bus,
+      model,
+      id,
+      parameter,
+      line: idx + 1,
+    });
+  }
+  return threads;
 }
 
 /**

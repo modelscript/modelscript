@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { parseDyr, parseRaw, projectPsseToOpenIpsl, psseToModelica } from "../src/index.js";
+import {
+  parseDyr,
+  parseRaw,
+  projectPsseToOpenIpsl,
+  psseToModelica,
+  serializeDyrCase,
+  stripDyrComments,
+} from "../src/index.js";
 
 const SAMPLE_RAW = [
   "0, 100.0, 35, 0, 1, 50.0 / Test 3-bus 50 Hz network",
@@ -554,4 +563,151 @@ test("projectPsseToOpenIpsl populates warnings and unmappedModels for unsupporte
   assert.ok(proj2.source.includes("OpenIPSL.Electrical.Machines.PSSE.GENCLS gen_101_1"));
   assert.ok(proj2.unmappedModels.some((u) => u.bus === 101 && u.model === "GENTRA" && u.fallback === "GENCLS"));
   assert.ok(proj2.warnings.some((w) => w.includes("GENTRA") && w.includes("GENCLS")));
+});
+
+test("SyriaGrid400kV multi-file OpenIPSL package: D=2.0 consistency, @thread: traceability, ZSORCE warnings, PFRecord & powerflow_meta.json", () => {
+  const examplesPath = path.resolve("../../apps/docs/docs/.vitepress/theme/data/language-examples.generated.json");
+  const examples = JSON.parse(fs.readFileSync(examplesPath, "utf-8"));
+  const psseEx = examples.find((x: any) => x.slug === "psse");
+  assert.ok(psseEx, "SyriaGrid400kV example must exist in language-examples.generated.json");
+
+  const rawCode: string = psseEx.code;
+  const dyrCompanion = psseEx.companionFiles.find((c: any) => String(c.filename).endsWith(".dyr"));
+  assert.ok(dyrCompanion, "SyriaGrid400kV.dyr companion must exist");
+  const dyrAuthoringCode: string = dyrCompanion.code;
+
+  // 1. Authoring .dyr keeps // @thread: annotations, but emitted .dyr strips all // comments for PSS/E DYRE
+  assert.ok(dyrAuthoringCode.includes("// @thread: 101.H"), "Authoring .dyr preserves @thread: comments");
+  const strippedDyr = stripDyrComments(dyrAuthoringCode);
+  assert.ok(!strippedDyr.includes("//"), "stripDyrComments must remove all // lines");
+  assert.ok(!strippedDyr.includes("@thread:"), "Emitted .dyr must not contain @thread: comments");
+
+  const parsedDyr = parseDyr(dyrAuthoringCode);
+  const serializedDyr = serializeDyrCase(parsedDyr);
+  assert.ok(!serializedDyr.includes("//"), "serializeDyrCase default output must not contain // comments");
+
+  // 2. Reconciled GENROU damping D = 2.0 across all 9 units in .dyr and Network.mo
+  const syriaGenBuses = [101, 103, 104, 107, 211, 214, 218, 301, 401];
+  const genrouRecs = parsedDyr.records.filter((r) => r.model === "GENROU");
+  assert.strictEqual(genrouRecs.length, 9);
+  for (const busNum of syriaGenBuses) {
+    const rec = genrouRecs.find((r) => r.ibus === busNum);
+    assert.ok(rec, `Missing GENROU at bus ${busNum}`);
+    assert.strictEqual(rec.namedParams["D"], 2.0, `Expected D=2.0 in .dyr at bus ${busNum}`);
+  }
+
+  const psseCase = { ...parseRaw(rawCode), dyr: parsedDyr };
+  const proj = projectPsseToOpenIpsl(psseCase, {
+    modelName: "SyriaGrid400kV",
+    scope: "full",
+    disturbance: { faultBus: 108, faultStartSec: 0.25, faultClearSec: 0.4 },
+    dyrArtifact: "SyriaGrid400kV.dyr",
+  });
+
+  // 3. Multi-file package structure
+  assert.strictEqual(proj.packageFiles.packageName, "SyriaGrid400kV");
+  const files = proj.packageFiles.files;
+  assert.ok(files["package.mo"], "package.mo must be emitted");
+  assert.ok(files["Network.mo"], "Network.mo must be emitted");
+  assert.ok(files["PFRecord.mo"], "PFRecord.mo must be emitted");
+  assert.ok(files["PF_00.mo"], "PF_00.mo must be emitted");
+  assert.ok(files["Meta/powerflow_meta.json"], "Meta/powerflow_meta.json must be emitted");
+  assert.ok(files["Meta/traceability.json"], "Meta/traceability.json must be emitted");
+
+  const networkMo = files["Network.mo"]!;
+  const pfRecordMo = files["PFRecord.mo"]!;
+  const pf00Mo = files["PF_00.mo"]!;
+
+  // Verify D = 2.0000 on all 9 GENROU units in Network.mo
+  for (const busNum of syriaGenBuses) {
+    const genDeclMatch = networkMo.match(new RegExp(`GENROU gen_${busNum}_1\\([\\s\\S]*?D = ([0-9.]+)`));
+    assert.ok(genDeclMatch, `GENROU gen_${busNum}_1 must exist in Network.mo`);
+    assert.strictEqual(Number(genDeclMatch[1]), 2.0, `Expected D=2.0 in Network.mo for gen_${busNum}_1`);
+  }
+
+  // 4. Vendor @thread: annotations in Network.mo and Meta/traceability.json
+  assert.ok(
+    networkMo.includes(
+      'annotation(__modelscript(threads = {"101.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.deirAliInertiaSec"',
+    ),
+    "Network.mo must attach vendor __modelscript(threads=...) annotation on traced gen_101_1",
+  );
+  assert.ok(
+    networkMo.includes(
+      'annotation(__modelscript(threads = {"211.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.baniyasInertiaSec"}));',
+    ),
+    "Network.mo must attach vendor __modelscript(threads=...) annotation on traced gen_211_1",
+  );
+
+  const traceJson = JSON.parse(files["Meta/traceability.json"]!);
+  assert.strictEqual(traceJson.artifact, "SyriaGrid400kV.dyr");
+  assert.ok(
+    traceJson.threads.some(
+      (t: any) =>
+        t.bus === 101 &&
+        t.model === "GENROU" &&
+        t.id === "1" &&
+        t.parameter === "H" &&
+        t.artifact === "SyriaGrid400kV.dyr",
+    ),
+    "Meta/traceability.json must map 101.H to (artifact, bus, model, id, parameter)",
+  );
+  assert.ok(
+    traceJson.threads.some(
+      (t: any) =>
+        t.bus === 211 &&
+        t.model === "GENROU" &&
+        t.id === "1" &&
+        t.parameter === "H" &&
+        t.artifact === "SyriaGrid400kV.dyr",
+    ),
+    "Meta/traceability.json must map 211.H to (artifact, bus, model, id, parameter)",
+  );
+
+  // 5. ZSORCE != X''d diagnostics & CONL header documentation
+  assert.ok(
+    proj.warnings.some((w) => w.includes("ZSORCE") && w.includes("101") && w.includes("0.18")),
+    "Warnings must flag ZSORCE != X''d on bus 101",
+  );
+  assert.ok(
+    networkMo.includes("OpenIPSL GENROU has no ZSORCE parameter"),
+    "Network.mo header must note ZSORCE omission",
+  );
+  assert.ok(
+    networkMo.includes("post-solve CONL constant-admittance snapshot"),
+    "Network.mo header must document CONL constant-admittance snapshot",
+  );
+
+  // 6. PFRecord binding & preserved OpenIPSL wiring
+  assert.ok(
+    networkMo.includes('replaceable PF_00 pf constrainedby PFRecord "Active solved power-flow operating point";'),
+  );
+  assert.ok(networkMo.includes("bus_101(v_0 = pf.bus_101_v_0, angle_0 = pf.bus_101_angle_0)"));
+  assert.ok(networkMo.includes("P_0 = pf.gen_101_1_P_0, Q_0 = pf.gen_101_1_Q_0"));
+  assert.ok(networkMo.includes("v_0 = pf.gen_101_1_v_0, angle_0 = pf.gen_101_1_angle_0"));
+  assert.ok(networkMo.includes("G = pf.load_101_1_1_G, B = pf.load_101_1_1_B"));
+  assert.ok(networkMo.includes("connect(gen_101_1.p, exc_101_1.Gen_terminal);"));
+  assert.ok(networkMo.includes("connect(exc_101_1.Bus, bus_101.p);"));
+  assert.ok(networkMo.includes('uses(Modelica(version="4.1.0"), OpenIPSL(version="3.1.0"))'));
+  assert.ok(pfRecordMo.includes("parameter Real bus_101_v_0;"));
+  assert.ok(pfRecordMo.includes("parameter Real load_101_1_1_G;"));
+  assert.ok(pf00Mo.includes("extends PFRecord("));
+  assert.ok(pf00Mo.includes("bus_101_v_0 = 1.025"));
+
+  // 7. Meta/powerflow_meta.json completeness
+  const pfMeta = JSON.parse(files["Meta/powerflow_meta.json"]!);
+  assert.strictEqual(pfMeta.buses.length, 28);
+  assert.strictEqual(pfMeta.buses.find((b: any) => b.busNumber === 101)?.busType, "swing");
+  assert.strictEqual(pfMeta.buses.find((b: any) => b.busNumber === 103)?.busType, "PV");
+  assert.strictEqual(pfMeta.buses.find((b: any) => b.busNumber === 108)?.busType, "PQ");
+  assert.strictEqual(pfMeta.loads.length, 28);
+  assert.ok(pfMeta.loads.every((l: any) => typeof l.nominalPMw === "number" && typeof l.nominalQMvar === "number"));
+  assert.strictEqual(pfMeta.generators.length, 9);
+  assert.ok(pfMeta.generators.every((g: any) => typeof g.qtMvar === "number" && typeof g.qbMvar === "number"));
+  const sw109 = pfMeta.switchedShunts.find((s: any) => s.busNumber === 109);
+  assert.ok(sw109, "Bus 109 switched shunt must be present in Meta/powerflow_meta.json");
+  assert.ok(
+    sw109.vswhiPu > sw109.vswloPu && sw109.steps.length > 0,
+    "Bus 109 switched shunt bounds and steps must be recorded",
+  );
 });
