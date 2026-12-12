@@ -824,6 +824,8 @@ jobs:
             apps/cli/dist
             apps/api/dist
             apps/ide/dist
+            apps/ide/vscode-web
+            apps/ide/github-fs/dist
             packages/mcp/dist
             dist/extension
           key: ${{ runner.os }}-apps-${{ github.sha }}
@@ -835,6 +837,8 @@ jobs:
             apps/api/dist \
             apps/web/dist \
             apps/ide/dist \
+            apps/ide/vscode-web \
+            apps/ide/github-fs/dist \
             packages/mcp/dist \
             apps/docs/docs/.vitepress/dist \
             apps/docs/docs/public/wasm/mujoco; do
