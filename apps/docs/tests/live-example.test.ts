@@ -734,8 +734,10 @@ describe("@modelscript/docs LiveExample component verification", () => {
     const verifyMarkdownReport = async (container: any, contextLabel: string) => {
       const report = container.locator('[data-testid="markdown-report-panel"]');
       await report.waitFor({ state: "visible", timeout: 25000 });
+      const scopeSelector = contextLabel.startsWith("Landing") ? "#polyglot-sandbox" : ".lang-example-card";
       await container.page().waitForFunction(
-        (el: Element | null) => {
+        (sel: string) => {
+          const el = document.querySelector(`${sel} [data-testid="markdown-report-panel"]`);
           if (!el) return false;
           const text = el.textContent ?? "";
           return (
@@ -745,7 +747,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
             text.includes("Download COMTRADE")
           );
         },
-        await report.elementHandle(),
+        scopeSelector,
         { timeout: 60000 },
       );
 

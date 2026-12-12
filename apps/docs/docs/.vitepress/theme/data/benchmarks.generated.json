@@ -13,8 +13,8 @@
   "aggregate": {
     "totalLanguages": 252,
     "betaCount": 0,
-    "alphaCount": 24,
-    "preAlphaCount": 228,
+    "alphaCount": 25,
+    "preAlphaCount": 227,
     "languagesWithAdapters": 93,
     "totalCases": 367,
     "passedCases": 367,
@@ -10564,7 +10564,7 @@
       "slug": "epanet",
       "name": "EPANET",
       "pkgName": "@modelscript/epanet",
-      "tier": "pre-alpha",
+      "tier": "alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=epanet",
       "catalogIds": ["epanet-benchmark-networks"],
       "scorecard": {
