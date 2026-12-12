@@ -88,6 +88,8 @@ jobs:
             apps/cli/dist
             apps/api/dist
             apps/ide/dist
+            apps/ide/vscode-web
+            apps/ide/github-fs/dist
             packages/mcp/dist
             dist/extension
           key: ${{ runner.os }}-apps-${{ steps.meta.outputs.target_sha }}
@@ -97,6 +99,9 @@ jobs:
         run: |
           pnpm --filter @modelscript/dsl run build:templates
           npx nx run-many -t build --parallel=4 --projects=@modelscript/api,@modelscript/web,@modelscript/cli,@modelscript/ide,@modelscript/ee
+          if [ ! -d "apps/ide/vscode-web" ] || [ ! -d "apps/ide/github-fs/dist" ]; then
+            pnpm --filter @modelscript/ide run build
+          fi
           if [ ! -d "apps/ide/dist/extension" ]; then
             pnpm --filter @modelscript/ide-packager run build
             npx tsx apps/ide/scripts/build-extension.ts --outdir apps/ide/dist/extension
@@ -127,6 +132,8 @@ jobs:
             apps/docs/docs/.vitepress/dist/wasm/mujoco/mujoco.js \
             apps/docs/docs/.vitepress/dist/wasm/mujoco/mujoco.wasm \
             apps/ide/dist/extension \
+            apps/ide/vscode-web \
+            apps/ide/github-fs/dist \
             apps/cli/dist/main.js; do
             if [ ! -e "$required" ]; then
               echo "::error::Missing required prebuilt deployment artifact: $required"
