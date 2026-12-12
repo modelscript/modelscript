@@ -1498,28 +1498,42 @@ export const modelicaTypeLints: Record<string, CompilerLint> = {
 
       if (left == 0 || right == 0) return;
 
-      // Fast O(1) check: relational operators (`==`, `<>`) are direct children between `left` and `right`
-      let ch = db.ast.getFirstChild(node);
-      while (ch != 0) {
-        if (ch != left && ch != right) {
-          if (db.ast.getFirstChild(ch) == 0 && (db.ast.textEquals(ch, "==") || db.ast.textEquals(ch, "<>"))) {
-            opTok = ch;
-            break;
+      for (const tok of db.ast.getDescendants(node)) {
+        if (db.ast.getFirstChild(tok) == 0 && (db.ast.textEquals(tok, "==") || db.ast.textEquals(tok, "<>"))) {
+          let belongsToNode = true;
+          for (const anc of db.ast.getAncestors(tok)) {
+            if (anc == node) break;
+            const at = db.ast.getType(anc);
+            if (at == $.expression || at == $.lhs_expression || at == $.primary || at == $.lhs_primary) {
+              belongsToNode = false;
+              break;
+            }
           }
-          // Handle wrapped operator token (e.g. single-child relational_operator)
-          const inner = db.ast.getFirstChild(ch);
-          if (
-            inner != 0 &&
-            db.ast.getFirstChild(inner) == 0 &&
-            (db.ast.textEquals(inner, "==") || db.ast.textEquals(inner, "<>"))
-          ) {
-            opTok = inner;
+          if (belongsToNode) {
+            opTok = tok;
             break;
           }
         }
-        ch = db.ast.getNextSibling(ch);
       }
       if (opTok == 0) return;
+
+      if (left == 0 || right == 0) {
+        let cur: u32 = opTok;
+        for (const p of db.ast.getAncestors(opTok)) {
+          let sib = db.ast.getFirstChild(p);
+          let prevSib: u32 = 0;
+          while (sib != 0 && sib != cur) {
+            prevSib = sib;
+            sib = db.ast.getNextSibling(sib);
+          }
+          const nextSib = db.ast.getNextSibling(cur);
+          if (left == 0 && prevSib != 0) left = prevSib;
+          if (right == 0 && nextSib != 0) right = nextSib;
+          if ((left != 0 && right != 0) || p == node) break;
+          cur = p;
+        }
+      }
+      if (left == 0 || right == 0) return;
 
       for (const anc of db.ast.getAncestors(node)) {
         const at = db.ast.getType(anc);

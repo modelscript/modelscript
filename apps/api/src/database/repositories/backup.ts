@@ -383,11 +383,27 @@ export class BackupRepository extends BaseRepository {
       db.prepare(`ATTACH DATABASE ? AS restore_src`).run(snapshotPath);
       let restoredCount = 0;
       try {
-        const mainTables = (
-          db.prepare(`SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all() as {
-            name: string;
-          }[]
-        ).map((r) => r.name);
+        const mainTableRows = db
+          .prepare(`SELECT name, sql FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+          .all() as { name: string; sql: string | null }[];
+        const ftsShadowTables = new Set<string>();
+        for (const row of mainTableRows) {
+          if (row.sql && /\bUSING\s+fts[345]\b/i.test(row.sql)) {
+            for (const suffix of [
+              "_data",
+              "_idx",
+              "_content",
+              "_docsize",
+              "_config",
+              "_segments",
+              "_segdir",
+              "_stat",
+            ]) {
+              ftsShadowTables.add(`${row.name}${suffix}`);
+            }
+          }
+        }
+        const mainTables = mainTableRows.map((r) => r.name).filter((name) => !ftsShadowTables.has(name));
 
         const srcTables = new Set(
           (

@@ -5803,6 +5803,33 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/compliance/ofac/screen": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/compliance/ofac/status": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/compliance/ofac/sync": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/compliance/policy": {
     get: {
       responses: {

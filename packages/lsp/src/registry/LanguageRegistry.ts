@@ -476,7 +476,7 @@ const PACKAGE_LANGUAGE_TIERS: Record<string, PackageMaturityTier> = {
   edif: "pre-alpha",
   endf6: "pre-alpha",
   energyplus: "pre-alpha",
-  epanet: "pre-alpha",
+  epanet: "alpha",
   esl: "pre-alpha",
   esterel: "pre-alpha",
   fiber: "pre-alpha",

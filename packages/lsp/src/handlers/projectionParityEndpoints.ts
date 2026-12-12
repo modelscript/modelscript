@@ -387,11 +387,10 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
             }
           }
 
-          const useSparseHybrid = arena.getVarCount() > 48;
           emitProgress(
             "openipsl-sim",
             6,
-            `Integrating ${provider.targetName} ${useSparseHybrid ? "sparse hybrid DAE (CVODE + KLU)" : "DAE (Radau5)"}`,
+            `Integrating ${provider.targetName} DAE (Radau5)`,
             82,
             `${arena.getVarCount()} vars · ${arena.getEqCount()} eqs`,
           );
@@ -401,7 +400,7 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
             startTime: 0,
             stopTime,
             step: interval,
-            solver: useSparseHybrid ? "cvode" : "radau5",
+            solver: "radau5",
             rtol: 1e-6,
             atol: 1e-6,
             maxWallMs: 30000,

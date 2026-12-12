@@ -179,7 +179,10 @@ describe("Tabular Grid Parser & Editor Helpers", () => {
     assert.ok(biochemSrc.includes("Compound Table"), "BiochemInspector should expose SMILES Compound Table");
 
     const subHeaderSrc = fs.readFileSync(subHeaderPath, "utf-8");
-    assert.ok(subHeaderSrc.includes('"Table"'), "EditorViewSubHeader should label csv tab as Table");
+    assert.ok(
+      subHeaderSrc.includes('"Table"') || subHeaderSrc.includes("t.table"),
+      "EditorViewSubHeader should label csv tab as Table",
+    );
 
     const navbarSrc = fs.readFileSync(navbarPath, "utf-8");
     assert.ok(navbarSrc.includes('"Table"'), "ModelScriptEditorNavbar should label csv tab as Table");
