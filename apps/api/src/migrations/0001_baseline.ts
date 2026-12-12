@@ -2704,6 +2704,161 @@ export const baselineMigration: Migration = {
     } catch {
       // Ignore if classes/components/modifiers tables are not populated yet
     }
+
+    // ── Offline OFAC Sanctions Screening (SDN_ENHANCED / CONS_ENHANCED) ─────────
+    if (ctx.dialect === "sqlite") {
+      ctx.execute(`
+        CREATE TABLE IF NOT EXISTS ofac_snapshots (
+          snapshot_id TEXT PRIMARY KEY,
+          sdn_sha256 TEXT NOT NULL,
+          cons_sha256 TEXT NOT NULL,
+          sdn_etag TEXT,
+          sdn_last_modified TEXT,
+          cons_etag TEXT,
+          cons_last_modified TEXT,
+          entity_count INTEGER NOT NULL DEFAULT 0,
+          fetched_at TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'building',
+          is_active INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_ofac_snapshots_active ON ofac_snapshots (is_active, fetched_at);
+
+        CREATE TABLE IF NOT EXISTS ofac_entities (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          snapshot_id TEXT NOT NULL,
+          source TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          primary_name TEXT NOT NULL,
+          primary_name_norm TEXT NOT NULL,
+          programs_json TEXT NOT NULL DEFAULT '[]',
+          dob_years_json TEXT NOT NULL DEFAULT '[]',
+          nationalities_json TEXT NOT NULL DEFAULT '[]',
+          countries_json TEXT NOT NULL DEFAULT '[]',
+          addresses_json TEXT NOT NULL DEFAULT '[]',
+          UNIQUE(snapshot_id, source, entity_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_ofac_entities_snapshot_entity ON ofac_entities (snapshot_id, entity_id);
+
+        CREATE TABLE IF NOT EXISTS ofac_names (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          snapshot_id TEXT NOT NULL,
+          source TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          name_norm TEXT NOT NULL,
+          is_primary INTEGER NOT NULL DEFAULT 0,
+          alias_type TEXT,
+          alias_quality TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ofac_names_snap_norm ON ofac_names (snapshot_id, name_norm);
+        CREATE INDEX IF NOT EXISTS idx_ofac_names_snap_entity ON ofac_names (snapshot_id, entity_id);
+
+        CREATE TABLE IF NOT EXISTS ofac_identifiers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          snapshot_id TEXT NOT NULL,
+          source TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          id_type TEXT NOT NULL,
+          id_value TEXT NOT NULL,
+          id_value_norm TEXT NOT NULL,
+          country TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ofac_identifiers_snap_norm ON ofac_identifiers (snapshot_id, id_value_norm);
+
+        CREATE TABLE IF NOT EXISTS ofac_screening_audit (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          checked_at TEXT NOT NULL,
+          snapshot_id TEXT,
+          input_summary_json TEXT NOT NULL,
+          decision TEXT NOT NULL,
+          score REAL NOT NULL DEFAULT 0,
+          matched_entity_ids_json TEXT NOT NULL DEFAULT '[]',
+          reasons_json TEXT NOT NULL DEFAULT '[]',
+          checkpoint TEXT,
+          actor_user_id INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_ofac_audit_checked_at ON ofac_screening_audit (checked_at);
+      `);
+      try {
+        ctx.execute(`
+          CREATE VIRTUAL TABLE IF NOT EXISTS ofac_names_fts USING fts5(
+            name_norm,
+            snapshot_id UNINDEXED,
+            entity_id UNINDEXED,
+            source UNINDEXED
+          )
+        `);
+      } catch {
+        // FTS5 not compiled into SQLite build; screener automatically falls back to indexed LIKE queries.
+      }
+    } else {
+      ctx.execute(`
+        CREATE TABLE IF NOT EXISTS ofac_snapshots (
+          snapshot_id TEXT PRIMARY KEY,
+          sdn_sha256 TEXT NOT NULL,
+          cons_sha256 TEXT NOT NULL,
+          sdn_etag TEXT,
+          sdn_last_modified TEXT,
+          cons_etag TEXT,
+          cons_last_modified TEXT,
+          entity_count INTEGER NOT NULL DEFAULT 0,
+          fetched_at TIMESTAMPTZ NOT NULL,
+          status TEXT NOT NULL DEFAULT 'building',
+          is_active BOOLEAN NOT NULL DEFAULT FALSE
+        );
+        CREATE TABLE IF NOT EXISTS ofac_entities (
+          id BIGSERIAL PRIMARY KEY,
+          snapshot_id TEXT NOT NULL,
+          source TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          primary_name TEXT NOT NULL,
+          primary_name_norm TEXT NOT NULL,
+          programs_json TEXT NOT NULL DEFAULT '[]',
+          dob_years_json TEXT NOT NULL DEFAULT '[]',
+          nationalities_json TEXT NOT NULL DEFAULT '[]',
+          countries_json TEXT NOT NULL DEFAULT '[]',
+          addresses_json TEXT NOT NULL DEFAULT '[]',
+          UNIQUE(snapshot_id, source, entity_id)
+        );
+        CREATE TABLE IF NOT EXISTS ofac_names (
+          id BIGSERIAL PRIMARY KEY,
+          snapshot_id TEXT NOT NULL,
+          source TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          name_norm TEXT NOT NULL,
+          is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+          alias_type TEXT,
+          alias_quality TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ofac_names_snap_norm ON ofac_names (snapshot_id, name_norm);
+        CREATE TABLE IF NOT EXISTS ofac_identifiers (
+          id BIGSERIAL PRIMARY KEY,
+          snapshot_id TEXT NOT NULL,
+          source TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          id_type TEXT NOT NULL,
+          id_value TEXT NOT NULL,
+          id_value_norm TEXT NOT NULL,
+          country TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ofac_identifiers_snap_norm ON ofac_identifiers (snapshot_id, id_value_norm);
+        CREATE TABLE IF NOT EXISTS ofac_screening_audit (
+          id BIGSERIAL PRIMARY KEY,
+          checked_at TIMESTAMPTZ NOT NULL,
+          snapshot_id TEXT,
+          input_summary_json TEXT NOT NULL,
+          decision TEXT NOT NULL,
+          score DOUBLE PRECISION NOT NULL DEFAULT 0,
+          matched_entity_ids_json TEXT NOT NULL DEFAULT '[]',
+          reasons_json TEXT NOT NULL DEFAULT '[]',
+          checkpoint TEXT,
+          actor_user_id BIGINT
+        );
+      `);
+    }
   },
   down(_ctx: MigrationContext) {
     // Baseline 0.1.0 schema is non-destructive on rollback to preserve core data tables

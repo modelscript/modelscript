@@ -13,6 +13,7 @@ import {
 import { ActionList, ActionMenu } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { useMemo, useRef, useState } from "react";
+import { useEditorI18n } from "../util/i18n-context";
 import { EditorResizeHandle } from "./EditorResizeHandle";
 
 export interface ProjectDiagnosticGroup {
@@ -84,6 +85,7 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
   const [isResizing, setIsResizing] = useState(false);
   const isResizingRef = useRef(false);
 
+  const { t } = useEditorI18n();
   const isDark = colorMode === "dark";
 
   const hasProjectScope = Boolean(projectDiagnostics && projectDiagnostics.length > 0);
@@ -335,7 +337,7 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                 }}
               >
                 <CheckCircleFillIcon size={12} />
-                <span>No problems</span>
+                <span>{t.noProblems}</span>
               </span>
             ) : (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
@@ -445,7 +447,7 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                         color: active ? (isDark ? "#38bdf8" : "#0891b2") : textMuted,
                       }}
                     >
-                      {key === "project" ? "All Files" : "Current File"}
+                      {key === "project" ? t.allFiles : t.currentFile}
                     </button>
                   );
                 })}
@@ -466,10 +468,10 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                   const active = filter === key;
                   const label =
                     key === "all"
-                      ? `All (${counts.total})`
+                      ? `${t.allFilter} (${counts.total})`
                       : key === "error"
-                        ? `Errors (${counts.errors})`
-                        : `Warnings (${counts.warnings})`;
+                        ? `${t.errorsFilter} (${counts.errors})`
+                        : `${t.warningsFilter} (${counts.warnings})`;
                   return (
                     <button
                       key={key}
@@ -608,9 +610,7 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                   fontSize: 12,
                 }}
               >
-                {counts.total === 0
-                  ? "No diagnostics in current document."
-                  : "No diagnostics match the selected filter."}
+                {counts.total === 0 ? t.noDiagnosticsInDoc : t.noDiagnosticsMatchFilter}
               </div>
             ) : (
               filteredDiagnostics.map(({ fileName, marker: d }, idx) => {

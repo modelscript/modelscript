@@ -252,7 +252,7 @@ export function updateSolderDots(g: Graph): void {
   const existingDots = g.getNodes().filter((n: Node) => n.id.startsWith("solder_dot_"));
   const existingCrossings = g.getNodes().filter((n: Node) => n.id.startsWith("wire_crossing_"));
 
-  if (!edges || edges.length === 0) {
+  if (!edges || edges.length === 0 || edges.length > 150) {
     if (existingDots.length > 0 || existingCrossings.length > 0) {
       g.batchUpdate("solder-dots", () => {
         for (const dot of existingDots) g.removeCell(dot);

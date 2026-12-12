@@ -3,8 +3,11 @@
 import { withBase } from "vitepress";
 import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
+
+const { isRtl, t } = useI18n();
 
 /**
  * Responsive stage for the hero polyglot workbench.
@@ -218,8 +221,8 @@ onBeforeUnmount(() => {
       <div v-if="!forcedLive" class="ms-container sbs-try-anchor" aria-hidden="true">
         <div class="sbs-try-cta">
           <span class="sbs-try-text">
-            Try me live<br />
-            right here!
+            {{ t("sbs.tryLine1") }}<br />
+            {{ t("sbs.tryLine2") }}<span :class="{ 'ms-cta-bang': isRtl }">!</span>
           </span>
           <svg class="sbs-try-arrow" viewBox="0 0 60 92" fill="none">
             <path
@@ -480,7 +483,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: flex-start;
   position: absolute;
-  left: 6px;
+  inset-inline-start: 6px;
   top: -96px;
   color: var(--vp-c-brand-1, #0284c7);
   opacity: 0.85;
@@ -502,7 +505,7 @@ onBeforeUnmount(() => {
   width: 92px;
   height: auto;
   margin-top: -4px;
-  margin-left: 14px;
+  margin-inline-start: 14px;
   overflow: visible;
 }
 

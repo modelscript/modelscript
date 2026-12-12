@@ -107,6 +107,57 @@ export function lowerEpanetToDae(net: EpanetNetwork, arenaTitle?: string): DAEBu
     }
   }
 
+  // 4b. Pumps & Valves (Head Gain / Loss Equations)
+  const linkFlowExprs = new Map<string, number>(pipeFlowExprs);
+
+  for (const pu of net.pumps ?? []) {
+    const cleanId = pu.id.replace(/[^a-zA-Z0-9_]/g, "_");
+    const qName = `pump_${cleanId}_Q`;
+    const qId = interner.intern(qName);
+    arena.addVariable(qName, VarType.Real, Variability.Continuous, Causality.Local, 50.0);
+    const qExpr = arena.addExpression(ExprKind.Name, qId);
+    linkFlowExprs.set(pu.id.toLowerCase(), qExpr);
+
+    const h1Expr = nodeHeadExprs.get(pu.node1.toLowerCase());
+    const h2Expr = nodeHeadExprs.get(pu.node2.toLowerCase());
+    if (h1Expr !== undefined && h2Expr !== undefined) {
+      // Linearized pump curve: H_2 - H_1 = h0 - r_p * Q
+      let h0 = 60.0;
+      if (pu.headCurveId) {
+        const c = net.curves.find((cv) => cv.id.toLowerCase() === pu.headCurveId!.toLowerCase());
+        if (c && c.points.length > 0) h0 = c.points[0]!.y;
+      }
+      const deltaH = arena.addBinaryExpr(BinOp.Sub, h2Expr, h1Expr);
+      const h0Lit = arena.addRealLiteral(h0);
+      const rLit = arena.addRealLiteral(0.05);
+      const rQ = arena.addBinaryExpr(BinOp.Mul, rLit, qExpr);
+      const rhs = arena.addBinaryExpr(BinOp.Sub, h0Lit, rQ);
+      arena.addEquation(EqKind.Simple, deltaH, rhs);
+    } else {
+      arena.addEquation(EqKind.Simple, qExpr, arena.addRealLiteral(0.0));
+    }
+  }
+
+  for (const v of net.valves ?? []) {
+    const cleanId = v.id.replace(/[^a-zA-Z0-9_]/g, "_");
+    const qName = `valve_${cleanId}_Q`;
+    const qId = interner.intern(qName);
+    arena.addVariable(qName, VarType.Real, Variability.Continuous, Causality.Local, 10.0);
+    const qExpr = arena.addExpression(ExprKind.Name, qId);
+    linkFlowExprs.set(v.id.toLowerCase(), qExpr);
+
+    const h1Expr = nodeHeadExprs.get(v.node1.toLowerCase());
+    const h2Expr = nodeHeadExprs.get(v.node2.toLowerCase());
+    if (h1Expr !== undefined && h2Expr !== undefined) {
+      const deltaH = arena.addBinaryExpr(BinOp.Sub, h1Expr, h2Expr);
+      const rLit = arena.addRealLiteral(0.005);
+      const loss = arena.addBinaryExpr(BinOp.Mul, rLit, qExpr);
+      arena.addEquation(EqKind.Simple, deltaH, loss);
+    } else {
+      arena.addEquation(EqKind.Simple, qExpr, arena.addRealLiteral(0.0));
+    }
+  }
+
   // 5. Tank Dynamic Level Equations: A_tank * der(level) = (sum(Q_in) - sum(Q_out)) * 1e-3
   for (const t of net.tanks) {
     const tId = t.id.toLowerCase();
@@ -138,26 +189,30 @@ export function lowerEpanetToDae(net: EpanetNetwork, arenaTitle?: string): DAEBu
     arena.addEquation(EqKind.Simple, derLvl, rhsRate);
   }
 
-  // 6. Flow Continuity Balance at Junctions
+  // 6. Flow Continuity Balance at Junctions (including pipes, pumps, and valves)
+  const allLinks = [
+    ...net.pipes.map((p) => ({ id: p.id, node1: p.node1, node2: p.node2 })),
+    ...(net.pumps ?? []).map((p) => ({ id: p.id, node1: p.node1, node2: p.node2 })),
+    ...(net.valves ?? []).map((v) => ({ id: v.id, node1: v.node1, node2: v.node2 })),
+  ];
+
   for (const j of net.junctions) {
     const jId = j.id.toLowerCase();
-    // Inflow pipes
-    const inPipes = net.pipes.filter((p) => p.node2.toLowerCase() === jId);
-    // Outflow pipes
-    const outPipes = net.pipes.filter((p) => p.node1.toLowerCase() === jId);
+    const inLinks = allLinks.filter((l) => l.node2.toLowerCase() === jId);
+    const outLinks = allLinks.filter((l) => l.node1.toLowerCase() === jId);
 
-    if (inPipes.length > 0 || outPipes.length > 0) {
+    if (inLinks.length > 0 || outLinks.length > 0) {
       const zeroLit = arena.addRealLiteral(0.0);
       let netFlowExpr = zeroLit;
 
-      for (const ip of inPipes) {
-        const qExp = pipeFlowExprs.get(ip.id.toLowerCase());
+      for (const il of inLinks) {
+        const qExp = linkFlowExprs.get(il.id.toLowerCase());
         if (qExp !== undefined) {
           netFlowExpr = arena.addBinaryExpr(BinOp.Add, netFlowExpr, qExp);
         }
       }
-      for (const op of outPipes) {
-        const qExp = pipeFlowExprs.get(op.id.toLowerCase());
+      for (const ol of outLinks) {
+        const qExp = linkFlowExprs.get(ol.id.toLowerCase());
         if (qExp !== undefined) {
           netFlowExpr = arena.addBinaryExpr(BinOp.Sub, netFlowExpr, qExp);
         }

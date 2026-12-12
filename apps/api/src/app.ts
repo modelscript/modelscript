@@ -59,6 +59,7 @@ import { memoryRouter } from "./routes/memory.js";
 import { modelsRouter, runsRouter } from "./routes/models-and-runs.js";
 import { npmCompatRouter } from "./routes/npm-compat.js";
 import { oembedRouter } from "./routes/oembed.js";
+import { ofacComplianceRouter } from "./routes/ofac.js";
 import { ogRouter } from "./routes/og.js";
 import { openapiRouter } from "./routes/openapi.js";
 import { organizationsRouter } from "./routes/organizations.js";
@@ -320,6 +321,7 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1/references", referencesFeatureGuard, mountedReferencesRouter);
   app.use("/api/v1/push", communitySocialFeatureGuard);
   app.use("/api/v1", pushRouter(database));
+  app.use("/api/v1", ofacComplianceRouter(database));
 
   app.use("/api/v1/repos", gitRepositoriesFeatureGuard, reposRouter(database));
   app.use("/api/v1/search", searchRouter(database, featureFlagService));

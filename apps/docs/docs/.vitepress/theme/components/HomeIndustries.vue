@@ -4,7 +4,32 @@ import { computed } from "vue";
 import { INDUSTRIES, INDUSTRY_GROUPS, type Industry, type IndustryGroupId } from "../data/industries";
 import { LANGUAGE_BY_SLUG } from "../data/languages";
 import { toneStyle } from "../data/tones";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
+
+const { locale, t } = useI18n();
+
+const INDUSTRY_GROUPS_AR: Record<string, { label: string; summary: string }> = {
+  mobility: { label: "النقل والحركة", summary: "ديناميكيات الطيران، والمركبات البرمجية، واعتماد السكك الحديدية، والعمليات البحرية" },
+  energy: { label: "الطاقة والشبكات والبنية التحتية", summary: "شبكات النقل الكهربائية، والهجينة النووية، والمباني، وشبكات المياه الحضرية" },
+  industry: { label: "العمليات والتصنيع والبيولوجيا", summary: "هندسة العمليات، والنفط والغاز، والإلكترونيات، والروبوتات، والأنظمة الحيوية" },
+};
+
+const INDUSTRY_AR: Record<string, { name: string; tagline: string }> = {
+  aerospace: { name: "الطيران والفضاء", tagline: "ديناميكيات الطيران، والدفع، والقياس عن بُعد للمهمات" },
+  automotive: { name: "السيارات والتنقل", tagline: "AUTOSAR، ونقل الحركة، وسيناريوهات القيادة الذاتية" },
+  rail: { name: "السكك الحديدية", tagline: "ديناميكيات المركبات، وهندسة المسار، ومعيار EN 14363" },
+  marine: { name: "البحرية والمنصات", tagline: "العمليات البحرية، والأنابيب الصاعدة، والرسو" },
+  "power-systems": { name: "الطاقة والشبكات الكهربائية", tagline: "استقرار الشبكات، والمصادر العاكسة، ومعيار IEEE 2800" },
+  nuclear: { name: "الطاقة النووية", tagline: "الهيدروليكا الحرارية، والسلامة، والمحاكاة الفيزيائية" },
+  buildings: { name: "المباني الذكية", tagline: "طاقة المباني، والتكييف، ومعيار ASHRAE" },
+  "water-urban": { name: "المياه والبنية التحتية", tagline: "شبكات توزيع المياه، والتصريف، والصحة الهيدروليكية" },
+  "chemical-process": { name: "الكيمياء والعمليات", tagline: "موازنات الكتلة والطاقة، والمفاعلات، والفصل" },
+  "oil-gas": { name: "النفط والغاز", tagline: "تدفق المكامن، والأنابيب متعددة الأطوار، وضغط الشبكات" },
+  electronics: { name: "الإلكترونيات والرقاقات", tagline: "محاكاة الدوائر، وسلامة الإشارة، وتصميم PDK/EDA" },
+  robotics: { name: "الروبوتات والأتمتة", tagline: "الحركية متعددة الأجسام، والتحكم، وتوأمة المصانع" },
+  "life-sciences": { name: "علوم الحياة والطب", tagline: "نمذجة الأنظمة الحيوية، والدواء، والأجهزة الطبية" },
+};
 
 const props = withDefaults(
   defineProps<{
@@ -150,21 +175,21 @@ const visibleGroups = computed(() => {
   <section class="ms-section home-industries">
     <div class="ms-container">
       <header v-if="heading" class="ms-section-head">
-        <span class="ms-eyebrow">Industries</span>
-        <component :is="level" class="ms-h2">Built for the way your industry engineers</component>
-        <p class="ms-lead">
-          Domain formats, standards, and verification workflows, all connected in one open digital thread.
-        </p>
+        <span class="ms-eyebrow">{{ t("ind.eyebrow") }}</span>
+        <component :is="level" class="ms-h2">{{ t("ind.title") }}</component>
+        <p class="ms-lead">{{ t("ind.lead") }}</p>
       </header>
 
       <div v-if="visibleGroups.length" class="ind-sectors">
         <div v-for="group in visibleGroups" :key="group.id" class="ind-sector">
           <div class="sector-rail">
             <span class="sector-code">{{ group.code }}</span>
-            <span class="sector-label">{{ group.label }}</span>
-            <span class="sector-summary">{{ group.summary }}</span>
+            <span class="sector-label">{{ (locale === "ar" && INDUSTRY_GROUPS_AR[group.id]?.label) || group.label }}</span>
+            <span class="sector-summary">{{ (locale === "ar" && INDUSTRY_GROUPS_AR[group.id]?.summary) || group.summary }}</span>
             <span class="sector-line" aria-hidden="true" />
-            <span class="sector-meta">{{ group.uniqueFormats }} formats · {{ group.items.length }} domains</span>
+            <span class="sector-meta">
+              {{ t("ind.sectorMeta", { formats: group.uniqueFormats, domains: group.items.length }) }}
+            </span>
           </div>
 
           <div class="ind-grid">
@@ -375,14 +400,14 @@ const visibleGroups = computed(() => {
                   <MsIcon :name="ind.icon" :size="22" :duotone="true" />
                 </span>
                 <div class="ind-badges">
-                  <span class="ind-count">{{ ind.languages.length }} formats</span>
-                  <span class="ind-stds">{{ ind.standards.length }} stds</span>
+                  <span class="ind-count">{{ t("ind.formatsCount", { count: ind.languages.length }) }}</span>
+                  <span class="ind-stds">{{ t("ind.stdsCount", { count: ind.standards.length }) }}</span>
                 </div>
               </div>
 
               <!-- Title & Tagline -->
-              <h3 class="ind-name">{{ COMPACT_CARD_TITLES[ind.slug] ?? ind.name }}</h3>
-              <p class="ind-tag">{{ ind.tagline }}</p>
+              <h3 class="ind-name">{{ (locale === "ar" && INDUSTRY_AR[ind.slug]?.name) || COMPACT_CARD_TITLES[ind.slug] || ind.name }}</h3>
+              <p class="ind-tag">{{ (locale === "ar" && INDUSTRY_AR[ind.slug]?.tagline) || ind.tagline }}</p>
 
               <!-- Bottom-anchored Format Strip + Standard/Explore Footer -->
               <div class="ind-bottom">
@@ -396,7 +421,7 @@ const visibleGroups = computed(() => {
                 <div class="ind-foot">
                   <span class="ind-std-pill">{{ PRIMARY_STANDARD[ind.slug] ?? ind.standards[0] }}</span>
                   <span class="ind-more">
-                    Explore
+                    {{ t("ind.explore") }}
                     <span class="ind-arrow">
                       <MsIcon name="arrowRight" :size="13" :stroke="2.2" />
                     </span>

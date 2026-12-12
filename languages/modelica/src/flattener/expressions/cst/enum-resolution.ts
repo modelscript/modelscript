@@ -29,6 +29,7 @@ function extractLiteralsFromEnumListNode(enumListNode: SyntaxNode | null | undef
 
 /** Parses an enum type definition or `enumeration(...)` specifier with the WASM parser to extract its literal names. */
 export function parseEnumLiteralsText(rawText: string): string[] | null {
+  if (!rawText.includes("enumeration")) return null;
   const parser = UnifiedWorkspace.getGlobalParser(".mo");
   if (!parser) return null;
   const trimmed = rawText.trim();
@@ -65,12 +66,33 @@ export function extractEnumLiteralsFromCst(
     const lits = extractLiteralsFromEnumListNode(enumListNode);
     if (lits.length > 0) return lits;
   }
-  const cstText = stripComments(cstNode?.text ?? "").trim();
-  if (cstText) {
-    return parseEnumLiteralsText(cstText);
+  // If cstNode is a full class_definition without a short_class_specifier (e.g., model/package/record),
+  // it cannot be an `enumeration(...)` type definition — avoid materializing huge `.text` strings.
+  if (cstNode && !shortSpec && (cstNode.type === "class_definition" || cstNode.type === "long_class_specifier")) {
+    return null;
+  }
+  const cstText = cstNode?.text ?? "";
+  if (cstText && cstText.includes("enumeration")) {
+    const stripped = stripComments(cstText).trim();
+    if (stripped.includes("enumeration")) {
+      return parseEnumLiteralsText(stripped);
+    }
   }
   return null;
 }
+
+const NON_ENUM_CLASS_KINDS = new Set([
+  "package",
+  "model",
+  "block",
+  "record",
+  "connector",
+  "function",
+  "operator",
+  "operator function",
+  "operator record",
+  "expandable connector",
+]);
 
 export function getBaseEnumSymbol(
   db: QueryDB,
@@ -78,17 +100,29 @@ export function getBaseEnumSymbol(
   visited = new Set<SymbolId>(),
 ): SymbolEntry | null {
   if (!sym || visited.has(sym.id)) return null;
+  const symCache = sym as SymbolWithEnumCache & { _cachedBaseEnumSym?: SymbolEntry | null };
+  if (symCache._cachedBaseEnumSym !== undefined) {
+    return symCache._cachedBaseEnumSym;
+  }
   visited.add(sym.id);
-  const meta = sym.metadata as EnumMetaLike | undefined;
+  const meta = sym.metadata as (EnumMetaLike & { classKind?: string; classPrefixes?: string }) | undefined;
   if (Array.isArray(meta?.literals) && meta.literals.length > 0) {
+    symCache._cachedBaseEnumSym = sym;
     return sym;
   }
   if (sym.kind !== "Class" && sym.kind !== "Type") {
+    symCache._cachedBaseEnumSym = null;
+    return null;
+  }
+  const classKind = (meta?.classKind ?? meta?.classPrefixes ?? "").toLowerCase().trim();
+  if (classKind && NON_ENUM_CLASS_KINDS.has(classKind)) {
+    symCache._cachedBaseEnumSym = null;
     return null;
   }
   const cst = db.cstNode(sym.id) as SyntaxNode | null | undefined;
   const directLits = extractEnumLiteralsFromCst(cst, meta);
   if (directLits && directLits.length > 0) {
+    symCache._cachedBaseEnumSym = sym;
     return sym;
   }
   let base = db.query<SymbolEntry | null>("resolvedBaseClass", sym.id);
@@ -113,8 +147,11 @@ export function getBaseEnumSymbol(
     }
   }
   if (base && base.id !== sym.id) {
-    return getBaseEnumSymbol(db, base, visited);
+    const res = getBaseEnumSymbol(db, base, visited);
+    symCache._cachedBaseEnumSym = res;
+    return res;
   }
+  symCache._cachedBaseEnumSym = null;
   return null;
 }
 

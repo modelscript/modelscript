@@ -5,8 +5,11 @@ import { isHomeEditorInstallEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
 import { METRICS } from "../data/metrics";
 import { type Tone, toneStyle } from "../data/tones";
+import { useI18n } from "../i18n";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
+
+const { isRtl, t } = useI18n();
 
 const HomeVsCode = isHomeEditorInstallEnabled
   ? defineAsyncComponent(() => import("./HomeVsCode.vue"))
@@ -28,78 +31,140 @@ interface Surface {
 
 const { editorUrl, studioUrl } = useWorkbenchUrls();
 
-const surfaces = computed<Surface[]>(() => [
-  {
-    id: "editor",
-    icon: "globe",
-    tone: ["cyan", "emerald"],
-    title: "ModelScript Editor",
-    body: "Draft, simulate, and visualize models in your browser. Nothing to install.",
-    cta: "ModelScript Editor",
-    link: editorUrl.value,
-    tag: "Zero install",
-    target: "_blank",
-  },
-  {
-    id: "webide",
-    icon: "layers",
-    tone: ["indigo", "cyan"],
-    title: "ModelScript Studio",
-    body: "A full VS Code-based workbench with diagrams, plots, and a simulation debugger.",
-    cta: "ModelScript Studio",
-    link: studioUrl.value,
-    target: "_blank",
-  },
-  {
-    id: "vscode",
-    icon: "code",
-    tone: ["cyan", "amber"],
-    title: "VS Code extension",
-    body: `Language server for ${METRICS.engineeringLanguages} engineering formats — continuously deployed in ModelScript Studio with CI .vsix builds.`,
-    cta: "Extension & VSIX",
-    link: "/guide/installation",
-  },
-  {
-    id: "cli",
-    icon: "terminal",
-    tone: ["indigo", "emerald"],
-    title: "CLI, Datasets & CI",
-    body: "The msx command line for simulation, verification, 4-gate dataset compilation, and FMU export.",
-    cta: "CLI reference",
-    link: "/cli/overview",
-  },
-  {
-    id: "mcp",
-    icon: "sparkles",
-    tone: ["violet", "cyan"],
-    title: "RLVR, SLMs & MCP Agents",
-    body: `Python modelscript-rlvr workers for veRL/TRL/GRPO, WebGPU SLMs, and ${METRICS.mcpTools} MCP tools.`,
-    cta: "RLVR & AI docs",
-    link: "/guide/rlvr-and-slm",
-    tag: `RLVR + ${METRICS.mcpTools} tools`,
-  },
-  {
-    id: "appliance",
-    icon: "shield",
-    tone: ["indigo", "emerald"],
-    title: "Air-gapped appliance",
-    body: "Zero-egress Docker, Kubernetes, and Slurm appliances for ITAR, CEII, NERC CIP, and sovereign AI.",
-    cta: "Appliance runbook",
-    link: "/guide/air-gapped-appliance",
-    tag: "Zero egress",
-  },
-]);
+const surfaces = computed<Surface[]>(() =>
+  isRtl.value
+    ? [
+        {
+          id: "editor",
+          icon: "globe",
+          tone: ["cyan", "emerald"],
+          title: "محرر مودل سكريبت",
+          body: "صمّم وحاكِ واعرض النماذج في متصفحك مباشرة. دون أي تثبيت.",
+          cta: "محرر مودل سكريبت",
+          link: editorUrl.value,
+          tag: "بدون تثبيت",
+          target: "_blank",
+        },
+        {
+          id: "webide",
+          icon: "layers",
+          tone: ["indigo", "cyan"],
+          title: "استوديو مودل سكريبت",
+          body: "بيئة عمل متكاملة مبنية على VS Code مع مخططات ومنحنيات ومصحح محاكاة.",
+          cta: "استوديو مودل سكريبت",
+          link: studioUrl.value,
+          target: "_blank",
+        },
+        {
+          id: "vscode",
+          icon: "code",
+          tone: ["cyan", "amber"],
+          title: "إضافة VS Code",
+          body: `خادم لغة لـ ${METRICS.engineeringLanguages} صيغة هندسية — منشور في استوديو مودل سكريبت مع حزم .vsix.`,
+          cta: "الإضافة وVSIX",
+          link: "/guide/installation",
+        },
+        {
+          id: "cli",
+          icon: "terminal",
+          tone: ["indigo", "emerald"],
+          title: "سطر الأوامر والبيانات وCI",
+          body: "أداة msx للمحاكاة والتحقق وبناء مجموعات البيانات وتصدير FMU.",
+          cta: "مرجع CLI",
+          link: "/cli/overview",
+        },
+        {
+          id: "mcp",
+          icon: "sparkles",
+          tone: ["violet", "cyan"],
+          title: "RLVR وSLM ووكلاء MCP",
+          body: `عمال modelscript-rlvr بلغة بايثون لـ veRL/TRL/GRPO ونماذج WebGPU و${METRICS.mcpTools} أداة MCP.`,
+          cta: "توثيق RLVR والذكاء",
+          link: "/guide/rlvr-and-slm",
+          tag: `RLVR + ${METRICS.mcpTools} أداة`,
+        },
+        {
+          id: "appliance",
+          icon: "shield",
+          tone: ["indigo", "emerald"],
+          title: "منظومة معزولة عن الشبكة",
+          body: "حاويات Docker وKubernetes وSlurm معزولة تماماً لبيئات ITAR وCEII وNERC CIP والذكاء السيادي.",
+          cta: "دليل التشغيل المعزول",
+          link: "/guide/air-gapped-appliance",
+          tag: "صفر تسرب",
+        },
+      ]
+    : [
+        {
+          id: "editor",
+          icon: "globe",
+          tone: ["cyan", "emerald"],
+          title: "ModelScript Editor",
+          body: "Draft, simulate, and visualize models in your browser. Nothing to install.",
+          cta: "ModelScript Editor",
+          link: editorUrl.value,
+          tag: "Zero install",
+          target: "_blank",
+        },
+        {
+          id: "webide",
+          icon: "layers",
+          tone: ["indigo", "cyan"],
+          title: "ModelScript Studio",
+          body: "A full VS Code-based workbench with diagrams, plots, and a simulation debugger.",
+          cta: "ModelScript Studio",
+          link: studioUrl.value,
+          target: "_blank",
+        },
+        {
+          id: "vscode",
+          icon: "code",
+          tone: ["cyan", "amber"],
+          title: "VS Code extension",
+          body: `Language server for ${METRICS.engineeringLanguages} engineering formats — continuously deployed in ModelScript Studio with CI .vsix builds.`,
+          cta: "Extension & VSIX",
+          link: "/guide/installation",
+        },
+        {
+          id: "cli",
+          icon: "terminal",
+          tone: ["indigo", "emerald"],
+          title: "CLI, Datasets & CI",
+          body: "The msx command line for simulation, verification, 4-gate dataset compilation, and FMU export.",
+          cta: "CLI reference",
+          link: "/cli/overview",
+        },
+        {
+          id: "mcp",
+          icon: "sparkles",
+          tone: ["violet", "cyan"],
+          title: "RLVR, SLMs & MCP Agents",
+          body: `Python modelscript-rlvr workers for veRL/TRL/GRPO, WebGPU SLMs, and ${METRICS.mcpTools} MCP tools.`,
+          cta: "RLVR & AI docs",
+          link: "/guide/rlvr-and-slm",
+          tag: `RLVR + ${METRICS.mcpTools} tools`,
+        },
+        {
+          id: "appliance",
+          icon: "shield",
+          tone: ["indigo", "emerald"],
+          title: "Air-gapped appliance",
+          body: "Zero-egress Docker, Kubernetes, and Slurm appliances for ITAR, CEII, NERC CIP, and sovereign AI.",
+          cta: "Appliance runbook",
+          link: "/guide/air-gapped-appliance",
+          tag: "Zero egress",
+        },
+      ],
+);
 </script>
 
 <template>
   <section class="ms-section home-surfaces">
     <div class="ms-container">
       <header class="ms-section-head">
-        <span class="ms-eyebrow">Run it anywhere</span>
-        <h2 class="ms-h2">One engine, every surface</h2>
-        <p class="ms-lead">
-          The same WebAssembly compiler core runs in the browser, in the CLI, in your editor, and in air-gapped appliances.
-        </p>
+        <span class="ms-eyebrow">{{ t("surf.eyebrow") }}</span>
+        <h2 class="ms-h2">{{ t("surf.title") }}</h2>
+        <p class="ms-lead">{{ t("surf.lead") }}</p>
       </header>
 
       <div class="surf-grid">

@@ -4,6 +4,7 @@ import { BookIcon, ChevronDownIcon, ChevronUpIcon, PlayIcon, XIcon } from "@prim
 import React, { useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useEditorI18n } from "../util/i18n-context";
 
 export interface ProjectReadmeEntry {
   fileName: string;
@@ -160,6 +161,7 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
     };
   }, [isVisible, isExpanded, onExpandedRightInsetChange]);
 
+  const { t } = useEditorI18n();
   if (!readme || !isVisible) return null;
 
   const isDark = colorMode === "dark";
@@ -201,7 +203,7 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
       data-expanded={isExpanded ? "true" : "false"}
       style={{
         position: "absolute",
-        right: rightOffset,
+        insetInlineEnd: rightOffset,
         bottom: bottomOffset,
         zIndex: 35,
         width: isExpanded ? "min(420px, calc(100% - 24px))" : undefined,
@@ -282,8 +284,8 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
           <button
             type="button"
             data-testid="readme-bubble-tour-icon"
-            aria-label="Start feature tour"
-            title="Feature Tour"
+            aria-label={t.featureTour}
+            title={t.featureTour}
             onClick={(e) => {
               e.stopPropagation();
               handleStartTour();

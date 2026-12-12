@@ -6,6 +6,7 @@ import { PolyglotTransformer } from "@modelscript/runtime";
 import { epanetTggRules } from "./epanet-rules.js";
 
 export * from "./epanet-rules.js";
+export * from "./sysml-compliance.js";
 
 export const epanetPolyglotConfig: PolyglotConfig = {
   languages: ["epanet", "modelica", "sysml2"],

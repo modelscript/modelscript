@@ -89,6 +89,68 @@ export interface Translations {
   // Tabs
   diagram: string;
   simulation: string;
+
+  // Sidebar & Files
+  librariesAndFiles: string;
+  files: string;
+
+  // Properties actions & filters
+  locate: string;
+  source: string;
+  duplicate: string;
+  deleteAction: string;
+  filterParameters: string;
+  modified: string;
+
+  // Viewport HUD & Diagram
+  canvasGridStyle: string;
+  dualGridCad: string;
+  dotMatrix: string;
+  fineGrid: string;
+  blankNoGrid: string;
+  snapToGrid: string;
+  satelliteLayer: string;
+  satellite: string;
+
+  // Sub-header tabs
+  reasoner: string;
+  requirements: string;
+  table: string;
+  inspector: string;
+  icon: string;
+  view3d: string;
+  studio: string;
+  code: string;
+
+  // 3D Globe & Projection Parity
+  publicNoKey: string;
+  selfHosted: string;
+  offlineMesh: string;
+  streetDark: string;
+  streetLight: string;
+  hglStems: string;
+  relief: string;
+  verifying: string;
+  crossVerify: string;
+
+  // Command Island
+  undo: string;
+  redo: string;
+  rotateClockwise: string;
+  openElementPalette: string;
+
+  // Diagnostics Panel
+  noProblems: string;
+  allFiles: string;
+  currentFile: string;
+  allFilter: string;
+  errorsFilter: string;
+  warningsFilter: string;
+  noDiagnosticsInDoc: string;
+  noDiagnosticsMatchFilter: string;
+
+  // Readme Bubble
+  featureTour: string;
 }
 
 const en: Translations = {
@@ -182,6 +244,68 @@ const en: Translations = {
   // Tabs
   diagram: "Diagram",
   simulation: "Simulation",
+
+  // Sidebar & Files
+  librariesAndFiles: "Libraries & Files",
+  files: "Files",
+
+  // Properties actions & filters
+  locate: "Locate",
+  source: "Source",
+  duplicate: "Duplicate",
+  deleteAction: "Delete",
+  filterParameters: "Filter parameters...",
+  modified: "Modified",
+
+  // Viewport HUD & Diagram
+  canvasGridStyle: "Canvas Grid Style",
+  dualGridCad: "Dual Grid (CAD)",
+  dotMatrix: "Dot Matrix",
+  fineGrid: "Fine Grid",
+  blankNoGrid: "Blank (No Grid)",
+  snapToGrid: "Snap to Grid",
+  satelliteLayer: "Satellite Layer",
+  satellite: "Satellite",
+
+  // Sub-header tabs
+  reasoner: "Reasoner",
+  requirements: "Requirements",
+  table: "Table",
+  inspector: "Inspector",
+  icon: "Icon",
+  view3d: "3D",
+  studio: "Studio",
+  code: "Code",
+
+  // 3D Globe & Projection Parity
+  publicNoKey: "Public (No Key)",
+  selfHosted: "Self-Hosted",
+  offlineMesh: "Offline Mesh",
+  streetDark: "Street Dark",
+  streetLight: "Street Light",
+  hglStems: "HGL Stems",
+  relief: "Relief",
+  verifying: "Verifying",
+  crossVerify: "Cross-Verify",
+
+  // Command Island
+  undo: "Undo",
+  redo: "Redo",
+  rotateClockwise: "Rotate 90° Clockwise",
+  openElementPalette: "Open interactive element & stencil palette",
+
+  // Diagnostics Panel
+  noProblems: "No problems",
+  allFiles: "All Files",
+  currentFile: "Current File",
+  allFilter: "All",
+  errorsFilter: "Errors",
+  warningsFilter: "Warnings",
+  noDiagnosticsInDoc: "No diagnostics in current document.",
+  noDiagnosticsMatchFilter: "No diagnostics match the selected filter.",
+
+  // Readme Bubble
+  featureTour: "Feature Tour",
 };
 
 const ar: Translations = {
@@ -275,9 +399,71 @@ const ar: Translations = {
   // Tabs
   diagram: "المخطط",
   simulation: "المحاكاة",
+
+  // Sidebar & Files
+  librariesAndFiles: "المكتبات والملفات",
+  files: "الملفات",
+
+  // Properties actions & filters
+  locate: "تحديد",
+  source: "المصدر",
+  duplicate: "تكرار",
+  deleteAction: "حذف",
+  filterParameters: "تصفية المعاملات...",
+  modified: "معدّل",
+
+  // Viewport HUD & Diagram
+  canvasGridStyle: "نمط شبكة اللوحة",
+  dualGridCad: "شبكة مزدوجة (CAD)",
+  dotMatrix: "مصفوفة نقطية",
+  fineGrid: "شبكة دقيقة",
+  blankNoGrid: "فارغ (بدون شبكة)",
+  snapToGrid: "المحاذاة للشبكة",
+  satelliteLayer: "طبقة القمر الصناعي",
+  satellite: "قمر صناعي",
+
+  // Sub-header tabs
+  reasoner: "المستدل",
+  requirements: "المتطلبات",
+  table: "الجدول",
+  inspector: "المفتش",
+  icon: "الأيقونة",
+  view3d: "ثلاثي الأبعاد",
+  studio: "الاستوديو",
+  code: "الشيفرة",
+
+  // 3D Globe & Projection Parity
+  publicNoKey: "عام (بدون مفتاح)",
+  selfHosted: "استضافة ذاتية",
+  offlineMesh: "شبكة محلية",
+  streetDark: "خريطة داكنة",
+  streetLight: "خريطة فاتحة",
+  hglStems: "خطوط الضغط",
+  relief: "التضاريس",
+  verifying: "جارٍ التحقق",
+  crossVerify: "تحقق متقاطع",
+
+  // Command Island
+  undo: "تراجع",
+  redo: "إعادة",
+  rotateClockwise: "تدوير 90° مع عقارب الساعة",
+  openElementPalette: "فتح لوحة العناصر والرموز التفاعلية",
+
+  // Diagnostics Panel
+  noProblems: "لا توجد مشاكل",
+  allFiles: "كل الملفات",
+  currentFile: "الملف الحالي",
+  allFilter: "الكل",
+  errorsFilter: "الأخطاء",
+  warningsFilter: "التحذيرات",
+  noDiagnosticsInDoc: "لا توجد تشخيصات في المستند الحالي.",
+  noDiagnosticsMatchFilter: "لا توجد تشخيصات تطابق الفلتر المحدد.",
+
+  // Readme Bubble
+  featureTour: "جولة الميزات",
 };
 
-const tr: Translations = {
+const tr: Partial<Translations> = {
   // Dock tooltips
   toggleTree: "Ağacı Aç/Kapat",
   newModel: "Yeni Model",
@@ -370,13 +556,13 @@ const tr: Translations = {
   simulation: "Simülasyon",
 };
 
-const translations: Record<string, Translations> = { en, ar, tr };
+const translations: Record<string, Partial<Translations>> = { en, ar, tr };
 
 export const uiLanguages = Object.keys(translations).filter((k) => k !== "en");
 
 export function getTranslations(language: string | null): Translations {
   if (language && translations[language]) {
-    return translations[language];
+    return { ...en, ...translations[language] };
   }
   return en;
 }

@@ -1,9 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { isPricingEnabled } from "../data/feature-flags";
+import { useI18n } from "../i18n";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 import WaitlistCapture from "./WaitlistCapture.vue";
+
+const { t } = useI18n();
 
 withDefaults(
   defineProps<{
@@ -24,19 +27,16 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
 
       <div v-if="showStartPanel" class="ms-cta">
         <div>
-          <h2>Start modeling in seconds</h2>
-          <p>
-            Free and open source under AGPL-3.0. Open the Editor in your browser, install the CLI, or add ModelScript to
-            VS Code. No account needed.
-          </p>
+          <h2>{{ t("cta.title") }}</h2>
+          <p>{{ t("cta.lead") }}</p>
         </div>
         <div class="cta-right">
           <div class="ms-cta-actions">
             <a class="ms-btn ms-btn-lg ms-btn-brand" :href="editorUrl" target="_blank" rel="noopener noreferrer">
-              Try it in your browser <MsIcon name="arrow-up-right" :size="16" :stroke="2" />
+              {{ t("cta.tryBrowser") }} <MsIcon name="arrow-up-right" :size="16" :stroke="2" />
             </a>
             <a class="ms-btn ms-btn-lg ms-btn-ghost" href="/guide/getting-started">
-              Read the quickstart <MsIcon name="arrowRight" :size="16" :stroke="2" />
+              {{ t("cta.quickstart") }} <MsIcon name="arrowRight" :size="16" :stroke="2" />
             </a>
             <a
               class="ms-btn ms-btn-lg ms-btn-ghost cta-star-btn"
@@ -58,26 +58,27 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
               >
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
               </svg>
-              Star on GitHub
+              {{ t("cta.starGithub") }}
             </a>
           </div>
           <nav class="cta-links" aria-label="More ways to get started">
-            <a :href="studioUrl" target="_blank" rel="noopener noreferrer">ModelScript Studio</a>
-            <a v-if="isPricingEnabled" href="/pricing">Plans &amp; pricing</a>
+            <a :href="studioUrl" target="_blank" rel="noopener noreferrer">{{ t("cta.studio") }}</a>
+            <a v-if="isPricingEnabled" href="/pricing">{{ t("cta.plans") }}</a>
           </nav>
         </div>
       </div>
 
       <div class="ms-cta-waitlist">
         <div class="ms-cta-waitlist-copy">
-          <h3>Get early access to ModelScript Network &amp; release updates</h3>
-          <p>Drop your work or academic email — we send invite codes to modelscript.net continuously (<a href="/privacy">Privacy Policy</a>).</p>
+          <h3>{{ t("cta.waitlistTitle") }}</h3>
+          <!-- eslint-disable-next-line vue/no-v-html -->
+          <p v-html="t('cta.waitlistDesc')" />
         </div>
         <WaitlistCapture
           mode="inline"
           source="home-cta"
           default-plan="early-access"
-          submit-label="Request early access"
+          :submit-label="t('cta.waitlistSubmit')"
         />
       </div>
     </div>

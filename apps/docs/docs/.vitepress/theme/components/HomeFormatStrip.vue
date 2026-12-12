@@ -10,7 +10,10 @@ import {
   type LanguageGroupId,
   type LanguageMaturityTier,
 } from "../data/languages";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
+
+const { locale, t } = useI18n();
 
 const props = withDefaults(defineProps<{ heading?: boolean }>(), { heading: true });
 
@@ -42,29 +45,52 @@ const industryGroupLabels: Partial<Record<LanguageGroupId, string>> = {
   robotics: "Robotics & PLC",
 };
 
+const industryGroupLabelsAr: Partial<Record<LanguageGroupId, string>> = {
+  power: "الطاقة والشبكات",
+  aerospace: "الطيران والفضاء",
+  automotive: "السيارات",
+  electronics: "الإلكترونيات",
+  process: "الكيمياء والعمليات",
+  buildings: "المباني والمياه",
+  "life-sciences": "علوم الحياة والطب",
+  nuclear: "النووية",
+  "oil-gas": "النفط والغاز",
+  marine: "البحرية",
+  rail: "السكك الحديدية",
+  robotics: "الروبوتات والتحكم",
+};
+
+const platformGroupLabelsAr: Record<string, string> = {
+  core: "الهندسة الأساسية والنظم",
+  geometry: "الهندسة المكانية والمستمرة",
+  data: "تكامل البيانات والكود",
+};
+
 const domainChips = computed<FilterChip[]>(() => {
   const counts = new Map<LanguageGroupId, number>();
   for (const l of ENGINEERING_LANGUAGES) {
     counts.set(l.group, (counts.get(l.group) ?? 0) + 1);
   }
-  const list: FilterChip[] = [{ id: "all", label: "All Domains", count: ENGINEERING_LANGUAGES.length }];
+  const list: FilterChip[] = [
+    { id: "all", label: t("fs.allDomains"), count: ENGINEERING_LANGUAGES.length },
+  ];
   for (const g of PLATFORM_GROUPS) {
     const c = counts.get(g.id) ?? 0;
-    if (c > 0) list.push({ id: g.id, label: g.label, count: c });
+    if (c > 0) list.push({ id: g.id, label: (locale.value === "ar" && platformGroupLabelsAr[g.id]) || g.label, count: c });
   }
   for (const [id, label] of Object.entries(industryGroupLabels) as [LanguageGroupId, string][]) {
     const c = counts.get(id) ?? 0;
-    if (c > 0) list.push({ id, label, count: c });
+    if (c > 0) list.push({ id, label: (locale.value === "ar" && industryGroupLabelsAr[id]) || label, count: c });
   }
   return list;
 });
 
 const tierChips = computed(() =>
   [
-    { id: "all" as const, label: "All Tiers", count: ENGINEERING_LANGUAGES.length },
-    { id: "beta" as const, label: "Beta", count: ENGINEERING_TIER_COUNTS.beta },
-    { id: "alpha" as const, label: "Alpha", count: ENGINEERING_TIER_COUNTS.alpha },
-    { id: "pre-alpha" as const, label: "Pre-Alpha", count: ENGINEERING_TIER_COUNTS["pre-alpha"] },
+    { id: "all" as const, label: t("fs.allTiers"), count: ENGINEERING_LANGUAGES.length },
+    { id: "beta" as const, label: t("fs.beta"), count: ENGINEERING_TIER_COUNTS.beta },
+    { id: "alpha" as const, label: t("fs.alpha"), count: ENGINEERING_TIER_COUNTS.alpha },
+    { id: "pre-alpha" as const, label: t("fs.preAlpha"), count: ENGINEERING_TIER_COUNTS["pre-alpha"] },
   ].filter((c) => c.id === "all" || c.count > 0),
 );
 
@@ -126,7 +152,11 @@ function resetFilters() {
             <input
               v-model="query"
               type="search"
-              :placeholder="`Search ${ENGINEERING_LANGUAGES.length} engineering formats (e.g. .mo, SysML, STEP, SPICE, OpenDSS)…`"
+              :placeholder="
+                isRtl
+                  ? `ابحث في ${ENGINEERING_LANGUAGES.length} صيغة هندسية (مثل .mo وSysML وSTEP وSPICE وOpenDSS)…`
+                  : `Search ${ENGINEERING_LANGUAGES.length} engineering formats (e.g. .mo, SysML, STEP, SPICE, OpenDSS)…`
+              "
               aria-label="Filter languages and formats"
             />
           </div>
@@ -176,7 +206,7 @@ function resetFilters() {
           <div class="fe-card-top">
             <span class="fe-name">{{ l.name }}</span>
             <div class="fe-badges">
-              <span class="fe-tier" :class="`fe-tier--${l.tier}`">{{ TIER_LABELS[l.tier] }}</span>
+              <span class="fe-tier" :class="`fe-tier--${l.tier}`">{{ t(l.tier === "beta" ? "fs.beta" : l.tier === "alpha" ? "fs.alpha" : "fs.preAlpha") }}</span>
               <code class="fe-ext">{{ l.ext }}</code>
             </div>
           </div>
@@ -185,8 +215,10 @@ function resetFilters() {
       </div>
 
       <div v-else class="fe-empty">
-        <p>No languages match "{{ query }}" with the current filters.</p>
-        <button type="button" class="ms-btn ms-btn-ghost" @click="resetFilters">Reset filters</button>
+        <p>{{ t("fs.noMatch", { query }) }}</p>
+        <button type="button" class="ms-btn ms-btn-ghost" @click="resetFilters">
+          {{ t("fs.reset") }}
+        </button>
       </div>
 
       <div class="fe-footer">
@@ -196,17 +228,14 @@ function resetFilters() {
           class="ms-btn ms-btn-ghost"
           @click="showAll = !showAll"
         >
-          {{ showAll ? "Show fewer" : `Show all ${filtered.length} matching formats` }}
+          {{ showAll ? t("fs.showFewer") : t("fs.showAll", { count: filtered.length }) }}
         </button>
         <a class="fe-catalog-link" :href="withBase('/languages/overview')">
-          Explore full catalog <MsIcon name="arrowRight" :size="14" />
+          {{ t("fs.explore") }} <MsIcon name="arrowRight" :size="14" />
         </a>
       </div>
-      <p class="fe-tier-note">
-        <strong>Alpha</strong> means domain-complete: native parser, static linter, and solver lowering, with tests in
-        CI. <strong>Beta</strong> adds external conformance certification.
-        <a :href="withBase('/languages/overview#language-maturity-tiers')">How tiers are audited</a>
-      </p>
+      <!-- eslint-disable-next-line vue/no-v-html -->
+      <p class="fe-tier-note" v-html="t('fs.tierNote')" />
     </div>
   </section>
 </template>

@@ -232,6 +232,10 @@ export interface DiagramRendererOptions {
   language?: string | undefined;
   /** Prefer WebGPU instanced schematic pipeline for high-scale graphs (>1,500 nodes) with automatic Canvas2D fallback (default: true). */
   preferWebGpu?: boolean | undefined;
+  /** Explicitly enable or disable magnetic smart alignment guides during node drag (default: true). */
+  smartGuides?: boolean | undefined;
+  /** Maximum node count before smart alignment guides are automatically disabled for drag performance (default: 40 for EPANET, 250 otherwise). */
+  smartGuidesMaxNodes?: number | undefined;
   /** Callback invoked when the user performs a diagram edit action (move, resize, connect, disconnect, etc.). */
   onAction?: ((action: Record<string, unknown> | InteractiveWriteAction) => void) | undefined;
   /** Callback invoked when the selected component node changes (or `null` when deselected). */

@@ -1,8 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import WaitlistCapture from "./WaitlistCapture.vue";
+
+const { isRtl, t } = useI18n();
 
 interface Plan {
   id: string;
@@ -17,97 +20,178 @@ interface Plan {
   badge?: string;
 }
 
-const plans: Plan[] = [
-  {
-    id: "community",
-    name: "Community & Academic",
-    audience: "Engineers, university & public research labs, open source, and internal evaluation",
-    priceLabel: "$0",
-    priceNote: "free forever · AGPL-3.0",
-    summary:
-      `Clean-room compilers, ${METRICS.cleanroomStdlibs} built-in standard libraries, ${METRICS.theoryOracles}-oracle verification, RLVR gyms, and dataset tools in your browser or terminal.`,
-    features: [
-      "Unlimited in-browser WebAssembly compilation & simulation",
-      `${METRICS.cleanroomStdlibs} built-in clean-room standard libraries (zero vendor dongles)`,
-      "Local CLI (msx), VS Code extension, and MCP agent server",
-      "RLVR SDK (modelscript-rlvr), msx ml-dataset compiler & WebGPU SLMs",
-      "Early preview access to ModelScript Commons datasets & benchmarks",
-      "Self-hostable Community Edition & GitHub community support",
-    ],
-    ctaLabel: "Get started free",
-    ctaHref: "/guide/getting-started",
-  },
-  {
-    id: "enterprise",
-    name: "Enterprise Appliance",
-    audience: "Corporate R&D, utilities, aerospace, and government laboratories",
-    priceLabel: "Custom",
-    priceNote: "annual license · contact us",
-    summary:
-      "A zero-egress, self-contained deployment of ModelScript for air-gapped verification, 100k-case HPC sweeps, and sovereign Physical AI training on internal vaults.",
-    features: [
-      "Everything in Community, plus full Enterprise Edition (ee/)",
-      "Air-gapped container appliance (Docker / Kubernetes) with offline Ed25519 licensing",
-      "Sovereign Physical AI factory: private 4-gate datasets & Slurm RLVR worker pools",
-      "Tenant AI governance (allowPretrain / allowPosttrain) & zero external egress",
-      "SAML 2.0 / OIDC SSO, multi-org RBAC, and NERC CIP / FERC CEII / ITAR / FDA 21 CFR Part 11 controls",
-      "On-premise Slurm HPC, digital twins, HIL/AUTOSAR/PLC codegen, and PLM/CAE bridges",
-      "24-hour mission-critical support and dedicated pilot onboarding",
-    ],
-    ctaLabel: "Request Enterprise Evaluation",
-    badge: "30-Day Pilot Available",
-  },
-];
+const plans = computed<Plan[]>(() =>
+  isRtl.value
+    ? [
+        {
+          id: "community",
+          name: "المجتمع والأكاديميا",
+          audience: "المهندسون، ومختبرات الجامعات والأبحاث العامة، والمصادر المفتوحة، والتقييم الداخلي",
+          priceLabel: "$0",
+          priceNote: "مجاني للأبد · AGPL-3.0",
+          summary: `مترجمات نظيفة المصدر، و${METRICS.cleanroomStdlibs} مكتبة قياسية مدمجة، ومُحكّم بـ ${METRICS.theoryOracles} محكّماً، وبيئات RLVR وأدوات البيانات في متصفحك أو طرفيتك.`,
+          features: [
+            "ترجمة ومحاكاة WebAssembly غير محدودة في المتصفح",
+            `${METRICS.cleanroomStdlibs} مكتبة قياسية نظيفة مدمجة (دون تراخيص مقفلة)`,
+            "أداة سطر الأوامر (msx)، وإضافة VS Code، وخادم MCP",
+            "حزمة RLVR (modelscript-rlvr) ومترجم البيانات ونماذج WebGPU SLM",
+            "وصول معاينة مبكر إلى مجموعات بيانات ومعايير ModelScript Commons",
+            "نسخة مجتمعية قابلة للاستضافة الذاتية ودعم مجتمع GitHub",
+          ],
+          ctaLabel: "ابدأ مجاناً",
+          ctaHref: "/guide/getting-started",
+        },
+        {
+          id: "enterprise",
+          name: "منظومة المؤسسات المعزولة",
+          audience: "مراكز البحث والتطوير، وشركات الطاقة، والطيران والفضاء، والمختبرات الحكومية",
+          priceLabel: "مخصص",
+          priceNote: "ترخيص سنوي · تواصل معنا",
+          summary:
+            "نشر مستقل ومعزول تماماً عن الشبكة لمودل سكريبت للتحقق الرسمي، ومسح 100 ألف حالة HPC، وتدريب الذكاء الفيزيائي السيادي على مستودعاتك الداخلية.",
+          features: [
+            "كل ما في نسخة المجتمع، بالإضافة إلى كامل النسخة المؤسسية (ee/)",
+            "حاويات معزولة عن الشبكة (Docker / Kubernetes) بتراخيص Ed25519 محلية",
+            "مصنع ذكاء فيزيائي سيادي: بيانات بأربع بوابات ومجمعات Slurm RLVR",
+            "حوكمة الذكاء للمستأجرين (allowPretrain / allowPosttrain) وصفر تسرب",
+            "تسجيل دخول موحد SAML 2.0 / OIDC، وRBAC، وضوابط NERC CIP / CEII / ITAR",
+            "حاسوب فائق Slurm محلي، وتوائم رقمية، وتوليد كود HIL/AUTOSAR/PLC",
+            "دعم فني للمهمات الحرجة على مدار 24 ساعة وإعداد مخصص للتجربة",
+          ],
+          ctaLabel: "اطلب تقييم المؤسسات",
+          badge: "تجربة 30 يوماً متاحة",
+        },
+      ]
+    : [
+        {
+          id: "community",
+          name: "Community & Academic",
+          audience: "Engineers, university & public research labs, open source, and internal evaluation",
+          priceLabel: "$0",
+          priceNote: "free forever · AGPL-3.0",
+          summary: `Clean-room compilers, ${METRICS.cleanroomStdlibs} built-in standard libraries, ${METRICS.theoryOracles}-oracle verification, RLVR gyms, and dataset tools in your browser or terminal.`,
+          features: [
+            "Unlimited in-browser WebAssembly compilation & simulation",
+            `${METRICS.cleanroomStdlibs} built-in clean-room standard libraries (zero vendor dongles)`,
+            "Local CLI (msx), VS Code extension, and MCP agent server",
+            "RLVR SDK (modelscript-rlvr), msx ml-dataset compiler & WebGPU SLMs",
+            "Early preview access to ModelScript Commons datasets & benchmarks",
+            "Self-hostable Community Edition & GitHub community support",
+          ],
+          ctaLabel: "Get started free",
+          ctaHref: "/guide/getting-started",
+        },
+        {
+          id: "enterprise",
+          name: "Enterprise Appliance",
+          audience: "Corporate R&D, utilities, aerospace, and government laboratories",
+          priceLabel: "Custom",
+          priceNote: "annual license · contact us",
+          summary:
+            "A zero-egress, self-contained deployment of ModelScript for air-gapped verification, 100k-case HPC sweeps, and sovereign Physical AI training on internal vaults.",
+          features: [
+            "Everything in Community, plus full Enterprise Edition (ee/)",
+            "Air-gapped container appliance (Docker / Kubernetes) with offline Ed25519 licensing",
+            "Sovereign Physical AI factory: private 4-gate datasets & Slurm RLVR worker pools",
+            "Tenant AI governance (allowPretrain / allowPosttrain) & zero external egress",
+            "SAML 2.0 / OIDC SSO, multi-org RBAC, and NERC CIP / FERC CEII / ITAR / FDA 21 CFR Part 11 controls",
+            "On-premise Slurm HPC, digital twins, HIL/AUTOSAR/PLC codegen, and PLM/CAE bridges",
+            "24-hour mission-critical support and dedicated pilot onboarding",
+          ],
+          ctaLabel: "Request Enterprise Evaluation",
+          badge: "30-Day Pilot Available",
+        },
+      ],
+);
 
 /* Comparison table */
 interface Row {
   feature: string;
   values: [string, string];
 }
-const columns = ["Community", "Enterprise Appliance"];
+const columns = computed(() => [t("pricing.colCommunity"), t("pricing.colEnterprise")]);
 
-const sections: { title: string; rows: Row[] }[] = [
-  {
-    title: "Licensing & Deployment",
-    rows: [
-      { feature: "License", values: ["AGPL-3.0-or-later", "Enterprise License"] },
-      { feature: "In-browser, CLI, VS Code & MCP server", values: ["Yes", "Yes"] },
-      { feature: "Air-gapped offline deployment", values: ["—", "Yes"] },
-      { feature: "Enterprise Edition (ee/) features", values: ["—", "Yes"] },
-    ],
-  },
-  {
-    title: "Modeling, Simulation & HPC",
-    rows: [
-      {
-        feature: `Polyglot compilers, ${METRICS.cleanroomStdlibs} clean-room stdlibs & ${METRICS.theoryOracles} theory oracles`,
-        values: ["Yes", "Yes"],
-      },
-      { feature: "On-premise Slurm HPC & K8s Indexed Job orchestration", values: ["—", "Yes"] },
-      { feature: "Digital twins & TimescaleDB/MQTT historian", values: ["—", "Yes"] },
-    ],
-  },
-  {
-    title: "Physical AI, RLVR & Certified Datasets",
-    rows: [
-      { feature: "Local RLVR SDK (modelscript-rlvr), msx ml-dataset & WebGPU SLMs", values: ["Yes", "Yes"] },
-      { feature: "ModelScript Commons encyclopedia & open datasets (preview)", values: ["Yes", "Offline Mirror"] },
-      { feature: "Air-gapped Slurm RLVR worker clusters & sovereign vault training", values: ["—", "Yes"] },
-      { feature: "Tenant AI governance (allowPretrain / allowPosttrain) & audit lineage", values: ["—", "Yes"] },
-    ],
-  },
-  {
-    title: "Security, Compliance & Integrations",
-    rows: [
-      { feature: "Private repositories & package registries", values: ["Yes", "Yes"] },
-      { feature: "Multi-org RBAC & real-time multi-user co-editing", values: ["—", "Yes"] },
-      { feature: "SAML 2.0 / OIDC single sign-on", values: ["—", "Yes"] },
-      { feature: "Audit logs, approvals & compliance documentation", values: ["—", "Yes"] },
-      { feature: "HIL, AUTOSAR, PLC codegen & PLM/CAE bridges", values: ["—", "Yes"] },
-      { feature: "Support", values: ["Community (GitHub)", "24-hour mission-critical SLA"] },
-    ],
-  },
-];
+const sections = computed<{ title: string; rows: Row[] }[]>(() =>
+  isRtl.value
+    ? [
+        {
+          title: "الترخيص والنشر",
+          rows: [
+            { feature: "الرخصة", values: ["AGPL-3.0-or-later", "رخصة المؤسسات"] },
+            { feature: "في المتصفح، CLI، وVS Code، وMCP", values: ["نعم", "نعم"] },
+            { feature: "نشر معزول عن الشبكة (Air-gapped)", values: ["—", "نعم"] },
+            { feature: "ميزات النسخة المؤسسية (ee/)", values: ["—", "نعم"] },
+          ],
+        },
+        {
+          title: "النمذجة والمحاكاة والحوسبة الفائقة",
+          rows: [
+            { feature: `مترجمات متعددة الصيغ، ${METRICS.cleanroomStdlibs} مكتبة، و${METRICS.theoryOracles} محكّماً`, values: ["نعم", "نعم"] },
+            { feature: "تنسيق Slurm HPC وKubernetes المفهرس محلياً", values: ["—", "نعم"] },
+            { feature: "التوائم الرقمية ومؤرخ TimescaleDB/MQTT", values: ["—", "نعم"] },
+          ],
+        },
+        {
+          title: "الذكاء الفيزيائي وRLVR والبيانات المعتمدة",
+          rows: [
+            { feature: "حزمة RLVR المحلية، ومترجم البيانات، وWebGPU SLMs", values: ["نعم", "نعم"] },
+            { feature: "موسوعة ModelScript Commons والبيانات المفتوحة (معاينة)", values: ["نعم", "نسخة معزولة"] },
+            { feature: "عناقيد Slurm RLVR المعزولة والتدريب السيادي", values: ["—", "نعم"] },
+            { feature: "حوكمة الذكاء للمستأجرين وسجل التتبع", values: ["—", "نعم"] },
+          ],
+        },
+        {
+          title: "الأمان والامتثال والتكامل",
+          rows: [
+            { feature: "المستودعات الخاصة وسجلات الحزم", values: ["نعم", "نعم"] },
+            { feature: "صلاحيات RBAC متعددة المؤسسات والتحرير التشاركي الفوري", values: ["—", "نعم"] },
+            { feature: "تسجيل الدخول الموحد SAML 2.0 / OIDC", values: ["—", "نعم"] },
+            { feature: "سجلات التدقيق والموافقات ووثائق الامتثال", values: ["—", "نعم"] },
+            { feature: "توليد كود HIL وAUTOSAR وPLC وجسور PLM/CAE", values: ["—", "نعم"] },
+            { feature: "الدعم الفني", values: ["المجتمع (GitHub)", "اتفاقية SLA على مدار 24 ساعة"] },
+          ],
+        },
+      ]
+    : [
+        {
+          title: "Licensing & Deployment",
+          rows: [
+            { feature: "License", values: ["AGPL-3.0-or-later", "Enterprise License"] },
+            { feature: "In-browser, CLI, VS Code & MCP server", values: ["Yes", "Yes"] },
+            { feature: "Air-gapped offline deployment", values: ["—", "Yes"] },
+            { feature: "Enterprise Edition (ee/) features", values: ["—", "Yes"] },
+          ],
+        },
+        {
+          title: "Modeling, Simulation & HPC",
+          rows: [
+            { feature: `Polyglot compilers, ${METRICS.cleanroomStdlibs} clean-room stdlibs & ${METRICS.theoryOracles} theory oracles`, values: ["Yes", "Yes"] },
+            { feature: "On-premise Slurm HPC & K8s Indexed Job orchestration", values: ["—", "Yes"] },
+            { feature: "Digital twins & TimescaleDB/MQTT historian", values: ["—", "Yes"] },
+          ],
+        },
+        {
+          title: "Physical AI, RLVR & Certified Datasets",
+          rows: [
+            { feature: "Local RLVR SDK (modelscript-rlvr), msx ml-dataset & WebGPU SLMs", values: ["Yes", "Yes"] },
+            { feature: "ModelScript Commons encyclopedia & open datasets (preview)", values: ["Yes", "Offline Mirror"] },
+            { feature: "Air-gapped Slurm RLVR worker clusters & sovereign vault training", values: ["—", "Yes"] },
+            { feature: "Tenant AI governance (allowPretrain / allowPosttrain) & audit lineage", values: ["—", "Yes"] },
+          ],
+        },
+        {
+          title: "Security, Compliance & Integrations",
+          rows: [
+            { feature: "Private repositories & package registries", values: ["Yes", "Yes"] },
+            { feature: "Multi-org RBAC & real-time multi-user co-editing", values: ["—", "Yes"] },
+            { feature: "SAML 2.0 / OIDC single sign-on", values: ["—", "Yes"] },
+            { feature: "Audit logs, approvals & compliance documentation", values: ["—", "Yes"] },
+            { feature: "HIL, AUTOSAR, PLC codegen & PLM/CAE bridges", values: ["—", "Yes"] },
+            { feature: "Support", values: ["Community (GitHub)", "24-hour mission-critical SLA"] },
+          ],
+        },
+      ],
+);
 
 const waitlistSectionRef = ref<HTMLElement | null>(null);
 
@@ -141,18 +225,22 @@ function scrollToInquiry(): void {
         mode="card"
         source="pricing"
         default-plan="enterprise"
-        heading="Request an Enterprise Appliance evaluation or early access"
-        description="Share a non-confidential overview of your deployment environment, formats, or pilot goals — or reach us at sales@modelscript.org. Submissions carry no expectation of privacy to the fullest extent permitted by applicable law."
-        submit-label="Submit Request"
+        :heading="t('pricing.heading')"
+        :description="
+          isRtl
+            ? 'شارك نظرة عامة غير سرية عن بيئة النشر أو الصيغ أو أهداف التجربة — أو تواصل معنا عبر sales@modelscript.org.'
+            : 'Share a non-confidential overview of your deployment environment, formats, or pilot goals — or reach us at sales@modelscript.org. Submissions carry no expectation of privacy to the fullest extent permitted by applicable law.'
+        "
+        :submit-label="t('pricing.submit')"
       />
     </div>
 
-    <h2 id="compare-plans">Compare editions</h2>
+    <h2 id="compare-plans">{{ t("pricing.compare") }}</h2>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Edition comparison table, scrollable">
       <table>
         <thead>
           <tr>
-            <th scope="col">Feature</th>
+            <th scope="col">{{ t("pricing.feature") }}</th>
             <th v-for="c in columns" :key="c" scope="col">{{ c }}</th>
           </tr>
         </thead>

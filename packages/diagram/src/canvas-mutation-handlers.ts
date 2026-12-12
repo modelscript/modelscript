@@ -16,6 +16,7 @@ import {
 import {
   enqueueDiagramAction,
   getIsRenderingDiagram,
+  getMetadataForGraph,
   getOptionsForGraph,
   getReadOnlyForGraph,
   toSchemaY,
@@ -620,12 +621,30 @@ export function attachDiagramMutationHandlers(params: {
   );
 
   // ── Smart Alignment Guides & Port-Aligned Drag Session ──
+  const DEFAULT_SMART_GUIDE_MAX_NODES = 250;
+  const EPANET_SMART_GUIDE_MAX_NODES = 40;
+
+  const resolveSmartGuideThreshold = (): number => {
+    const opts = getOptionsForGraph(g);
+    const meta = getMetadataForGraph(g);
+    if (opts?.smartGuides === false || meta?.["smartGuides"] === false) return 0;
+    const explicitMax = opts?.smartGuidesMaxNodes ?? (meta?.["smartGuidesMaxNodes"] as number | undefined);
+    if (typeof explicitMax === "number" && Number.isFinite(explicitMax) && explicitMax >= 0) {
+      return explicitMax;
+    }
+    const lang = String(meta?.["language"] ?? opts?.language ?? "").toLowerCase();
+    return lang === "epanet" ? EPANET_SMART_GUIDE_MAX_NODES : DEFAULT_SMART_GUIDE_MAX_NODES;
+  };
+
   let smartGuidesOverlayEl: SVGSVGElement | null = null;
+  let hasRenderedSmartGuides = false;
   let activeDragSession: {
     nodeId: string;
     startX: number;
     startY: number;
     edgeVertices: Map<string, PointLike[]>;
+    smartGuidesEnabled: boolean;
+    peerNodes: AlignableNode[];
   } | null = null;
 
   const ensureSmartGuidesOverlay = (): SVGSVGElement | null => {
@@ -654,6 +673,8 @@ export function attachDiagramMutationHandlers(params: {
   };
 
   const clearAlignmentGuides = () => {
+    if (!hasRenderedSmartGuides) return;
+    hasRenderedSmartGuides = false;
     if (smartGuidesOverlayEl) {
       smartGuidesOverlayEl.innerHTML = "";
     }
@@ -670,9 +691,23 @@ export function attachDiagramMutationHandlers(params: {
     }
     const svg = ensureSmartGuidesOverlay();
     if (!svg) return;
+    hasRenderedSmartGuides = true;
     const sc = typeof g.scale === "function" ? g.scale() : { sx: 1, sy: 1 };
     const tr = typeof g.translate === "function" ? g.translate() : { tx: 0, ty: 0 };
     svg.innerHTML = renderSmartGuidesSvgMarkup(guideX, guideY, sc, tr);
+  };
+
+  const collectPeerNodesForGuides = (excludeNodeId: string, allNodes: Node[]): AlignableNode[] => {
+    const peers: AlignableNode[] = [];
+    for (const n of allNodes) {
+      if (!n || n.id === excludeNodeId || isEphemeralDiagramNode(n.id)) continue;
+      const p = n.getPosition?.();
+      const s = n.getSize?.();
+      if (p && s && s.width > 0 && s.height > 0) {
+        peers.push({ id: n.id, x: p.x, y: p.y, width: s.width, height: s.height });
+      }
+    }
+    return peers;
   };
 
   g.on("node:mousedown", ({ node }: { node?: Node | null | undefined }) => {
@@ -687,11 +722,17 @@ export function attachDiagramMutationHandlers(params: {
         verts.map((v: PointLike) => ({ x: v.x, y: v.y })),
       );
     }
+    const threshold = resolveSmartGuideThreshold();
+    const allNodes = threshold > 0 ? g.getNodes?.() || [] : [];
+    const smartGuidesEnabled = threshold > 0 && allNodes.length <= threshold;
+    const peerNodes = smartGuidesEnabled ? collectPeerNodesForGuides(node.id, allNodes) : [];
     activeDragSession = {
       nodeId: node.id,
       startX: pos.x,
       startY: pos.y,
       edgeVertices,
+      smartGuidesEnabled,
+      peerNodes,
     };
   });
 
@@ -715,7 +756,17 @@ export function attachDiagramMutationHandlers(params: {
           let guideY: SmartGuideLine | null = null;
           const snapThreshold = 4;
 
-          if (!flags.isAltPressed) {
+          const smartGuidesEnabled = (() => {
+            if (flags.isAltPressed) return false;
+            if (activeDragSession && activeDragSession.nodeId === cell.id) {
+              return activeDragSession.smartGuidesEnabled;
+            }
+            const threshold = resolveSmartGuideThreshold();
+            if (threshold <= 0) return false;
+            return (g.getNodes?.() || []).length <= threshold;
+          })();
+
+          if (smartGuidesEnabled) {
             const connectedPorts: { myPt: { x: number; y: number }; peerPt: { x: number; y: number } }[] = [];
             const connected = g.getConnectedEdges?.(cell) || [];
             for (const edge of connected) {
@@ -743,15 +794,10 @@ export function attachDiagramMutationHandlers(params: {
               height: mySize.height,
             };
 
-            const peerNodes: AlignableNode[] = [];
-            for (const n of g.getNodes?.() || []) {
-              if (!n || n.id === cell.id || isEphemeralDiagramNode(n.id)) continue;
-              const p = n.getPosition?.();
-              const s = n.getSize?.();
-              if (p && s && s.width > 0 && s.height > 0) {
-                peerNodes.push({ id: n.id, x: p.x, y: p.y, width: s.width, height: s.height });
-              }
-            }
+            const peerNodes =
+              activeDragSession && activeDragSession.nodeId === cell.id
+                ? activeDragSession.peerNodes
+                : collectPeerNodesForGuides(cell.id, g.getNodes?.() || []);
 
             const alignRes = computeSmartAlignmentGuides(draggedAlignable, connectedPorts, peerNodes, snapThreshold);
             snapDx = alignRes.snapDx;
@@ -771,6 +817,12 @@ export function attachDiagramMutationHandlers(params: {
           if (activeDragSession && activeDragSession.nodeId === cell.id) {
             const connected = g.getConnectedEdges?.(cell) || [];
             for (const edge of connected) {
+              const routerObj =
+                typeof (edge as { getRouter?: () => unknown }).getRouter === "function"
+                  ? (edge as { getRouter: () => { name?: string } | string | undefined }).getRouter()
+                  : (edge as { router?: { name?: string } | string | undefined }).router;
+              const routerName = typeof routerObj === "string" ? routerObj : routerObj?.name;
+              if (routerName === "normal") continue;
               const initVerts = activeDragSession.edgeVertices.get(edge.id);
               if (initVerts) {
                 edge.setVertices?.(

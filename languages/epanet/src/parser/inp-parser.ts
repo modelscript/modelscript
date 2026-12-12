@@ -15,9 +15,86 @@ import type {
   EpanetFlowUnits,
   EpanetHeadLossModel,
   EpanetNetwork,
+  EpanetParsedRule,
   EpanetRange,
+  EpanetRuleAction,
+  EpanetRuleCondition,
+  EpanetRuleOperator,
   EpanetValveType,
 } from "../types.js";
+
+function parseEpanetTimeHours(token: string | undefined, unitToken?: string): number {
+  if (!token) return 0;
+  const trimmed = token.trim();
+  let hours = 0;
+  if (trimmed.includes(":")) {
+    const parts = trimmed.split(":");
+    const hh = parseFloat(parts[0] ?? "0") || 0;
+    const mm = parseFloat(parts[1] ?? "0") || 0;
+    const ss = parseFloat(parts[2] ?? "0") || 0;
+    hours = hh + mm / 60.0 + ss / 3600.0;
+  } else {
+    hours = parseFloat(trimmed) || 0;
+  }
+  const u = unitToken?.toUpperCase();
+  if (u === "PM" && hours < 12) hours += 12;
+  else if (u === "AM" && hours >= 12) hours -= 12;
+  return hours;
+}
+
+function parseRuleConditionTokens(conjunction: "IF" | "AND" | "OR", tokens: string[]): EpanetRuleCondition | null {
+  if (tokens.length < 4) return null;
+  const objTypeRaw = tokens[0]!.toUpperCase();
+  const objectType = objTypeRaw as EpanetRuleCondition["objectType"];
+  let idx = 1;
+  let objectId: string | undefined;
+  if (objectType !== "SYSTEM") {
+    objectId = tokens[idx++];
+  }
+  const attribute = (tokens[idx++] ?? "").toUpperCase() as EpanetRuleCondition["attribute"];
+  const opRaw = (tokens[idx++] ?? "").toUpperCase() as EpanetRuleOperator;
+  const valToken = tokens[idx];
+  const extraToken = tokens[idx + 1];
+  if (!valToken) return null;
+
+  let value: string | number = valToken;
+  if (attribute === "CLOCKTIME" || attribute === "TIME") {
+    value = parseEpanetTimeHours(valToken, extraToken);
+  } else {
+    const num = Number(valToken);
+    if (!Number.isNaN(num) && valToken.trim() !== "") {
+      value = num;
+    } else {
+      value = valToken.toUpperCase();
+    }
+  }
+
+  return {
+    conjunction,
+    objectType,
+    objectId,
+    attribute,
+    operator: opRaw,
+    value,
+  };
+}
+
+function parseRuleActionTokens(tokens: string[]): EpanetRuleAction | null {
+  if (tokens.length < 5) return null;
+  const objectType = tokens[0]!.toUpperCase() as EpanetRuleAction["objectType"];
+  const objectId = tokens[1]!;
+  const attribute = tokens[2]!.toUpperCase() as EpanetRuleAction["attribute"];
+  // tokens[3] is "IS" or "="
+  const valToken = tokens[4]!;
+  const num = Number(valToken);
+  const value: string | number = attribute === "SETTING" && !Number.isNaN(num) ? num : valToken.toUpperCase();
+  return {
+    objectType,
+    objectId,
+    attribute,
+    value,
+  };
+}
 
 function getEpanetWasmParser() {
   return getOrLoadLanguageWasmParser("epanet", import.meta.url, createWasmParserSync);
@@ -36,8 +113,14 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
     valves: [],
     curves: [],
     patterns: [],
+    emitters: [],
+    demands: [],
+    coordinates: [],
+    vertices: [],
+    statusOverrides: [],
     controls: [],
     rules: [],
+    parsedRules: [],
     options: {
       units: "LPS",
       headloss: "H-W",
@@ -46,11 +129,14 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
       trials: 40,
       accuracy: 0.001,
       flowChange: 0.0,
+      emitterExponent: 0.5,
     },
     filename,
   };
 
   let currentSection = "";
+  let activeRule: EpanetParsedRule | null = null;
+  let activeRuleBranch: "IF" | "THEN" | "ELSE" = "IF";
 
   for (const { row: lineIdx, tokens: cstTokens } of cstLines) {
     const rawLine = cstLineText(source, cstTokens);
@@ -207,14 +293,20 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
         const n2 = tokens[2] ?? "";
         let headCurveId: string | undefined;
         let power: number | undefined;
+        let speed: number | undefined;
+        let patternId: string | undefined;
 
-        // e.g. "HEAD Curve1" or "POWER 50"
+        // e.g. "HEAD Curve1 SPEED 1.0 PATTERN Pat1" or "POWER 50"
         for (let i = 3; i < tokens.length; i++) {
           const t = tokens[i]!.toUpperCase();
           if (t === "HEAD" && i + 1 < tokens.length) {
             headCurveId = tokens[++i];
           } else if (t === "POWER" && i + 1 < tokens.length) {
             power = parseFloat(tokens[++i] ?? "0");
+          } else if (t === "SPEED" && i + 1 < tokens.length) {
+            speed = parseFloat(tokens[++i] ?? "1");
+          } else if (t === "PATTERN" && i + 1 < tokens.length) {
+            patternId = tokens[++i];
           }
         }
 
@@ -224,6 +316,8 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
           node2: n2,
           headCurveId,
           power,
+          speed,
+          patternId,
           status: "OPEN",
           range,
           fieldRanges,
@@ -237,7 +331,10 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
         const n2 = tokens[2] ?? "";
         const diam = parseFloat(tokens[3] ?? "0") || 0;
         const type = (tokens[4]?.toUpperCase() ?? "PRV") as EpanetValveType;
-        const setting = parseFloat(tokens[5] ?? "0") || 0;
+        const rawSetting = tokens[5] ?? "0";
+        const parsedSetting = parseFloat(rawSetting);
+        const setting = Number.isNaN(parsedSetting) ? 0 : parsedSetting;
+        const headlossCurveId = type === "GPV" && Number.isNaN(parsedSetting) ? rawSetting : undefined;
         const minorLoss = parseFloat(tokens[6] ?? "0") || 0;
 
         net.valves.push({
@@ -247,6 +344,7 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
           diameter: diam,
           type,
           setting,
+          headlossCurveId,
           minorLoss,
           range,
           fieldRanges,
@@ -295,7 +393,10 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
 
       case "CONTROLS": {
         const linkKeyword = tokens[0]?.toUpperCase();
-        if (linkKeyword === "LINK" && tokens.length >= 3) {
+        if (
+          (linkKeyword === "LINK" || linkKeyword === "PUMP" || linkKeyword === "VALVE" || linkKeyword === "PIPE") &&
+          tokens.length >= 3
+        ) {
           const linkId = tokens[1]!;
           const status = tokens[2]!.toUpperCase() === "CLOSED" ? "CLOSED" : "OPEN";
           let conditionType: EpanetControl["conditionType"] = "NODE_HEAD";
@@ -328,14 +429,103 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
       }
 
       case "RULES": {
-        const ruleId = tokens[0] ?? `Rule_${(net.rules?.length ?? 0) + 1}`;
-        net.rules ??= [];
-        net.rules.push({
-          id: ruleId,
-          condition: tokens.slice(1).join(" "),
-          action: "",
-          range,
-        });
+        const kw = tokens[0]?.toUpperCase();
+        if (kw === "RULE") {
+          const ruleId = tokens[1] ?? `Rule_${(net.rules?.length ?? 0) + 1}`;
+          activeRule = {
+            id: ruleId,
+            priority: 0,
+            conditions: [],
+            thenActions: [],
+            elseActions: [],
+            range,
+          };
+          activeRuleBranch = "IF";
+          net.parsedRules ??= [];
+          net.parsedRules.push(activeRule);
+          net.rules ??= [];
+          net.rules.push({
+            id: ruleId,
+            condition: tokens.slice(1).join(" "),
+            action: "",
+            range,
+          });
+        } else if (activeRule) {
+          if (kw === "IF" || kw === "AND" || kw === "OR") {
+            if (activeRuleBranch === "IF") {
+              const cond = parseRuleConditionTokens(kw, tokens.slice(1));
+              if (cond) activeRule.conditions.push(cond);
+            } else {
+              // AND inside THEN/ELSE chains another action
+              const act = parseRuleActionTokens(tokens.slice(1));
+              if (act) {
+                if (activeRuleBranch === "THEN") activeRule.thenActions.push(act);
+                else activeRule.elseActions.push(act);
+              }
+            }
+          } else if (kw === "THEN") {
+            activeRuleBranch = "THEN";
+            const act = parseRuleActionTokens(tokens.slice(1));
+            if (act) activeRule.thenActions.push(act);
+          } else if (kw === "ELSE") {
+            activeRuleBranch = "ELSE";
+            const act = parseRuleActionTokens(tokens.slice(1));
+            if (act) activeRule.elseActions.push(act);
+          } else if (kw === "PRIORITY" && tokens[1]) {
+            activeRule.priority = parseFloat(tokens[1]) || 0;
+          }
+        }
+        break;
+      }
+
+      case "EMITTERS": {
+        const nodeId = tokens[0]!;
+        const flowCoeff = parseFloat(tokens[1] ?? "0") || 0;
+        net.emitters ??= [];
+        net.emitters.push({ nodeId, flowCoeff, range });
+        break;
+      }
+
+      case "DEMANDS": {
+        const nodeId = tokens[0]!;
+        const baseDemand = parseFloat(tokens[1] ?? "0") || 0;
+        const patternId = tokens[2] && tokens[2] !== ";" ? tokens[2] : undefined;
+        net.demands ??= [];
+        net.demands.push({ nodeId, baseDemand, patternId, range });
+        break;
+      }
+
+      case "STATUS": {
+        const linkId = tokens[0]!;
+        const rawVal = tokens[1] ?? "";
+        const upperVal = rawVal.toUpperCase();
+        net.statusOverrides ??= [];
+        if (upperVal === "OPEN" || upperVal === "CLOSED") {
+          net.statusOverrides.push({ linkId, status: upperVal, range });
+        } else {
+          const setting = parseFloat(rawVal);
+          if (!Number.isNaN(setting)) {
+            net.statusOverrides.push({ linkId, setting, range });
+          }
+        }
+        break;
+      }
+
+      case "COORDINATES": {
+        const nodeId = tokens[0]!;
+        const x = parseFloat(tokens[1] ?? "0") || 0;
+        const y = parseFloat(tokens[2] ?? "0") || 0;
+        net.coordinates ??= [];
+        net.coordinates.push({ nodeId, x, y, range });
+        break;
+      }
+
+      case "VERTICES": {
+        const linkId = tokens[0]!;
+        const x = parseFloat(tokens[1] ?? "0") || 0;
+        const y = parseFloat(tokens[2] ?? "0") || 0;
+        net.vertices ??= [];
+        net.vertices.push({ linkId, x, y, range });
         break;
       }
 
@@ -343,11 +533,11 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
         const key = tokens[0]?.toUpperCase();
         const val = tokens[1];
         if (key === "DURATION" && val) {
-          net.options.durationHours = parseFloat(val) || 24;
+          net.options.durationHours = parseEpanetTimeHours(val, tokens[2]) || 24;
         } else if (key === "HYDRAULIC" && tokens[1]?.toUpperCase() === "TIMESTEP" && tokens[2]) {
-          net.options.hydraulicStepHours = parseFloat(tokens[2]) || 1;
+          net.options.hydraulicStepHours = parseEpanetTimeHours(tokens[2], tokens[3]) || 1;
         } else if (key === "PATTERN" && tokens[1]?.toUpperCase() === "TIMESTEP" && tokens[2]) {
-          net.options.patternStepHours = parseFloat(tokens[2]) || 1;
+          net.options.patternStepHours = parseEpanetTimeHours(tokens[2], tokens[3]) || 1;
         }
         break;
       }
@@ -363,6 +553,20 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
           net.options.accuracy = parseFloat(val) || 0.001;
         } else if (key === "TRIALS" && val) {
           net.options.trials = parseInt(val, 10) || 40;
+        } else if (key === "SPECIFIC" && tokens[1]?.toUpperCase() === "GRAVITY" && tokens[2]) {
+          net.options.specificGravity = parseFloat(tokens[2]) || 1.0;
+        } else if (key === "VISCOSITY" && val) {
+          net.options.viscosity = parseFloat(val) || 1.0;
+        } else if (key === "EMITTER" && tokens[1]?.toUpperCase() === "EXPONENT" && tokens[2]) {
+          net.options.emitterExponent = parseFloat(tokens[2]) || 0.5;
+        } else if (key === "UNBALANCED" && val) {
+          net.options.unbalanced = val.toUpperCase() === "CONTINUE" ? "CONTINUE" : "STOP";
+        } else if (key === "CHECKFREQ" && val) {
+          net.options.checkFreq = parseInt(val, 10) || 2;
+        } else if (key === "MAXCHECK" && val) {
+          net.options.maxCheck = parseInt(val, 10) || 10;
+        } else if (key === "DAMPLIMIT" && val) {
+          net.options.dampLimit = parseFloat(val) || 0;
         } else if (key === "DEMAND" && tokens[1]?.toUpperCase() === "MODEL" && tokens[2]) {
           net.options.demandModel = tokens[2].toUpperCase() === "PDD" ? "PDD" : "DDA";
         } else if (key === "MINIMUM" && tokens[1]?.toUpperCase() === "PRESSURE" && tokens[2]) {
@@ -377,6 +581,25 @@ export function parseInp(source: string, filename?: string): EpanetNetwork {
     }
 
     currentOffset += lineLen;
+  }
+
+  // Apply [STATUS] overrides to links
+  for (const ov of net.statusOverrides ?? []) {
+    const key = ov.linkId.toLowerCase();
+    const pipe = net.pipes.find((p) => p.id.toLowerCase() === key);
+    if (pipe && ov.status) {
+      pipe.status = ov.status;
+    }
+    const pump = net.pumps.find((p) => p.id.toLowerCase() === key);
+    if (pump) {
+      if (ov.status) pump.status = ov.status;
+      if (ov.setting !== undefined) pump.speed = ov.setting;
+    }
+    const valve = net.valves.find((v) => v.id.toLowerCase() === key);
+    if (valve) {
+      if (ov.status) valve.status = ov.status;
+      if (ov.setting !== undefined) valve.setting = ov.setting;
+    }
   }
 
   return net;
@@ -457,9 +680,77 @@ export function serializeInp(net: EpanetNetwork): string {
     out.push("[VALVES]");
     out.push(";ID              Node1            Node2            Diameter    Type   Setting     MinorLoss");
     for (const v of net.valves) {
+      const settingStr = v.headlossCurveId ? v.headlossCurveId : v.setting.toFixed(2);
       out.push(
-        `${v.id.padEnd(16, " ")} ${v.node1.padEnd(16, " ")} ${v.node2.padEnd(16, " ")} ${(v.diameter ?? 200).toFixed(1).padEnd(11, " ")} ${v.type.padEnd(6, " ")} ${v.setting.toFixed(2).padEnd(11, " ")} ${(v.minorLoss ?? 0).toFixed(2)}`,
+        `${v.id.padEnd(16, " ")} ${v.node1.padEnd(16, " ")} ${v.node2.padEnd(16, " ")} ${(v.diameter ?? 200).toFixed(1).padEnd(11, " ")} ${v.type.padEnd(6, " ")} ${settingStr.padEnd(11, " ")} ${(v.minorLoss ?? 0).toFixed(2)}`,
       );
+    }
+    out.push("");
+  }
+
+  if ((net.emitters?.length ?? 0) > 0) {
+    out.push("[EMITTERS]");
+    out.push(";Junction        Coefficient");
+    for (const e of net.emitters!) {
+      out.push(`${e.nodeId.padEnd(16, " ")} ${e.flowCoeff.toFixed(4)}`);
+    }
+    out.push("");
+  }
+
+  if ((net.demands?.length ?? 0) > 0) {
+    out.push("[DEMANDS]");
+    out.push(";Junction        Demand      Pattern");
+    for (const d of net.demands!) {
+      const pat = d.patternId ? ` ${d.patternId}` : "";
+      out.push(`${d.nodeId.padEnd(16, " ")} ${d.baseDemand.toFixed(4).padEnd(11, " ")}${pat}`);
+    }
+    out.push("");
+  }
+
+  if (net.curves.length > 0) {
+    out.push("[CURVES]");
+    out.push(";ID              X-Value     Y-Value");
+    for (const c of net.curves) {
+      for (const pt of c.points) {
+        out.push(`${c.id.padEnd(16, " ")} ${pt.x.toFixed(4).padEnd(11, " ")} ${pt.y.toFixed(4)}`);
+      }
+    }
+    out.push("");
+  }
+
+  if (net.patterns.length > 0) {
+    out.push("[PATTERNS]");
+    out.push(";ID              Multipliers");
+    for (const pat of net.patterns) {
+      out.push(`${pat.id.padEnd(16, " ")} ${pat.multipliers.map((m) => m.toFixed(4)).join(" ")}`);
+    }
+    out.push("");
+  }
+
+  if ((net.controls?.length ?? 0) > 0) {
+    out.push("[CONTROLS]");
+    for (const ctrl of net.controls!) {
+      if (ctrl.conditionType === "TIME" || ctrl.conditionType === "CLOCKTIME") {
+        out.push(`LINK ${ctrl.linkId} ${ctrl.status} AT TIME ${ctrl.value}`);
+      } else if (ctrl.nodeId && ctrl.operator) {
+        out.push(`LINK ${ctrl.linkId} ${ctrl.status} IF NODE ${ctrl.nodeId} ${ctrl.operator} ${ctrl.value}`);
+      }
+    }
+    out.push("");
+  }
+
+  if (
+    net.options.durationHours !== undefined ||
+    net.options.hydraulicStepHours !== undefined ||
+    net.options.patternStepHours !== undefined
+  ) {
+    out.push("[TIMES]");
+    if (net.options.durationHours !== undefined) out.push(`DURATION           ${net.options.durationHours}`);
+    if (net.options.hydraulicStepHours !== undefined) {
+      out.push(`HYDRAULIC TIMESTEP ${net.options.hydraulicStepHours}`);
+    }
+    if (net.options.patternStepHours !== undefined) {
+      out.push(`PATTERN TIMESTEP   ${net.options.patternStepHours}`);
     }
     out.push("");
   }
@@ -467,6 +758,9 @@ export function serializeInp(net: EpanetNetwork): string {
   out.push("[OPTIONS]");
   out.push(`UNITS            ${net.options.units ?? "LPS"}`);
   out.push(`HEADLOSS         ${net.options.headloss ?? "H-W"}`);
+  if (net.options.emitterExponent !== undefined && net.options.emitterExponent !== 0.5) {
+    out.push(`EMITTER EXPONENT ${net.options.emitterExponent}`);
+  }
   if (net.options.demandModel) {
     out.push(`DEMAND MODEL     ${net.options.demandModel}`);
     if (net.options.pddMinPressure !== undefined) out.push(`MINIMUM PRESSURE ${net.options.pddMinPressure}`);
@@ -474,6 +768,24 @@ export function serializeInp(net: EpanetNetwork): string {
     if (net.options.pddPressureExponent !== undefined) out.push(`PRESSURE EXPONENT ${net.options.pddPressureExponent}`);
   }
   out.push("");
+
+  if ((net.coordinates?.length ?? 0) > 0) {
+    out.push("[COORDINATES]");
+    out.push(";Node            X-Coord     Y-Coord");
+    for (const c of net.coordinates!) {
+      out.push(`${c.nodeId.padEnd(16, " ")} ${c.x.toFixed(4).padEnd(11, " ")} ${c.y.toFixed(4)}`);
+    }
+    out.push("");
+  }
+
+  if ((net.vertices?.length ?? 0) > 0) {
+    out.push("[VERTICES]");
+    out.push(";Link            X-Coord     Y-Coord");
+    for (const v of net.vertices!) {
+      out.push(`${v.linkId.padEnd(16, " ")} ${v.x.toFixed(4).padEnd(11, " ")} ${v.y.toFixed(4)}`);
+    }
+    out.push("");
+  }
 
   return out.join("\n");
 }

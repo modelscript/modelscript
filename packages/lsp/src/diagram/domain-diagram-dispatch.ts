@@ -26,6 +26,16 @@ import {
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { DiagramDispatchDeps, GenericBackendSurfaceLike } from "./diagram-api-types.js";
 
+let cachedEpanetHydKey = "";
+let cachedEpanetHydRes: unknown = undefined;
+
+function stripEpanetGeometrySections(text: string): string {
+  return text
+    .replace(/\[COORDINATES\][\s\S]*?(?=\n\[[A-Z]|$)/gi, "")
+    .replace(/\[VERTICES\][\s\S]*?(?=\n\[[A-Z]|$)/gi, "")
+    .replace(/\[LABELS\][\s\S]*?(?=\n\[[A-Z]|$)/gi, "");
+}
+
 export function getUnifiedIndexFromDeps(backends: DiagramDispatchDeps): unknown {
   return (
     backends.getUnifiedIndex?.() ??
@@ -96,6 +106,40 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
     const { parseSwmm } = await import("@modelscript/swmm");
     const { buildSwmmDiagram } = await import("@modelscript/diagram/swmm-diagram-builder");
     return buildSwmmDiagram(parseSwmm(text) as Parameters<typeof buildSwmmDiagram>[0]);
+  },
+  epanet: async (text) => {
+    const [{ parseInp, solveHydraulics }, { buildEpanetDiagram }] = await Promise.all([
+      import("@modelscript/epanet"),
+      import("@modelscript/diagram/epanet-diagram-builder"),
+    ]);
+    const net = parseInp(text);
+    const hydKey = stripEpanetGeometrySections(text);
+    let hyd: ReturnType<typeof solveHydraulics> | undefined;
+    if (hydKey === cachedEpanetHydKey && cachedEpanetHydRes) {
+      hyd = cachedEpanetHydRes as ReturnType<typeof solveHydraulics>;
+    } else {
+      try {
+        hyd = solveHydraulics(net);
+        cachedEpanetHydKey = hydKey;
+        cachedEpanetHydRes = hyd;
+      } catch {
+        // fallback to static geometry
+      }
+    }
+    const modelLike = {
+      ...net,
+      junctions: net.junctions.map((j) => ({
+        ...j,
+        pressure: hyd?.nodePressures.get(j.id),
+        head: hyd?.nodeHeads.get(j.id),
+      })),
+      pipes: net.pipes.map((p) => ({
+        ...p,
+        flow: hyd?.linkFlows.get(p.id),
+        velocity: hyd?.linkVelocities.get(p.id),
+      })),
+    };
+    return buildEpanetDiagram(modelLike);
   },
   eclipse: async (text) => {
     const { parseEclipse } = await import("@modelscript/eclipse");
@@ -338,6 +382,8 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       cells?: RawDiagramCellLike[] | undefined;
       nodes?: RawDiagramCellLike[] | undefined;
       edges?: RawDiagramCellLike[] | undefined;
+      coordinateSystem?: unknown;
+      diagramBackground?: unknown;
       metadata?: Record<string, unknown> | undefined;
     }
 
@@ -402,8 +448,8 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       return {
         nodes,
         edges,
-        coordinateSystem: null,
-        diagramBackground: null,
+        coordinateSystem: raw.coordinateSystem ?? null,
+        diagramBackground: raw.diagramBackground ?? null,
         cells: cells.length > 0 ? cells : [...nodes, ...edges],
         readOnly: true,
         metadata: {

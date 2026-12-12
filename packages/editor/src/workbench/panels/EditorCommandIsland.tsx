@@ -3,6 +3,7 @@
 import { FlowchartIcon, PlusIcon, RedoIcon, SyncIcon, UndoIcon } from "@primer/octicons-react";
 import { Button, IconButton } from "@primer/react";
 import React from "react";
+import { useEditorI18n } from "../util/i18n-context";
 
 export interface EditorCommandIslandProps {
   showPalette: boolean;
@@ -39,6 +40,7 @@ export const EditorCommandIsland: React.FC<EditorCommandIslandProps> = ({
   translations = {},
   supportsDiagram = true,
 }) => {
+  const { t } = useEditorI18n();
   const isDark = colorMode === "dark";
 
   return (
@@ -72,7 +74,7 @@ export const EditorCommandIsland: React.FC<EditorCommandIslandProps> = ({
         variant={showPalette ? "primary" : "default"}
         leadingVisual={PlusIcon}
         onClick={onTogglePalette}
-        title="Open interactive element & stencil palette"
+        title={t.openElementPalette}
         style={{
           height: 26,
           padding: "0 10px",
@@ -105,8 +107,8 @@ export const EditorCommandIsland: React.FC<EditorCommandIslandProps> = ({
               size="small"
               variant="invisible"
               onClick={onUndo}
-              aria-label="Undo"
-              title="Undo (Ctrl+Z)"
+              aria-label={t.undo}
+              title={`${t.undo} (Ctrl+Z)`}
               style={{ width: 26, height: 26, borderRadius: 7, color: "var(--fgColor-muted)" }}
             />
             <IconButton
@@ -114,8 +116,8 @@ export const EditorCommandIsland: React.FC<EditorCommandIslandProps> = ({
               size="small"
               variant="invisible"
               onClick={onRedo}
-              aria-label="Redo"
-              title="Redo (Ctrl+Y / Cmd+Shift+Z)"
+              aria-label={t.redo}
+              title={`${t.redo} (Ctrl+Y / Cmd+Shift+Z)`}
               style={{ width: 26, height: 26, borderRadius: 7, color: "var(--fgColor-muted)" }}
             />
           </div>
@@ -128,8 +130,8 @@ export const EditorCommandIsland: React.FC<EditorCommandIslandProps> = ({
               size="small"
               variant="invisible"
               onClick={onRotateSelected}
-              aria-label="Rotate 90° Clockwise"
-              title="Rotate 90° Clockwise (R / Shift+R)"
+              aria-label={t.rotateClockwise}
+              title={`${t.rotateClockwise} (R / Shift+R)`}
               style={{ width: 26, height: 26, borderRadius: 7, color: "var(--fgColor-muted)" }}
             />
           )}

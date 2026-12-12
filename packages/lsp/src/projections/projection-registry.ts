@@ -240,6 +240,67 @@ function ensureDefaultProjectionProviders(): void {
       };
     },
   });
+
+  // 4. EPANET -> Modelica.Fluid 4.1.0
+  registerModelicaProjectionProvider({
+    languageId: "epanet",
+    targetName: "Modelica.Fluid 4.1.0",
+    supportsParity: true,
+    async project(ctx) {
+      const { parseInp, epanetToModelica, skeletonizeNetwork } = await import("@modelscript/epanet");
+      const net = parseInp(ctx.text);
+      const targetNet = net.pipes.length > 80 ? skeletonizeNetwork(net).network : net;
+      const rawTitle = (targetNet.title ?? "EpanetNetwork").replace(/[^a-zA-Z0-9_]/g, "_").replace(/^[0-9]/, "_$&");
+      const modelName = rawTitle || "EpanetNetwork";
+      const source = epanetToModelica({ ...targetNet, title: modelName });
+      const signalMap = targetNet.tanks.slice(0, 4).map((t) => {
+        const cleanId = t.id.replace(/[^a-zA-Z0-9_]/g, "_");
+        return {
+          label: `Tank ${t.id} Level`,
+          nativeSignal: `Tank_${t.id}_Level_m`,
+          modelicaSignal: `tank_${cleanId}.level`,
+          unit: "m",
+        };
+      });
+      return {
+        filename: `${modelName}.fluid.mo`,
+        modelName,
+        source,
+        requiredLibraries: ["Modelica"],
+        signalMap,
+      };
+    },
+    async runNativeSimulation(ctx) {
+      const t0 = Date.now();
+      const { parseInp, skeletonizeNetwork, solveExtendedPeriod, solveHydraulics } =
+        await import("@modelscript/epanet");
+      const rawNet = parseInp(ctx.text);
+      const net = rawNet.pipes.length > 80 ? skeletonizeNetwork(rawNet).network : rawNet;
+      const isEps =
+        (net.options.durationHours ?? 0) > 0 ||
+        net.patterns.length > 0 ||
+        (net.controls?.length ?? 0) > 0 ||
+        (net.rules?.length ?? 0) > 0;
+      if (isEps) {
+        const eps = solveExtendedPeriod(net, { durationHours: Math.min(net.options.durationHours ?? 24, 24) });
+        const states = net.tanks.slice(0, 4).map((tk) => `Tank_${tk.id}_Level_m`);
+        const t = eps.steps.map((s) => s.timeSeconds);
+        const y = eps.steps.map((s) => net.tanks.slice(0, 4).map((tk) => s.tankLevels.get(tk.id) ?? tk.initLevel));
+        return { t, states, y, executionTimeMs: Date.now() - t0 };
+      }
+      const hyd = solveHydraulics(net);
+      const states = net.tanks.slice(0, 4).map((tk) => `Tank_${tk.id}_Level_m`);
+      return {
+        t: [0, 1],
+        states,
+        y: [
+          net.tanks.slice(0, 4).map((tk) => tk.initLevel),
+          net.tanks.slice(0, 4).map((tk) => hyd.nodeHeads.get(tk.id) ?? tk.initLevel),
+        ],
+        executionTimeMs: Date.now() - t0,
+      };
+    },
+  });
 }
 
 export function getProjectionProvider(languageId: string, targetName?: string): ModelicaProjectionProvider | undefined {

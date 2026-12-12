@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sanctionsData>
+  <entities>
+    <entity id="CONS-3003">
+      <generalInfo>
+        <entityType>Vessel</entityType>
+      </generalInfo>
+      <names>
+        <name>
+          <isPrimary>true</isPrimary>
+          <translations>
+            <translation>
+              <formattedFullName>M/V NORTHERN STAR</formattedFullName>
+            </translation>
+          </translations>
+        </name>
+        <name>
+          <isPrimary>false</isPrimary>
+          <aliasType>FKA</aliasType>
+          <aliasQuality>Weak</aliasQuality>
+          <translations>
+            <translation>
+              <formattedFullName>AURORA CARRIER</formattedFullName>
+            </translation>
+          </translations>
+        </name>
+      </names>
+      <sanctionsPrograms>
+        <sanctionsProgram>NS-PLC</sanctionsProgram>
+      </sanctionsPrograms>
+      <features>
+        <feature>
+          <type>Vessel IMO</type>
+          <value>IMO 9123456</value>
+        </feature>
+      </features>
+    </entity>
+  </entities>
+</sanctionsData>

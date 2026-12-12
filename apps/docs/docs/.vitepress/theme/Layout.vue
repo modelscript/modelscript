@@ -8,6 +8,7 @@ import LanguageHeader from "./components/LanguageHeader.vue";
 import PostFooter from "./components/PostFooter.vue";
 import PostHeader from "./components/PostHeader.vue";
 import SiteFooter from "./components/SiteFooter.vue";
+import { applyDocumentDirection, initI18n, useI18n } from "./i18n";
 import { isModelScriptPlatformUrl, useNetworkOrigin, useWorkbenchUrls, withThemeParam } from "./util/network";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
@@ -86,8 +87,120 @@ function syncNavScrollState(): void {
   document.documentElement.classList.toggle("ms-nav-scrolled", window.scrollY > 8);
 }
 
+const { locale, t } = useI18n();
+
+function syncNavTranslations(): void {
+  if (!inBrowser || typeof document === "undefined") return;
+  const brandSpan = document.querySelector<HTMLElement>(".VPNavBarTitle a.title > span");
+  if (brandSpan) {
+    brandSpan.textContent = t("brand.name");
+  }
+  const searchPh = document.querySelector<HTMLElement>(".DocSearch-Button-Placeholder");
+  if (searchPh) {
+    searchPh.textContent = t("nav.search");
+  }
+  const outlineTitle = document.querySelector<HTMLElement>(".VPDocAsideOutline .outline-title");
+  if (outlineTitle) {
+    outlineTitle.textContent = t("nav.onThisPage");
+  }
+  const editLink = document.querySelector<HTMLElement>(".VPDocFooter .edit-link-button");
+  if (editLink) {
+    for (const node of Array.from(editLink.childNodes)) {
+      if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
+        node.textContent = t("nav.editPage");
+        break;
+      }
+    }
+  }
+  const searchKeys = document.querySelectorAll<HTMLElement>(".DocSearch-Button-Key");
+  if (searchKeys.length >= 1 && searchKeys[0]) {
+    const first = searchKeys[0];
+    if (locale.value === "ar" && first.textContent?.trim() === "Ctrl") {
+      first.textContent = "تحكم";
+    } else if (locale.value !== "ar" && first.textContent?.trim() === "تحكم") {
+      first.textContent = "Ctrl";
+    }
+  }
+  const navLinks = document.querySelectorAll<HTMLAnchorElement>(".VPNavBarMenu .VPNavBarMenuLink");
+  navLinks.forEach((el) => {
+    const href = el.getAttribute("href") || "";
+    if (href.includes("/blog")) el.textContent = t("nav.blog");
+    else if (href.includes("/pricing")) el.textContent = t("nav.pricing");
+    else if (href.includes("/contact")) el.textContent = t("nav.contact");
+  });
+
+  const SIDEBAR_AR: Record<string, string> = {
+    "Getting Started": "البداية",
+    "Introduction": "مقدمة",
+    "Installation": "التثبيت",
+    "Cleanroom Standard Libraries": "المكتبات القياسية النظيفة",
+    "Physical AI, RLVR & Datasets": "الذكاء الفيزيائي وRLVR والبيانات",
+    "RLVR, Datasets & Compact SLMs": "RLVR والبيانات ونماذج SLM",
+    "AI Agents & MCP Workflows": "وكلاء الذكاء وسير عمل MCP",
+    "26-Oracle Theory Coordinator": "منسق النظريات (26 محكّماً)",
+    "MCP Server & IDE Workbench": "خادم MCP وبيئة IDE",
+    "Enterprise, Air-Gap & HPC": "المؤسسات والعزل وHPC",
+    "Air-Gapped Enterprise Appliance": "منظومة المؤسسات المعزولة",
+    "InfoSec, Compliance & Procurement": "الأمان والامتثال والمشتريات",
+    "Sharded Polyglot HPC Sweeps": "مسح HPC متعدد الصيغ",
+    "CI/CD & GitHub Actions": "التكامل المستمر CI/CD",
+    "Enterprise Administration": "إدارة المؤسسات",
+    "Pricing & Sovereign Pilots": "الأسعار والتجارب السيادية",
+    "Domain & Engineering Guides": "أدلة المجالات والهندسة",
+    "Digital EDA & Open PDKs": "التصميم الرقمي وPDK المفتوح",
+    "Unit Manufacturing Processes": "عمليات التصنيع الوحدية",
+    "Generative Factory Compiler": "مترجم المصانع التوليدي",
+    "Bio & Chemical Engineering": "الهندسة الحيوية والكيميائية",
+    "Spatial Canvas, 3D & WebXR": "اللوحة المكانية و3D وWebXR",
+    "Coexistence & Migration Guides": "أدلة التعايش والترحيل",
+    "ALM & API Integration": "تكامل ALM وواجهة API",
+    "Embedding Artifacts": "تضمين المخرجات",
+    "Programmatic SDKs & Examples": "حزم SDK البرمجية والأمثلة",
+    "Toolchain Reference": "مرجع سلسلة الأدوات",
+    "CLI Overview": "نظرة عامة على CLI",
+    "CLI Command Reference": "مرجع أوامر CLI",
+    "Optimal Power Flow (OPF) CLI": "أوامر تدفق الطاقة الأمثل (OPF)",
+    "Polyglot Languages Matrix": "مصفوفة اللغات متعددة الصيغ",
+    "Compiler Linter Rules": "قواعد مدقق المترجم",
+    "SysML v2 Lints & Formal": "تدقيق SysML v2 والتحقق الرسمي",
+    "Radiology & Surgical CAS": "الأشعة والجراحة المساعدة",
+    "Standards & Export Formats": "المعايير وصيغ التصدير",
+    "ModelScript Commons & Network": "مشاع وشبكة مودل سكريبت",
+    "Commons & Network Overview": "نظرة عامة على المشاع والشبكة",
+    "Package Registry": "سجل الحزم",
+    "Federated Engineering Memory": "الذاكرة الهندسية الموحدة",
+    "Workflow Replacement Guide": "دليل استبدال سير العمل",
+    "Cloud HPC Simulation": "محاكاة HPC السحابية",
+    "Self-Hosting Guide": "دليل الاستضافة الذاتية",
+    "ActivityPub Federation": "اتحاد ActivityPub",
+    "Company & Governance": "الشركة والحوكمة",
+    "About ModelScript": "عن مودل سكريبت",
+    "Contact": "تواصل معنا",
+    "Security": "الأمان",
+    "Privacy Policy": "سياسة الخصوصية",
+    "Terms of Service": "شروط الخدمة",
+    "Trademark Policy": "سياسة العلامة التجارية",
+    "Cookie Policy": "سياسة ملفات الارتباط",
+  };
+
+  document.querySelectorAll<HTMLElement>(".VPSidebar .VPSidebarItem .text").forEach((el) => {
+    if (!el.dataset["enLabel"]) {
+      el.dataset["enLabel"] = (el.textContent || "").trim();
+    }
+    const enLabel = el.dataset["enLabel"];
+    if (locale.value === "ar") {
+      if (SIDEBAR_AR[enLabel]) el.textContent = SIDEBAR_AR[enLabel]!;
+    } else {
+      el.textContent = enLabel;
+    }
+  });
+}
+
 onMounted(() => {
+  initI18n();
+  applyDocumentDirection(locale.value);
   syncLocalOriginLinks();
+  syncNavTranslations();
   recordDocsPageView(route.path);
   syncNavScrollState();
   if (inBrowser && typeof window !== "undefined") {
@@ -102,10 +215,13 @@ onUnmounted(() => {
 });
 
 watch(
-  [() => route.path, editorUrl, studioUrl, isDark, networkOrigin],
+  [() => route.path, locale, editorUrl, studioUrl, isDark, networkOrigin],
   ([nextPath]) => {
+    applyDocumentDirection(locale.value);
     nextTick(() => {
+      applyDocumentDirection(locale.value);
       syncLocalOriginLinks();
+      syncNavTranslations();
       syncNavScrollState();
     });
     recordDocsPageView(nextPath);

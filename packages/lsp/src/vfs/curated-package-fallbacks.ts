@@ -476,31 +476,6 @@ end AUTOSAR;
     },
   },
 
-  "EPANET-Benchmark-Networks": {
-    packageName: "EPANET-Benchmark-Networks",
-    version: "2.2.0",
-    filename: "EPANET-Benchmark-Networks-2.2.0.zip",
-    language: "epanet",
-    files: {
-      "EPANET/package.mo": `package EPANET "EPA pressurized municipal water distribution benchmark networks"
-  model PressurizedPipe "Hazen-Williams / Darcy-Weisbach pressurized water main"
-    parameter Real length = 500.0 "Pipe length [m]";
-    parameter Real diameter = 0.3 "Internal diameter [m]";
-    Real Q_flow(start = 0.08) "Volumetric flow rate [m3/s]";
-  equation
-    der(Q_flow) = 0;
-  end PressurizedPipe;
-
-  model Net3Municipal "EPANET Net3 dual-source municipal water system with storage tanks"
-    Real tankHead(start = 42.0) "Elevated tank hydraulic head [m]";
-  equation
-    der(tankHead) = -0.01;
-  end Net3Municipal;
-end EPANET;
-`,
-    },
-  },
-
   "SWMM-Reference-Networks": {
     packageName: "SWMM-Reference-Networks",
     version: "5.2.0",

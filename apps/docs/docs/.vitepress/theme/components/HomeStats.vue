@@ -3,7 +3,10 @@
 import { computed } from "vue";
 import type { IconName } from "../data/icons";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
+
+const { isRtl } = useI18n();
 
 interface StatItem {
   value: string;
@@ -20,55 +23,109 @@ interface StatItem {
 }
 
 // High-value, verified claims grounded in compiler architecture and real benchmarks
-const stats = computed<StatItem[]>(() => [
-  {
-    value: String(METRICS.engineeringLanguages),
-    badge: `${METRICS.cleanroomStdlibs} Stdlibs`,
-    label: "Clean-Room Formats",
-    description: "Parse, verify, and simulate Modelica, SysML v2, PSS/E, STEP, Simulink, SPICE & Aspen in WASM without vendor dongles.",
-    icon: "layers",
-    link: "/languages/overview",
-    actionText: "Catalog",
-    accent: "emerald",
-    tags: [".sysml", ".mo", ".step", ".kicad_pcb", `+${METRICS.engineeringLanguages - 4}`],
-  },
-  {
-    value: `${METRICS.theoryOracles} Oracles`,
-    badge: "Formal",
-    label: "Multi-Theory Verifier",
-    description: `${METRICS.lintRulesFormatted} lint rules across ${METRICS.lintedLanguages} formats, TGG sync, Nelson-Oppen SMT & Relational Zonotope proofs.`,
-    icon: "shield",
-    link: "/architecture/theory-coordinator",
-    actionText: "Oracles",
-    accent: "indigo",
-    metaLeft: `${METRICS.lintRulesFormatted} static lints`,
-    metaRight: "Nelson-Oppen + Zonotopes",
-  },
-  {
-    value: "8×–23×",
-    badge: "Physical AI",
-    label: "RLVR, Datasets & MCP",
-    description: `Anti-hack RLVR rollouts, 4-gate Croissant/Zonotope datasets, WebGPU SLMs & ${METRICS.mcpTools} MCP tools.`,
-    icon: "bot",
-    link: "/guide/rlvr-and-slm",
-    actionText: "RLVR & AI",
-    accent: "cyan",
-    metaLeft: "veRL · TRL · GRPO",
-    metaRight: `${METRICS.mcpTools} MCP tools`,
-  },
-  {
-    value: "Zero-Egress",
-    badge: "Sovereign",
-    label: "Air-Gapped Appliance",
-    description: "Compile private datasets, run 100k HPC sweeps & train inside ITAR, CEII & NERC CIP enclaves.",
-    icon: "terminal",
-    link: "/guide/air-gapped-appliance",
-    actionText: "Appliance",
-    accent: "amber",
-    metaLeft: "Offline Ed25519 · K8s",
-    metaRight: "Slurm · Zero egress",
-  },
-]);
+const stats = computed<StatItem[]>(() =>
+  isRtl.value
+    ? [
+        {
+          value: String(METRICS.engineeringLanguages),
+          badge: `${METRICS.cleanroomStdlibs} مكتبة قياسية`,
+          label: "صيغ نظيفة المصدر",
+          description:
+            "حلّل وتحقق وحاكِ Modelica وSysML v2 وPSS/E وSTEP وSimulink وSPICE وAspen في WebAssembly دون تراخيص مقفلة.",
+          icon: "layers",
+          link: "/languages/overview",
+          actionText: "الدليل",
+          accent: "emerald",
+          tags: [".sysml", ".mo", ".step", ".kicad_pcb", `+${METRICS.engineeringLanguages - 4}`],
+        },
+        {
+          value: `${METRICS.theoryOracles} محكّماً`,
+          badge: "تحقق رسمي",
+          label: "مُحكّم نظريات متعدد",
+          description: `${METRICS.lintRulesFormatted} قاعدة تدقيق عبر ${METRICS.lintedLanguages} صيغة، ومزامنة TGG وبراهين Nelson-Oppen SMT وZonotope.`,
+          icon: "shield",
+          link: "/architecture/theory-coordinator",
+          actionText: "المحكّمات",
+          accent: "indigo",
+          metaLeft: `${METRICS.lintRulesFormatted} قاعدة تدقيق`,
+          metaRight: "Nelson-Oppen + Zonotopes",
+        },
+        {
+          value: "8×–23×",
+          badge: "ذكاء فيزيائي",
+          label: "RLVR والبيانات وMCP",
+          description: `بيئات RLVR مقاومة للتحايل، ومجموعات بيانات بأربع بوابات، ونماذج SLM محلية و${METRICS.mcpTools} أداة MCP.`,
+          icon: "bot",
+          link: "/guide/rlvr-and-slm",
+          actionText: "RLVR والذكاء",
+          accent: "cyan",
+          metaLeft: "veRL · TRL · GRPO",
+          metaRight: `${METRICS.mcpTools} أداة MCP`,
+        },
+        {
+          value: "معزول تماماً",
+          badge: "سيادي",
+          label: "تشغيل معزول عن الشبكة",
+          description: "ابنِ مجموعات بيانات خاصة وشغّل 100 ألف محاكاة HPC داخل بيئات ITAR وCEII وNERC CIP.",
+          icon: "terminal",
+          link: "/guide/air-gapped-appliance",
+          actionText: "المنظومة",
+          accent: "amber",
+          metaLeft: "Ed25519 محلي · K8s",
+          metaRight: "Slurm · صفر تسرب",
+        },
+      ]
+    : [
+        {
+          value: String(METRICS.engineeringLanguages),
+          badge: `${METRICS.cleanroomStdlibs} Stdlibs`,
+          label: "Clean-Room Formats",
+          description:
+            "Parse, verify, and simulate Modelica, SysML v2, PSS/E, STEP, Simulink, SPICE & Aspen in WASM without vendor dongles.",
+          icon: "layers",
+          link: "/languages/overview",
+          actionText: "Catalog",
+          accent: "emerald",
+          tags: [".sysml", ".mo", ".step", ".kicad_pcb", `+${METRICS.engineeringLanguages - 4}`],
+        },
+        {
+          value: `${METRICS.theoryOracles} Oracles`,
+          badge: "Formal",
+          label: "Multi-Theory Verifier",
+          description: `${METRICS.lintRulesFormatted} lint rules across ${METRICS.lintedLanguages} formats, TGG sync, Nelson-Oppen SMT & Relational Zonotope proofs.`,
+          icon: "shield",
+          link: "/architecture/theory-coordinator",
+          actionText: "Oracles",
+          accent: "indigo",
+          metaLeft: `${METRICS.lintRulesFormatted} static lints`,
+          metaRight: "Nelson-Oppen + Zonotopes",
+        },
+        {
+          value: "8×–23×",
+          badge: "Physical AI",
+          label: "RLVR, Datasets & MCP",
+          description: `Anti-hack RLVR rollouts, 4-gate Croissant/Zonotope datasets, WebGPU SLMs & ${METRICS.mcpTools} MCP tools.`,
+          icon: "bot",
+          link: "/guide/rlvr-and-slm",
+          actionText: "RLVR & AI",
+          accent: "cyan",
+          metaLeft: "veRL · TRL · GRPO",
+          metaRight: `${METRICS.mcpTools} MCP tools`,
+        },
+        {
+          value: "Zero-Egress",
+          badge: "Sovereign",
+          label: "Air-Gapped Appliance",
+          description: "Compile private datasets, run 100k HPC sweeps & train inside ITAR, CEII & NERC CIP enclaves.",
+          icon: "terminal",
+          link: "/guide/air-gapped-appliance",
+          actionText: "Appliance",
+          accent: "amber",
+          metaLeft: "Offline Ed25519 · K8s",
+          metaRight: "Slurm · Zero egress",
+        },
+      ],
+);
 </script>
 
 <template>

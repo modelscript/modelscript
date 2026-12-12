@@ -15,6 +15,7 @@ import { Breadcrumbs, IconButton } from "@primer/react";
 import React from "react";
 import { useEditorFeatureFlag } from "../../host";
 import type { EditorLanguageInfo } from "../constants";
+import { useEditorI18n } from "../util/i18n-context";
 import { LanguageToolbarButtons } from "./LanguageToolbarButtons";
 
 const ViewTabsWrapper: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ style, ...rest }) => (
@@ -218,14 +219,15 @@ export const EditorViewSubHeader: React.FC<EditorViewSubHeaderProps> = ({
   const supportsDiagram = activeLangInfo.supportsDiagram ?? true;
   const supportsSimulation = activeLangInfo.supportsSimulation ?? true;
   const hasIconMode = Boolean(supportsDiagram && activeLangInfo.diagramTypes?.some((dt) => dt.id === "icon"));
+  const { t } = useEditorI18n();
   const inspectorLabel =
     activeLangInfo.id === "owl2"
-      ? "Reasoner"
+      ? t.reasoner
       : activeLangInfo.id === "sysml2"
-        ? "Requirements"
+        ? t.requirements
         : activeLangInfo.id === "csv"
-          ? "Table"
-          : "Inspector";
+          ? t.table
+          : t.inspector;
 
   type ViewTabId = "diagram" | "icon" | "3d" | "simulation" | "inspector" | "studio" | "code";
   const viewTabs: Array<{
@@ -239,7 +241,7 @@ export const EditorViewSubHeader: React.FC<EditorViewSubHeaderProps> = ({
   if (supportsDiagram) {
     viewTabs.push({
       id: "diagram",
-      label: "Diagram",
+      label: t.diagram,
       icon: WorkflowIcon,
       title: "Diagram schematic view (⌥1)",
       onClick: () => {
@@ -251,7 +253,7 @@ export const EditorViewSubHeader: React.FC<EditorViewSubHeaderProps> = ({
   if (hasIconMode) {
     viewTabs.push({
       id: "icon",
-      label: "Icon",
+      label: t.icon,
       icon: ImageIcon,
       title: "Icon graphical view",
       onClick: () => {
@@ -263,7 +265,7 @@ export const EditorViewSubHeader: React.FC<EditorViewSubHeaderProps> = ({
   if (supports3dView) {
     viewTabs.push({
       id: "3d",
-      label: "3D",
+      label: t.view3d,
       icon: StackIcon,
       title: "3D CAD & multibody animation (⌥2)",
       onClick: () => onSelectView("3d"),
@@ -272,7 +274,7 @@ export const EditorViewSubHeader: React.FC<EditorViewSubHeaderProps> = ({
   if (supportsSimulation) {
     viewTabs.push({
       id: "simulation",
-      label: "Simulation",
+      label: t.simulation,
       icon: GraphIcon,
       title: "Simulation plots & variables (⌥3)",
       onClick: () => onSelectView("simulation"),
@@ -288,7 +290,7 @@ export const EditorViewSubHeader: React.FC<EditorViewSubHeaderProps> = ({
   if (hasMlArena) {
     viewTabs.push({
       id: "studio",
-      label: "AI Studio",
+      label: t.studio,
       icon: BeakerIcon,
       title: "AI Training, Zonotope Certification, Annotation & DiskANN Studio (⌥7)",
       onClick: () => onSelectView("studio"),
@@ -296,7 +298,7 @@ export const EditorViewSubHeader: React.FC<EditorViewSubHeaderProps> = ({
   }
   viewTabs.push({
     id: "code",
-    label: "Code",
+    label: t.code,
     icon: CodeIcon,
     title: "Source code editor (⌥5)",
     onClick: () => onSelectView("code"),

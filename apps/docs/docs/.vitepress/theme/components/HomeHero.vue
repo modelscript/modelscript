@@ -3,10 +3,12 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { isHomePolyglotSandboxEnabled, isPricingEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 
 const { editorUrl } = useWorkbenchUrls();
+const { t } = useI18n();
 
 /** Launch announcement shown above the headline. */
 const LAUNCH_POST_URL = "/blog/2026-12-07-introducing-modelscript";
@@ -85,31 +87,28 @@ onBeforeUnmount(() => {
       <a class="hero-announce" :href="LAUNCH_POST_URL">
         <span class="hero-announce-tag">
           <MsIcon name="sparkles" :size="12" :stroke="2" />
-          Launch
+          {{ t("hero.launchTag") }}
         </span>
         <span class="hero-announce-text">
-          <span class="hero-announce-lead">ModelScript is now in public preview.</span>
-          Read the launch post
+          <span class="hero-announce-lead">{{ t("hero.eyebrow") }}</span>
         </span>
         <MsIcon name="arrowRight" :size="13" :stroke="2.1" class="hero-announce-arrow" />
       </a>
 
       <h1 id="home-hero-title" class="hero-title">
-        <span class="hero-sr-only">One toolchain for every engineering model and trustworthy Physical AI.</span>
-        <span class="hero-title-lead" aria-hidden="true">One toolchain for every</span>
+        <span class="hero-sr-only">{{ t("hero.titlePrefix") }} {{ t("hero.phrase.0") }}</span>
+        <span class="hero-title-lead" aria-hidden="true">{{ t("hero.titlePrefix") }}</span>
         <span class="hero-rotator" aria-hidden="true">
           <Transition name="hero-roll">
             <span :key="phraseIndex" class="hero-rotator-word">
-              {{ ROTATING_PHRASES[phraseIndex] }}
+              {{ t((`hero.phrase.${phraseIndex}` as any)) }}
             </span>
           </Transition>
         </span>
-        <span class="hero-title-tail" aria-hidden="true">and trustworthy Physical AI.</span>
       </h1>
 
       <p class="hero-subtitle">
-        Democratizing digital engineering and trustworthy Physical AI — from requirements to hardware.
-        <strong>Open AGPL-3.0 for the public commons; air-gapped appliances for regulated teams.</strong>
+        {{ t("hero.subtitle", { languages: METRICS.engineeringLanguages }) }}
       </p>
 
       <div class="hero-actions">
@@ -120,11 +119,11 @@ onBeforeUnmount(() => {
           target="_self"
           @click="scrollToSandbox"
         >
-          <span>Try it live</span>
+          <span>{{ t("hero.ctaPrimary") }}</span>
           <MsIcon name="chevronDown" :size="16" :stroke="2.2" class="hero-btn-icon hero-btn-icon--down" />
         </a>
         <a v-else class="hero-btn hero-btn--primary" :href="editorUrl" target="_blank" rel="noopener noreferrer">
-          <span>Try it in your browser</span>
+          <span>{{ t("hero.ctaPrimary") }}</span>
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
 
@@ -135,7 +134,7 @@ onBeforeUnmount(() => {
           target="_blank"
           rel="noopener noreferrer"
         >
-          <span>Open the full Editor</span>
+          <span>{{ t("hero.ctaSecondary") }}</span>
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
       </div>
@@ -144,18 +143,18 @@ onBeforeUnmount(() => {
         <li>
           <MsIcon name="github" :size="14" :stroke="2" class="hero-meta-icon" />
           <span>
-            Open source (AGPL-3.0) &amp;
-            <a v-if="isPricingEnabled" class="hero-meta-link" href="/pricing">Enterprise</a>
-            <a v-else class="hero-meta-link" href="mailto:sales@modelscript.org">Enterprise</a>
+            {{ t("hero.metaOpenSource") }}
+            <a v-if="isPricingEnabled" class="hero-meta-link" href="/pricing">{{ t("hero.metaEnterprise") }}</a>
+            <a v-else class="hero-meta-link" href="mailto:sales@modelscript.org">{{ t("hero.metaEnterprise") }}</a>
           </span>
         </li>
         <li>
           <MsIcon name="box" :size="14" :stroke="2" class="hero-meta-icon" />
-          <span>{{ METRICS.cleanroomStdlibs }} clean-room stdlibs · Zero vendor dongles</span>
+          <span>{{ t("hero.metaStdlibs", { count: METRICS.cleanroomStdlibs }) }}</span>
         </li>
         <li>
           <MsIcon name="shield" :size="14" :stroke="2" class="hero-meta-icon" />
-          <span>RLVR, certified datasets &amp; air-gap ready</span>
+          <span>{{ t("hero.metaRlvr") }}</span>
         </li>
       </ul>
     </div>
@@ -209,7 +208,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   margin-bottom: 22px;
-  padding: 4px 12px 4px 4px;
+  padding-block: 4px;
+  padding-inline: 5px 14px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 500;

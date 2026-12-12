@@ -1,12 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { inBrowser, useData, withBase } from "vitepress";
+import { inBrowser, useData, useRoute, withBase } from "vitepress";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { resolveAuthor } from "../data/blog-authors";
 import { data as allPosts } from "../data/blog-posts.data";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
 
 const { frontmatter } = useData();
+const route = useRoute();
+const { locale, meta, t } = useI18n();
+const isFallbackEnglish = computed(() => locale.value === "ar" && !route.path.includes("/blog/ar/"));
 
 const postRecord = computed(() => {
   const slug = String(frontmatter.value.slug || "");
@@ -26,7 +30,7 @@ const formattedDate = computed(() => {
   const raw = frontmatter.value.date;
   const iso = raw instanceof Date ? raw.toISOString().slice(0, 10) : String(raw || "").slice(0, 10);
   if (!iso) return "";
-  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString(meta.value.dateLocale, {
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -81,19 +85,26 @@ onBeforeUnmount(() => {
 
   <header v-if="frontmatter.slug" class="ms-post-header">
     <div class="ms-post-nav-head">
-      <a :href="withBase('/blog/')" class="ms-blog-kicker">ModelScript Research &amp; Engineering Blog</a>
-      <a :href="withBase('/blog/')" class="ms-back-link">← All posts</a>
+      <a :href="withBase('/blog/')" class="ms-blog-kicker">{{ t("blog.kicker") }}</a>
+      <a :href="withBase('/blog/')" class="ms-back-link">{{ t("blog.backAll") }}</a>
+    </div>
+
+    <div
+      v-if="isFallbackEnglish"
+      style="margin-bottom: 14px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg-soft); font-size: 0.84rem; color: var(--vp-c-text-2);"
+    >
+      {{ t("blog.fallbackNotice", { lang: meta.label }) }}
     </div>
 
     <div class="ms-post-meta-row">
       <time v-if="formattedDate" :datetime="String(frontmatter.date)">{{ formattedDate }}</time>
       <template v-if="postRecord">
         <span aria-hidden="true">·</span>
-        <span>{{ postRecord.readingTimeMinutes }} min read</span>
+        <span>{{ t("blog.minReadCount", { count: postRecord.readingTimeMinutes }) }}</span>
       </template>
       <span v-if="postRecord?.hasInteractiveArtifact" class="ms-interactive-pill">
         <MsIcon name="play" :size="10" :stroke="2.2" />
-        Interactive Model
+        {{ t("blog.interactiveModel") }}
       </span>
     </div>
 
@@ -105,22 +116,24 @@ onBeforeUnmount(() => {
         <img
           v-if="author.avatar"
           :src="withBase(author.avatar)"
-          :alt="author.name"
+          :alt="locale === 'ar' && author.nameAr ? author.nameAr : author.name"
           class="ms-author-avatar ms-author-avatar--img"
         />
         <span v-else class="ms-author-avatar" aria-hidden="true">{{ authorInitials }}</span>
         <div class="ms-author-block">
           <div class="ms-author-name-row">
-            <span class="ms-author-primary">{{ author.name }}</span>
+            <span class="ms-author-primary">{{ locale === "ar" && author.nameAr ? author.nameAr : author.name }}</span>
             <span v-if="author.handle" class="ms-author-handle">{{ author.handle }}</span>
           </div>
           <div class="ms-author-meta-row">
-            <span class="ms-author-role">{{ author.role }}</span>
+            <span class="ms-author-role">{{ locale === "ar" && author.roleAr ? author.roleAr : author.role }}</span>
             <template v-if="author.msnet || author.twitter || author.linkedin">
               <span aria-hidden="true">·</span>
               <span class="ms-author-links">
                 <a v-if="author.msnet" :href="author.msnet" target="_blank" rel="noopener noreferrer">ModelScript.net</a>
+                <span v-if="author.msnet && (author.twitter || author.linkedin)" aria-hidden="true">·</span>
                 <a v-if="author.twitter" :href="author.twitter" target="_blank" rel="noopener noreferrer">X</a>
+                <span v-if="author.twitter && author.linkedin" aria-hidden="true">·</span>
                 <a v-if="author.linkedin" :href="author.linkedin" target="_blank" rel="noopener noreferrer">LinkedIn</a>
               </span>
             </template>
@@ -141,7 +154,7 @@ onBeforeUnmount(() => {
     </div>
   </header>
 
-  <figure v-if="frontmatter.slug && coverImage" class="ms-post-cover">
+  <figure v-if="frontmatter.slug && coverImage && !postRecord?.hasInteractiveArtifact" class="ms-post-cover">
     <img
       :src="withBase(coverImage)"
       :alt="coverAlt"

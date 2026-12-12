@@ -15,6 +15,7 @@ import type { McpDeclarationConfig } from "./mcp-types.js";
 import { SOURCE_PATH_SYMBOL, SOURCE_TEXT_SYMBOL, type u32 } from "./primitives.js";
 import type { ASTQueryFunction, CompilationPipeline, CompilerLint, ModelProperty } from "./query-types.js";
 import type { ExternalScannerFunction, RuntimeFileInput, ScannerPrimitives } from "./scanner-types.js";
+import type { SectionSchema } from "./section-schema.js";
 import type { TabularConfig } from "./tabular-types.js";
 import type { PolyglotConfig } from "./tgg-types.js";
 import type { LanguageUiConfig } from "./ui-types.js";
@@ -537,6 +538,9 @@ export interface LanguageOptions<
 
   /** Declarative & Programmatic Bidirectional Tabular View / Spreadsheet Editor Configuration */
   tabular?: TabularConfig<RuleName, FieldName, QueryName, ModelAttrs> | undefined;
+
+  /** Declarative Section Schemas for `.inp`-like / INI-sectioned Engineering Decks */
+  sections?: Record<string, SectionSchema> | undefined;
 
   /** Declarative Property Inspector Configuration */
   properties?: PropertyInspectorConfig<RuleName, FieldName, QueryName, ModelAttrs> | undefined;

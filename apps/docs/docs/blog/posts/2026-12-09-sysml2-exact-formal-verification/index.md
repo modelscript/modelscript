@@ -45,6 +45,22 @@ const apolloStudioUrl = computed(() => {
 });
 </script>
 
+<BlogLiveEditor
+  lang="sysml2"
+  :files="[
+    { filename: 'Apollo11MissionSubset.sysml', code: apollo11Sysml },
+    { filename: 'Apollo11TliBurn.mo', lang: 'modelica', code: apollo11BurnMo },
+  ]"
+  poster-light="/blog/assets/2026-12-09-sysml2-exact-formal-verification/apollo11-light.webp"
+  poster-dark="/blog/assets/2026-12-09-sysml2-exact-formal-verification/apollo11-dark.webp"
+  title="Airbus Apollo 11 Mass, Power & Trajectory Budget (Apollo11MissionSubset.sysml)"
+  description="306-line Apollo 11 SysML v2 subset extracted from airbus/apollo-11-sysml-v2 (MPL-2.0) with traced requirements, 47,220 kg BOM rollup, mixed SI units, flight-phase state replay, architecture variants, exact optimization, minimal conflict extraction, and a companion Modelica SPS burn simulation."
+  domain="ModelScript SysML v2 · Airbus Apollo 11 Case Study"
+  figure="Figure 1"
+  hint="Launch the workbench to inspect Requirements & Margins, Formal Proof (Nominal SAT, Saturn V 43.5t MUS, OMT optimization, SHA-256 Proof Manifest), State Replay (Apollo11FlightPhases), and Trade Study / Variants—or switch to Apollo11TliBurn.mo → Simulation for the SPS burn trajectory, and use Inject fault to trigger S3015 / S3003 / MUS conflicts."
+  caption="ModelScript's SysML v2 & Modelica workbench verifying and simulating Airbus's Apollo 11 subset directly in browser WebAssembly."
+/>
+
 In the name of Allah, the Compassionate, the Merciful. Aerospace and automotive teams adopt **SysML v2** to keep requirements, hardware budgets, and trade studies in one place before hardware is built. Yet as models grow across dozens of files, small mismatches naturally slip through human reviews: an equation call omits a parameter, a launch vehicle block keeps an early baseline mass limit while spacecraft subsystems evolve, or mixed units like grams and kilowatts drift inside floating-point spreadsheets.
 
 Most modeling tools treat SysML v2 constraints as passive documentation—or simply report that a 200-requirement model "failed" without pointing to the root cause. I built ModelScript's SysML v2 engine to give engineers fast, exact mathematical feedback right inside the browser, in CI, or from the CLI.
@@ -103,23 +119,7 @@ Because the syntax itself is valid, omitting `g0` causes positional binding to m
 
 ## Try It Live: Apollo 11 Mission Workbench
 
-The embedded workbench runs an extracted 306-line subset of Airbus's model (`Apollo11MissionSubset.sysml`) alongside a companion time-domain propulsion model (`Apollo11TliBurn.mo`) directly in browser WebAssembly—covering traced requirements, a 47,220 kg bill-of-materials rollup, 19 formal mission rules, flight-phase state replay, architecture trade variants, and SPS burn simulation:
-
-<BlogLiveEditor
-  lang="sysml2"
-  :files="[
-    { filename: 'Apollo11MissionSubset.sysml', code: apollo11Sysml },
-    { filename: 'Apollo11TliBurn.mo', lang: 'modelica', code: apollo11BurnMo },
-  ]"
-  poster-light="/blog/assets/2026-12-09-sysml2-exact-formal-verification/apollo11-light.webp"
-  poster-dark="/blog/assets/2026-12-09-sysml2-exact-formal-verification/apollo11-dark.webp"
-  title="Airbus Apollo 11 Mass, Power & Trajectory Budget (Apollo11MissionSubset.sysml)"
-  description="306-line Apollo 11 SysML v2 subset extracted from airbus/apollo-11-sysml-v2 (MPL-2.0) with traced requirements, 47,220 kg BOM rollup, mixed SI units, flight-phase state replay, architecture variants, exact optimization, minimal conflict extraction, and a companion Modelica SPS burn simulation."
-  domain="ModelScript SysML v2 · Airbus Apollo 11 Case Study"
-  figure="Figure 1"
-  hint="Launch the workbench to inspect Requirements & Margins, Formal Proof (Nominal SAT, Saturn V 43.5t MUS, OMT optimization, SHA-256 Proof Manifest), State Replay (Apollo11FlightPhases), and Trade Study / Variants—or switch to Apollo11TliBurn.mo → Simulation for the SPS burn trajectory, and use Inject fault to trigger S3015 / S3003 / MUS conflicts."
-  caption="ModelScript's SysML v2 & Modelica workbench verifying and simulating Airbus's Apollo 11 subset directly in browser WebAssembly."
-/>
+The embedded workbench above runs an extracted 306-line subset of Airbus's model (`Apollo11MissionSubset.sysml`) alongside a companion time-domain propulsion model (`Apollo11TliBurn.mo`) directly in browser WebAssembly—covering traced requirements, a 47,220 kg bill-of-materials rollup, 19 formal mission rules, flight-phase state replay, architecture trade variants, and SPS burn simulation.
 
 With the subset's 46,000 kg separated-spacecraft cap (an illustrative allowance chosen for this demo, not a sourced Saturn V figure), the lazy-SMT solver satisfies all 19 rules alongside the 4 requirement claims and range analysis. Because the Service Module bus requires 3 kW while emergency entry batteries cap out at 600 W, the solver selects fuel-cell power, applies the modeled rule requiring all 3 fuel cells online for TLI commit (a mission-rule constraint written for this demo), and pairs the 70–76 hour transit window with a free-return trajectory.
 

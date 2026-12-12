@@ -702,27 +702,10 @@ export function registerAnalysisEndpoints(context: LspContext) {
           !options.pareto,
         );
 
-        if (isFastSyntaxOnly && context.validationService) {
-          const vs = context.validationService;
-          const pendingTimer = vs.activeValidationTimers?.get?.(params.uri);
-          if (pendingTimer) {
-            clearTimeout(pendingTimer);
-            vs.activeValidationTimers.delete(params.uri);
-            const liveDoc = context.documents?.get?.(params.uri);
-            if (liveDoc) {
-              await vs.validateTextDocument(liveDoc);
-            }
-          } else {
-            const inflight = vs.activeValidationPromises?.get?.(params.uri);
-            if (inflight) {
-              try {
-                await Promise.race([inflight, new Promise((r) => setTimeout(r, 1000))]);
-              } catch {
-                // Ignore validation error; proceed with recorded diagnostics.
-              }
-            }
-          }
-        }
+        // In fast syntax-only mode (live keystroke verification), do NOT cancel the Tier 3
+        // semantic debounce timer or block waiting up to 1000ms on in-flight Tier 3 work.
+        // Tier 1 has already parsed the CST and updated `documentTrees`, and Tier 3 will
+        // push semantic diagnostics asynchronously via `sendDiagnostics` once typing pauses.
 
         if (sourceText && langId && context.parserService && typeof context.parserService.getParser === "function") {
           if (!context.parserService.getParser(langId)) {

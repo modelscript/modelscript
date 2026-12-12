@@ -53,6 +53,7 @@ import {
   type DocumentScalarParameter,
   type EditorRelationalHypergraphRecord,
 } from "../util/lsp-bridge";
+import { Epanet3dGlobeView, type Epanet3dNodeInput, type Epanet3dPipeInput } from "./Epanet3dGlobeView";
 import { getAvailableInspectorSubtabs, type InspectorSubtabId } from "./inspector-capabilities";
 import type { TrainingStudioContextInfo } from "./ModelScriptLifecycleStudioSections";
 import type { ComputeDialPreset } from "./ModelScriptTrainingStudioPanel";
@@ -1477,8 +1478,9 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   const rotundaModels = useMemo<RotundaModelEntry[]>(() => {
     const normalizedDialect = (dialect || "modelica").toLowerCase();
     const lowerFile = (activeFileName || "").toLowerCase();
+    const isNonFeaInp = ["epanet", "swmm", "chemkin", "doe2", "apdl", "gamess"].includes(normalizedDialect);
     const primaryKind: RotundaModelKind =
-      normalizedDialect === "fea" || lowerFile.endsWith(".inp") || lowerFile.endsWith(".bdf")
+      normalizedDialect === "fea" || (!isNonFeaInp && lowerFile.endsWith(".inp")) || lowerFile.endsWith(".bdf")
         ? "fea"
         : normalizedDialect === "cfd" || lowerFile.endsWith(".su2") || lowerFile.endsWith(".vtu")
           ? "cfd"
@@ -2037,7 +2039,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                     : showPalette
                       ? 96
                       : 56,
-                left: isFloatingLayout ? floatingLeftOffset : 12,
+                insetInlineStart: isFloatingLayout ? floatingLeftOffset : 12,
                 zIndex: 90,
                 display: "flex",
                 alignItems: "center",
@@ -2613,8 +2615,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                     style={{
                       position: "absolute",
                       top: isFloatingLayout ? (showPalette ? floatingTopInset + 44 : floatingTopInset) : 10,
-                      left: isFloatingLayout ? floatingLeftOffset : 12,
-                      right: 12,
+                      insetInlineStart: isFloatingLayout ? floatingLeftOffset : 12,
+                      insetInlineEnd: 12,
                       zIndex: 18,
                       display: "flex",
                       alignItems: "center",
@@ -2772,128 +2774,153 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             ) : null
           }
         >
-          <Cad3DVisualizerSection
-            embed={embed}
-            dialect={dialect}
-            diagramType={diagramType}
-            setDiagramType={setDiagramType}
-            view={view}
-            showCadView={showCadView}
-            setShowCadView={setShowCadView}
-            showResultsView={showResultsView}
-            setShowResultsView={setShowResultsView}
-            showAnalysisView={showAnalysisView}
-            setShowAnalysisView={setShowAnalysisView}
-            showVrRotunda={showVrRotunda}
-            setShowVrRotunda={setShowVrRotunda}
-            openVrRotunda={openVrRotunda}
-            cadComponents={resolvedCadComponents}
-            isCadLoading={Boolean(isCadLoading || isLoadingModel)}
-            cadCameraTour={cadCameraTour}
-            cadCallouts={cadCallouts}
-            pcbSolderMaskColor={pcbSolderMaskColor}
-            onChangePcbSolderMaskColor={onChangePcbSolderMaskColor}
-            pcbDetailLevel={pcbDetailLevel}
-            onChangePcbDetailLevel={onChangePcbDetailLevel}
-            pcbHeatmapEnabled={pcbHeatmapEnabled}
-            onTogglePcbHeatmap={onTogglePcbHeatmap}
-            companionCadComponents={companionCadComponents}
-            setCompanionCadComponents={setCompanionCadComponents}
-            hasActiveCaeFile={hasActiveCaeFile}
-            createdCaeStudySource={createdCaeStudySource}
-            setCreatedCaeStudySource={setCreatedCaeStudySource}
-            selectedComponent={selectedComponent}
-            setSelectedComponent={setSelectedComponent}
-            handleSelectComponent={handleSelectComponent}
-            selectedComponentProperties={selectedComponentProperties}
-            colorMode={colorMode}
-            animationControllerRef={animationControllerRef}
-            externalAnimationController={externalAnimationController}
-            enableCadDirectEditing={enableCadDirectEditing}
-            simulationVariables={simulationVariables}
-            selectedSimulationVariables={selectedSimulationVariables}
-            onToggleSimulationVariable={onToggleSimulationVariable}
-            localSimulationData={localSimulationData}
-            simulationStatus={simulationStatus}
-            handleSaveCadBindings={handleSaveCadBindings}
-            handleCommitCadGizmoDelta={handleCommitCadGizmoDelta}
-            handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
-            handleCommitCadFaceTag={handleCommitCadFaceTag}
-            handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}
-            handleCommitCadPushPull={handleCommitCadPushPull}
-            handleCommitCadEdgeBlend={handleCommitCadEdgeBlend}
-            handleCommitCadShell={handleCommitCadShell}
-            handleCommitCadDeleteFace={handleCommitCadDeleteFace}
-            handlePromoteStepToMsx={handlePromoteStepToMsx}
-            handleCommitCadSketch={handleCommitCadSketch}
-            handleCommitCadPattern={handleCommitCadPattern}
-            handleToggleSuppressCadFeature={handleToggleSuppressCadFeature}
-            handleUpdateCadParameter={handleUpdateCadParameter}
-            handleEditCadFeature={handleEditCadFeature}
-            handleCommitCadMate={handleCommitCadMate}
-            handleCommitCadHole={handleCommitCadHole}
-            handleCommitCadMirror={handleCommitCadMirror}
-            handleCommitCadDraft={handleCommitCadDraft}
-            cadParameters={cadParameters}
-            cadRollbackIndex={cadRollbackIndex}
-            onChangeCadRollbackIndex={onChangeCadRollbackIndex}
-            cadFeatureTree={cadFeatureTree}
-            editorValue={editorValue}
-            editor={editor}
-            editorRef={editorRef}
-            activeFileName={activeFileName}
-            projectFiles={projectFiles}
-            onSelectProjectFile={onSelectProjectFile}
-            onUpdateProjectFile={onUpdateProjectFile}
-            vtkBuffer={vtkBuffer}
-            gdtOverlay={gdtOverlay}
-            onOpenCloudModal={onOpenCloudModal}
-            onRevealLine={onRevealLine}
-            hideCenterFloatingToolbar={hideCenterFloatingToolbar}
-            isModelScriptEditorRoute={isModelScriptEditorRoute}
-            isFloatingLayout={isFloatingLayout}
-            cadFitInsets={cadFitInsets}
-            cadPartOverrides={cadPartOverrides}
-            onCadPartOverridesChange={onCadPartOverridesChange}
-            cameraSyncGroup={cameraSyncGroup}
-            showHypergraphOverlay={showHypergraphOverlay}
-            zonotopeWorkbenchState={zonotopeWorkbenchState}
-            hypergraphRecord={hypergraphRecord}
-            onSelectZonotopeGroup={onSelectZonotopeGroup}
-            onAddZonotopeOverride={onAddZonotopeOverride}
-            onAddZonotopeConstraint={onAddZonotopeConstraint}
-            zonotopeViolatingComponents={zonotopeViolatingComponents}
-            onChangeCadToleranceFraction={onChangeCadToleranceFraction}
-            activeLangInfo={activeLangInfo}
-            isSplitActive={isSplitActive}
-            onSelectView={onSelectView}
-            onToggleSplit={onToggleSplit}
-            vrQuickEditOpen={vrQuickEditOpen}
-            onToggleVrQuickEdit={onToggleVrQuickEdit}
-            rotundaDocument={rotundaDocument}
-            rotundaModels={rotundaModels}
-            rotundaTitle={rotundaTitle}
-            rotundaParameters={rotundaParameters}
-            handleModifyRotundaParameter={handleModifyRotundaParameter}
-            rotundaLibraryCatalog={rotundaLibraryCatalog}
-            rotundaLibraryProvider={rotundaLibraryProvider}
-            diagnostics={diagnostics}
-            enqueueDiagramAction={enqueueDiagramAction}
-            handleUndo={handleUndo}
-            handleRedo={handleRedo}
-            onNodeDoubleClick={onNodeDoubleClick}
-            diagramData={diagramData}
-            onAutoLayout={onAutoLayout}
-            onSimulate={onSimulate}
-            ensembleResult={ensembleResult}
-            onSelectEnsembleTime={onSelectTime}
-            verificationOverlay={externalVerificationOverlay ?? mujocoPreviewOverlay}
-            ghostPoseSamples={externalGhostPoseSamples ?? mujocoPreviewGhosts}
-            scadSource={isScadActive ? editorValue : undefined}
-            onScadParamChange={isScadActive ? handleScadParamChange : undefined}
-            onScadReset={isScadActive ? handleScadReset : undefined}
-            caeTreePortalTarget={caeTreePortalTarget}
-          />
+          {showCadView && !showAnalysisView && dialect === "epanet" ? (
+            (() => {
+              const nodes = Array.isArray(diagramData?.nodes) ? diagramData.nodes : [];
+              const edges = Array.isArray(diagramData?.edges) ? diagramData.edges : [];
+              const epanetNodes: Epanet3dNodeInput[] = [];
+              const epanetPipes: Epanet3dPipeInput[] = [];
+              for (const n of nodes) {
+                const d = (n as { data?: Record<string, unknown> }).data ?? {};
+                const kind = d["kind"] === "Reservoir" ? "Reservoir" : d["kind"] === "Tank" ? "Tank" : "Junction";
+                const x = typeof d["x"] === "number" ? d["x"] : typeof n.x === "number" ? n.x : 0;
+                const y = typeof d["y"] === "number" ? d["y"] : typeof n.y === "number" ? n.y : 0;
+                const elevation = Number(d["elevation"] ?? d["totalHead"] ?? 20);
+                const pressure = typeof d["pressure"] === "number" ? d["pressure"] : undefined;
+                epanetNodes.push({ id: String(n.id), kind, x, y, elevation, pressure });
+              }
+              for (const e of edges) {
+                const d = (e as { data?: Record<string, unknown> }).data ?? {};
+                if (d["node1"] && d["node2"]) {
+                  epanetPipes.push({ id: String(e.id), node1: String(d["node1"]), node2: String(d["node2"]) });
+                }
+              }
+              return <Epanet3dGlobeView nodes={epanetNodes} pipes={epanetPipes} colorMode={colorMode} />;
+            })()
+          ) : (
+            <Cad3DVisualizerSection
+              embed={embed}
+              dialect={dialect}
+              diagramType={diagramType}
+              setDiagramType={setDiagramType}
+              view={view}
+              showCadView={showCadView}
+              setShowCadView={setShowCadView}
+              showResultsView={showResultsView}
+              setShowResultsView={setShowResultsView}
+              showAnalysisView={showAnalysisView}
+              setShowAnalysisView={setShowAnalysisView}
+              showVrRotunda={showVrRotunda}
+              setShowVrRotunda={setShowVrRotunda}
+              openVrRotunda={openVrRotunda}
+              cadComponents={resolvedCadComponents}
+              isCadLoading={Boolean(isCadLoading || isLoadingModel)}
+              cadCameraTour={cadCameraTour}
+              cadCallouts={cadCallouts}
+              pcbSolderMaskColor={pcbSolderMaskColor}
+              onChangePcbSolderMaskColor={onChangePcbSolderMaskColor}
+              pcbDetailLevel={pcbDetailLevel}
+              onChangePcbDetailLevel={onChangePcbDetailLevel}
+              pcbHeatmapEnabled={pcbHeatmapEnabled}
+              onTogglePcbHeatmap={onTogglePcbHeatmap}
+              companionCadComponents={companionCadComponents}
+              setCompanionCadComponents={setCompanionCadComponents}
+              hasActiveCaeFile={hasActiveCaeFile}
+              createdCaeStudySource={createdCaeStudySource}
+              setCreatedCaeStudySource={setCreatedCaeStudySource}
+              selectedComponent={selectedComponent}
+              setSelectedComponent={setSelectedComponent}
+              handleSelectComponent={handleSelectComponent}
+              selectedComponentProperties={selectedComponentProperties}
+              colorMode={colorMode}
+              animationControllerRef={animationControllerRef}
+              externalAnimationController={externalAnimationController}
+              enableCadDirectEditing={enableCadDirectEditing}
+              simulationVariables={simulationVariables}
+              selectedSimulationVariables={selectedSimulationVariables}
+              onToggleSimulationVariable={onToggleSimulationVariable}
+              localSimulationData={localSimulationData}
+              simulationStatus={simulationStatus}
+              handleSaveCadBindings={handleSaveCadBindings}
+              handleCommitCadGizmoDelta={handleCommitCadGizmoDelta}
+              handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
+              handleCommitCadFaceTag={handleCommitCadFaceTag}
+              handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}
+              handleCommitCadPushPull={handleCommitCadPushPull}
+              handleCommitCadEdgeBlend={handleCommitCadEdgeBlend}
+              handleCommitCadShell={handleCommitCadShell}
+              handleCommitCadDeleteFace={handleCommitCadDeleteFace}
+              handlePromoteStepToMsx={handlePromoteStepToMsx}
+              handleCommitCadSketch={handleCommitCadSketch}
+              handleCommitCadPattern={handleCommitCadPattern}
+              handleToggleSuppressCadFeature={handleToggleSuppressCadFeature}
+              handleUpdateCadParameter={handleUpdateCadParameter}
+              handleEditCadFeature={handleEditCadFeature}
+              handleCommitCadMate={handleCommitCadMate}
+              handleCommitCadHole={handleCommitCadHole}
+              handleCommitCadMirror={handleCommitCadMirror}
+              handleCommitCadDraft={handleCommitCadDraft}
+              cadParameters={cadParameters}
+              cadRollbackIndex={cadRollbackIndex}
+              onChangeCadRollbackIndex={onChangeCadRollbackIndex}
+              cadFeatureTree={cadFeatureTree}
+              editorValue={editorValue}
+              editor={editor}
+              editorRef={editorRef}
+              activeFileName={activeFileName}
+              projectFiles={projectFiles}
+              onSelectProjectFile={onSelectProjectFile}
+              onUpdateProjectFile={onUpdateProjectFile}
+              vtkBuffer={vtkBuffer}
+              gdtOverlay={gdtOverlay}
+              onOpenCloudModal={onOpenCloudModal}
+              onRevealLine={onRevealLine}
+              hideCenterFloatingToolbar={hideCenterFloatingToolbar}
+              isModelScriptEditorRoute={isModelScriptEditorRoute}
+              isFloatingLayout={isFloatingLayout}
+              cadFitInsets={cadFitInsets}
+              cadPartOverrides={cadPartOverrides}
+              onCadPartOverridesChange={onCadPartOverridesChange}
+              cameraSyncGroup={cameraSyncGroup}
+              showHypergraphOverlay={showHypergraphOverlay}
+              zonotopeWorkbenchState={zonotopeWorkbenchState}
+              hypergraphRecord={hypergraphRecord}
+              onSelectZonotopeGroup={onSelectZonotopeGroup}
+              onAddZonotopeOverride={onAddZonotopeOverride}
+              onAddZonotopeConstraint={onAddZonotopeConstraint}
+              zonotopeViolatingComponents={zonotopeViolatingComponents}
+              onChangeCadToleranceFraction={onChangeCadToleranceFraction}
+              activeLangInfo={activeLangInfo}
+              isSplitActive={isSplitActive}
+              onSelectView={onSelectView}
+              onToggleSplit={onToggleSplit}
+              vrQuickEditOpen={vrQuickEditOpen}
+              onToggleVrQuickEdit={onToggleVrQuickEdit}
+              rotundaDocument={rotundaDocument}
+              rotundaModels={rotundaModels}
+              rotundaTitle={rotundaTitle}
+              rotundaParameters={rotundaParameters}
+              handleModifyRotundaParameter={handleModifyRotundaParameter}
+              rotundaLibraryCatalog={rotundaLibraryCatalog}
+              rotundaLibraryProvider={rotundaLibraryProvider}
+              diagnostics={diagnostics}
+              enqueueDiagramAction={enqueueDiagramAction}
+              handleUndo={handleUndo}
+              handleRedo={handleRedo}
+              onNodeDoubleClick={onNodeDoubleClick}
+              diagramData={diagramData}
+              onAutoLayout={onAutoLayout}
+              onSimulate={onSimulate}
+              ensembleResult={ensembleResult}
+              onSelectEnsembleTime={onSelectTime}
+              verificationOverlay={externalVerificationOverlay ?? mujocoPreviewOverlay}
+              ghostPoseSamples={externalGhostPoseSamples ?? mujocoPreviewGhosts}
+              scadSource={isScadActive ? editorValue : undefined}
+              onScadParamChange={isScadActive ? handleScadParamChange : undefined}
+              onScadReset={isScadActive ? handleScadReset : undefined}
+              caeTreePortalTarget={caeTreePortalTarget}
+            />
+          )}
         </Suspense>
 
         <VisualizerInspectorSection

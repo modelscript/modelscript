@@ -3023,7 +3023,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/epanet",
     "version": "0.1.0",
-    "tier": "pre-alpha",
+    "tier": "alpha",
     "cliCommand": "msx epanet",
     "actions": [
       "inspect",
@@ -3054,7 +3054,7 @@
     "workbenchViews": {
       "diagram": true,
       "simulation": true,
-      "threeD": false,
+      "threeD": true,
       "inspector": true,
       "defaultView": "diagram"
     },

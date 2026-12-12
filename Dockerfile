@@ -374,7 +374,7 @@ FROM build-api-${PREBUILT} AS build-api
 FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS api-ce
 RUN apk add --no-cache tini bash git
 WORKDIR /app
-RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs /run/msx-broker \
+RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/ofac /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs /run/msx-broker \
   && chown -R node:node /app /tmp/sim-jobs /run/msx-broker
 COPY --from=deps --chown=node:node /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
@@ -408,7 +408,7 @@ CMD ["node", "apps/api/dist/main.js"]
 FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS api-ee
 RUN apk add --no-cache tini bash git
 WORKDIR /app
-RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs /run/msx-broker \
+RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/ofac /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs /run/msx-broker \
   && chown -R node:node /app /tmp/sim-jobs /run/msx-broker
 COPY --from=deps --chown=node:node /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules

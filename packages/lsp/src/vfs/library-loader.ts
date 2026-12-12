@@ -1877,8 +1877,9 @@ export async function mountCuratedFallbackPackage(
   // Native PSS/E standard dynamics models are already registered in UnifiedWorkspace via psseLanguage.indexing.builtins;
   // mounting the curated .mo stub would shadow their native port and DAE-lowering metadata (or stall startup on .mo indexing).
   if (
-    curated.language === "psse" &&
-    (normName === "PSSE-Standard-Dynamics" || normName === "IEEE-Transmission-Benchmarks")
+    (curated.language === "psse" &&
+      (normName === "PSSE-Standard-Dynamics" || normName === "IEEE-Transmission-Benchmarks")) ||
+    (curated.language === "epanet" && normName === "EPANET-Benchmark-Networks")
   ) {
     mountedLibraryMetadata.set(normName, {
       name: normName,
@@ -2118,6 +2119,27 @@ export async function ensureLibraryVersionMounted(
     await loadOpenIPSL(effectiveDistBase, ctx, dep.version || "3.1.0");
   } else if (normName === "SysML" && effectiveDistBase) {
     await loadSysML2StandardLibrary(effectiveDistBase, ctx);
+  } else if (ctx.disableRemoteLookups || !ctx.registryUrl) {
+    const curated = await findCuratedPackageFallbackAsync(dep.name);
+    if (curated) {
+      const targetVer = dep.version || curated.version;
+      let polyglotOk = false;
+      if (effectiveDistBase) {
+        try {
+          polyglotOk = await mountPolyglotLibrary(effectiveDistBase, ctx, {
+            packageName: curated.packageName,
+            version: targetVer,
+            filename: curated.filename,
+            language: curated.language,
+          });
+        } catch {
+          polyglotOk = false;
+        }
+      }
+      if (!polyglotOk) {
+        await mountCuratedFallbackPackage(curated.packageName, targetVer, ctx);
+      }
+    }
   } else {
     try {
       await loadDependencyFromRegistry({ name: dep.name, version: dep.version }, ctx);
@@ -2136,7 +2158,7 @@ export async function ensureLibraryVersionMounted(
         if (curated) {
           const targetVer = dep.version || curated.version;
           let polyglotOk = false;
-          if (effectiveDistBase) {
+          if (effectiveDistBase && !isLocalOriginUrl(effectiveDistBase)) {
             try {
               polyglotOk = await mountPolyglotLibrary(effectiveDistBase, ctx, {
                 packageName: curated.packageName,

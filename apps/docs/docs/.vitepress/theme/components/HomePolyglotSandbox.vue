@@ -3,6 +3,7 @@
 import { inBrowser, withBase } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import MsSelect from "./MsSelect.vue";
 import languagesData from "../data/languages.generated.json";
 import {
@@ -58,6 +59,8 @@ interface LanguageMeta {
   };
 }
 
+const { isRtl, t } = useI18n();
+
 interface SandboxTab {
   id: string;
   uri: string;
@@ -88,6 +91,7 @@ interface CompanionFileEntry {
   filename: string;
   langSlug: string;
   code: string;
+  codeAr?: string;
   openInTab?: boolean;
 }
 
@@ -110,6 +114,7 @@ const FEATURED_PRIORITY_SLUGS: readonly string[] = [
   "verilog",
   "pscad",
   "psse",
+  "epanet",
   "step",
   "scad",
   "usd",
@@ -624,6 +629,22 @@ Closed-loop 3-DOF articulated robotic workcell combining 3-axis Modelica Standar
 - **Role:** Acausal multi-domain physics
 - **Primary View:** MSL 3-DOF Robotic Packing Cell & Live 3D Animation
 `,
+      codeAr: `# خلية تعبئة آلية مفصلية بثلاث درجات حرية (MSL 4.1)
+
+خلية عمل روبوتية مفصلية مغلقة الحلقة بثلاث درجات حرية، تجمع بين محركات مؤازرة ثلاثية المحاور PID من مكتبة Modelica القياسية (دوران القاعدة، وميل الكتف، وميل المرفق)، وفهرسة خط النقل، وحركة ثلاثية الأبعاد حيّة لالتقاط علب الصودا ووضعها في صندوق التعبئة.
+
+## ملفات مساحة العمل
+
+- \`RoboticArmMultiBody.mo\` — نموذج Modelica الرئيسي (خلية تعبئة روبوتية 3-DOF مع حركة ثلاثية الأبعاد حيّة)
+- \`Resources/RobotArm/*.obj\` — 12 مجسم Wavefront \`.obj\` ثلاثي الأبعاد (أذرع، ومقبض، وخط نقل، وصندوق تعبئة، وعلب)
+- \`README.md\` — نظرة عامة على المشروع وتوثيق المثال
+
+## نظرة عامة على اللغة
+
+- **اللغة:** Modelica (\`.mo\`)
+- **الدور:** فيزياء متعددة المجالات غير سببية (Acausal)
+- **العرض الرئيسي:** خلية تعبئة روبوتية 3-DOF وحركة ثلاثية الأبعاد حيّة
+`,
     },
     ...buildRobotArmCompanionFiles(),
   ],
@@ -730,18 +751,19 @@ function partitionCompanionFiles(
   if (Array.isArray(companionFiles)) {
     for (let i = 0; i < companionFiles.length; i++) {
       const cf = companionFiles[i]!;
+      const resolvedCode = isRtl.value && cf.codeAr ? cf.codeAr : cf.code;
       if (isReadmeFilename(cf.filename)) {
-        sidecars[cf.filename] = cf.code;
+        sidecars[cf.filename] = resolvedCode;
       } else {
         if (cf.openInTab !== undefined) {
-          sidecars[cf.filename] = cf.code;
+          sidecars[cf.filename] = resolvedCode;
         }
         if (cf.openInTab !== false && !excludeFileNames?.has(cf.filename)) {
           companionTabs.push(
             createTabForLang(
               cf.langSlug || fallbackSlug,
               startTabIdx + companionTabs.length,
-              cf.code,
+              resolvedCode,
               cf.filename,
               false,
             ),
@@ -779,6 +801,19 @@ const tabs = ref<SandboxTab[]>(initialSeed.initialTabs);
 const activeTabId = ref<string>(tabs.value[0]?.id ?? "");
 const selectedLangSlug = ref<string>(initialLangSlug);
 const sidecarFiles = ref<Record<string, string>>(initialSeed.initialSidecars);
+watch(isRtl, (rtl) => {
+  const ex = examplesBySlug.value.get(selectedLangSlug.value);
+  if (!ex?.companionFiles) return;
+  const next = { ...sidecarFiles.value };
+  let changed = false;
+  for (const cf of ex.companionFiles) {
+    if (isReadmeFilename(cf.filename) && cf.codeAr) {
+      next[cf.filename] = rtl ? cf.codeAr : cf.code;
+      changed = true;
+    }
+  }
+  if (changed) sidecarFiles.value = next;
+});
 const editorKey = ref(1);
 const eagerEditor = ref(false);
 const editorMounted = ref(false);
@@ -883,6 +918,7 @@ const PROJECTION_TARGETS_BY_LANG: Record<string, string> = {
   psse: "OpenIPSL 3.1.0",
   cgmes: "OpenIPSL 3.1.0",
   powerfactory: "OpenIPSL 3.1.0",
+  epanet: "Modelica.Fluid 4.1.0",
 };
 
 interface ParityMetricItem {
@@ -1057,9 +1093,10 @@ const canCrossVerify = computed(() =>
   Boolean(activeProjectionTarget.value || (isGeneratedMoTabActive.value && generatedSourceFileName.value)),
 );
 const crossVerifyLabel = computed(() => {
-  if (activeProjectionTarget.value) return `Cross-Verify (${activeProjectionTarget.value.split(" ")[0]})`;
-  if (parityResult.value?.targetName) return `Cross-Verify (${parityResult.value.targetName.split(" ")[0]})`;
-  return "Cross-Verify (OpenIPSL)";
+  const prefix = t("sb.crossVerify");
+  if (activeProjectionTarget.value) return `${prefix} (${activeProjectionTarget.value.split(" ")[0]})`;
+  if (parityResult.value?.targetName) return `${prefix} (${parityResult.value.targetName.split(" ")[0]})`;
+  return `${prefix} (OpenIPSL)`;
 });
 
 const activeParitySeries = computed<ParitySeriesItem | null>(() => {
@@ -1679,10 +1716,12 @@ let progressBarTimer: ReturnType<typeof setTimeout> | null = null;
 let suppressNextTabVerify = false;
 let codeActionRefreshToken = 0;
 let verifyReqSeq = 0;
+let pendingFastAutoVerify = false;
 let lastQuickFixSig = "";
 
 function resetVerificationTelemetry(): void {
   verifyReqSeq++;
+  pendingFastAutoVerify = false;
   codeActionRefreshToken++;
   faultMutationSeq++;
   lastQuickFixSig = "";
@@ -2800,6 +2839,11 @@ async function runVerifyAll(
   source: "cold" | "auto" | "manual" = "auto",
 ): Promise<void> {
   if (!inBrowser || tabs.value.length === 0 || !activeTab.value) return;
+  if (verifying.value && mode === "fast" && source === "auto") {
+    pendingFastAutoVerify = true;
+    return;
+  }
+  pendingFastAutoVerify = false;
   if (autoVerifyTimer) {
     clearTimeout(autoVerifyTimer);
     autoVerifyTimer = null;
@@ -2915,6 +2959,10 @@ async function runVerifyAll(
       }
       showProgressBar.value = false;
       verifying.value = false;
+      if (pendingFastAutoVerify) {
+        pendingFastAutoVerify = false;
+        scheduleAutoVerify(40, "fast", "auto");
+      }
     }
   }
 }
@@ -3230,14 +3278,14 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
         <div v-if="props.hero" class="sandbox-hero-lead">
           <span class="sandbox-hero-pill">
             <span class="sandbox-hero-dot" aria-hidden="true" />
-            <span>Live playground</span>
+            <span>{{ t("sb.livePlayground") }}</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
-            <span>Runs locally in WebAssembly</span>
+            <span>{{ t("sb.runsLocalWasm") }}</span>
           </span>
         </div>
         <div v-else>
           <span class="sandbox-eyebrow">Live In-Browser WASM LSP · {{ allLanguages.length }} Languages · Runs 100% Locally</span>
-          <h2 class="sandbox-title">Paste Any Engineering Model. Lint &amp; Verify in Your Browser.</h2>
+          <h2 class="sandbox-title">{{ t("sb.title") }}</h2>
           <p class="sandbox-subtitle">
             Powered by <code>@modelscript/lsp</code> WebAssembly GLR parsers, <code>CompilerLint</code> rules, and the
             cross-file <code>SemanticTheoryCoordinator</code> — running locally in WebAssembly.
@@ -3253,17 +3301,17 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             @click="loadArm6DofPhysicalAiDemo"
           >
             <span class="sb-pai-dot" aria-hidden="true" />
-            <span>6-DOF Robot Physical AI</span>
+            <span>{{ t("sb.robotDemo") }}</span>
           </button>
           <a v-if="props.hero" class="sandbox-hero-pill sandbox-hero-version-pill" href="/languages/overview">
             <span class="sandbox-hero-version">{{ METRICS.engineeringLanguages }}</span>
-            <span>engineering formats</span>
+            <span>{{ t("sb.engFormats") }}</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
-            <span>Browse all</span>
+            <span>{{ t("sb.browseAll") }}</span>
             <MsIcon name="arrowRight" :size="12" class="sandbox-hero-arrow" />
           </a>
           <button v-else type="button" class="sb-btn sb-btn-outline" @click="openInEditorWithState">
-            <span>Open in Editor</span>
+            <span>{{ t("sb.openInEditor") }}</span>
             <MsIcon name="arrow-up-right" :size="14" />
           </button>
         </div>
@@ -3502,7 +3550,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 :aria-selected="activeView === 'diagram'"
                 @click="selectView('diagram')"
               >
-                Diagram
+                {{ t("sb.diagram") }}
               </button>
               <button
                 type="button"
@@ -3512,7 +3560,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 :aria-selected="activeView === 'code'"
                 @click="selectView('code')"
               >
-                Code
+                {{ t("sb.code") }}
               </button>
               <button
                 v-if="activeWorkbenchViews.simulation"
@@ -3523,7 +3571,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 :aria-selected="activeView === 'simulation'"
                 @click="selectView('simulation')"
               >
-                Simulation
+                {{ t("sb.simulation") }}
               </button>
               <button
                 v-if="activeWorkbenchViews.threeD"
@@ -3534,7 +3582,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 :aria-selected="activeView === '3d'"
                 @click="selectView('3d')"
               >
-                3D
+                {{ t("sb.3d") }}
               </button>
               <button
                 v-if="activeWorkbenchViews.inspector"
@@ -3545,7 +3593,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 :aria-selected="activeView === 'inspector'"
                 @click="selectView('inspector')"
               >
-                Inspector
+                {{ t("sb.inspector") }}
               </button>
             </div>
 
@@ -3617,20 +3665,20 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   >·</span>
                   <span v-if="fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null" class="sb-verifier-times">
                     <template v-if="fullVerifyLatencyMs !== null && !fullVerifyStale">
-                      <span>Live {{ fastVerifyLatencyMs ?? '—' }}ms</span>
+                      <span>{{ t("sb.live") }} {{ fastVerifyLatencyMs ?? '—' }}ms</span>
                       <span class="sb-verifier-sep" aria-hidden="true">·</span>
                       <span :class="{ 'is-cold': fullVerifySource === 'cold' }">
-                        {{ fullVerifySource === 'cold' ? 'Cold' : 'Full' }} {{ fullVerifyLatencyMs }}ms
+                        {{ fullVerifySource === 'cold' ? t("sb.cold") : t("sb.full") }} {{ fullVerifyLatencyMs }}ms
                       </span>
                     </template>
                     <template v-else-if="fastVerifyLatencyMs !== null">
-                      <span>Live {{ fastVerifyLatencyMs }}ms</span>
-                      <span v-if="fullVerifyStale" class="sb-verifier-stale">· Full</span>
+                      <span>{{ t("sb.live") }} {{ fastVerifyLatencyMs }}ms</span>
+                      <span v-if="fullVerifyStale" class="sb-verifier-stale">· {{ t("sb.full") }}</span>
                     </template>
-                    <template v-else>Verified · {{ lastVerifyLatencyMs }}ms</template>
+                    <template v-else>{{ t("sb.verified") }} · {{ lastVerifyLatencyMs }}ms</template>
                   </span>
                 </template>
-                <span v-else>Verifier</span>
+                <span v-else>{{ t("sb.verifier") }}</span>
               </button>
 
               <button
@@ -3678,16 +3726,16 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               }"
               :disabled="parityRunning"
               data-testid="sandbox-cross-verify-btn"
-              title="Project to OpenIPSL 3.1.0, simulate both engines in WASM, and compare trajectories"
+              :title="`Project to ${activeProjectionTarget ?? 'Modelica'}, simulate both engines in WASM, and compare trajectories`"
               @click="parityResult && !isGeneratedMoTabActive && parityPanelOpen ? (parityPanelOpen = false) : runProjectionParity()"
             >
               <span v-if="parityRunning" class="sb-parity-trigger-live">
                 <span class="sb-parity-btn-spinner" aria-hidden="true" />
-                Verifying {{ Math.round(parityProgress.percent) }}%
+                {{ t("sb.verifying") }} {{ Math.round(parityProgress.percent) }}%
               </span>
               <span v-else>{{ crossVerifyLabel }}</span>
               <span v-if="parityResult && !parityRunning" class="sb-parity-badge">
-                {{ parityResult.passed ? "PASS" : "DIFF" }}
+                {{ parityResult.passed ? t("sb.pass") : t("sb.diff") }}
               </span>
             </button>
 
@@ -3736,7 +3784,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 title="Inject one or more stackable faults via CST/unparser"
                 @click="toggleFaultMenu"
               >
-                <span>Inject fault</span>
+                <span>{{ t("sb.injectFault") }}</span>
                 <span v-if="activeFaultCount > 0" class="sb-fault-count">{{ activeFaultCount }}</span>
                 <MsIcon name="chevronDown" :size="13" class="sb-primer-caret" />
               </button>
@@ -3744,6 +3792,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               <div
                 v-if="faultMenuOpen && activeTab"
                 class="sb-primer-popover sb-fault-popover"
+                dir="ltr"
                 role="menu"
                 aria-label="Inject stackable faults"
               >
@@ -3877,12 +3926,10 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
         <div v-if="isGeneratedMoTabActive" class="sb-hint-bar sb-hint-parity" data-testid="generated-mo-banner">
           <span>
             <template v-if="generatedMoDetached">
-              <strong>Detached OpenIPSL 3.1.0 Model</strong> · Edits here run directly against native
-              <code>{{ generatedSourceFileName }}</code>.
-            </template>
-            <template v-else>
-              <strong>Auto-generated OpenIPSL 3.1.0 Model</strong> · Synced with
-              <code>{{ generatedSourceFileName }}</code> ({{ parityScope === "plant" ? "Plant SMIB" : "Full Grid" }}).
+              <strong>{{ isDetachedMo ? "Detached" : "Auto-generated" }} {{ parityResult?.targetName || activeProjectionTarget || "Modelica" }} Model</strong> ·
+              {{ isDetachedMo ? "Edits here run directly against native" : "Synced with" }}
+              <code>{{ generatedSourceFileName }}</code
+              >{{ activeTab?.langSlug === "psse" || generatedSourceFileName?.endsWith(".raw") ? ` (${parityScope === "plant" ? "Plant SMIB" : "Full Grid"})` : "" }}.
             </template>
             <template v-if="paritySelectedTrace">
               · Tracing <strong>{{ paritySelectedTrace.label }}</strong> (L{{ paritySelectedTrace.startLine }}–L{{ paritySelectedTrace.endLine }})
@@ -4008,7 +4055,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   Load {{ activeLangMeta.name }} Example
                 </button>
                 <button type="button" class="sb-btn sb-btn-outline" @click="openAddFileModal">
-                  + Add File
+                  + {{ t("sb.addFile") }}
                 </button>
               </div>
             </div>
@@ -4505,20 +4552,20 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   >·</span>
                   <span v-if="fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null" class="sb-verifier-times">
                     <template v-if="fullVerifyLatencyMs !== null && !fullVerifyStale">
-                      <span>Live {{ fastVerifyLatencyMs ?? '—' }}ms</span>
+                      <span>{{ t("sb.live") }} {{ fastVerifyLatencyMs ?? '—' }}ms</span>
                       <span class="sb-verifier-sep" aria-hidden="true">·</span>
                       <span :class="{ 'is-cold': fullVerifySource === 'cold' }">
-                        {{ fullVerifySource === 'cold' ? 'Cold' : 'Full' }} {{ fullVerifyLatencyMs }}ms
+                        {{ fullVerifySource === 'cold' ? t("sb.cold") : t("sb.full") }} {{ fullVerifyLatencyMs }}ms
                       </span>
                     </template>
                     <template v-else-if="fastVerifyLatencyMs !== null">
-                      <span>Live {{ fastVerifyLatencyMs }}ms</span>
-                      <span v-if="fullVerifyStale" class="sb-verifier-stale">· Full</span>
+                      <span>{{ t("sb.live") }} {{ fastVerifyLatencyMs }}ms</span>
+                      <span v-if="fullVerifyStale" class="sb-verifier-stale">· {{ t("sb.full") }}</span>
                     </template>
-                    <template v-else>Verified · {{ lastVerifyLatencyMs }}ms</template>
+                    <template v-else>{{ t("sb.verified") }} · {{ lastVerifyLatencyMs }}ms</template>
                   </span>
                 </template>
-                <span v-else>Verifier</span>
+                <span v-else>{{ t("sb.verifier") }}</span>
               </button>
 
               <button
@@ -4587,12 +4634,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 {{ (parityElapsedTickMs / 1000).toFixed(1) }}s
               </span>
               <span v-if="parityResult" class="sb-parity-timing">
-                Native {{ parityResult.summary.nativeMs }}ms · OpenIPSL {{ parityResult.summary.projectedMs }}ms
+                Native {{ parityResult.summary.nativeMs }}ms · {{ parityResult.targetName?.split(" ")[0] || "Modelica" }} {{ parityResult.summary.projectedMs }}ms
               </span>
             </div>
 
             <div class="sb-parity-actions">
-              <div class="sb-scope-toggle" role="group" aria-label="Projection scope">
+              <div v-if="activeTab?.langSlug === 'psse'" class="sb-scope-toggle" role="group" aria-label="Projection scope">
                 <button
                   type="button"
                   class="sb-scope-btn"
@@ -4653,8 +4700,8 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               <li
                 v-for="step in [
                   { idx: 2, label: 'Project & Seed' },
-                  { idx: 3, label: 'PSS/E-compat Sim' },
-                  { idx: 4, label: 'Load MSL + OpenIPSL' },
+                  { idx: 3, label: activeTab?.langSlug === 'epanet' ? 'EPANET-compat Sim' : 'PSS/E-compat Sim' },
+                  { idx: 4, label: activeTab?.langSlug === 'epanet' ? 'Load Modelica.Fluid' : 'Load MSL + OpenIPSL' },
                   { idx: 5, label: 'Flatten DAE' },
                   { idx: 6, label: 'Simulate & Compare' },
                 ]"
@@ -4678,7 +4725,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
           </div>
           <div v-else-if="parityResult" class="sb-parity-body">
             <div v-if="parityResult.projectedError" class="sb-parity-error">
-              OpenIPSL simulation note: {{ parityResult.projectedError }} (you can still inspect the generated
+              {{ parityResult.targetName?.split(' ')[0] || (activeTab?.langSlug === 'epanet' ? 'Modelica.Fluid' : 'OpenIPSL') }} simulation note: {{ parityResult.projectedError }} (you can still inspect the generated
               <code>{{ parityResult.generatedModel.filename }}</code> tab).
             </div>
 
@@ -4765,8 +4812,8 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 
                 <div class="sb-parity-legend">
                   <template v-if="!parityShowResidual">
-                    <span><i class="sb-legend-swatch is-native" /> Clean-room PSS/E-compatible DAE</span>
-                    <span><i class="sb-legend-swatch is-projected" /> OpenIPSL 3.1.0 Modelica</span>
+                    <span><i class="sb-legend-swatch is-native" /> Clean-room {{ activeTab?.langSlug === "epanet" ? "EPANET" : "PSS/E" }}-compatible DAE</span>
+                    <span><i class="sb-legend-swatch is-projected" /> {{ parityResult?.targetName || activeProjectionTarget || "OpenIPSL 3.1.0" }} Modelica</span>
                   </template>
                   <template v-else>
                     <span><i class="sb-legend-swatch is-residual" /> Residual (Native − OpenIPSL)</span>
@@ -4839,15 +4886,15 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
       <div class="sb-file-modal">
         <div class="sb-file-modal-head">
           <div class="sb-file-modal-title-wrap">
-            <h3 id="sb-add-file-modal-title" class="sb-modal-title">Add File</h3>
+            <h3 id="sb-add-file-modal-title" class="sb-modal-title">{{ t("sb.addFile") }}</h3>
             <span class="sb-file-modal-count">
-              {{ filteredAddFileLanguages.length }} / {{ allLanguages.length }} formats
+              {{ filteredAddFileLanguages.length }} / {{ allLanguages.length }} {{ t("sb.formats") }}
             </span>
           </div>
           <button
             type="button"
             class="sb-file-modal-close"
-            aria-label="Close Add File modal"
+            :aria-label="t('sb.closeAddFile')"
             @click="closeAddFileModal"
           >
             ×
@@ -4860,7 +4907,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             v-model="addFileSearch"
             type="search"
             class="sb-file-search"
-            :placeholder="`Search ${allLanguages.length} formats by name, extension (.mo, .cir, .sysml), or domain…`"
+            :placeholder="t('sb.searchFormats', { count: allLanguages.length })"
             aria-label="Search file formats"
             @keydown.enter.prevent="filteredAddFileLanguages[0] && addFileForLanguage(filteredAddFileLanguages[0].slug)"
           />
@@ -4868,7 +4915,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 
         <div class="sb-file-modal-body">
           <div v-if="groupedAddFileLanguages.length === 0" class="sb-file-empty">
-            No matching file format for “{{ addFileSearch }}”.
+            {{ t("sb.noFormatMatch", { query: addFileSearch }) }}
           </div>
           <div v-for="group in groupedAddFileLanguages" :key="group.group" class="sb-file-group">
             <div class="sb-file-group-head">
@@ -6293,8 +6340,8 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 .sb-fault-popover {
   width: 340px;
   max-width: min(340px, calc(100vw - 24px));
-  right: 0;
-  left: auto;
+  inset-inline-end: 0;
+  inset-inline-start: auto;
   padding: 0;
   overflow: hidden;
 }
@@ -7041,9 +7088,14 @@ html.dark .sandbox-section .sandbox-card--hero {
   color: var(--vp-c-text-1);
 }
 .sb-agent-fix-btn {
-  background: var(--vp-c-brand-1) !important;
+  background: #0891b2 !important;
   color: #ffffff !important;
-  border-color: var(--vp-c-brand-1) !important;
+  border-color: #0891b2 !important;
+}
+.dark .sb-agent-fix-btn {
+  background: #0e7490 !important;
+  color: #f8fafc !important;
+  border-color: #0e7490 !important;
 }
 .sb-agent-json-wrap {
   display: flex;
@@ -7596,13 +7648,8 @@ html.dark .sandbox-section .sandbox-card--hero {
 }
 .sb-parity-grid {
   display: grid;
-  grid-template-columns: minmax(280px, 1.15fr) minmax(280px, 1fr);
+  grid-template-columns: 1fr;
   gap: 12px;
-}
-@media (max-width: 900px) {
-  .sb-parity-grid {
-    grid-template-columns: 1fr;
-  }
 }
 .sb-parity-chart-card,
 .sb-parity-table-wrap {

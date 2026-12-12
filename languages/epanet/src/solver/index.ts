@@ -2,6 +2,7 @@
 
 export {
   solveHydraulics,
+  solveHydraulicsFromArena,
   type EpanetHydraulicResult,
   type EpanetPddOptions,
   type EpanetSolverOptions,
@@ -62,3 +63,100 @@ export {
   type EpanetScreeningNode,
   type EpanetScreeningPipe,
 } from "./screening-bridge.js";
+
+export {
+  solveFireFlowAnalysis,
+  type FireFlowAnalysisResult,
+  type FireFlowOptions,
+  type HydrantFireFlowResult,
+} from "./fire-flow.js";
+
+export {
+  analyzeIsolationCriticality,
+  type CriticalityAnalysisResult,
+  type NetworkSegment,
+  type SegmentOutageImpact,
+} from "./criticality.js";
+
+export {
+  solveNetworkWaterHammerMoc,
+  type NetworkWaterHammerOptions,
+  type NetworkWaterHammerResult,
+} from "./network-moc.js";
+
+export {
+  parseMsxDeck,
+  solveMsxWaterQuality,
+  type MsxModelSpec,
+  type MsxSimulationOptions,
+  type MsxSimulationResult,
+  type MsxSpeciesDef,
+} from "./msx-solver.js";
+
+export {
+  EPANET_OUT_MAGIC,
+  EPANET_OUT_PROLOG_CODEC,
+  EPANET_OUT_VERSION,
+  formatEpanetRpt,
+  readEpanetOutBinary,
+  writeEpanetOutBinary,
+  type EpanetOutReadResult,
+} from "./epanet-out-codec.js";
+
+export {
+  planUnidirectionalFlushing,
+  type FlushingOptions,
+  type FlushingPlanResult,
+  type FlushingStepResult,
+} from "./flushing.js";
+
+export { skeletonizeNetwork, type SkeletonizationOptions, type SkeletonizationResult } from "./skeletonizer.js";
+
+export {
+  calibrateNetwork,
+  type CalibrationObservation,
+  type CalibrationOptions,
+  type CalibrationResult,
+} from "./calibrator.js";
+
+export {
+  runScadaDigitalTwinStep,
+  type ScadaAnomalyAlert,
+  type ScadaDigitalTwinResult,
+  type ScadaTelemetryPoint,
+} from "./scada-twin.js";
+
+export { WasmSparseLdltSession } from "./wasm-ldlt-bridge.js";
+
+export {
+  verifyPressureBoundsInterval,
+  type FormalPressureBoundsOptions,
+  type FormalPressureBoundsResult,
+  type JunctionFormalBound,
+} from "./formal-bounds.js";
+
+export { EpanetLinkProperty, EpanetNodeProperty, EpanetProject, MsxProject } from "./toolkit-api.js";
+
+export {
+  CountType,
+  DemandModel,
+  FlowUnits,
+  LinkProperty,
+  LinkType,
+  NodeProperty,
+  NodeType,
+  Option,
+  Project,
+  PumpType,
+  QualType,
+  TimeParameter,
+  Workspace,
+} from "./epanet-js-compat.js";
+
+export {
+  DEFAULT_PIPE_CATALOG,
+  designNetworkPipes,
+  type DarwinDesignerOptions,
+  type DarwinDesignerResult,
+  type PipeDiameterOption,
+} from "./darwin-designer.js";

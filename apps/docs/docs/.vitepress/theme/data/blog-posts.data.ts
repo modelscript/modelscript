@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import fs from "node:fs";
+import path from "node:path";
 import { createContentLoader } from "vitepress";
+import { parse as parseYaml } from "yaml";
 import { expandMetricTokens } from "./metrics";
+
+export interface BlogPostTranslationSummary {
+  title: string;
+  description: string;
+  url: string;
+}
 
 export interface BlogPostSummary {
   title: string;
@@ -18,6 +27,9 @@ export interface BlogPostSummary {
   aiDisclosure?: string[];
   hasInteractiveArtifact: boolean;
   readingTimeMinutes: number;
+  translations?: {
+    ar?: BlogPostTranslationSummary;
+  };
   social: {
     twitter: string;
     linkedin: string;
@@ -85,6 +97,23 @@ export default createContentLoader("blog/posts/*/index.md", {
                     : undefined
                 : undefined;
 
+        const translations: BlogPostSummary["translations"] = {};
+        const arPath = path.resolve(process.cwd(), "docs/blog/posts", urlSlug, "index.ar.md");
+        if (fs.existsSync(arPath)) {
+          try {
+            const arSrc = fs.readFileSync(arPath, "utf8");
+            const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(arSrc);
+            const arFm = fmMatch?.[1] ? (parseYaml(fmMatch[1]) as Record<string, unknown>) : {};
+            translations.ar = {
+              title: expandMetricTokens(String(arFm["title"] || title)),
+              description: expandMetricTokens(String(arFm["description"] || description)),
+              url: `/blog/ar/${urlSlug}`,
+            };
+          } catch {
+            // ignore malformed sidecar frontmatter
+          }
+        }
+
         return {
           title,
           slug,
@@ -101,6 +130,7 @@ export default createContentLoader("blog/posts/*/index.md", {
           ...(aiDisclosure && aiDisclosure.length > 0 ? { aiDisclosure } : {}),
           hasInteractiveArtifact: /:::\s*modelscript-artifact\b|<BlogLiveEditor\b/.test(page.src ?? ""),
           readingTimeMinutes: estimateReadingMinutes(page.src),
+          ...(Object.keys(translations).length > 0 ? { translations } : {}),
           social: {
             twitter: expandMetricTokens(String(rawSocial.twitter || fm.summaryShort || description)),
             linkedin: expandMetricTokens(String(rawSocial.linkedin || fm.summaryMedium || description)),

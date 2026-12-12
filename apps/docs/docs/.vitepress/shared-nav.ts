@@ -28,6 +28,7 @@ export function createSiteNav(options: SiteNavOptions = {}): DefaultTheme.NavIte
     { text: "Blog", link: "/blog/", activeMatch: "^/blog/" },
     ...(isPricingEnabled ? [{ text: "Pricing", link: "/pricing" }] : []),
     { text: "Contact", link: "/contact" },
+    { component: "LocaleSwitcher" },
     { component: "ModelScriptEditorNavPill" },
   ];
 }

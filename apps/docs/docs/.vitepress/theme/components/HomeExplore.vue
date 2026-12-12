@@ -1,21 +1,19 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import HomeFormatStrip from "./HomeFormatStrip.vue";
 import HomeIndustries from "./HomeIndustries.vue";
 
-/**
- * Single "find yourself" section that merges the polyglot format catalog and the
- * industries grid behind one segmented control, so the homepage asks one question
- * ("does this support my world?") instead of two back-to-back sections.
- */
+const { t } = useI18n();
+
 type ExploreView = "formats" | "industries";
 
-const views: { id: ExploreView; label: string }[] = [
-  { id: "formats", label: "By format" },
-  { id: "industries", label: "By industry" },
-];
+const views = computed<{ id: ExploreView; label: string }[]>(() => [
+  { id: "formats", label: t("explore.byFormat") },
+  { id: "industries", label: t("explore.byIndustry") },
+]);
 
 const active = ref<ExploreView>("formats");
 
@@ -32,14 +30,18 @@ function onKey(e: KeyboardEvent): void {
   <section class="ms-section ms-section-alt home-explore" aria-labelledby="home-explore-title">
     <div class="ms-container">
       <header class="ms-section-head explore-head">
-        <span class="ms-eyebrow">Your formats, your industry</span>
+        <span class="ms-eyebrow">{{ t("explore.eyebrow") }}</span>
         <h2 id="home-explore-title" class="ms-h2">
-          Parses, verifies, and simulates across {{ METRICS.engineeringLanguages }} engineering formats
+          {{ t("explore.title", { count: METRICS.engineeringLanguages }) }}
         </h2>
         <p class="ms-lead">
-          From Modelica and SysML v2 to PSS/E, STEP, SPICE, and KiCad, across {{ METRICS.industries }} industries
-          ({{ METRICS.daeLanguages }} DAE-lowered, {{ METRICS.simulatedLanguages }} simulated). Search by file extension
-          or browse by domain.
+          {{
+            t("explore.lead", {
+              industries: METRICS.industries,
+              dae: METRICS.daeLanguages,
+              sim: METRICS.simulatedLanguages,
+            })
+          }}
         </p>
         <div class="explore-tabs" role="tablist" aria-label="Browse the catalog">
           <button

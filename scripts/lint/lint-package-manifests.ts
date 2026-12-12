@@ -24,6 +24,7 @@ const ALPHA_LANGUAGES = new Set([
   "c",
   "cidoc-crm",
   "conllu",
+  "epanet",
   "fortran",
   "gdsii",
   "ifc",

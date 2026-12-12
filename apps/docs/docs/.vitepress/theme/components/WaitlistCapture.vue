@@ -1,8 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "../i18n";
 import { useNetworkOrigin } from "../util/network";
 import MsSelect from "./MsSelect.vue";
+
+const { isRtl, t } = useI18n();
 
 interface TurnstileApi {
   render: (
@@ -166,25 +169,25 @@ onBeforeUnmount(() => {
   }
 });
 
-const disciplines = [
-  "Modelica / Multi-Domain",
-  "SysML v2 / MBSE / ReqIF",
-  "Power Grids (PSS/E, PSCAD, OpenDSS)",
-  "Aerospace / Robotics / Multibody",
-  "CAD / FEA / CFD (STEP, OpenSCAD)",
-  "Fluids / Process / Nuclear",
-  "Electronics / EDA / SPICE / Verilog",
-  "Chemistry / Bio / Medical",
-  "AI Agents / MCP Tooling",
-  "Other",
-];
+const disciplines = computed(() => [
+  { value: "Modelica / Multi-Domain", label: t("wl.disc.modelica") },
+  { value: "SysML v2 / MBSE / ReqIF", label: t("wl.disc.sysml") },
+  { value: "Power Grids (PSS/E, PSCAD, OpenDSS)", label: t("wl.disc.power") },
+  { value: "Aerospace / Robotics / Multibody", label: t("wl.disc.aero") },
+  { value: "CAD / FEA / CFD (STEP, OpenSCAD)", label: t("wl.disc.cad") },
+  { value: "Fluids / Process / Nuclear", label: t("wl.disc.fluids") },
+  { value: "Electronics / EDA / SPICE / Verilog", label: t("wl.disc.eda") },
+  { value: "Chemistry / Bio / Medical", label: t("wl.disc.bio") },
+  { value: "AI Agents / MCP Tooling", label: t("wl.disc.ai") },
+  { value: "Other", label: t("wl.disc.other") },
+]);
 
-const plans = [
-  { value: "early-access", label: "Early Access (modelscript.net)" },
-  { value: "enterprise", label: "Enterprise Appliance — Air-Gapped / SSO / HPC" },
-  { value: "design-partner", label: "Design Partner Pilot / Feedback" },
-  { value: "oem", label: "Commercial / OEM Licensing Inquiry" },
-];
+const plans = computed(() => [
+  { value: "early-access", label: t("wl.plan.early") },
+  { value: "enterprise", label: t("wl.plan.ent") },
+  { value: "design-partner", label: t("wl.plan.partner") },
+  { value: "oem", label: t("wl.plan.oem") },
+]);
 
 const mailtoFallback = computed(() => {
   const subject = `[ModelScript ${plan.value}] Early Access / Inquiry`;
@@ -280,7 +283,7 @@ async function handleSubmit(): Promise<void> {
             type="email"
             required
             autocomplete="email"
-            placeholder="you@company.com or .edu"
+            :placeholder="t('wl.inlineEmailPlaceholder')"
             class="ms-input"
             :disabled="submitting"
           />
@@ -295,7 +298,7 @@ async function handleSubmit(): Promise<void> {
             />
           </div>
           <button type="submit" class="ms-submit" :disabled="submitting">
-            {{ submitting ? "Sending…" : submitLabel }}
+            {{ submitting ? t("wl.sending") : submitLabel }}
           </button>
         </div>
         <div v-if="turnstileSiteKey" ref="turnstileContainerRef" class="ms-turnstile" />
@@ -330,7 +333,7 @@ async function handleSubmit(): Promise<void> {
 
         <div class="ms-row">
           <div class="ms-field">
-            <label for="ms-wl-email">Work or academic email *</label>
+            <label for="ms-wl-email">{{ t("wl.email") }}</label>
             <input
               id="ms-wl-email"
               v-model="email"
@@ -343,32 +346,32 @@ async function handleSubmit(): Promise<void> {
             />
           </div>
           <div class="ms-field">
-            <label for="ms-wl-plan">Interest / Plan</label>
+            <label for="ms-wl-plan">{{ t("wl.plan") }}</label>
             <MsSelect id="ms-wl-plan" v-model="plan" :options="plans" :disabled="submitting" />
           </div>
         </div>
 
         <div class="ms-row">
           <div class="ms-field">
-            <label for="ms-wl-name">Full name</label>
+            <label for="ms-wl-name">{{ t("wl.name") }}</label>
             <input
               id="ms-wl-name"
               v-model="fullName"
               type="text"
               autocomplete="name"
-              placeholder="Optional"
+              :placeholder="t('wl.optional')"
               class="ms-input"
               :disabled="submitting"
             />
           </div>
           <div class="ms-field">
-            <label for="ms-wl-org">Organization / University</label>
+            <label for="ms-wl-org">{{ t("wl.org") }}</label>
             <input
               id="ms-wl-org"
               v-model="organization"
               type="text"
               autocomplete="organization"
-              placeholder="Optional"
+              :placeholder="t('wl.optional')"
               class="ms-input"
               :disabled="submitting"
             />
@@ -376,17 +379,17 @@ async function handleSubmit(): Promise<void> {
         </div>
 
         <div class="ms-field">
-          <label for="ms-wl-discipline">Primary domain / format</label>
+          <label for="ms-wl-discipline">{{ t("wl.discipline") }}</label>
           <MsSelect id="ms-wl-discipline" v-model="discipline" :options="disciplines" :disabled="submitting" />
         </div>
 
         <div class="ms-field">
-          <label for="ms-wl-statement">What are you modeling, or what feedback do you have?</label>
+          <label for="ms-wl-statement">{{ t("wl.statement") }}</label>
           <textarea
             id="ms-wl-statement"
             v-model="statement"
             rows="3"
-            placeholder="Formats you use, team size, air-gap/compliance needs, or feature requests…"
+            :placeholder="t('wl.placeholder')"
             class="ms-textarea"
             :disabled="submitting"
           />

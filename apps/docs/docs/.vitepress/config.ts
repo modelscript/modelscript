@@ -476,9 +476,9 @@ export default defineConfig({
       : []),
   ],
   rewrites(page) {
-    const match = /^blog\/posts\/(\d{4}-\d{2}-\d{2}-[^/]+)\/index\.md$/.exec(page);
+    const match = /^blog\/posts\/(\d{4}-\d{2}-\d{2}-[^/]+)\/index(?:\.([a-z]{2}))?\.md$/.exec(page);
     if (match && match[1]) {
-      return `blog/${match[1]}.md`;
+      return match[2] ? `blog/${match[2]}/${match[1]}.md` : `blog/${match[1]}.md`;
     }
     return page;
   },
@@ -730,6 +730,18 @@ export default defineConfig({
       "style",
       {},
       "html.dark,html.dark body{background-color:#0a0f1c;color-scheme:dark}html:not(.dark),html:not(.dark) body{background-color:#ffffff;color-scheme:light}",
+    ],
+    [
+      "script",
+      {},
+      "(()=>{try{var s=localStorage.getItem('ms-locale');var l=(s==='en'||s==='ar')?s:((navigator.languages||[navigator.language]).some(function(x){return typeof x==='string'&&x.toLowerCase().indexOf('ar')===0})?'ar':'en');var d=l==='ar'?'rtl':'ltr';var el=document.documentElement;el.lang=l;el.dir=d;el.classList.toggle('ms-rtl',d==='rtl')}catch(e){}})();",
+    ],
+    [
+      "link",
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap",
+      },
     ],
     [
       "meta",

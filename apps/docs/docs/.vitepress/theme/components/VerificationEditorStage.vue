@@ -4,6 +4,7 @@ import { inBrowser, withBase } from "vitepress";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import languagesData from "../data/languages.generated.json";
 import { getSandboxPosterUrls } from "../data/sandbox-posters";
+import { useI18n } from "../i18n";
 import { loadLanguageExample, type LanguageExampleItem } from "../util/example-loader";
 import { buildEditorHref, useWorkbenchUrls } from "../util/network";
 import LanguageFileIcon from "./LanguageFileIcon.vue";
@@ -52,6 +53,7 @@ const LANG_BY_SLUG = new Map<string, GeneratedLangMeta>(
 );
 
 const { editorUrl } = useWorkbenchUrls();
+const { t } = useI18n();
 
 const isActivated = ref(false);
 const fetchedExample = ref<LanguageExampleItem | undefined>(undefined);
@@ -258,7 +260,7 @@ function activate(): void {
           <div class="ves-play-overlay" aria-hidden="true">
             <span class="ves-play-pill">
               <MsIcon name="play" :size="14" />
-              <span>Click to launch interactive verifier</span>
+              <span>{{ t("ves.clickToLaunch") }}</span>
             </span>
           </div>
         </div>
@@ -267,7 +269,7 @@ function activate(): void {
           <div class="ves-poster-meta">
             <span class="ves-poster-pill">
               <span class="ves-poster-dot" aria-hidden="true" />
-              {{ pillLabel || "Runs 100% in your browser · Click to activate" }}
+              {{ pillLabel || t("ves.defaultPill") }}
             </span>
             <span v-if="domainLabel" class="ves-poster-context">{{ domainLabel }}</span>
             <span v-else-if="langMeta?.name" class="ves-poster-context">{{ langMeta.name }} ({{ primaryExt }})</span>
@@ -279,7 +281,7 @@ function activate(): void {
           <div class="ves-poster-actions">
             <button type="button" class="ms-btn ms-btn-brand ves-launch-btn" @click="activate">
               <MsIcon name="play" :size="14" />
-              <span>Launch live editor</span>
+              <span>{{ t("ves.launchEditor") }}</span>
             </button>
             <a
               class="ms-btn ms-btn-ghost ves-poster-btn"
@@ -287,7 +289,7 @@ function activate(): void {
               target="_blank"
               rel="noopener noreferrer"
             >
-              <span>Open in Full Editor</span>
+              <span>{{ t("ves.openFullEditor") }}</span>
               <MsIcon name="arrow-up-right" :size="14" />
             </a>
             <slot name="footer-links" />

@@ -88,7 +88,7 @@
           "{projectRoot}/docs/blog/**"
         ],
         "outputs": [
-          "{projectRoot}/docs/public/blog/og"
+          "{projectRoot}/docs/public/og/blog"
         ]
       },
       "build:editor": {

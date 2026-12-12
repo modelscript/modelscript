@@ -297,6 +297,51 @@ export function collectLinearLines(tree: unknown): LinearCstLine[] {
 }
 
 /**
+ * Streams visible non-error leaf tokens grouped by 0-based source line row
+ * without allocating an outer line array. Supports optional `[startRow, endRow]`
+ * bounds for incremental re-decoding and skips comment token types.
+ */
+export function iterateLinearCstLines(
+  view: LinearCstView,
+  onLine: (row: number, tokens: readonly LinearCstToken[]) => void,
+  options?: {
+    startRow?: number | undefined;
+    endRow?: number | undefined;
+    skipTypes?: ReadonlySet<string> | undefined;
+  },
+): void {
+  const startRow = options?.startRow ?? 0;
+  const endRow = options?.endRow ?? Number.MAX_SAFE_INTEGER;
+  const skipTypes = options?.skipTypes;
+  let currentRow = -1;
+  let buf: LinearCstToken[] = [];
+
+  forEachLinearLeaf(view, (_ptr, startOffset, endOffset, row, type, text) => {
+    if (row < startRow || row > endRow) return;
+    if (skipTypes?.has(type)) return;
+    if (row !== currentRow) {
+      if (buf.length > 0) {
+        onLine(currentRow, buf);
+        buf = [];
+      }
+      currentRow = row;
+    }
+    buf.push({ type, text, startOffset, endOffset, row });
+  });
+
+  if (buf.length > 0) {
+    onLine(currentRow, buf);
+  }
+}
+
+/** Fast numeric parser for a `LinearCstToken` text slice (`NaN` if invalid). */
+export function parseLinearTokenF64(text: string): number {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return Number.NaN;
+  return Number(trimmed);
+}
+
+/**
  * Merges contiguous WASM tokens on a `LinearCstLine` (where `prev.endOffset === cur.startOffset`)
  * into whitespace-separated words without regex line splitting.
  */

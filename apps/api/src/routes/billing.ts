@@ -19,6 +19,7 @@ import { getClientIp } from "../util/client-ip.js";
 import { escapeHtml } from "../util/escape.js";
 import { logger } from "../util/logger.js";
 import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
+import { enforceOfacCheckpoint } from "./ofac.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 function isSandboxTopupAllowed(): boolean {
@@ -1028,86 +1029,108 @@ export function billingRouter(database: LibraryDatabase): Router {
 
   // ── POST /api/v1/billing/orgs/:orgId/topup ──
   // Top up an organization's shared compute wallet
-  router.post("/billing/orgs/:orgId/topup", billingRateLimiter, express.json(), async (req, res) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const orgId = parseInt(String(req.params["orgId"] ?? ""), 10);
-      if (!Number.isFinite(orgId) || orgId <= 0) {
-        return res.status(400).json({ error: "Invalid organization ID" });
-      }
-
-      const memberRole = database.getOrgMemberRole(orgId, userId);
-      const reqUser = database.getUserById(userId);
-      if (memberRole !== "owner" && memberRole !== "maintainer" && reqUser?.account_type !== "admin") {
-        return res
-          .status(403)
-          .json({ error: "Only organization owners or maintainers can top up the organization wallet" });
-      }
-
-      const amount = parseFloat(req.body.amount);
-      if (isNaN(amount) || amount < PAYMENT_LIMITS.MIN_TOPUP_CREDITS || amount > PAYMENT_LIMITS.MAX_TOPUP_CREDITS) {
-        return res.status(400).json({
-          error: `Top-up amount must be between ${PAYMENT_LIMITS.MIN_TOPUP_CREDITS} and ${PAYMENT_LIMITS.MAX_TOPUP_CREDITS} credits.`,
-        });
-      }
-
-      const paymentIntentId = typeof req.body.paymentIntentId === "string" ? req.body.paymentIntentId.trim() : "";
-      if (!paymentIntentId && !isSandboxTopupAllowed()) {
-        return res.status(403).json({
-          error: "Direct sandbox top-up is disabled in this environment. Use Stripe Checkout or PaymentIntent.",
-        });
-      }
-
-      const description = (req.body.description as string) || "Organization Shared Wallet Top-Up";
-      let newBalance: number;
-
-      if (paymentIntentId) {
-        if (database.hasProcessedStripeEvent(undefined, paymentIntentId)) {
-          return res.status(409).json({ error: `PaymentIntent '${paymentIntentId}' has already been settled.` });
+  router.post(
+    "/billing/orgs/:orgId/topup",
+    billingRateLimiter,
+    express.json(),
+    enforceOfacCheckpoint(
+      () => database,
+      "billing_org_topup",
+      (req) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        return {
+          name: typeof b["organizationName"] === "string" ? b["organizationName"] : null,
+          entityType: "entity",
+          country: typeof b["country"] === "string" ? b["country"] : null,
+          billingCountry: typeof b["billingCountry"] === "string" ? b["billingCountry"] : null,
+          region: typeof b["region"] === "string" ? b["region"] : null,
+          identifiers: Array.isArray(b["identifiers"])
+            ? (b["identifiers"] as Array<{ type?: string; value: string }>)
+            : null,
+        };
+      },
+    ),
+    async (req, res) => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          return res.status(401).json({ error: "Unauthorized" });
         }
-        const verification = await verifyStripePaymentIntent(paymentIntentId, userId, amount, orgId);
-        if (!verification.verified) {
-          return res.status(403).json({ error: verification.reason || "Unable to verify PaymentIntent." });
+
+        const orgId = parseInt(String(req.params["orgId"] ?? ""), 10);
+        if (!Number.isFinite(orgId) || orgId <= 0) {
+          return res.status(400).json({ error: "Invalid organization ID" });
         }
-        const settlement = database.billing.settleStripeCreditGrant({
-          eventId: `org_topup_${paymentIntentId}`,
-          paymentIntentId,
-          userId,
-          orgId,
-          amount,
-          description,
-          metadata: {
-            paymentMethod: req.body.paymentMethod || "corporate_card",
+
+        const memberRole = database.getOrgMemberRole(orgId, userId);
+        const reqUser = database.getUserById(userId);
+        if (memberRole !== "owner" && memberRole !== "maintainer" && reqUser?.account_type !== "admin") {
+          return res
+            .status(403)
+            .json({ error: "Only organization owners or maintainers can top up the organization wallet" });
+        }
+
+        const amount = parseFloat(req.body.amount);
+        if (isNaN(amount) || amount < PAYMENT_LIMITS.MIN_TOPUP_CREDITS || amount > PAYMENT_LIMITS.MAX_TOPUP_CREDITS) {
+          return res.status(400).json({
+            error: `Top-up amount must be between ${PAYMENT_LIMITS.MIN_TOPUP_CREDITS} and ${PAYMENT_LIMITS.MAX_TOPUP_CREDITS} credits.`,
+          });
+        }
+
+        const paymentIntentId = typeof req.body.paymentIntentId === "string" ? req.body.paymentIntentId.trim() : "";
+        if (!paymentIntentId && !isSandboxTopupAllowed()) {
+          return res.status(403).json({
+            error: "Direct sandbox top-up is disabled in this environment. Use Stripe Checkout or PaymentIntent.",
+          });
+        }
+
+        const description = (req.body.description as string) || "Organization Shared Wallet Top-Up";
+        let newBalance: number;
+
+        if (paymentIntentId) {
+          if (database.hasProcessedStripeEvent(undefined, paymentIntentId)) {
+            return res.status(409).json({ error: `PaymentIntent '${paymentIntentId}' has already been settled.` });
+          }
+          const verification = await verifyStripePaymentIntent(paymentIntentId, userId, amount, orgId);
+          if (!verification.verified) {
+            return res.status(403).json({ error: verification.reason || "Unable to verify PaymentIntent." });
+          }
+          const settlement = database.billing.settleStripeCreditGrant({
+            eventId: `org_topup_${paymentIntentId}`,
             paymentIntentId,
-          },
-        });
-        if (settlement.duplicate || settlement.newBalance === undefined) {
-          return res.status(409).json({ error: `PaymentIntent '${paymentIntentId}' has already been settled.` });
+            userId,
+            orgId,
+            amount,
+            description,
+            metadata: {
+              paymentMethod: req.body.paymentMethod || "corporate_card",
+              paymentIntentId,
+            },
+          });
+          if (settlement.duplicate || settlement.newBalance === undefined) {
+            return res.status(409).json({ error: `PaymentIntent '${paymentIntentId}' has already been settled.` });
+          }
+          newBalance = settlement.newBalance;
+        } else {
+          newBalance = database.grantOrgCredits(orgId, amount, userId, description, {
+            paymentMethod: req.body.paymentMethod || "corporate_card",
+          });
         }
-        newBalance = settlement.newBalance;
-      } else {
-        newBalance = database.grantOrgCredits(orgId, amount, userId, description, {
-          paymentMethod: req.body.paymentMethod || "corporate_card",
-        });
-      }
 
-      res.json({
-        success: true,
-        orgId,
-        amountAdded: Math.round(amount * 100) / 100,
-        newBalance,
-        creditBalance: newBalance,
-      });
-    } catch (err: unknown) {
-      logger.error("[BillingRouter] POST /billing/orgs/:orgId/topup error", { error: err });
-      res.status(500).json({ error: "Failed to process organization wallet top-up" });
-    }
-    return;
-  });
+        res.json({
+          success: true,
+          orgId,
+          amountAdded: Math.round(amount * 100) / 100,
+          newBalance,
+          creditBalance: newBalance,
+        });
+      } catch (err: unknown) {
+        logger.error("[BillingRouter] POST /billing/orgs/:orgId/topup error", { error: err });
+        res.status(500).json({ error: "Failed to process organization wallet top-up" });
+      }
+      return;
+    },
+  );
 
   // ── POST /api/v1/billing/webhook ──
   // Handles Stripe webhook events: instant chargeback/dispute quarantine & settlement

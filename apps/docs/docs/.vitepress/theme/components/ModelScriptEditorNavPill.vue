@@ -2,8 +2,11 @@
 <script setup lang="ts">
 import { useData } from "vitepress";
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "../i18n";
 import { useWorkbenchUrls } from "../util/network";
 import { activeMenuId, cancelSharedMenuTimers } from "./NavMegaMenu.vue";
+
+const { t, isRtl } = useI18n();
 
 const props = defineProps<{
   screenMenu?: boolean;
@@ -150,7 +153,7 @@ onBeforeUnmount(() => {
     >
       <div class="editor-screen-row">
         <span class="editor-screen-title">
-          <span>Open Editor</span>
+          <span>{{ t("nav.openEditor") }}</span>
         </span>
         <span class="editor-screen-arrow" aria-hidden="true">↗</span>
       </div>
@@ -197,7 +200,7 @@ onBeforeUnmount(() => {
       @pointerleave="onButtonLeave"
       @focusin="onFocusIn"
     >
-      <span class="editor-label"><span class="editor-label-prefix">Open </span>Editor</span>
+      <span class="editor-label">{{ t("nav.openEditor") }}</span>
       <svg
         class="editor-external"
         viewBox="0 0 24 24"
@@ -279,8 +282,7 @@ onBeforeUnmount(() => {
         />
       </svg>
       <span class="editor-landing-text">
-        Zero-install<br />
-        Editor &amp; Studio!
+        {{ t("nav.callout").replace(/!+$/, "") }}<span :class="{ 'ms-cta-bang': isRtl }">!</span>
       </span>
     </div>
 
@@ -296,13 +298,11 @@ onBeforeUnmount(() => {
         <div class="editor-tooltip-arrow" aria-hidden="true" />
 
         <div class="editor-tooltip-header">
-          <span class="editor-tooltip-title">Editor &amp; Studio</span>
+          <span class="editor-tooltip-title">{{ t("editorPill.title") }}</span>
           <span class="editor-tooltip-host">{{ hostLabel }}</span>
         </div>
 
-        <p class="editor-tooltip-desc">
-          Zero-install web modeling in Editor, or click the Studio icon next to it for the full VS Code workbench.
-        </p>
+        <p class="editor-tooltip-desc">{{ t("editorPill.desc") }}</p>
       </div>
     </Transition>
   </div>

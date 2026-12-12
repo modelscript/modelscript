@@ -821,3 +821,226 @@ html #__primerPortalRoot__ [data-color-mode] {
 #roi {
   scroll-margin-top: calc(var(--vp-nav-height, 64px) + 16px);
 }
+
+/* ── RTL Support & Technical LTR Isolation ── */
+[dir="rtl"] .vp-doc,
+[dir="rtl"] .ms-blog-home,
+[dir="rtl"] .ms-post-header,
+[dir="rtl"] .ms-hero {
+  text-align: start;
+}
+
+[dir="rtl"] pre,
+[dir="rtl"] code,
+[dir="rtl"] .vp-code,
+[dir="rtl"] .katex,
+[dir="rtl"] .monaco-editor,
+[dir="rtl"] .ms-graph,
+[dir="rtl"] .ms-schematic,
+[dir="rtl"] .ves-poster-media,
+[dir="rtl"] .sb-monaco-host,
+[dir="rtl"] .sb-file-tabs,
+[dir="rtl"] .sb-workbench-canvas,
+[dir="rtl"] .ms-blog-live-figure pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] .vp-doc blockquote {
+  border-left: none;
+  border-right: 3px solid var(--vp-c-divider);
+  padding-left: 0;
+  padding-right: 16px;
+}
+
+[dir="rtl"] {
+  --vp-font-family-base: "IBM Plex Sans Arabic", "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
+}
+
+[dir="rtl"] .VPNavBarTitle a.title {
+  gap: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+[dir="rtl"] .VPNavBarTitle a.title > span {
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.25;
+}
+
+.VPNavBarSearch {
+  flex: 1 1 auto !important;
+  display: flex;
+  justify-content: flex-start;
+  min-width: 0;
+  padding-inline: 16px 12px !important;
+}
+.VPNavBarMenu {
+  flex-shrink: 0;
+}
+.DocSearch-Button {
+  max-width: 210px;
+}
+
+[dir="rtl"] .VPNavBarMenu {
+  gap: 6px;
+}
+[dir="rtl"] .VPNavBarSearch {
+  padding-inline: 16px 16px !important;
+}
+@media (min-width: 960px) {
+  [dir="rtl"] .VPNavBar.has-sidebar .title {
+    left: auto;
+    right: 0;
+    padding-left: 32px;
+    padding-right: max(32px, calc((100% - (var(--vp-layout-max-width) - 64px)) / 2));
+  }
+  [dir="rtl"] .VPNavBar.has-sidebar .content {
+    padding-left: 32px;
+    padding-right: max(
+      var(--vp-sidebar-width),
+      calc((100% - (var(--vp-layout-max-width) - 64px)) / 2 + var(--vp-sidebar-width))
+    );
+  }
+  [dir="rtl"] .VPNavBar.has-sidebar .curtain {
+    left: 0;
+    right: var(--vp-sidebar-width);
+  }
+  [dir="rtl"] .VPSidebar {
+    left: auto;
+    right: 0;
+    padding-left: 32px;
+    padding-right: max(32px, calc((100% - (var(--vp-layout-max-width) - 64px)) / 2));
+  }
+  [dir="rtl"] .VPContent.has-sidebar {
+    padding-left: 0;
+    padding-right: var(--vp-sidebar-width);
+  }
+}
+[dir="rtl"] .DocSearch-Button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 155px;
+  gap: 8px;
+  padding-inline: 12px 10px;
+}
+[dir="rtl"] .DocSearch-Button .DocSearch-Button-Container {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+[dir="rtl"] .DocSearch-Button .DocSearch-Search-Icon {
+  margin-right: 0;
+  margin-inline-end: 6px;
+}
+[dir="rtl"] .DocSearch-Button .DocSearch-Button-Placeholder {
+  padding: 0 4px 0 8px;
+}
+[dir="rtl"] .DocSearch-Button .DocSearch-Button-Keys {
+  direction: ltr;
+  margin-left: 0;
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+[dir="rtl"] .VPNavBarAppearance {
+  margin-inline: 10px;
+}
+[dir="rtl"] .VPNavBarSocialLinks {
+  margin-inline-start: 8px;
+}
+
+[dir="rtl"] .hero-announce-arrow {
+  transform: scaleX(-1);
+}
+[dir="rtl"] .hero-announce:hover .hero-announce-arrow {
+  transform: scaleX(-1) translateX(2px);
+}
+[dir="rtl"] .hero-title {
+  line-height: 1.35;
+  letter-spacing: 0;
+  padding-bottom: 0.08em;
+}
+[dir="rtl"] .hero-title-tail {
+  line-height: 1.38;
+  letter-spacing: 0;
+}
+[dir="rtl"] .hero-rotator {
+  height: 1.45em;
+  padding-bottom: 0.1em;
+}
+[dir="rtl"] .ms-cta h2 {
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+[dir="rtl"] .ms-cta p,
+[dir="rtl"] .ms-cta-waitlist p {
+  line-height: 1.7;
+}
+[dir="rtl"] .ms-cta-waitlist h3 {
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+[dir="rtl"] .ms-h2,
+[dir="rtl"] .ent-title,
+[dir="rtl"] .ms-blog-kicker,
+[dir="rtl"] .ms-back-link,
+[dir="rtl"] .ms-interactive-pill,
+[dir="rtl"] .ms-nav-dir,
+[dir="rtl"] .ms-cta-eyebrow {
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+[dir="rtl"] .vp-doc .custom-block {
+  border-left: none;
+  border-right: 4px solid var(--vp-c-divider);
+}
+[dir="rtl"] .vp-doc table {
+  direction: rtl;
+}
+[dir="rtl"] .vp-doc th,
+[dir="rtl"] .vp-doc td {
+  text-align: start !important;
+}
+[dir="rtl"] .vp-doc th[align="center"],
+[dir="rtl"] .vp-doc td[align="center"] {
+  text-align: center !important;
+}
+[dir="rtl"] .VPDocAsideOutline .outline-marker {
+  left: auto;
+  right: -1px;
+}
+[dir="rtl"] .VPDocAsideOutline .content {
+  border-left: none;
+  border-right: 1px solid var(--vp-c-divider);
+  padding-left: 0;
+  padding-right: 16px;
+}
+[dir="rtl"] .sbs-try-text {
+  font-family: "IBM Plex Sans Arabic", "Noto Sans Arabic", sans-serif;
+  font-size: 28px;
+  line-height: 1.25;
+  letter-spacing: 0;
+  transform: rotate(3deg);
+}
+[dir="rtl"] .sbs-try-arrow {
+  transform: scaleX(-1);
+}
+[dir="rtl"] .ms-cta-bang {
+  display: inline-block;
+  transform: rotate(-12deg) skewX(8deg);
+  margin-inline-start: 2px;
+}
+[dir="rtl"] .ms-search-section-title {
+  letter-spacing: 0;
+  text-transform: none;
+}
+[dir="rtl"] .ms-blog-hero-visual {
+  right: auto;
+  left: 0;
+}
+[dir="rtl"] .ms-utility-link {
+  letter-spacing: 0;
+}

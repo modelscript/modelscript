@@ -3,8 +3,11 @@
 import { computed } from "vue";
 import { INDUSTRIES, INDUSTRY_GROUPS } from "../data/industries";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import { useWorkbenchUrls } from "../util/network";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
+
+const { t } = useI18n();
 
 const props = defineProps<{ screenMenu?: boolean }>();
 
@@ -13,7 +16,7 @@ const { editorUrl } = useWorkbenchUrls();
 const columns = computed<MegaMenuColumn[]>(() =>
   INDUSTRY_GROUPS.map((g) => ({
     id: g.id,
-    label: g.label,
+    label: t(`industriesMenu.group.${g.id}` as `industriesMenu.group.energy`),
     items: INDUSTRIES.filter((i) => i.group === g.id).map((item) => ({
       name: item.name,
       tagline: item.tagline,
@@ -24,26 +27,35 @@ const columns = computed<MegaMenuColumn[]>(() =>
   })),
 );
 
-const feature: MegaMenuFeature = {
-  eyebrow: "Featured workflow",
-  title: "IEEE 2800 ride-through, automated",
-  body: "Verify LVRT/HVRT compliance for inverter-based resources directly from PSCAD projects, with no desktop license required.",
+const feature = computed<MegaMenuFeature>(() => ({
+  eyebrow: t("industriesMenu.feat.eyebrow"),
+  title: t("industriesMenu.feat.title"),
+  body: t("industriesMenu.feat.body"),
   code: "msx pscad verify-ieee2800 Plant.pscx",
-  ctaLabel: "Explore Power Systems",
+  ctaLabel: t("industriesMenu.feat.cta"),
   ctaHref: "/industries/power-systems",
-};
+}));
 
 const footerLinks = computed<MegaMenuFooterLink[]>(() => [
-  { label: "All industries", href: "/industries/", icon: "globe" },
-  { label: `Browse all ${METRICS.languages} languages & formats`, href: "/languages/overview", icon: "layers" },
-  { label: "Try it in ModelScript Editor", href: editorUrl.value, icon: "terminal", target: "_blank" },
+  { label: t("industriesMenu.foot.all"), href: "/industries/", icon: "globe" },
+  {
+    label: t("industriesMenu.foot.browse", { count: METRICS.languages }),
+    href: "/languages/overview",
+    icon: "layers",
+  },
+  {
+    label: t("industriesMenu.foot.tryEditor"),
+    href: editorUrl.value,
+    icon: "terminal",
+    target: "_blank",
+  },
 ]);
 </script>
 
 <template>
   <NavMegaMenu
     menu-id="industries"
-    label="Industries"
+    :label="t('nav.industries')"
     :active-prefixes="['/industries']"
     :columns="columns"
     :feature="feature"

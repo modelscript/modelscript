@@ -10,6 +10,15 @@
  *    static/dynamic hydraulic grade line, energy grade line (EGL), and cavitation danger zones.
  */
 
+import {
+  computeGeoTileGrid,
+  DEFAULT_GEO_MAP_CONFIG,
+  inferBounds4326FromCoordinates,
+  projectCoordToWebMercator,
+  type GeoBounds4326,
+  type GeoMapConfig,
+} from "./geo-map-config.js";
+
 export interface EpanetJunctionLike {
   id: string;
   elevation: number;
@@ -48,6 +57,7 @@ export interface EpanetPipeLike {
   flow?: number | undefined;
   velocity?: number | undefined;
   headLoss?: number | undefined;
+  vertices?: ReadonlyArray<{ x: number; y: number }> | undefined;
 }
 
 export interface EpanetPumpLike {
@@ -67,6 +77,12 @@ export interface EpanetValveLike {
   setting?: number | undefined;
 }
 
+export interface EpanetVertexLike {
+  linkId: string;
+  x: number;
+  y: number;
+}
+
 export interface EpanetModelLike {
   title?: string | undefined;
   junctions: EpanetJunctionLike[] | Map<string, EpanetJunctionLike>;
@@ -75,6 +91,28 @@ export interface EpanetModelLike {
   pipes: EpanetPipeLike[] | Map<string, EpanetPipeLike>;
   pumps?: EpanetPumpLike[] | Map<string, EpanetPumpLike> | undefined;
   valves?: EpanetValveLike[] | Map<string, EpanetValveLike> | undefined;
+  vertices?: EpanetVertexLike[] | undefined;
+  coordinates?: ReadonlyArray<{ nodeId: string; x: number; y: number }> | undefined;
+}
+
+export interface EpanetBackdropLine {
+  points: Array<{ x: number; y: number }>;
+  kind?: "waterway" | "road" | "boundary" | undefined;
+  label?: string | undefined;
+}
+
+export interface EpanetMapBackdrop {
+  lines?: EpanetBackdropLine[] | undefined;
+  showGraticule?: boolean | undefined;
+}
+
+export interface EpanetVisibleLayers {
+  junctions?: boolean | undefined;
+  tanks?: boolean | undefined;
+  pumps?: boolean | undefined;
+  valves?: boolean | undefined;
+  labels?: boolean | undefined;
+  basemap?: boolean | undefined;
 }
 
 export interface EpanetRenderOptions {
@@ -82,7 +120,32 @@ export interface EpanetRenderOptions {
   width?: number | undefined;
   height?: number | undefined;
   propertyMode?: "pressure" | "velocity" | "headloss" | "fireflow" | undefined;
+  linkColorMode?: "velocity" | "diameter" | undefined;
+  visibleLayers?: EpanetVisibleLayers | undefined;
+  animateFlow?: boolean | undefined;
+  selectedEntityId?: string | undefined;
+  pressureDeltas?: Map<string, number> | undefined;
   fireFlowResults?: Map<string, number> | undefined; // nodeId -> available GPM
+  mapBackdrop?: EpanetMapBackdrop | undefined;
+  geoMapConfig?: GeoMapConfig | undefined;
+  bounds4326?: GeoBounds4326 | undefined;
+}
+
+export function getDeltaPressureColor(deltaM?: number): string {
+  if (deltaM === undefined) return "#94a3b8";
+  if (deltaM >= 2.0) return "#22c55e";
+  if (deltaM >= 0.2) return "#86efac";
+  if (deltaM <= -2.0) return "#ef4444";
+  if (deltaM <= -0.2) return "#fca5a5";
+  return "#94a3b8";
+}
+
+export function getDiameterColor(diamMm?: number): string {
+  if (diamMm === undefined) return "#64748b";
+  if (diamMm >= 300) return "#f97316";
+  if (diamMm >= 200) return "#eab308";
+  if (diamMm >= 150) return "#22c55e";
+  return "#38bdf8";
 }
 
 export interface EpanetProfileOptions {
@@ -170,20 +233,45 @@ export function renderEpanetPlanSvg(model: EpanetModelLike, options?: EpanetRend
   // Build node coordinate map
   const nodeCoords = new Map<string, { x: number; y: number; id: string; kind: string }>();
 
+  const coordMap = new Map<string, { x: number; y: number }>();
+  for (const c of model.coordinates ?? []) {
+    coordMap.set(c.nodeId.toLowerCase(), { x: c.x, y: c.y });
+  }
+
   // Use explicit coordinates if present, otherwise auto-layout in topological circle/grid
-  let hasExplicit = false;
-  for (const j of junctions) {
-    if (j.x !== undefined && j.y !== undefined && (j.x !== 0 || j.y !== 0)) {
-      hasExplicit = true;
-      break;
+  let hasExplicit = coordMap.size > 0;
+  if (!hasExplicit) {
+    for (const j of junctions) {
+      if (j.x !== undefined && j.y !== undefined && (j.x !== 0 || j.y !== 0)) {
+        hasExplicit = true;
+        break;
+      }
     }
   }
 
   const allNodes = [
-    ...reservoirs.map((r) => ({ id: r.id, kind: "RESERVOIR", x: r.x, y: r.y })),
-    ...tanks.map((t) => ({ id: t.id, kind: "TANK", x: t.x, y: t.y })),
-    ...junctions.map((j) => ({ id: j.id, kind: "JUNCTION", x: j.x, y: j.y })),
+    ...reservoirs.map((r) => ({
+      id: r.id,
+      kind: "RESERVOIR",
+      x: r.x ?? coordMap.get(r.id.toLowerCase())?.x,
+      y: r.y ?? coordMap.get(r.id.toLowerCase())?.y,
+    })),
+    ...tanks.map((t) => ({
+      id: t.id,
+      kind: "TANK",
+      x: t.x ?? coordMap.get(t.id.toLowerCase())?.x,
+      y: t.y ?? coordMap.get(t.id.toLowerCase())?.y,
+    })),
+    ...junctions.map((j) => ({
+      id: j.id,
+      kind: "JUNCTION",
+      x: j.x ?? coordMap.get(j.id.toLowerCase())?.x,
+      y: j.y ?? coordMap.get(j.id.toLowerCase())?.y,
+    })),
   ];
+
+  let toSvgX = (x: number) => x;
+  let toSvgY = (y: number) => y;
 
   if (hasExplicit) {
     let minX = Number.POSITIVE_INFINITY;
@@ -203,11 +291,13 @@ export function renderEpanetPlanSvg(model: EpanetModelLike, options?: EpanetRend
     const spanX = Math.max(10, maxX - minX);
     const spanY = Math.max(10, maxY - minY);
     const pad = 60;
+    toSvgX = (x: number) => pad + ((x - minX) / spanX) * (width - 2 * pad);
+    toSvgY = (y: number) => height - pad - ((y - minY) / spanY) * (height - 2 * pad);
 
     for (const n of allNodes) {
-      const normX = pad + (((n.x ?? 0) - minX) / spanX) * (width - 2 * pad);
+      const normX = toSvgX(n.x ?? 0);
       // Invert Y for cartesian GIS coordinates
-      const normY = height - pad - (((n.y ?? 0) - minY) / spanY) * (height - 2 * pad);
+      const normY = toSvgY(n.y ?? 0);
       nodeCoords.set(n.id.toLowerCase(), { x: normX, y: normY, id: n.id, kind: n.kind });
     }
   } else {
@@ -234,6 +324,73 @@ export function renderEpanetPlanSvg(model: EpanetModelLike, options?: EpanetRend
     });
   }
 
+  const layers = options?.visibleLayers;
+  const showJunctions = layers?.junctions !== false;
+  const showTanks = layers?.tanks !== false;
+  const showPumps = layers?.pumps !== false;
+  const showValves = layers?.valves !== false;
+  const showLabels = layers?.labels !== false;
+  const showBasemap = layers?.basemap !== false;
+
+  // Map backdrop underlay (graticule + waterways/roads/boundaries + optional XYZ tiles)
+  const svgTileBasemap: string[] = [];
+  if (showBasemap && options?.geoMapConfig && options.geoMapConfig.mode !== "offline-vector") {
+    const inferred = hasExplicit
+      ? inferBounds4326FromCoordinates(allNodes.map((n) => ({ x: n.x ?? 0, y: n.y ?? 0 })))
+      : null;
+    const b4326 = options.bounds4326 ?? inferred ?? { minLon: 36.236, maxLon: 36.256, minLat: 33.497, maxLat: 33.511 };
+    const tiles = computeGeoTileGrid(b4326, width, height, options.geoMapConfig);
+    for (const t of tiles) {
+      svgTileBasemap.push(
+        `<image href="${t.url}" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.width.toFixed(1)}" height="${t.height.toFixed(1)}" opacity="0.45" preserveAspectRatio="none" />`,
+      );
+    }
+  }
+
+  const svgBackdrop: string[] = [];
+  if (hasExplicit && options?.mapBackdrop?.showGraticule !== false) {
+    const gridColor = isDark ? "rgba(148,163,184,0.12)" : "rgba(100,116,139,0.14)";
+    for (let g = 1; g <= 4; g++) {
+      const gx = (width * g) / 5;
+      const gy = (height * g) / 5;
+      svgBackdrop.push(
+        `<line x1="${gx}" y1="40" x2="${gx}" y2="${height - 20}" stroke="${gridColor}" stroke-dasharray="3,4" />`,
+      );
+      svgBackdrop.push(
+        `<line x1="40" y1="${gy}" x2="${width - 20}" y2="${gy}" stroke="${gridColor}" stroke-dasharray="3,4" />`,
+      );
+    }
+  }
+  for (const bl of options?.mapBackdrop?.lines ?? []) {
+    if (bl.points.length < 2) continue;
+    const ptsAttr = bl.points.map((p) => `${toSvgX(p.x).toFixed(1)},${toSvgY(p.y).toFixed(1)}`).join(" ");
+    const stroke =
+      bl.kind === "waterway"
+        ? isDark
+          ? "rgba(56,189,248,0.38)"
+          : "rgba(2,132,199,0.32)"
+        : bl.kind === "boundary"
+          ? isDark
+            ? "rgba(248,113,113,0.35)"
+            : "rgba(220,38,38,0.3)"
+          : isDark
+            ? "rgba(148,163,184,0.2)"
+            : "rgba(100,116,139,0.2)";
+    const sw = bl.kind === "waterway" ? 5 : 2;
+    const dash = bl.kind === "boundary" ? 'stroke-dasharray="6,4"' : "";
+    svgBackdrop.push(
+      `<polyline points="${ptsAttr}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" ${dash} />`,
+    );
+  }
+
+  // Group optional [VERTICES] polylines by linkId
+  const verticesByLink = new Map<string, Array<{ x: number; y: number }>>();
+  for (const v of model.vertices ?? []) {
+    const k = v.linkId.toLowerCase();
+    if (!verticesByLink.has(k)) verticesByLink.set(k, []);
+    verticesByLink.get(k)!.push({ x: toSvgX(v.x), y: toSvgY(v.y) });
+  }
+
   // Generate SVG elements
   const svgPipes: string[] = [];
   for (const pipe of pipes) {
@@ -241,18 +398,39 @@ export function renderEpanetPlanSvg(model: EpanetModelLike, options?: EpanetRend
     const c2 = nodeCoords.get(pipe.node2.toLowerCase());
     if (!c1 || !c2) continue;
 
-    const strokeColor = getVelocityColor(pipe.velocity);
     const diamMm = pipe.diameter > 5.0 ? pipe.diameter : pipe.diameter * 1000.0;
+    const strokeColor =
+      options?.linkColorMode === "diameter" ? getDiameterColor(diamMm) : getVelocityColor(pipe.velocity);
     const strokeWidth = Math.max(2, Math.min(8, diamMm / 50.0));
-    const midX = (c1.x + c2.x) / 2;
-    const midY = (c1.y + c2.y) / 2;
+    const vList = verticesByLink.get(pipe.id.toLowerCase());
+    const polyPts = vList && vList.length > 0 ? [c1, ...vList, c2] : null;
+    const midPt = polyPts ? polyPts[Math.floor(polyPts.length / 2)]! : { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
+
+    const geomEl = polyPts
+      ? `<polyline points="${polyPts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}"
+              fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" />`
+      : `<line x1="${c1.x.toFixed(1)}" y1="${c1.y.toFixed(1)}" x2="${c2.x.toFixed(1)}" y2="${c2.y.toFixed(1)}"
+              stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linecap="round" opacity="0.85" />`;
+
+    const isSelected = options?.selectedEntityId?.toLowerCase() === pipe.id.toLowerCase();
+    const flowVal = pipe.flow ?? 0;
+    const velAbs = Math.max(0.05, Math.abs(pipe.velocity ?? 0.5));
+    const animDur = Math.max(0.35, Math.min(4.0, 1.4 / velAbs)).toFixed(2);
+    const animName = flowVal >= 0 ? "epanetFlowFwd" : "epanetFlowRev";
+    const flowAnimEl =
+      options?.animateFlow && Math.abs(flowVal) > 0.01
+        ? polyPts
+          ? `<polyline points="${polyPts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-dasharray="4 8" opacity="0.8" style="animation:${animName} ${animDur}s linear infinite" />`
+          : `<line x1="${c1.x.toFixed(1)}" y1="${c1.y.toFixed(1)}" x2="${c2.x.toFixed(1)}" y2="${c2.y.toFixed(1)}" stroke="#ffffff" stroke-width="1.6" stroke-dasharray="4 8" opacity="0.8" style="animation:${animName} ${animDur}s linear infinite" />`
+        : "";
 
     svgPipes.push(`
-      <g class="epanet-pipe" data-link="${pipe.id}">
-        <line x1="${c1.x.toFixed(1)}" y1="${c1.y.toFixed(1)}" x2="${c2.x.toFixed(1)}" y2="${c2.y.toFixed(1)}"
-              stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linecap="round" opacity="0.85" />
+      <g class="epanet-pipe" data-entity-id="${pipe.id}" data-link="${pipe.id}">
+        ${isSelected ? `<line x1="${c1.x.toFixed(1)}" y1="${c1.y.toFixed(1)}" x2="${c2.x.toFixed(1)}" y2="${c2.y.toFixed(1)}" stroke="#a855f7" stroke-width="${strokeWidth + 5}" opacity="0.55" stroke-linecap="round" />` : ""}
+        ${geomEl}
+        ${flowAnimEl}
         <title>Pipe: ${pipe.id}&#10;L: ${pipe.length} m | D: ${diamMm.toFixed(0)} mm&#10;Q: ${pipe.flow !== undefined ? pipe.flow.toFixed(1) + " L/s" : "N/A"}&#10;v: ${pipe.velocity !== undefined ? pipe.velocity.toFixed(2) + " m/s" : "N/A"}</title>
-        <circle cx="${midX.toFixed(1)}" cy="${midY.toFixed(1)}" r="3" fill="${strokeColor}" />
+        <circle cx="${midPt.x.toFixed(1)}" cy="${midPt.y.toFixed(1)}" r="3" fill="${strokeColor}" />
       </g>
     `);
   }
@@ -380,10 +558,351 @@ export function renderEpanetPlanSvg(model: EpanetModelLike, options?: EpanetRend
     }
 
     <!-- Hydraulic Elements -->
+    <style>
+      @keyframes epanetFlowFwd { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+      @keyframes epanetFlowRev { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 24; } }
+      ${showLabels ? "" : ".epanet-junction text, .epanet-tank text, .epanet-reservoir text { display: none; }"}
+    </style>
+    <g id="tile-basemap">${svgTileBasemap.join("\n")}</g>
+    <g id="backdrop">${svgBackdrop.join("\n")}</g>
     <g id="pipes">${svgPipes.join("\n")}</g>
-    <g id="special-links">${svgLinksSpecial.join("\n")}</g>
-    <g id="nodes">${svgNodes.join("\n")}</g>
+    <g id="special-links">${showPumps || showValves ? svgLinksSpecial.join("\n") : ""}</g>
+    <g id="nodes">${showJunctions || showTanks ? svgNodes.join("\n") : ""}</g>
   </svg>`;
+}
+
+export interface EpanetX6Cell {
+  id: string;
+  shape: string;
+  x?: number | undefined;
+  y?: number | undefined;
+  width?: number | undefined;
+  height?: number | undefined;
+  label?: string | undefined;
+  source?: { cell: string } | undefined;
+  target?: { cell: string } | undefined;
+  vertices?: Array<{ x: number; y: number }> | undefined;
+  router?: { name: string } | undefined;
+  connector?: { name: string } | undefined;
+  attrs?: Record<string, Record<string, unknown>> | undefined;
+  data?: Record<string, unknown> | undefined;
+}
+
+/**
+ * Builds an interactive AntV X6 graph model for an EPANET pressurized water network,
+ * normalizing `[COORDINATES]` into a landscape viewport so the network plan renders
+ * geographically instead of falling back to a generic vertical INI box stack.
+ */
+export function buildEpanetDiagram(model: EpanetModelLike): {
+  cells: EpanetX6Cell[];
+  nodes: EpanetX6Cell[];
+  edges: EpanetX6Cell[];
+  metadata: { language: string; hideSingleNodeToolbar: boolean };
+  coordinateSystem: {
+    type: "cartesian";
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    boundsStyle: { visible: boolean };
+    axesStyle: { visible: boolean };
+  } | null;
+  diagramBackground: {
+    tagName: string;
+    attrs: Record<string, unknown>;
+    children: Array<{ tagName: string; attrs: Record<string, unknown> }>;
+  } | null;
+} {
+  const junctions = Array.isArray(model.junctions) ? model.junctions : Array.from(model.junctions.values());
+  const reservoirs = Array.isArray(model.reservoirs) ? model.reservoirs : Array.from(model.reservoirs.values());
+  const tanks = Array.isArray(model.tanks) ? model.tanks : Array.from(model.tanks.values());
+  const pipes = Array.isArray(model.pipes) ? model.pipes : Array.from(model.pipes.values());
+  const pumps = Array.isArray(model.pumps) ? model.pumps : Array.from(model.pumps?.values() ?? []);
+  const valves = Array.isArray(model.valves) ? model.valves : Array.from(model.valves?.values() ?? []);
+
+  const coordMap = new Map<string, { x: number; y: number }>();
+  for (const c of model.coordinates ?? []) {
+    coordMap.set(c.nodeId.toLowerCase(), { x: c.x, y: c.y });
+  }
+  const hasExplicitCoords = coordMap.size > 0 || junctions.some((j) => j.x !== undefined && j.y !== undefined);
+
+  const rawPts = new Map<string, { x: number; y: number }>();
+  const allNodeEntries = [
+    ...reservoirs.map((r, i) => ({ id: r.id, x: r.x, y: r.y, idx: i })),
+    ...tanks.map((t, i) => ({ id: t.id, x: t.x, y: t.y, idx: i })),
+    ...junctions.map((j, i) => ({ id: j.id, x: j.x, y: j.y, idx: i })),
+  ];
+
+  const cols = Math.max(2, Math.ceil(Math.sqrt(allNodeEntries.length)));
+  for (let idx = 0; idx < allNodeEntries.length; idx++) {
+    const n = allNodeEntries[idx]!;
+    const explicit =
+      coordMap.get(n.id.toLowerCase()) ?? (n.x !== undefined && n.y !== undefined ? { x: n.x, y: n.y } : undefined);
+    if (explicit) {
+      rawPts.set(n.id.toLowerCase(), explicit);
+    } else {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      rawPts.set(n.id.toLowerCase(), { x: col * 140, y: -row * 120 });
+    }
+  }
+
+  // Project explicit coordinates through Web Mercator so nodes and [VERTICES] align 1:1 with XYZ map tiles
+  const projPts = new Map<string, { x: number; y: number }>();
+  for (const [k, p] of rawPts.entries()) {
+    if (hasExplicitCoords) {
+      const { mx, my } = projectCoordToWebMercator(p.x, p.y);
+      projPts.set(k, { x: mx, y: -my });
+    } else {
+      projPts.set(k, p);
+    }
+  }
+
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  for (const p of projPts.values()) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const spanX = Math.max(1e-9, maxX - minX);
+  const spanY = Math.max(1e-9, maxY - minY);
+  const targetW = 1400;
+  const targetH = 950;
+  const scale = Math.min(targetW / spanX, targetH / spanY);
+  const toScreen = (pt: { x: number; y: number }) => ({
+    x: 80 + (pt.x - minX) * scale,
+    y: 80 + (maxY - pt.y) * scale,
+  });
+  const toScreenRaw = (pt: { x: number; y: number }) => {
+    if (!hasExplicitCoords) return toScreen(pt);
+    const { mx, my } = projectCoordToWebMercator(pt.x, pt.y);
+    return toScreen({ x: mx, y: -my });
+  };
+
+  const nodes: EpanetX6Cell[] = [];
+  const edges: EpanetX6Cell[] = [];
+  const compactLabels = allNodeEntries.length > 60;
+
+  for (const r of reservoirs) {
+    const pt = rawPts.get(r.id.toLowerCase()) ?? { x: 0, y: 0 };
+    const sc = toScreenRaw(pt);
+    nodes.push({
+      id: r.id,
+      shape: "rect",
+      x: sc.x - 14,
+      y: sc.y - 10,
+      width: 28,
+      height: 20,
+      label: compactLabels ? "RES" : `${r.id}\nH=${r.totalHead}m`,
+      attrs: {
+        body: { fill: "#0284c7", stroke: "#bae6fd", strokeWidth: 1.5, rx: 4, ry: 4 },
+        label: { fill: "#ffffff", fontSize: compactLabels ? 8 : 10, fontWeight: 600 },
+      },
+      data: {
+        kind: "Reservoir",
+        ...r,
+        x: pt.x,
+        y: pt.y,
+        properties: {
+          name: r.id,
+          className: "EPANET Reservoir",
+          parameters: [
+            { name: "totalHead", value: String(r.totalHead), unit: "m", description: "Fixed hydraulic head" },
+            { name: "x", value: String(Number(pt.x.toFixed(2))), unit: "m" },
+            { name: "y", value: String(Number(pt.y.toFixed(2))), unit: "m" },
+          ],
+        },
+      },
+    });
+  }
+
+  for (const t of tanks) {
+    const pt = rawPts.get(t.id.toLowerCase()) ?? { x: 0, y: 0 };
+    const sc = toScreenRaw(pt);
+    nodes.push({
+      id: t.id,
+      shape: "rect",
+      x: sc.x - 14,
+      y: sc.y - 10,
+      width: 28,
+      height: 20,
+      label: compactLabels ? "TANK" : `${t.id}\nLvl=${t.initLevel}m`,
+      attrs: {
+        body: { fill: "#0d9488", stroke: "#99f6e4", strokeWidth: 1.5, rx: 5, ry: 5 },
+        label: { fill: "#ffffff", fontSize: compactLabels ? 8 : 10, fontWeight: 600 },
+      },
+      data: {
+        kind: "Tank",
+        ...t,
+        x: pt.x,
+        y: pt.y,
+        properties: {
+          name: t.id,
+          className: "EPANET Tank",
+          parameters: [
+            { name: "elevation", value: String(t.elevation), unit: "m" },
+            { name: "initLevel", value: String(t.initLevel), unit: "m" },
+            ...(t.maxLevel !== undefined ? [{ name: "maxLevel", value: String(t.maxLevel), unit: "m" }] : []),
+            ...(t.diameter !== undefined ? [{ name: "diameter", value: String(t.diameter), unit: "m" }] : []),
+          ],
+        },
+      },
+    });
+  }
+
+  for (const j of junctions) {
+    const pt = rawPts.get(j.id.toLowerCase()) ?? { x: 0, y: 0 };
+    const sc = toScreenRaw(pt);
+    const sz = compactLabels ? 7 : 18;
+    const fill = getPressureColor(j.pressure);
+    nodes.push({
+      id: j.id,
+      shape: "circle",
+      x: sc.x - sz / 2,
+      y: sc.y - sz / 2,
+      width: sz,
+      height: sz,
+      label: compactLabels
+        ? ""
+        : `${j.id}\n${j.pressure !== undefined ? `${j.pressure.toFixed(1)}m` : `${j.elevation}m`}`,
+      attrs: {
+        body: { fill, stroke: "#0f172a", strokeWidth: compactLabels ? 0.8 : 1.5 },
+        label: { fill: "#e2e8f0", fontSize: 9 },
+      },
+      data: {
+        kind: "Junction",
+        ...j,
+        x: pt.x,
+        y: pt.y,
+        properties: {
+          name: j.id,
+          className: "EPANET Junction",
+          parameters: [
+            { name: "elevation", value: String(j.elevation), unit: "m" },
+            { name: "demand", value: String(j.demand ?? 0), unit: "L/s" },
+            ...(j.pressure !== undefined
+              ? [{ name: "pressure", value: j.pressure.toFixed(2), unit: "m", readOnly: true }]
+              : []),
+            ...(j.head !== undefined ? [{ name: "head", value: j.head.toFixed(2), unit: "m", readOnly: true }] : []),
+            { name: "x", value: String(Number(pt.x.toFixed(2))), unit: "m" },
+            { name: "y", value: String(Number(pt.y.toFixed(2))), unit: "m" },
+          ],
+        },
+      },
+    });
+  }
+
+  for (const p of pipes) {
+    const stroke = getVelocityColor(p.velocity);
+    const pipeVerts = p.vertices ?? model.vertices?.filter((v) => v.linkId.toLowerCase() === p.id.toLowerCase());
+    const verts = pipeVerts?.map((v) => toScreenRaw(v));
+    edges.push({
+      id: `pipe_${p.id}`,
+      shape: "edge",
+      source: { cell: p.node1 },
+      target: { cell: p.node2 },
+      ...(verts && verts.length > 0 ? { vertices: verts } : {}),
+      router: { name: "normal" },
+      connector: { name: "normal" },
+      attrs: {
+        line: { stroke, strokeWidth: compactLabels ? 1.8 : 2.8, targetMarker: null },
+      },
+      data: { kind: "Pipe", ...p },
+    });
+  }
+
+  for (const pu of pumps) {
+    edges.push({
+      id: `pump_${pu.id}`,
+      shape: "edge",
+      source: { cell: pu.node1 },
+      target: { cell: pu.node2 },
+      ...(compactLabels ? {} : { label: pu.id }),
+      router: { name: "normal" },
+      connector: { name: "normal" },
+      attrs: {
+        line: { stroke: "#a855f7", strokeWidth: 2.5, targetMarker: { name: "classic", size: 6 } },
+      },
+      data: { kind: "Pump", ...pu },
+    });
+  }
+
+  for (const v of valves) {
+    edges.push({
+      id: `valve_${v.id}`,
+      shape: "edge",
+      source: { cell: v.node1 },
+      target: { cell: v.node2 },
+      ...(compactLabels ? {} : { label: v.id }),
+      router: { name: "normal" },
+      connector: { name: "normal" },
+      attrs: {
+        line: {
+          stroke: "#f97316",
+          strokeWidth: 2.5,
+          strokeDasharray: "4 2",
+          targetMarker: { name: "classic", size: 5 },
+        },
+      },
+      data: { kind: "Valve", ...v },
+    });
+  }
+
+  const mapW = Math.round(160 + spanX * scale);
+  const mapH = Math.round(160 + spanY * scale);
+  let diagramBackground: {
+    tagName: string;
+    attrs: Record<string, unknown>;
+    children: Array<{ tagName: string; attrs: Record<string, unknown> }>;
+  } | null = null;
+  if (hasExplicitCoords) {
+    const bounds4326 = inferBounds4326FromCoordinates(Array.from(rawPts.values()));
+    if (bounds4326) {
+      const tiles = computeGeoTileGrid(bounds4326, mapW, mapH, DEFAULT_GEO_MAP_CONFIG, 80);
+      if (tiles.length > 0) {
+        diagramBackground = {
+          tagName: "g",
+          attrs: { id: "epanet-map-underlay", "pointer-events": "none" },
+          children: tiles.map((t) => ({
+            tagName: "image",
+            attrs: {
+              href: t.url,
+              "xlink:href": t.url,
+              x: t.x.toFixed(1),
+              y: t.y.toFixed(1),
+              width: t.width.toFixed(1),
+              height: t.height.toFixed(1),
+              opacity: 0.55,
+              preserveAspectRatio: "none",
+            },
+          })),
+        };
+      }
+    }
+  }
+
+  return {
+    cells: [...nodes, ...edges],
+    nodes,
+    edges,
+    metadata: { language: "epanet", hideSingleNodeToolbar: true },
+    coordinateSystem: hasExplicitCoords
+      ? {
+          type: "cartesian",
+          x: 0,
+          y: 0,
+          width: mapW,
+          height: mapH,
+          boundsStyle: { visible: false },
+          axesStyle: { visible: false },
+        }
+      : null,
+    diagramBackground,
+  };
 }
 
 /**

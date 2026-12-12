@@ -34,23 +34,6 @@ import faultEpochsSpec from "./files/fault-epochs-diagram.json";
 const { studioUrl } = useWorkbenchUrls();
 </script>
 
-In the name of Allah, the Compassionate, the Merciful. Praise be to Allah—today, December 8, marks the second anniversary of the liberation of Damascus. Two years on, as Syrians work to rebuild homes, hospitals, universities, and vital infrastructure after years of devastation, few engineering challenges sit closer to daily life than restoring a reliable national power grid.
-
-When engineers study post-war electrical grid reconstruction—in Syria or any region recovering from damaged substations, fragmented islands, and chronic blackouts—the shortage is rarely talent. Local utility engineers, university students in Damascus and Aleppo, humanitarian infrastructure teams, and diaspora specialists all want to answer the same concrete questions: how to reinforce weak radial corridors, where reactive compensation prevents voltage collapse, how cross-border ties damp rotor swings, and which $N-1$ outages threaten cascading trips.
-
-What blocks open collaboration is the software stack. Bulk transmission planning has spent decades locked inside proprietary, Windows-only PSS/E desktop licenses that are widely reported to cost tens of thousands of dollars per seat once dynamic stability and scripting modules are included. Meanwhile, open-source power-flow libraries often stop at steady-state load flow, while equation-based Modelica power-system libraries pay steep flattening and C-compilation penalties that slow interactive iteration.
-
-I built ModelScript's clean-room **PSS/E-compatible** engine—together with direct projection and cross-verification against **OpenIPSL 3.1.0**—so transmission decks can be edited, linted, solved, and dynamically verified right inside a browser tab, in CI, or offline. To ground this work in a realistic regional topology, I centered it on a synthetic 50 Hz model of Syria's 400/230 kV transmission backbone and its cross-border interconnections with Jordan, Turkey, and Lebanon.
-
-> [!NOTE]
-> **Model Transparency:** `SyriaGrid400kV.raw` and `SyriaGrid400kV.dyr` are **approximate synthetic 50 Hz models built from public GeoJSON substation coordinates**—they are _not_ operational utility data. They serve as an open benchmark capturing realistic transmission distances, voltage tiers, tie-lines, and IEEE machine controls.
-
----
-
-## Try It Live: Syria's 400/230 kV Transmission Backbone
-
-Both `SyriaGrid400kV.raw` and `SyriaGrid400kV.dyr` live directly inside this post and run locally in WebAssembly when you activate the workbench below. The synthetic deck spans 28 buses across 4 control areas (Syria, Jordan NEPCO, Turkey TEİAŞ, and Lebanon EDL), 9 synchronous generators with round-rotor GENROU machines, ESST4B static exciters, and TGOV1 governors, 28 loads totaling 3,340 MW, 41 AC transmission circuits, six 400/230 kV autotransformers (parallel banks at Damascus and Hama, single units at Aleppo and Deir ez-Zor), switched shunt compensation at Palmyra, and geographic coordinates for all 24 substations.
-
 <BlogLiveEditor
   lang="psse"
   :files="[
@@ -66,6 +49,23 @@ Both `SyriaGrid400kV.raw` and `SyriaGrid400kV.dyr` live directly inside this pos
   hint="Click to launch the workbench. Pan the transmission map in Diagram, edit records in Code (or use Inject fault) to watch live electrical lints fire, inspect solved bus/branch tables in Inspector, view fault voltages in Simulation, or click Cross-Verify (OpenIPSL) to generate and compare the OpenIPSL 3.1.0 Modelica model live."
   caption="The standalone ModelScript PSS/E-compat workbench running SyriaGrid400kV.raw and SyriaGrid400kV.dyr locally in browser WebAssembly."
 />
+
+In the name of Allah, the Compassionate, the Merciful. Praise be to Allah—today, December 8, marks the second anniversary of the liberation of Damascus. Two years on, as Syrians work to rebuild homes, hospitals, universities, and vital infrastructure after years of devastation, few engineering challenges sit closer to daily life than restoring a reliable national power grid.
+
+When engineers study post-war electrical grid reconstruction—in Syria or any region recovering from damaged substations, fragmented islands, and chronic blackouts—the shortage is rarely talent. Local utility engineers, university students in Damascus and Aleppo, humanitarian infrastructure teams, and diaspora specialists all want to answer the same concrete questions: how to reinforce weak radial corridors, where reactive compensation prevents voltage collapse, how cross-border ties damp rotor swings, and which $N-1$ outages threaten cascading trips.
+
+What blocks open collaboration is the software stack. Bulk transmission planning has spent decades locked inside proprietary, Windows-only PSS/E desktop licenses that are widely reported to cost tens of thousands of dollars per seat once dynamic stability and scripting modules are included. Meanwhile, open-source power-flow libraries often stop at steady-state load flow, while equation-based Modelica power-system libraries pay steep flattening and C-compilation penalties that slow interactive iteration.
+
+I built ModelScript's clean-room **PSS/E-compatible** engine—together with direct projection and cross-verification against **OpenIPSL 3.1.0**—so transmission decks can be edited, linted, solved, and dynamically verified right inside a browser tab, in CI, or offline. To ground this work in a realistic regional topology, I centered it on a synthetic 50 Hz model of Syria's 400/230 kV transmission backbone and its cross-border interconnections with Jordan, Turkey, and Lebanon.
+
+> [!NOTE]
+> **Model Transparency:** `SyriaGrid400kV.raw` and `SyriaGrid400kV.dyr` are **approximate synthetic 50 Hz models built from public GeoJSON substation coordinates**—they are _not_ operational utility data. They serve as an open benchmark capturing realistic transmission distances, voltage tiers, tie-lines, and IEEE machine controls.
+
+---
+
+## Try It Live: Syria's 400/230 kV Transmission Backbone
+
+Both `SyriaGrid400kV.raw` and `SyriaGrid400kV.dyr` live directly inside this post and run locally in WebAssembly when you activate the workbench above. The synthetic deck spans 28 buses across 4 control areas (Syria, Jordan NEPCO, Turkey TEİAŞ, and Lebanon EDL), 9 synchronous generators with round-rotor GENROU machines, ESST4B static exciters, and TGOV1 governors, 28 loads totaling 3,340 MW, 41 AC transmission circuits, six 400/230 kV autotransformers (parallel banks at Damascus and Hama, single units at Aleppo and Deir ez-Zor), switched shunt compensation at Palmyra, and geographic coordinates for all 24 substations.
 
 Running steady-state, short-circuit, $N-1$, and modal studies on this synthetic grid highlights three behaviors typical of stretched 50 Hz networks:
 

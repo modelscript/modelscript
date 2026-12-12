@@ -142,10 +142,6 @@ PUMP1 J1 J2 HEAD 1
       const catalog = JSON.parse(fs.readFileSync(catalogPath, "utf-8"));
       const pkgs = (catalog.libraries || catalog.packages) as { packageName: string; domain: string }[];
 
-      const epanetBenchmarks = pkgs.find((p) => p.packageName === "EPANET-Benchmark-Networks");
-      assert.ok(epanetBenchmarks, "EPANET-Benchmark-Networks must be in catalog");
-      assert.strictEqual(epanetBenchmarks.domain, "fluids-process");
-
       const swmmNetworks = pkgs.find((p) => p.packageName === "SWMM-Reference-Networks");
       assert.ok(swmmNetworks, "SWMM-Reference-Networks must be in catalog");
       assert.strictEqual(swmmNetworks.domain, "fluids-process");

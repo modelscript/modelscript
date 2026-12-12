@@ -11,6 +11,7 @@ import { defaultArchiveQueue } from "../services/archive-queue.js";
 import type { FeatureFlagService } from "../services/feature-flag-service.js";
 import { FederationWorker } from "../services/federation-worker.js";
 import { defaultGitHubSponsorsQuotaService } from "../services/hpc/github-sponsors-quota.js";
+import { resolveOfacConfig, syncOfacFromTreasury } from "../services/ofac/index.js";
 import { preloadOpenAlexS3Slice } from "../services/openalex.js";
 import type { LibraryStorage } from "../storage.js";
 import { logger } from "../util/logger.js";
@@ -338,6 +339,25 @@ export function bootstrapWorkersAndSeeding(opts: BootstrapWorkersOptions): Boots
       });
       rssWorker.start();
       periodicWorkers.push(rssWorker);
+
+      const ofacConfig = resolveOfacConfig();
+      if (ofacConfig.pollEnabled) {
+        const ofacSyncWorker = new PeriodicWorker({
+          name: "OfacSyncWorker",
+          intervalMs: ofacConfig.pollIntervalMs,
+          shouldSkip: isMaintenance,
+          runImmediately: true,
+          task: async () => {
+            if (!database.isOpen()) return;
+            await syncOfacFromTreasury(database.getRawSqliteDb(), {
+              config: ofacConfig,
+              throwOnError: false,
+            });
+          },
+        });
+        ofacSyncWorker.start();
+        periodicWorkers.push(ofacSyncWorker);
+      }
     }
 
     // Automated GDPR / Security Log Retention Worker (Daily purge of expired logs > 30 days)

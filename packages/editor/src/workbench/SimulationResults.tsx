@@ -59,6 +59,7 @@ export function SimulationResults({
   simulationStatus,
   error: externalError,
   selectedVariables: propSelectedVariables,
+  onToggleVariable,
   onVariablesLoaded,
   colorMode: propColorMode,
   compact = false,
@@ -131,6 +132,13 @@ export function SimulationResults({
     autoHiddenRef.current = false;
     setSharedViewport({});
   }, [modelName, jobId]);
+
+  useEffect(() => {
+    if (dialect === "epanet") {
+      setIsMultiTrack(true);
+      setIsDualY(false);
+    }
+  }, [dialect]);
 
   useEffect(() => {
     const frames = pscadExports?.graphFrames;
@@ -1177,6 +1185,8 @@ export function SimulationResults({
         xAxisVar={xAxisVar}
         onXAxisVarChange={setXAxisVar}
         allVars={allVars}
+        selectedVariables={selectedVariables}
+        onToggleVariable={onToggleVariable}
         isNormalized={isNormalized}
         onToggleNormalized={setIsNormalized}
         isLogScale={isLogScale}

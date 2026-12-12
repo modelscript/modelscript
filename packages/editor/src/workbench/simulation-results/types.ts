@@ -15,6 +15,7 @@ export interface SimulationResultsProps {
   simulationStatus?: SimulationProgressStatus | null | undefined;
   error?: string | null | undefined;
   selectedVariables?: string[] | undefined;
+  onToggleVariable?: ((variable: string) => void) | undefined;
   onVariablesLoaded?: ((variables: string[]) => void) | undefined;
   colorMode?: "light" | "dark" | undefined;
   compact?: boolean | undefined;

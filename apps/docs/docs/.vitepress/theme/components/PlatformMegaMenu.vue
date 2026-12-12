@@ -3,8 +3,11 @@
 import { computed } from "vue";
 import { isEnterpriseEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import { useNetworkOrigin, useThemeMode, useWorkbenchUrls, withThemeParam } from "../util/network";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
+
+const { t } = useI18n();
 
 const props = defineProps<{ screenMenu?: boolean }>();
 
@@ -24,134 +27,54 @@ const networkLabel = computed(() => {
 const columns = computed<MegaMenuColumn[]>(() => [
   {
     id: "surfaces",
-    label: "Workbenches & Appliances",
+    label: t("platformMenu.col1.label"),
     items: [
-      {
-        name: "ModelScript Editor",
-        tagline: "Zero-install drafting, schematics & live simulator",
-        href: editorUrl.value,
-        icon: "play",
-        accent: "#22d3ee",
-        target: "_blank",
-      },
-      {
-        name: "ModelScript Studio",
-        tagline: "VS Code workbench with schematics, 3D CAD & plots",
-        href: studioUrl.value,
-        icon: "layers",
-        accent: "#818cf8",
-        target: "_blank",
-      },
-      {
-        name: "VS Code Extension",
-        tagline: "Polyglot LSP, diagnostics & simulation debugger",
-        href: "/guide/installation",
-        icon: "code",
-        accent: "#38bdf8",
-      },
-      {
-        name: "Air-Gapped Appliance",
-        tagline: "Zero-egress Docker & K8s for ITAR, CEII & NERC CIP",
-        href: "/guide/air-gapped-appliance",
-        icon: "shield",
-        accent: "#34d399",
-      },
+      { name: t("platformMenu.col1.editor.name"), tagline: t("platformMenu.col1.editor.tag"), href: editorUrl.value, icon: "play", accent: "#22d3ee", target: "_blank" },
+      { name: t("platformMenu.col1.studio.name"), tagline: t("platformMenu.col1.studio.tag"), href: studioUrl.value, icon: "layers", accent: "#818cf8", target: "_blank" },
+      { name: t("platformMenu.col1.vscode.name"), tagline: t("platformMenu.col1.vscode.tag"), href: "/guide/installation", icon: "code", accent: "#38bdf8" },
+      { name: t("platformMenu.col1.airgap.name"), tagline: t("platformMenu.col1.airgap.tag"), href: "/guide/air-gapped-appliance", icon: "shield", accent: "#34d399" },
     ],
   },
   {
     id: "engine",
-    label: "Compiler, Stdlibs & Proofs",
+    label: t("platformMenu.col2.label"),
     items: [
-      {
-        name: "Compiler Architecture",
-        tagline: "WASM GLR parser, Salsa query DAG & linear DAE arena",
-        href: "/architecture/overview",
-        icon: "cpu",
-        accent: "#818cf8",
-      },
-      {
-        name: `Clean-Room Libraries (${METRICS.cleanroomStdlibs})`,
-        tagline: "Zero-dongle WASM physics for PSS/E, Simulink & Aspen",
-        href: "/guide/cleanroom-standard-libraries",
-        icon: "box",
-        accent: "#2dd4bf",
-      },
-      {
-        name: "Triple Graph Grammars",
-        tagline: "Bidirectional sync across SysML v2, Modelica & CAD",
-        href: "/architecture/tgg",
-        icon: "link",
-        accent: "#38bdf8",
-      },
-      {
-        name: `${METRICS.theoryOracles}-Oracle Formal Verifier`,
-        tagline: "Nelson-Oppen theories, Zonotopes & abstract domains",
-        href: "/architecture/theory-coordinator",
-        icon: "shield",
-        accent: "#34d399",
-      },
+      { name: t("platformMenu.col2.arch.name"), tagline: t("platformMenu.col2.arch.tag"), href: "/architecture/overview", icon: "cpu", accent: "#818cf8" },
+      { name: t("platformMenu.col2.stdlibs.name", { count: METRICS.cleanroomStdlibs }), tagline: t("platformMenu.col2.stdlibs.tag"), href: "/guide/cleanroom-standard-libraries", icon: "box", accent: "#2dd4bf" },
+      { name: t("platformMenu.col2.tgg.name"), tagline: t("platformMenu.col2.tgg.tag"), href: "/architecture/tgg", icon: "link", accent: "#38bdf8" },
+      { name: t("platformMenu.col2.oracles.name", { count: METRICS.theoryOracles }), tagline: t("platformMenu.col2.oracles.tag"), href: "/architecture/theory-coordinator", icon: "shield", accent: "#34d399" },
     ],
   },
   {
     id: "physical-ai-hpc",
-    label: "Physical AI, HPC & Commons",
+    label: t("platformMenu.col3.label"),
     items: [
-      {
-        name: "RLVR, Datasets & SLMs",
-        tagline: "Anti-hack RLVR gyms, 4-gate datasets & WebGPU SLMs",
-        href: "/guide/rlvr-and-slm",
-        icon: "bot",
-        accent: "#22d3ee",
-      },
-      {
-        name: `MCP Tool Server (${METRICS.mcpTools} Tools)`,
-        tagline: "Closed-loop tool calling for Claude, Cursor & agents",
-        href: "/reference/mcp-and-ide",
-        icon: "sparkles",
-        accent: "#a78bfa",
-      },
-      {
-        name: "100k-Case HPC Sweeps",
-        tagline: "Slurm & Kubernetes sharded sweeps and RL rollouts",
-        href: "/guide/hpc-batch-sweeps",
-        icon: "zap",
-        accent: "#fbbf24",
-      },
-      {
-        name: "SIL & Real-Time HIL",
-        tagline: "Deterministic fixed-step WebAssembly execution",
-        href: "/architecture/hil-wasm-runtime",
-        icon: "gauge",
-        accent: "#fb7185",
-      },
-      {
-        name: "Commons & Registry (Preview)",
-        tagline: "Browsable class encyclopedia, datasets & citations",
-        href: "/network/overview",
-        icon: "globe",
-        accent: "#38bdf8",
-      },
+      { name: t("platformMenu.col3.rlvr.name"), tagline: t("platformMenu.col3.rlvr.tag"), href: "/guide/rlvr-and-slm", icon: "bot", accent: "#22d3ee" },
+      { name: t("platformMenu.col3.mcp.name", { count: METRICS.mcpTools }), tagline: t("platformMenu.col3.mcp.tag"), href: "/reference/mcp-and-ide", icon: "sparkles", accent: "#a78bfa" },
+      { name: t("platformMenu.col3.hpc.name"), tagline: t("platformMenu.col3.hpc.tag"), href: "/guide/hpc-batch-sweeps", icon: "zap", accent: "#fbbf24" },
+      { name: t("platformMenu.col3.hil.name"), tagline: t("platformMenu.col3.hil.tag"), href: "/architecture/hil-wasm-runtime", icon: "gauge", accent: "#fb7185" },
+      { name: t("platformMenu.col3.commons.name"), tagline: t("platformMenu.col3.commons.tag"), href: "/network/overview", icon: "globe", accent: "#38bdf8" },
     ],
   },
 ]);
 
-const feature: MegaMenuFeature = {
-  eyebrow: "Physical AI & RLVR",
-  title: "Turn physics into verifiable rewards",
-  body: `Run ${METRICS.theoryOracles}-oracle formal RLVR rollouts, compile 4-gate certified datasets, and expose ${METRICS.mcpTools} MCP tools across ${METRICS.engineeringLanguages} engineering formats.`,
+const feature = computed<MegaMenuFeature>(() => ({
+  eyebrow: t("platformMenu.feat.eyebrow"),
+  title: t("platformMenu.feat.title"),
+  body: t("platformMenu.feat.body", { oracles: METRICS.theoryOracles, tools: METRICS.mcpTools, langs: METRICS.engineeringLanguages }),
   code: "msx rlvr-serve --port 8765 --workers 8",
-  ctaLabel: "Explore RLVR, Datasets & SLMs",
+  ctaLabel: t("platformMenu.feat.cta"),
   ctaHref: "/guide/rlvr-and-slm",
-};
+}));
 
 const footerLinks = computed<MegaMenuFooterLink[]>(() => [
   ...(isEnterpriseEnabled
-    ? [{ label: "Enterprise & Sovereign Labs", href: "/enterprise", icon: "shield" as const }]
+    ? [{ label: t("platformMenu.foot.enterprise"), href: "/enterprise", icon: "shield" as const }]
     : []),
-  { label: "Air-Gapped Appliance", href: "/guide/air-gapped-appliance", icon: "database" },
-  { label: `${METRICS.cleanroomStdlibs} Clean-Room Libraries`, href: "/guide/cleanroom-standard-libraries", icon: "box" },
+  { label: t("platformMenu.foot.airgap"), href: "/guide/air-gapped-appliance", icon: "database" },
+  { label: t("platformMenu.foot.stdlibs", { count: METRICS.cleanroomStdlibs }), href: "/guide/cleanroom-standard-libraries", icon: "box" },
   { label: networkLabel.value, href: networkHref.value, icon: "globe", target: "_blank" },
-  { label: "Algorithms Catalog", href: "/algorithms/overview", icon: "activity" },
+  { label: t("platformMenu.foot.algos"), href: "/algorithms/overview", icon: "activity" },
 ]);
 
 const activePrefixes = computed<string[]>(() => [
@@ -165,12 +88,12 @@ const activePrefixes = computed<string[]>(() => [
 <template>
   <NavMegaMenu
     menu-id="platform"
-    label="Platform"
+    :label="t('nav.platform')"
     :active-prefixes="activePrefixes"
     :columns="columns"
     :feature="feature"
     :footer-links="footerLinks"
-    :mobile-all-link="{ label: 'Compiler Architecture →', href: '/architecture/overview' }"
+    :mobile-all-link="{ label: t('platformMenu.mobileAll'), href: '/architecture/overview' }"
     :screen-menu="props.screenMenu"
   />
 </template>

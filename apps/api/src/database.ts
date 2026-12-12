@@ -249,6 +249,10 @@ export class LibraryDatabase extends LibraryDatabaseSpacesFacade {
     return this.#webPushService;
   }
 
+  public getRawSqliteDb(): typeof this.db {
+    return this.db;
+  }
+
   constructor(dbDir?: string) {
     super(dbDir);
     const db = this.db;

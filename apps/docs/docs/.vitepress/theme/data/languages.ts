@@ -844,7 +844,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".inp",
     role: "Pressurized water distribution",
     group: "buildings",
-    tier: "pre-alpha",
+    tier: "alpha",
   },
   {
     slug: "swmm",

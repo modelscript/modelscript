@@ -4,6 +4,7 @@ import type { DiagramGridMode } from "@modelscript/diagram";
 import { AppsIcon, EyeIcon, ScreenFullIcon, ZoomInIcon, ZoomOutIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, IconButton } from "@primer/react";
 import React from "react";
+import { useEditorI18n } from "../util/i18n-context";
 
 export interface EditorViewportHudProps {
   currentZoom: number;
@@ -29,11 +30,11 @@ const ZOOM_PRESETS = [
   { label: "200%", scale: 2.0 },
 ];
 
-const GRID_MODES: Array<{ label: string; mode: DiagramGridMode }> = [
-  { label: "Double Mesh (CAD)", mode: "doubleMesh" },
-  { label: "Dot Matrix", mode: "dot" },
-  { label: "Fine Mesh", mode: "mesh" },
-  { label: "Blank (No Grid)", mode: "none" },
+const GRID_MODES: Array<{ label: string; labelAr: string; mode: DiagramGridMode }> = [
+  { label: "Double Mesh (CAD)", labelAr: "شبكة مزدوجة (CAD)", mode: "doubleMesh" },
+  { label: "Dot Matrix", labelAr: "مصفوفة نقطية", mode: "dot" },
+  { label: "Fine Mesh", labelAr: "شبكة دقيقة", mode: "mesh" },
+  { label: "Blank (No Grid)", labelAr: "فارغ (بدون شبكة)", mode: "none" },
 ];
 
 export const EditorViewportHud: React.FC<EditorViewportHudProps> = ({
@@ -52,6 +53,7 @@ export const EditorViewportHud: React.FC<EditorViewportHudProps> = ({
   translations: _translations = {},
 }) => {
   const zoomPercent = Math.round(currentZoom * 100);
+  const { isRtl: isAr, t } = useEditorI18n();
 
   return (
     <div
@@ -61,7 +63,7 @@ export const EditorViewportHud: React.FC<EditorViewportHudProps> = ({
       style={{
         position: "absolute",
         bottom: 16,
-        right: 16,
+        insetInlineEnd: 16,
         zIndex: 25,
         display: "inline-flex",
         alignItems: "center",
@@ -172,21 +174,23 @@ export const EditorViewportHud: React.FC<EditorViewportHudProps> = ({
         <ActionMenu.Overlay side="outside-top" align="end" width="small">
           <ActionList>
             <ActionList.Group selectionVariant="single">
-              <ActionList.GroupHeading>Canvas Grid Style</ActionList.GroupHeading>
+              <ActionList.GroupHeading>{t.canvasGridStyle}</ActionList.GroupHeading>
               {GRID_MODES.map((item) => (
                 <ActionList.Item
                   key={item.mode}
                   selected={gridMode === item.mode}
                   onSelect={() => onGridModeChange(item.mode)}
                 >
-                  {item.label}
+                  {isAr ? item.labelAr : item.label}
                 </ActionList.Item>
               ))}
             </ActionList.Group>
             <ActionList.Divider />
             <ActionList.Item selected={isSnapActive} onSelect={onToggleSnap}>
-              Snap to Grid
-              <ActionList.TrailingVisual>{isSnapActive ? "ON" : "OFF"}</ActionList.TrailingVisual>
+              {t.snapToGrid}
+              <ActionList.TrailingVisual>
+                {isAr ? (isSnapActive ? "مفعّل" : "معطّل") : isSnapActive ? "ON" : "OFF"}
+              </ActionList.TrailingVisual>
             </ActionList.Item>
           </ActionList>
         </ActionMenu.Overlay>

@@ -2,3 +2,4 @@
 
 export * from "./dem-raster.js";
 export * from "./gis-network-builder.js";
+export * from "./load-builder.js";

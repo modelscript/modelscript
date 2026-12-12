@@ -241,6 +241,141 @@ async function extractCadComponentsForPreview(
 
   try {
     const openDoc = context.documentManager.documents.get(effectiveUri);
+    const isEpanetDoc =
+      params.languageId === "epanet" ||
+      openDoc?.languageId === "epanet" ||
+      (effectiveUri.toLowerCase().endsWith(".inp") && Boolean(sourceText && /\[JUNCTIONS\]/i.test(sourceText)));
+    if (isEpanetDoc && sourceText) {
+      const [{ parseInp, solveHydraulics }, { createMslShapeMesh }] = await Promise.all([
+        import("@modelscript/epanet"),
+        import("@modelscript/modelica/extensions"),
+      ]);
+      const net = parseInp(sourceText);
+      let hyd: ReturnType<typeof solveHydraulics> | undefined;
+      try {
+        hyd = solveHydraulics(net);
+      } catch {
+        // fallback to static elevations
+      }
+      const coordMap = new Map<string, { x: number; y: number }>();
+      for (const c of net.coordinates ?? []) {
+        coordMap.set(c.nodeId.toLowerCase(), { x: c.x, y: c.y });
+      }
+      const rawNodes = [
+        ...net.reservoirs.map((r, i) => ({
+          id: r.id,
+          kind: "reservoir" as const,
+          elev: r.totalHead,
+          x: coordMap.get(r.id.toLowerCase())?.x ?? -100,
+          y: coordMap.get(r.id.toLowerCase())?.y ?? i * 100,
+          pressure: 0,
+        })),
+        ...net.tanks.map((t, i) => ({
+          id: t.id,
+          kind: "tank" as const,
+          elev: t.elevation,
+          x: coordMap.get(t.id.toLowerCase())?.x ?? 100,
+          y: coordMap.get(t.id.toLowerCase())?.y ?? i * 100,
+          pressure: t.initLevel,
+        })),
+        ...net.junctions.map((j, i) => ({
+          id: j.id,
+          kind: "junction" as const,
+          elev: j.elevation,
+          x: coordMap.get(j.id.toLowerCase())?.x ?? (i % 10) * 100,
+          y: coordMap.get(j.id.toLowerCase())?.y ?? Math.floor(i / 10) * 100,
+          pressure: hyd?.nodePressures.get(j.id) ?? 20,
+        })),
+      ];
+      if (rawNodes.length > 0) {
+        let minX = Infinity,
+          maxX = -Infinity,
+          minY = Infinity,
+          maxY = -Infinity,
+          minZ = Infinity,
+          maxZ = -Infinity;
+        for (const n of rawNodes) {
+          if (n.x < minX) minX = n.x;
+          if (n.x > maxX) maxX = n.x;
+          if (n.y < minY) minY = n.y;
+          if (n.y > maxY) maxY = n.y;
+          if (n.elev < minZ) minZ = n.elev;
+          if (n.elev > maxZ) maxZ = n.elev;
+        }
+        const spanXY = Math.max(1, maxX - minX, maxY - minY);
+        const spanZ = Math.max(1, maxZ - minZ);
+        const scaleXY = 10.0 / spanXY;
+        const scaleZ = 2.5 / spanZ;
+        const cx = (minX + maxX) * 0.5;
+        const cy = (minY + maxY) * 0.5;
+        const nodePos3d = new Map<string, [number, number, number]>();
+        const comps: unknown[] = [];
+
+        for (const n of rawNodes) {
+          const px = (n.x - cx) * scaleXY;
+          const py = (n.elev - minZ) * scaleZ;
+          const pz = -(n.y - cy) * scaleXY;
+          nodePos3d.set(n.id.toLowerCase(), [px, py, pz]);
+        }
+
+        // Prioritize reservoirs, tanks, and a bounded sample of junctions so Three.js PBR stays < 50ms
+        const maxJunc = 60;
+        const juncStep = Math.max(1, Math.ceil(net.junctions.length / maxJunc));
+        const sampledNodes = rawNodes.filter((n, idx) => n.kind !== "junction" || idx % juncStep === 0);
+
+        for (const n of sampledNodes) {
+          const [px, py, pz] = nodePos3d.get(n.id.toLowerCase())!;
+          const rgba: [number, number, number, number] =
+            n.kind === "reservoir"
+              ? [0.01, 0.52, 0.78, 1]
+              : n.kind === "tank"
+                ? [0.05, 0.58, 0.53, 1]
+                : n.pressure < 14
+                  ? [0.94, 0.27, 0.27, 1]
+                  : n.pressure > 50
+                    ? [0.23, 0.51, 0.96, 1]
+                    : [0.13, 0.77, 0.37, 1];
+          const shape = n.kind === "reservoir" ? "box" : n.kind === "tank" ? "cylinder" : "sphere";
+          const sz = n.kind === "junction" ? 0.14 : 0.35;
+          comps.push({
+            name: n.id,
+            cad: `CAD(uri="procedural://msl/${shape}", position={${px.toFixed(3)}, ${py.toFixed(3)}, ${pz.toFixed(3)}}, scale={${sz}, ${sz}, ${sz}})`,
+            shapeType: shape,
+            proceduralMesh: createMslShapeMesh(shape, 0, rgba),
+            defaults: { position: [px, py, pz], length: sz, width: sz, height: sz },
+          });
+        }
+        const sortedPipes = [...net.pipes].sort((a, b) => b.diameter - a.diameter).slice(0, 80);
+        for (const p of sortedPipes) {
+          const a = nodePos3d.get(p.node1.toLowerCase());
+          const b = nodePos3d.get(p.node2.toLowerCase());
+          if (!a || !b) continue;
+          const mx = (a[0] + b[0]) * 0.5;
+          const my = (a[1] + b[1]) * 0.5;
+          const mz = (a[2] + b[2]) * 0.5;
+          const dx = b[0] - a[0];
+          const dy = b[1] - a[1];
+          const dz = b[2] - a[2];
+          const len = Math.max(0.05, Math.hypot(dx, dy, dz));
+          comps.push({
+            name: p.id,
+            cad: `CAD(uri="procedural://msl/cylinder", position={${mx.toFixed(3)}, ${my.toFixed(3)}, ${mz.toFixed(3)}}, scale={${len.toFixed(3)}, 0.05, 0.05})`,
+            shapeType: "cylinder",
+            proceduralMesh: createMslShapeMesh("cylinder", 0, [0.22, 0.74, 0.97, 0.9]),
+            defaults: {
+              position: [mx, my, mz],
+              r_shape: [dx, dy, dz],
+              lengthDirection: [dx / len, dy / len, dz / len],
+              length: len,
+              width: 0.05,
+              height: 0.05,
+            },
+          });
+        }
+        cadComponentsCache.set(cacheKey, { version, data: comps });
+        return comps;
+      }
+    }
     await context.parserService?.ensureLanguageParserLoaded?.(params.languageId || openDoc?.languageId || effectiveUri);
     if (effectiveUri.toLowerCase().endsWith(".mo") && sourceText?.includes("uses")) {
       await context.parserService?.syncDocumentLibraryVersions?.(effectiveUri, sourceText);

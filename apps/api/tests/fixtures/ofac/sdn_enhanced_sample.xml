@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sanctionsData>
+  <entities>
+    <entity id="SDN-1001">
+      <generalInfo>
+        <entityType>Individual</entityType>
+      </generalInfo>
+      <names>
+        <name>
+          <isPrimary>true</isPrimary>
+          <translations>
+            <translation>
+              <formattedFullName>AL-MANSOOR, Tariq</formattedFullName>
+            </translation>
+          </translations>
+        </name>
+        <name>
+          <isPrimary>false</isPrimary>
+          <aliasType>AKA</aliasType>
+          <aliasQuality>Strong</aliasQuality>
+          <translations>
+            <translation>
+              <formattedFullName>Tariq Mansour</formattedFullName>
+            </translation>
+          </translations>
+        </name>
+      </names>
+      <sanctionsPrograms>
+        <sanctionsProgram>SDGT</sanctionsProgram>
+        <sanctionsProgram>IRAN</sanctionsProgram>
+      </sanctionsPrograms>
+      <features>
+        <feature>
+          <type>Birthdate</type>
+          <value>1978-05-14</value>
+        </feature>
+        <feature>
+          <type>Nationality Country</type>
+          <isoCode>IR</isoCode>
+          <value>Iran</value>
+        </feature>
+        <feature>
+          <type>Digital Currency Address - XBT</type>
+          <value>1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa</value>
+        </feature>
+      </features>
+      <identityDocuments>
+        <identityDocument>
+          <type>Passport</type>
+          <documentNumber>P-99887766</documentNumber>
+          <issuingCountry>IR</issuingCountry>
+        </identityDocument>
+      </identityDocuments>
+      <addresses>
+        <address>
+          <city>Tehran</city>
+          <country isoCode="IR">Iran</country>
+        </address>
+      </addresses>
+    </entity>
+    <entity id="SDN-2002">
+      <generalInfo>
+        <entityType>Entity</entityType>
+      </generalInfo>
+      <names>
+        <name>
+          <isPrimary>true</isPrimary>
+          <translations>
+            <translation>
+              <formattedFullName>Volga Horizon Trading LLC</formattedFullName>
+            </translation>
+          </translations>
+        </name>
+      </names>
+      <sanctionsPrograms>
+        <sanctionsProgram>RUSSIA-EO14024</sanctionsProgram>
+      </sanctionsPrograms>
+      <features>
+        <feature>
+          <type>SWIFT/BIC</type>
+          <value>VHORRUMMXXX</value>
+        </feature>
+        <feature>
+          <type>Tax ID No.</type>
+          <value>7701234567</value>
+        </feature>
+      </features>
+      <addresses>
+        <address>
+          <city>Moscow</city>
+          <country isoCode="RU">Russia</country>
+        </address>
+      </addresses>
+    </entity>
+  </entities>
+</sanctionsData>

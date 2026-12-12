@@ -1236,7 +1236,7 @@ P2       J1      J2      600.0   250.0    110.0
 `,
     supportsDiagram: true,
     supportsSimulation: true,
-    supports3d: false,
+    supports3d: true,
   },
   {
     id: "energyplus",

@@ -1,9 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { computed } from "vue";
 import type { IconName } from "../data/icons";
 import { isEnterpriseEnabled, isPricingEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
+
+const { isRtl, t } = useI18n();
 
 interface PillarCard {
   step: string;
@@ -17,53 +21,100 @@ interface PillarCard {
   accent: "emerald" | "indigo" | "cyan";
 }
 
-const lifecycleSteps = [
-  { step: "01", label: "Requirements", formats: "SysML v2 · ReqIF · OSCAL" },
-  { step: "02", label: "Multiphysics", formats: "Modelica · PSS/E · SPICE" },
-  { step: "03", label: "Hardware & CAD", formats: "STEP · KiCad · GDSII" },
-  { step: "04", label: "Physical AI", formats: `${METRICS.engineeringTheoryOracles} Oracles · RLVR · Datasets` },
-] as const;
+const lifecycleSteps = computed(() =>
+  isRtl.value
+    ? [
+        { step: "01", label: "المتطلبات", formats: "SysML v2 · ReqIF · OSCAL" },
+        { step: "02", label: "الفيزياء المتعددة", formats: "Modelica · PSS/E · SPICE" },
+        { step: "03", label: "العتاد وCAD", formats: "STEP · KiCad · GDSII" },
+        { step: "04", label: "الذكاء الفيزيائي", formats: `${METRICS.engineeringTheoryOracles} محكّماً · RLVR · بيانات` },
+      ]
+    : [
+        { step: "01", label: "Requirements", formats: "SysML v2 · ReqIF · OSCAL" },
+        { step: "02", label: "Multiphysics", formats: "Modelica · PSS/E · SPICE" },
+        { step: "03", label: "Hardware & CAD", formats: "STEP · KiCad · GDSII" },
+        { step: "04", label: "Physical AI", formats: `${METRICS.engineeringTheoryOracles} Oracles · RLVR · Datasets` },
+      ],
+);
 
-const pillars: PillarCard[] = [
-  {
-    step: "01",
-    badge: `${METRICS.cleanroomStdlibs} Clean-Room Libraries`,
-    title: "Portable WASM Execution Without Vendor Dongles",
-    body: `Run legacy engineering models anywhere—in browsers, CI runners, or parallel RL workers—without vendor licenses or Windows DLLs. Compile and simulate across ${METRICS.engineeringLanguages} formats, including ${METRICS.psseModels} clean-room IEEE/WECC PSS/E-compatible models, PSCAD-compatible EMT, ${METRICS.simulinkBlocks} Simulink-compatible blocks, ${METRICS.aspenUnitOps} Aspen-compatible unit ops, and Modelica (MSL 4.0 / 4.1), inside one zero-I/O WebAssembly arena.`,
-    icon: "box",
-    href: "/guide/cleanroom-standard-libraries",
-    cta: `Explore ${METRICS.cleanroomStdlibs} clean-room libraries`,
-    chips: ["0.16 ms incremental GLR", "Zero FFI copy", "8–23× faster flatten+simulate vs OMC"],
-    accent: "emerald",
-  },
-  {
-    step: "02",
-    badge: `TGG + ${METRICS.engineeringTheoryOracles} Theory Oracles`,
-    title: "Hack-Resistant Cross-Format RLVR Rewards",
-    body: `Score AI-generated hardware edits against the whole system instead of one isolated file or nominal point. 64-bit Merkle CSTs and Triple Graph Grammars bind SysML v2, STEP, URDF, Modelica, PSS/E, and C, while Nelson-Oppen + CDCL(T) across ${METRICS.engineeringTheoryOracles} specialized oracles and Relational Zonotopes catch cross-file and uncertainty-corner reward hacks.`,
-    icon: "shield",
-    href: "/architecture/theory-coordinator",
-    cta: `Inspect the ${METRICS.engineeringTheoryOracles} theory oracles`,
-    chips: [
-      "Merkle O(log N) CSTs",
-      "Bidirectional TGGs",
-      "Zonotope & Octagon proofs",
-      `${METRICS.engineeringTheoryOracles} Theory Oracles`,
-    ],
-    accent: "indigo",
-  },
-  {
-    step: "03",
-    badge: "Pre-Train & Post-Train",
-    title: "4-Gate Checked Datasets & Engineering SLMs",
-    body: "Turn multi-domain engineering repositories into decontaminated pre-train and post-train shards without building custom validation pipelines. The ModelScript server dataset compiler runs 4-gate checks for GLR syntax, SI/QUDV units, SMT feasibility, and DAE balance, producing Relational Zonotope shards with an MLCommons Croissant export adapter.",
-    icon: "database",
-    href: "/guide/rlvr-and-slm",
-    cta: "Read the RLVR & Dataset guide",
-    chips: ["4-gate checks", "Croissant export adapter", "veRL · TRL · GRPO · WebGPU"],
-    accent: "cyan",
-  },
-];
+const pillars = computed<PillarCard[]>(() =>
+  isRtl.value
+    ? [
+        {
+          step: "01",
+          badge: `${METRICS.cleanroomStdlibs} مكتبة قياسية نظيفة`,
+          title: "تنفيذ WebAssembly محمول دون تراخيص مقفلة",
+          body: `شغّل النماذج الهندسية في أي مكان — في المتصفحات أو بيئات CI أو عمال التعلم المعزز المتوازي — دون تراخيص موردين. اجمع وحاكِ عبر ${METRICS.engineeringLanguages} صيغة، بما في ذلك ${METRICS.psseModels} نموذج PSS/E، وPSCAD، و${METRICS.simulinkBlocks} كتلة Simulink، و${METRICS.aspenUnitOps} وحدة Aspen، وModelica (MSL 4.0 / 4.1) داخل ساحة WebAssembly واحدة.`,
+          icon: "box",
+          href: "/guide/cleanroom-standard-libraries",
+          cta: `استكشف ${METRICS.cleanroomStdlibs} مكتبة نظيفة`,
+          chips: ["0.16 مللي ثانية GLR تزايدي", "صفر نسخ FFI", "أسرع 8–23× من OMC"],
+          accent: "emerald",
+        },
+        {
+          step: "02",
+          badge: `TGG + ${METRICS.engineeringTheoryOracles} محكّم نظريات`,
+          title: "مكافآت RLVR عبر الصيغ مقاومة للتحايل",
+          body: `قيّم تعديلات العتاد المولدة بالذكاء الاصطناعي مقابل النظام بأكمله بدلاً من ملف معزول. تربط أشجار Merkle CST وقواعد TGG لغات SysML v2 وSTEP وURDF وModelica وPSS/E وC، بينما تكشف محكّمات Nelson-Oppen + CDCL(T) (${METRICS.engineeringTheoryOracles} محكّماً) وZonotope أي تحايل في المكافآت.`,
+          icon: "shield",
+          href: "/architecture/theory-coordinator",
+          cta: `افحص الـ ${METRICS.engineeringTheoryOracles} محكّماً`,
+          chips: ["أشجار Merkle O(log N)", "قواعد TGG ثنائية الاتجاه", "براهين Zonotope وOctagon", `${METRICS.engineeringTheoryOracles} محكّم نظريات`],
+          accent: "indigo",
+        },
+        {
+          step: "03",
+          badge: "التدريب المسبق واللاحق",
+          title: "مجموعات بيانات بأربع بوابات ونماذج SLM هندسية",
+          body: "حوّل المستودعات الهندسية متعددة المجالات إلى شرائح تدريب منقّاة دون بناء خطوط تحقق مخصصة. يجري مترجم البيانات فحوصات بأربع بوابات: نحو GLR، ووحدات SI/QUDV، وقابلية SMT، وتوازن DAE، مع تصدير MLCommons Croissant.",
+          icon: "database",
+          href: "/guide/rlvr-and-slm",
+          cta: "اقرأ دليل RLVR والبيانات",
+          chips: ["فحص 4 بوابات", "مصدّر Croissant", "veRL · TRL · GRPO · WebGPU"],
+          accent: "cyan",
+        },
+      ]
+    : [
+        {
+          step: "01",
+          badge: `${METRICS.cleanroomStdlibs} Clean-Room Libraries`,
+          title: "Portable WASM Execution Without Vendor Dongles",
+          body: `Run legacy engineering models anywhere—in browsers, CI runners, or parallel RL workers—without vendor licenses or Windows DLLs. Compile and simulate across ${METRICS.engineeringLanguages} formats, including ${METRICS.psseModels} clean-room IEEE/WECC PSS/E-compatible models, PSCAD-compatible EMT, ${METRICS.simulinkBlocks} Simulink-compatible blocks, ${METRICS.aspenUnitOps} Aspen-compatible unit ops, and Modelica (MSL 4.0 / 4.1), inside one zero-I/O WebAssembly arena.`,
+          icon: "box",
+          href: "/guide/cleanroom-standard-libraries",
+          cta: `Explore ${METRICS.cleanroomStdlibs} clean-room libraries`,
+          chips: ["0.16 ms incremental GLR", "Zero FFI copy", "8–23× faster flatten+simulate vs OMC"],
+          accent: "emerald",
+        },
+        {
+          step: "02",
+          badge: `TGG + ${METRICS.engineeringTheoryOracles} Theory Oracles`,
+          title: "Hack-Resistant Cross-Format RLVR Rewards",
+          body: `Score AI-generated hardware edits against the whole system instead of one isolated file or nominal point. 64-bit Merkle CSTs and Triple Graph Grammars bind SysML v2, STEP, URDF, Modelica, PSS/E, and C, while Nelson-Oppen + CDCL(T) across ${METRICS.engineeringTheoryOracles} specialized oracles and Relational Zonotopes catch cross-file and uncertainty-corner reward hacks.`,
+          icon: "shield",
+          href: "/architecture/theory-coordinator",
+          cta: `Inspect the ${METRICS.engineeringTheoryOracles} theory oracles`,
+          chips: [
+            "Merkle O(log N) CSTs",
+            "Bidirectional TGGs",
+            "Zonotope & Octagon proofs",
+            `${METRICS.engineeringTheoryOracles} Theory Oracles`,
+          ],
+          accent: "indigo",
+        },
+        {
+          step: "03",
+          badge: "Pre-Train & Post-Train",
+          title: "4-Gate Checked Datasets & Engineering SLMs",
+          body: "Turn multi-domain engineering repositories into decontaminated pre-train and post-train shards without building custom validation pipelines. The ModelScript server dataset compiler runs 4-gate checks for GLR syntax, SI/QUDV units, SMT feasibility, and DAE balance, producing Relational Zonotope shards with an MLCommons Croissant export adapter.",
+          icon: "database",
+          href: "/guide/rlvr-and-slm",
+          cta: "Read the RLVR & Dataset guide",
+          chips: ["4-gate checks", "Croissant export adapter", "veRL · TRL · GRPO · WebGPU"],
+          accent: "cyan",
+        },
+      ],
+);
 
 function launchArm6DofDemo(): void {
   window.dispatchEvent(new CustomEvent("modelscript:launch-arm6dof-demo"));
@@ -80,19 +131,13 @@ function launchArm6DofDemo(): void {
   <section class="ms-section home-pai" aria-labelledby="home-pai-title">
     <div class="ms-container">
       <header class="ms-section-head pai-head">
-        <span class="ms-eyebrow">Physical AI</span>
-        <h2 id="home-pai-title" class="ms-h2">
-          One toolchain and verifier for digital engineering and trustworthy Physical AI
-        </h2>
-        <p class="ms-lead">
-          Software AI scaled on open code repositories and fast unit-test compilers. ModelScript brings that
-          deterministic training loop to multi-domain hardware—serving both open university research labs and air-gapped
-          corporate or government enclaves.
-        </p>
+        <span class="ms-eyebrow">{{ t("pai.eyebrow") }}</span>
+        <h2 id="home-pai-title" class="ms-h2">{{ t("pai.title") }}</h2>
+        <p class="ms-lead">{{ t("pai.lead") }}</p>
         <div class="pai-head-actions">
           <button type="button" class="ms-btn ms-btn-lg ms-btn-brand" @click="launchArm6DofDemo">
             <MsIcon name="play" :size="15" />
-            <span>Launch Live 6-DOF Robot Demo</span>
+            <span>{{ t("pai.demoBtn") }}</span>
           </button>
         </div>
       </header>
@@ -134,27 +179,22 @@ function launchArm6DofDemo(): void {
           <div class="pai-track-head">
             <span class="pai-track-pill pai-track-pill--open">
               <MsIcon name="globe" :size="13" />
-              ModelScript Commons · Entering Preview
+              {{ t("pai.commons.pill") }}
             </span>
-            <h3 class="pai-track-title">For Public, University &amp; Open AI Labs</h3>
+            <h3 class="pai-track-title">{{ t("pai.commons.title") }}</h3>
           </div>
-          <p class="pai-track-body">
-            Accelerate academic research without six-figure CAD/CAE seat fees. We are bringing into preview a
-            <strong>Wikipedia-style browsable engineering encyclopedia</strong> (packages, equations, schematics, and
-            OpenAlex/DOI citations), crowdsourced <strong>4-gate pre-train &amp; post-train datasets</strong> with
-            <code>sealed_test</code> holdouts, and zero-install browser <strong>WebGPU QLoRA</strong> up to campus Slurm
-            GRPO runs.
-          </p>
+          <!-- eslint-disable-next-line vue/no-v-html -->
+          <p class="pai-track-body" v-html="t('pai.commons.body')" />
           <div class="pai-track-actions">
             <a class="ms-btn ms-btn-ghost" href="/guide/rlvr-and-slm">
-              Start with RLVR &amp; Datasets
+              {{ t("pai.commons.cta1") }}
               <MsIcon name="arrowRight" :size="14" />
             </a>
             <a
               class="ms-btn ms-btn-ghost"
               href="mailto:contact@modelscript.org?subject=%5BAcademic%20Preview%5D%20ModelScript%20Commons"
             >
-              Academic Commons Preview
+              {{ t("pai.commons.cta2") }}
             </a>
           </div>
         </div>
@@ -164,25 +204,26 @@ function launchArm6DofDemo(): void {
           <div class="pai-track-head">
             <span class="pai-track-pill pai-track-pill--sovereign">
               <MsIcon name="shield" :size="13" />
-              Air-Gapped Enterprise Appliance · Available Today
+              {{ t("pai.sovereign.pill") }}
             </span>
-            <h3 class="pai-track-title">For Corporate, Utility &amp; Government Labs</h3>
+            <h3 class="pai-track-title">{{ t("pai.sovereign.title") }}</h3>
           </div>
-          <p class="pai-track-body">
-            Turn decades of locked <code>.mo</code>, <code>.raw</code>, <code>.pscx</code>, <code>.step</code>,
-            <code>.slx</code>, and <code>.inp</code> vaults into a <strong>sovereign Physical AI factory</strong> inside
-            your ITAR, EAR, FERC CEII, or NERC CIP enclave. Run the ModelScript server dataset compiler and
-            Slurm-dispatched <code>msx rlvr-serve</code> sweeps with offline Ed25519 licensing, zero internet egress,
-            and signed OSCAL dossiers and SARIF reports.
-          </p>
+          <!-- eslint-disable-next-line vue/no-v-html -->
+          <p class="pai-track-body" v-html="t('pai.sovereign.body')" />
           <div class="pai-track-actions">
             <a class="ms-btn ms-btn-ghost" href="/guide/air-gapped-appliance">
-              Air-Gapped Appliance
+              {{ t("pai.sovereign.ctaAirgap") }}
               <MsIcon name="arrowRight" :size="14" />
             </a>
-            <a v-if="isPricingEnabled" class="ms-btn ms-btn-ghost" href="/pricing"> 30-Day Sovereign Pilot </a>
-            <a v-else-if="isEnterpriseEnabled" class="ms-btn ms-btn-ghost" href="/enterprise"> Explore Enterprise </a>
-            <a v-else class="ms-btn ms-btn-ghost" href="/contact"> Contact Sales </a>
+            <a v-if="isPricingEnabled" class="ms-btn ms-btn-ghost" href="/pricing">
+              {{ t("pai.sovereign.ctaPilot") }}
+            </a>
+            <a v-else-if="isEnterpriseEnabled" class="ms-btn ms-btn-ghost" href="/enterprise">
+              {{ t("pai.sovereign.ctaEnt") }}
+            </a>
+            <a v-else class="ms-btn ms-btn-ghost" href="/contact">
+              {{ t("pai.sovereign.ctaSales") }}
+            </a>
           </div>
         </div>
       </div>

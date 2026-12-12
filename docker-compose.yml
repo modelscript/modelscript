@@ -247,6 +247,15 @@ services:
       - ADMIN_INIT_PASSWORD=${ADMIN_INIT_PASSWORD:-}
       - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:-}
       - REQUIRE_ADMIN_SUDO=${REQUIRE_ADMIN_SUDO:-}
+      # Offline OFAC sanctions polling (6h default, lockfile-guarded, runs as non-root `node` user).
+      # Multi-replica caveat: if multiple API containers share one DB, set OFAC_POLL_ENABLED=false
+      # on all replicas except one designated scheduler container.
+      - OFAC_POLL_ENABLED=${OFAC_POLL_ENABLED:-true}
+      - OFAC_POLL_INTERVAL_HOURS=${OFAC_POLL_INTERVAL_HOURS:-6}
+      - OFAC_CACHE_DIR=${OFAC_CACHE_DIR:-/app/apps/api/data/ofac}
+      - OFAC_LOCK_FILE=${OFAC_LOCK_FILE:-/tmp/modelscript-ofac-sync.lock}
+      - OFAC_EMBARGOED_COUNTRIES=${OFAC_EMBARGOED_COUNTRIES:-}
+      - OFAC_EMBARGOED_REGIONS=${OFAC_EMBARGOED_REGIONS:-}
       - OIDC_ISSUER_URL=${OIDC_ISSUER_URL:-}
       - OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
       - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-}

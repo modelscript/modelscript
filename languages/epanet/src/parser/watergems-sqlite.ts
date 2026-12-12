@@ -8,6 +8,9 @@
  * with complete support for HAMMER transient protection devices and zero third-party license dependencies.
  */
 
+import { parseXmlSync } from "@modelscript/dsl/xml";
+import fs from "node:fs";
+import path from "node:path";
 import type {
   EpanetCurve,
   EpanetFlowUnits,
@@ -22,6 +25,7 @@ import type {
   EpanetTank,
   EpanetValve,
 } from "../types.js";
+import { parseDbfBuffer } from "./dbf-reader.js";
 
 interface SqliteDatabaseSyncInstance {
   prepare(sql: string): { all(): Array<Record<string, unknown>> };
@@ -43,8 +47,7 @@ function getSqliteSync(): SqliteSyncModule {
       const sqlite = proc.getBuiltinModule("node:sqlite") as SqliteSyncModule | undefined;
       if (sqlite?.DatabaseSync) return sqlite;
       const nm = proc.getBuiltinModule("node:module") as
-        | { createRequire?: (url: string) => (id: string) => SqliteSyncModule }
-        | undefined;
+        { createRequire?: (url: string) => (id: string) => SqliteSyncModule } | undefined;
       if (nm?.createRequire) {
         return nm.createRequire(import.meta.url)("node:sqlite");
       }
@@ -388,4 +391,89 @@ export function parseWaterGemsDatabase(
   }
 
   return net;
+}
+
+export interface WtgProjectMetadata {
+  title?: string | undefined;
+  sqliteFilename?: string | undefined;
+  flowUnits?: EpanetFlowUnits | undefined;
+}
+
+/**
+ * Parses a Bentley WaterGEMS `.wtg` XML manifest using `@modelscript/dsl`'s XML parser.
+ */
+export function parseWaterGemsWtgXml(xmlSource: string): WtgProjectMetadata {
+  const doc = parseXmlSync(xmlSource);
+  const meta: WtgProjectMetadata = {};
+
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    const el = node as {
+      name?: string;
+      attributes?: Array<{ name: string; value: string }>;
+      children?: unknown[];
+      text?: string;
+    };
+    const tag = (el.name ?? "").toLowerCase();
+    if (tag.includes("title") && el.text) meta.title = el.text.trim();
+    for (const attr of el.attributes ?? []) {
+      const aName = attr.name.toLowerCase();
+      if (aName === "databasefile" || aName === "sqlitefile" || aName === "filename") {
+        meta.sqliteFilename = attr.value;
+      } else if (aName === "flowunits") {
+        meta.flowUnits = attr.value.toUpperCase() as EpanetFlowUnits;
+      }
+    }
+    if (tag.includes("database") && el.text && el.text.trim().endsWith(".sqlite")) {
+      meta.sqliteFilename = el.text.trim();
+    }
+    for (const child of el.children ?? []) {
+      walk(child);
+    }
+  };
+  walk(doc.root);
+  return meta;
+}
+
+/**
+ * Opens a WaterGEMS `.wtg` XML project or `.wtg.sqlite` database file and converts it to `EpanetNetwork`.
+ */
+export function parseWaterGemsProject(filePath: string, options?: WaterGemsImportOptions): EpanetNetwork {
+  if (filePath.toLowerCase().endsWith(".wtg")) {
+    const xml = fs.readFileSync(filePath, "utf8");
+    const meta = parseWaterGemsWtgXml(xml);
+    const dir = path.dirname(filePath);
+    const candidate = meta.sqliteFilename ? path.resolve(dir, meta.sqliteFilename) : `${filePath}.sqlite`;
+    if (!fs.existsSync(candidate)) {
+      throw new Error(`Companion WaterGEMS SQLite database not found: ${candidate}`);
+    }
+    const net = parseWaterGemsDatabase(candidate, { flowUnits: meta.flowUnits, ...options });
+    if (meta.title && !net.title) net.title = meta.title;
+    return net;
+  }
+  return parseWaterGemsDatabase(filePath, options);
+}
+
+/**
+ * Reads an Innovyze InfoWater Pro `.IWDB/` directory of `.dbf` tables
+ * (`JUNCTION.DBF`, `PIPE.DBF`, `PUMP.DBF`, `VALVE.DBF`, `TANK.DBF`, `RESERVOIR.DBF`).
+ */
+export function parseInfoWaterDirectory(dirPath: string, options?: WaterGemsImportOptions): EpanetNetwork {
+  const tableData: DatabaseTableRows = {};
+  const entries = fs.readdirSync(dirPath);
+  const fileMap: Record<string, string> = {
+    "junction.dbf": "IW_JUNCTION",
+    "reservoir.dbf": "IW_RESERVOIR",
+    "tank.dbf": "IW_TANK",
+    "pipe.dbf": "IW_PIPE",
+    "pump.dbf": "IW_PUMP",
+    "valve.dbf": "IW_VALVE",
+  };
+  for (const entry of entries) {
+    const tableKey = fileMap[entry.toLowerCase()];
+    if (!tableKey) continue;
+    const buf = fs.readFileSync(path.join(dirPath, entry));
+    tableData[tableKey] = parseDbfBuffer(buf);
+  }
+  return parseWaterGemsDatabase(tableData, options);
 }

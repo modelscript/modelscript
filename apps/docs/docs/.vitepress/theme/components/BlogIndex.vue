@@ -6,9 +6,11 @@ import { resolveAuthor } from "../data/blog-authors";
 import { data as allPosts } from "../data/blog-posts.data";
 import { isEnterpriseEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
 
 const { isDark } = useData();
+const { locale, meta, isRtl, t } = useI18n();
 
 function themedOgImage(ogImage: string): string {
   if (!isDark.value && /^\/og\/blog\/([^/]+)\.png$/.test(ogImage) && !ogImage.endsWith("-light.png") && !ogImage.endsWith("-dark.png")) {
@@ -241,7 +243,7 @@ function initialsFor(name: string): string {
 function formatDate(isoDate: string): string {
   if (!isoDate) return "";
   const d = new Date(`${isoDate}T12:00:00Z`);
-  return d.toLocaleDateString("en-US", {
+  return d.toLocaleDateString(meta.value.dateLocale, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -254,23 +256,22 @@ function formatDate(isoDate: string): string {
   <div class="ms-blog-home">
     <header class="ms-blog-hero">
       <div class="ms-blog-hero-copy">
-        <h1 class="ms-blog-headline">ModelScript Research &amp; Engineering Blog</h1>
+        <h1 class="ms-blog-headline">{{ t("blog.headline") }}</h1>
         <p class="ms-blog-lead">
-          Deep dives on polyglot simulation, formal verification, and trustworthy Physical AI — with runnable models in
-          every post.
+          {{ t("blog.lead") }}
         </p>
         <div class="ms-blog-utility-row">
           <a :href="withBase('/blog/rss.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
-            RSS Feed
+            {{ t("blog.rssFeed") }}
           </a>
           <a :href="withBase('/blog/atom.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
-            Atom Feed
+            {{ t("blog.atomFeed") }}
           </a>
           <a
             :href="withBase(isEnterpriseEnabled ? '/enterprise' : '/guide/air-gapped-appliance')"
             class="ms-utility-link accent"
           >
-            Enterprise Appliance
+            {{ t("blog.enterpriseAppliance") }}
             <MsIcon name="arrowRight" :size="13" :stroke="2" />
           </a>
         </div>
@@ -512,7 +513,7 @@ function formatDate(isoDate: string): string {
       <a
         v-for="post in filteredPosts"
         :key="post.urlSlug"
-        :href="withBase(post.url)"
+        :href="withBase(post.translations?.[locale]?.url ?? post.url)"
         class="ms-post-card"
         @mouseenter="hoveredPost = post"
         @mouseleave="hoveredPost = null"
@@ -523,38 +524,38 @@ function formatDate(isoDate: string): string {
           <img :src="withBase(themedOgImage(post.ogImage))" :alt="post.title" loading="lazy" />
         </div>
         <div class="ms-post-meta">
-          <span v-if="post.featured" class="ms-featured-badge">Featured</span>
+          <span v-if="post.featured" class="ms-featured-badge">{{ t("blog.featured") }}</span>
           <time :datetime="post.date">{{ formatDate(post.date) }}</time>
           <span aria-hidden="true">·</span>
-          <span>{{ post.readingTimeMinutes }} min read</span>
+          <span>{{ post.readingTimeMinutes }} {{ t("blog.minRead") }}</span>
           <span v-if="post.hasInteractiveArtifact" class="ms-interactive-badge">
             <MsIcon name="play" :size="10" :stroke="2.2" />
-            Interactive
+            {{ t("blog.interactive") }}
           </span>
         </div>
-        <h2 class="ms-post-card-title">{{ post.title }}</h2>
-        <p class="ms-post-card-desc">{{ post.description }}</p>
+        <h2 class="ms-post-card-title">{{ post.translations?.[locale]?.title ?? post.title }}</h2>
+        <p class="ms-post-card-desc">{{ post.translations?.[locale]?.description ?? post.description }}</p>
         <div class="ms-post-footer-row">
           <div class="ms-author-chip">
             <img
               v-if="resolveAuthor(post.author).avatar"
               :src="withBase(resolveAuthor(post.author).avatar!)"
-              :alt="resolveAuthor(post.author).name"
+              :alt="(locale === 'ar' && resolveAuthor(post.author).nameAr) || resolveAuthor(post.author).name"
               class="ms-author-avatar ms-author-avatar--img"
             />
             <span v-else class="ms-author-avatar" aria-hidden="true">
               {{ initialsFor(resolveAuthor(post.author).name) }}
             </span>
-            <span class="ms-author-name">{{ resolveAuthor(post.author).name }}</span>
+            <span class="ms-author-name">{{ (locale === "ar" && resolveAuthor(post.author).nameAr) || resolveAuthor(post.author).name }}</span>
           </div>
-          <div class="ms-card-tags">
-            <span v-for="t in post.tags.slice(0, 3)" :key="t" class="ms-mini-tag">#{{ t }}</span>
+          <div class="ms-card-tags" :class="{ 'ms-card-tags--rtl': isRtl }">
+            <span v-for="tag in post.tags.slice(0, 3)" :key="tag" class="ms-mini-tag">#{{ tag }}</span>
           </div>
         </div>
       </a>
     </section>
 
-    <p v-if="filteredPosts.length === 0" class="ms-empty">No posts match this tag yet.</p>
+    <p v-if="filteredPosts.length === 0" class="ms-empty">{{ t("blog.noPostsForTag") }}</p>
 
     <!-- Platform Quick-Launch Strip -->
     <section class="ms-blog-explore" aria-label="Explore ModelScript">
@@ -627,6 +628,7 @@ function formatDate(isoDate: string): string {
   position: absolute;
   top: -12px;
   right: 0;
+  direction: ltr;
   width: 420px;
   z-index: 0;
   opacity: 0.18;
@@ -1152,8 +1154,9 @@ function formatDate(isoDate: string): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 12px;
+  flex-wrap: nowrap;
+  min-width: 0;
   margin-top: auto;
 }
 
@@ -1161,6 +1164,7 @@ function formatDate(isoDate: string): string {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .ms-author-avatar {
@@ -1200,14 +1204,32 @@ function formatDate(isoDate: string): string {
 
 .ms-card-tags {
   display: flex;
+  align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  overflow: hidden;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+}
+
+.ms-card-tags.ms-card-tags--rtl,
+:global(.ms-rtl) .ms-card-tags,
+:global([dir="rtl"]) .ms-card-tags {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent 100%);
 }
 
 .ms-mini-tag {
   font-family: var(--vp-font-family-mono);
   font-size: 11px;
   color: var(--vp-c-brand-1);
+  flex-shrink: 0;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .ms-empty {

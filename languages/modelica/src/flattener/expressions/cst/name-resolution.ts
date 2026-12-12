@@ -387,87 +387,49 @@ export function getDaeDimSize(
   db?: QueryDB | null,
 ): number {
   const fullIdent = prefix ? `${prefix}.${partIdent}` : partIdent;
-  const namedShape = getNamedArrayShape(dae, fullIdent) ?? getNamedArrayShape(dae, partIdent);
-  if (namedShape && dimIdx >= 0 && dimIdx < namedShape.length && namedShape[dimIdx]! > 0) {
-    return namedShape[dimIdx]!;
-  }
-  const directVarIdx =
-    dae.lookupVariable(fullIdent) >= 0 ? dae.lookupVariable(fullIdent) : dae.lookupVariable(partIdent);
-  if (directVarIdx >= 0) {
-    const varShape = dae.getVarShape(directVarIdx);
-    if (varShape && dimIdx >= 0 && dimIdx < varShape.length && varShape[dimIdx]! > 0) {
-      return varShape[dimIdx]!;
+  const candidates: string[] = [];
+  if (fullIdent) candidates.push(fullIdent);
+  if (prefix) {
+    let p = prefix;
+    while (p.includes(".")) {
+      p = p.slice(0, p.lastIndexOf("."));
+      candidates.push(`${p}.${partIdent}`);
     }
   }
-  const hasFullFast = dae.getArrayElementIndices(fullIdent).length > 0;
-  const matchedFastPrefix = hasFullFast ? fullIdent : partIdent;
-  const fastIndices = hasFullFast ? dae.getArrayElementIndices(fullIdent) : dae.getArrayElementIndices(partIdent);
-  if (fastIndices.length > 0) {
-    let fastMax = 0;
-    for (const vIdx of fastIndices) {
-      if (dae.isVarRemoved(vIdx)) continue;
-      const vn = dae.getVarName(vIdx);
-      const b1 = vn.indexOf("[", matchedFastPrefix.length);
-      const b2 = vn.indexOf("]", b1);
-      if (b1 >= 0 && b2 > b1) {
-        const idxList = vn.slice(b1 + 1, b2).split(",");
-        if (dimIdx >= 0 && dimIdx < idxList.length) {
-          const val = parseInt(idxList[dimIdx]!.trim(), 10);
-          if (!isNaN(val) && val > fastMax) fastMax = val;
-        }
+  if (partIdent && partIdent !== fullIdent) candidates.push(partIdent);
+
+  for (const cand of candidates) {
+    const namedShape = getNamedArrayShape(dae, cand);
+    if (namedShape && dimIdx >= 0 && dimIdx < namedShape.length && namedShape[dimIdx]! > 0) {
+      return namedShape[dimIdx]!;
+    }
+    const directVarIdx = dae.lookupVariable(cand);
+    if (directVarIdx >= 0) {
+      const varShape = dae.getVarShape(directVarIdx);
+      if (varShape && dimIdx >= 0 && dimIdx < varShape.length && varShape[dimIdx]! > 0) {
+        return varShape[dimIdx]!;
       }
     }
-    if (fastMax > 0) return fastMax;
-  }
-  let maxDim = 0;
-  const target = `${partIdent}[`;
-  const fullTarget = prefix ? `${prefix}.${partIdent}[` : target;
-  for (let i = 0; i < dae.varCount; i++) {
-    if (!dae.isVarRemoved(i)) {
-      const vn = dae.getVarName(i);
-      let pos = -1;
-      if (vn.startsWith(fullTarget)) {
-        pos = fullTarget.length - target.length;
-      } else if (!prefix && vn.startsWith(target)) {
-        pos = 0;
-      } else if (prefix) {
-        let p = prefix;
-        while (p.includes(".")) {
-          p = p.split(".").slice(0, -1).join(".");
-          const ancestorTarget = `${p}.${partIdent}[`;
-          if (vn.startsWith(ancestorTarget)) {
-            pos = ancestorTarget.length - target.length;
-            break;
-          }
-        }
-        if (pos < 0 && vn.startsWith(target)) {
-          pos = 0;
-        }
-      }
-      if (pos >= 0) {
-        const rest = vn.slice(pos + target.length);
-        const endB = rest.indexOf("]");
-        if (endB >= 0) {
-          const idxList = rest.slice(0, endB).split(",");
+    const fastIndices = dae.getArrayElementIndices(cand);
+    if (fastIndices.length > 0) {
+      let fastMax = 0;
+      for (const vIdx of fastIndices) {
+        if (dae.isVarRemoved(vIdx)) continue;
+        const vn = dae.getVarName(vIdx);
+        const b1 = vn.indexOf("[", cand.length);
+        const b2 = vn.indexOf("]", b1);
+        if (b1 >= 0 && b2 > b1) {
+          const idxList = vn.slice(b1 + 1, b2).split(",");
           if (dimIdx >= 0 && dimIdx < idxList.length) {
             const val = parseInt(idxList[dimIdx]!.trim(), 10);
-            if (!isNaN(val) && val > maxDim) {
-              maxDim = val;
-            }
+            if (!isNaN(val) && val > fastMax) fastMax = val;
           }
         }
       }
+      if (fastMax > 0) return fastMax;
+      if (dimIdx === 0) return fastIndices.length;
     }
   }
-  if (maxDim > 0) return maxDim;
-  let matchingCount = 0;
-  for (let i = 0; i < dae.varCount; i++) {
-    if (!dae.isVarRemoved(i)) {
-      const vn = dae.getVarName(i);
-      if (vn.startsWith(fullTarget) || (!prefix && vn.startsWith(target))) matchingCount++;
-    }
-  }
-  if (matchingCount > 0) return matchingCount;
   if (db) {
     if (partIdent.startsWith(".")) partIdent = partIdent.slice(1);
     const cleanIdent = partIdent;

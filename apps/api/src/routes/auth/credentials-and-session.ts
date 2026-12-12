@@ -31,6 +31,7 @@ import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { evaluateRegistrationPolicy, resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
+import { enforceOfacCheckpoint } from "../ofac.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
   AUTH_USER_SCHEMA,
@@ -124,6 +125,31 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
   router.post(
     "/register",
     enforceExportCompliance(() => database),
+    enforceOfacCheckpoint(
+      () => database,
+      "auth_register",
+      (req) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        return {
+          name:
+            typeof b["fullName"] === "string"
+              ? b["fullName"]
+              : typeof b["username"] === "string"
+                ? b["username"]
+                : null,
+          entityType: "individual",
+          dob: typeof b["dob"] === "string" || typeof b["dob"] === "number" ? b["dob"] : null,
+          nationality: typeof b["nationality"] === "string" ? b["nationality"] : null,
+          country: typeof b["country"] === "string" ? b["country"] : null,
+          billingCountry: typeof b["billingCountry"] === "string" ? b["billingCountry"] : null,
+          locationCountry: typeof b["locationCountry"] === "string" ? b["locationCountry"] : null,
+          region: typeof b["region"] === "string" ? b["region"] : null,
+          identifiers: Array.isArray(b["identifiers"])
+            ? (b["identifiers"] as Array<{ type?: string; value: string }>)
+            : null,
+        };
+      },
+    ),
     async (req: Request, res: Response): Promise<void> => {
       if (isPublicDbModeEnabled()) {
         res.status(403).json({

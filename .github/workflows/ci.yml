@@ -879,6 +879,38 @@ jobs:
           path: apps/ide/dist/extension/*.vsix
           retention-days: 14
 
+  ofac_sync:
+    name: Refresh Offline OFAC Sanctions Snapshot
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-workspace
+        with:
+          ignore-scripts: "true"
+          cache-wasm: "false"
+          install-binaryen: "false"
+      - name: Restore Cached OFAC Snapshot
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/ofac
+          key: ofac-snapshot-${{ github.sha }}
+          restore-keys: |
+            ofac-snapshot-
+      - name: Sync & Validate SDN_ENHANCED.ZIP and CONS_ENHANCED.ZIP
+        env:
+          OFAC_HTTP_TIMEOUT_MS: "45000"
+          OFAC_HTTP_RETRIES: "3"
+        run: |
+          pnpm --filter @modelscript/api exec tsx src/scripts/sync-ofac.ts --cache-dir=../../data/ofac --allow-stale-on-network-error
+      - name: Upload OFAC Snapshot Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ofac-sanctions-snapshot
+          path: data/ofac/
+          retention-days: 14
+
   cross_os_smoke:
     name: Cross-OS Smoke (${{ matrix.os }})
     needs: [build_prereqs]

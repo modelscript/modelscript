@@ -854,7 +854,9 @@ export function createNodeEditingController(params: {
       });
       const sc = typeof g.scale === "function" ? g.scale() : { sx: 1, sy: 1 };
       const tr = typeof g.translate === "function" ? g.translate() : { tx: 0, ty: 0 };
-      showAlignmentToolbar(alignmentToolbar, container, nodesToAlign, sc, tr);
+      const instMeta = containerInstances.get(container)?.metadata as Record<string, unknown> | undefined;
+      const hideSingle = selectedNodes.length === 1 && Boolean(instMeta?.["hideSingleNodeToolbar"]);
+      showAlignmentToolbar(alignmentToolbar, container, nodesToAlign, sc, tr, { hidden: hideSingle });
     } else {
       showAlignmentToolbar(alignmentToolbar, container, [], { sx: 1, sy: 1 }, { tx: 0, ty: 0 });
     }

@@ -330,24 +330,6 @@
       "minExpectedClasses": 20
     },
     {
-      "id": "epanet-networks-1.0.0",
-      "language": "epanet",
-      "packageName": "EPANET-Benchmark-Networks",
-      "version": "1.0.0",
-      "description": "Standard municipal water distribution networks (Net1, Net2, Net3, Hanoi)",
-      "license": "Public-Domain",
-      "tier": "tier2_domain",
-      "domain": "fluids-process",
-      "pack": "fluids-process",
-      "filename": "EPANET-Benchmark-Networks-1.0.0.zip",
-      "upstream": {
-        "url": "https://modelscript.net/lsp/server/dist/EPANET-Benchmark-Networks-1.0.0.zip",
-        "fallbackUrl": "https://github.com/OpenWaterAnalytics/EPANET/archive/refs/tags/v2.2.zip",
-        "archiveType": "zip"
-      },
-      "minExpectedClasses": 10
-    },
-    {
       "id": "swmm-sewers-1.0.0",
       "language": "swmm",
       "packageName": "SWMM-Reference-Networks",

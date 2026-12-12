@@ -169,7 +169,7 @@ export function MarkdownViewer({
   const isDark = colorMode !== "light";
 
   return (
-    <div className={`editor-markdown-viewer prose dark:prose-invert max-w-none ${className || ""}`}>
+    <div dir="auto" className={`editor-markdown-viewer prose dark:prose-invert max-w-none ${className || ""}`}>
       <div
         role="region"
         aria-label="Zonotope prose labeling controls"

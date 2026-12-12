@@ -4,7 +4,10 @@ import { useData, withBase } from "vitepress";
 import { computed, ref } from "vue";
 import { data as allPosts } from "../data/blog-posts.data";
 import { isEnterpriseEnabled, isPricingEnabled } from "../data/feature-flags";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
+
+const { locale, isRtl, t } = useI18n();
 
 const { frontmatter } = useData();
 
@@ -114,9 +117,12 @@ const aiModelsFormatted = computed(() => {
   <footer v-if="slug" class="ms-post-footer">
     <aside v-if="aiDisclosure" class="ms-ai-disclosure" aria-label="AI Disclosure">
       <p>
-        <strong>AI Disclosure:</strong>
+        <strong>{{ t("blog.aiDisclosure") }}</strong>
         <template v-if="aiDisclosure.note">
           {{ aiDisclosure.note }}
+        </template>
+        <template v-else-if="isRtl">
+          استُخدمت مساعدة الذكاء الاصطناعي ({{ aiModelsFormatted }}) في إعداد محتوى هذا المقال. جميع الادعاءات التقنية والنماذج والمعايير المرجعية راجعها المؤلف وتحقق منها.
         </template>
         <template v-else>
           AI assistance ({{ aiModelsFormatted }}) was used in the preparation of content for this article. All technical
@@ -135,19 +141,19 @@ const aiModelsFormatted = computed(() => {
             <span class="ms-cta-icon-badge" aria-hidden="true">
               <MsIcon name="play" :size="13" :stroke="2.2" />
             </span>
-            <span class="ms-cta-eyebrow">OPEN-CORE COMMUNITY</span>
+            <span class="ms-cta-eyebrow">{{ t("blog.communityEyebrow") }}</span>
           </div>
-          <span class="ms-cta-pill">AGPL · Free</span>
+          <span class="ms-cta-pill">{{ t("blog.communityPill") }}</span>
         </div>
 
-        <h3>Try ModelScript in Your Browser</h3>
-        <p>Compile, lint, and simulate models client-side with zero install, or run the CLI in Git CI.</p>
+        <h3>{{ t("blog.communityTitle") }}</h3>
+        <p>{{ t("blog.communityDesc") }}</p>
 
         <button
           type="button"
           class="ms-cta-cli"
           :class="{ copied: copiedState === 'cli' }"
-          :title="copiedState === 'cli' ? 'Copied to clipboard' : 'Copy CLI command'"
+          :title="copiedState === 'cli' ? t('blog.copiedToClipboard') : t('blog.copyCli')"
           @click="copyText(CLI_SNIPPET, 'cli')"
         >
           <span class="ms-cta-cli-prompt" aria-hidden="true">$</span>
@@ -164,11 +170,11 @@ const aiModelsFormatted = computed(() => {
             rel="noopener noreferrer"
             class="ms-cta-btn primary"
           >
-            <span>Launch Studio</span>
+            <span>{{ t("blog.launchStudio") }}</span>
             <MsIcon name="arrow-up-right" :size="13" :stroke="2.2" class="ms-btn-arrow-diag" />
           </a>
           <a :href="withBase('/guide/getting-started')" class="ms-cta-btn secondary">
-            <span>Quickstart</span>
+            <span>{{ t("blog.quickstart") }}</span>
             <svg class="ms-btn-arrow" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
               <path
                 d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75"
@@ -189,19 +195,17 @@ const aiModelsFormatted = computed(() => {
             <span class="ms-cta-icon-badge" aria-hidden="true">
               <MsIcon name="shield" :size="13" :stroke="2.2" />
             </span>
-            <span class="ms-cta-eyebrow">ENTERPRISE &amp; HPC</span>
+            <span class="ms-cta-eyebrow">{{ t("blog.enterpriseEyebrow") }}</span>
           </div>
-          <span class="ms-cta-pill">Zero-Egress</span>
+          <span class="ms-cta-pill">{{ t("blog.enterprisePill") }}</span>
         </div>
 
-        <h3>Deploy Inside Your Enclave</h3>
-        <p>
-          Offline Ed25519 licensing, air-gapped CI/CD gates, signed compliance dossiers, and 100k-case Slurm/K8s sweeps.
-        </p>
+        <h3>{{ t("blog.enterpriseTitle") }}</h3>
+        <p>{{ t("blog.enterpriseDesc") }}</p>
 
         <div class="ms-cta-specs" aria-label="Enterprise capabilities">
           <span class="ms-cta-spec-chip">Ed25519</span>
-          <span class="ms-cta-spec-chip">Air-Gapped</span>
+          <span class="ms-cta-spec-chip">{{ t("blog.airGapped") }}</span>
           <span class="ms-cta-spec-chip">Slurm / K8s</span>
         </div>
 
@@ -210,7 +214,7 @@ const aiModelsFormatted = computed(() => {
             :href="withBase(isEnterpriseEnabled ? '/enterprise' : '/guide/air-gapped-appliance')"
             class="ms-cta-btn primary"
           >
-            <span>{{ isEnterpriseEnabled ? "Enterprise" : "Appliance" }}</span>
+            <span>{{ isEnterpriseEnabled ? t("blog.enterprise") : t("blog.appliance") }}</span>
             <svg class="ms-btn-arrow" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
               <path
                 d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75"
@@ -222,10 +226,10 @@ const aiModelsFormatted = computed(() => {
             </svg>
           </a>
           <a v-if="isPricingEnabled" :href="withBase('/pricing')" class="ms-cta-btn secondary">
-            <span>Pilots &amp; Pricing</span>
+            <span>{{ t("blog.pilotsPricing") }}</span>
           </a>
           <a v-else :href="withBase('/contact')" class="ms-cta-btn secondary">
-            <span>Contact Sales</span>
+            <span>{{ t("blog.contactSales") }}</span>
           </a>
         </div>
       </div>
@@ -233,7 +237,7 @@ const aiModelsFormatted = computed(() => {
 
     <!-- Minimalist Single-Row Share Utility Strip -->
     <div class="ms-share-bar">
-      <span class="ms-share-label">Share this post</span>
+      <span class="ms-share-label">{{ t("blog.sharePost") }}</span>
       <div class="ms-share-actions">
         <a :href="twitterShareHref" target="_blank" rel="noopener noreferrer" class="ms-share-btn">
           <svg class="ms-social-icon" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
@@ -241,7 +245,7 @@ const aiModelsFormatted = computed(() => {
               d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
             />
           </svg>
-          <span>Post on X</span>
+          <span>{{ t("blog.postOnX") }}</span>
         </a>
         <a :href="linkedinShareHref" target="_blank" rel="noopener noreferrer" class="ms-share-btn">
           <svg class="ms-social-icon" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
@@ -259,7 +263,7 @@ const aiModelsFormatted = computed(() => {
           @click="copyLinkedinPost"
         >
           <MsIcon :name="copiedState === 'linkedin' ? 'check' : 'copy'" :size="13" :stroke="2" />
-          <span>{{ copiedState === "linkedin" ? "Copied" : "Copy Post" }}</span>
+          <span>{{ copiedState === "linkedin" ? t("blog.copied") : t("blog.copyPost") }}</span>
         </button>
         <button
           type="button"
@@ -269,20 +273,20 @@ const aiModelsFormatted = computed(() => {
           @click="copyText(canonicalUrl, 'link')"
         >
           <MsIcon :name="copiedState === 'link' ? 'check' : 'link'" :size="13" :stroke="2" />
-          <span>{{ copiedState === "link" ? "Copied" : "Copy Link" }}</span>
+          <span>{{ copiedState === "link" ? t("blog.copied") : t("blog.copyLink") }}</span>
         </button>
       </div>
     </div>
 
     <nav v-if="newerPost || olderPost" class="ms-post-nav" aria-label="Post navigation">
-      <a v-if="newerPost" :href="withBase(newerPost.url)" class="ms-post-nav-card">
-        <span class="ms-nav-dir">← Newer post</span>
-        <span class="ms-nav-title">{{ newerPost.title }}</span>
+      <a v-if="newerPost" :href="withBase(newerPost.translations?.[locale]?.url ?? newerPost.url)" class="ms-post-nav-card">
+        <span class="ms-nav-dir">{{ t("blog.newerPost") }}</span>
+        <span class="ms-nav-title">{{ newerPost.translations?.[locale]?.title ?? newerPost.title }}</span>
       </a>
       <div v-else />
-      <a v-if="olderPost" :href="withBase(olderPost.url)" class="ms-post-nav-card right">
-        <span class="ms-nav-dir">Older post →</span>
-        <span class="ms-nav-title">{{ olderPost.title }}</span>
+      <a v-if="olderPost" :href="withBase(olderPost.translations?.[locale]?.url ?? olderPost.url)" class="ms-post-nav-card right">
+        <span class="ms-nav-dir">{{ t("blog.olderPost") }}</span>
+        <span class="ms-nav-title">{{ olderPost.translations?.[locale]?.title ?? olderPost.title }}</span>
       </a>
     </nav>
     </div>

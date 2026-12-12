@@ -54,12 +54,14 @@
   },
   "files": [
     "dist/**",
+    "assembly/**",
     "!dist/**/*.tsbuildinfo",
     "src-gen/**"
   ],
   "scripts": {
     "build": "node ../../scripts/build/build-language-parser.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
+    "build:wasm": "node scripts/build-wasm.js",
     "clean": "rimraf dist",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src tests --no-warn-ignored",
@@ -93,7 +95,7 @@
     }
   },
   "modelscript": {
-    "tier": "pre-alpha",
+    "tier": "alpha",
     "category": "language"
   }
 }

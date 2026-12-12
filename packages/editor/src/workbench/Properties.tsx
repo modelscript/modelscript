@@ -34,6 +34,7 @@ import { ComponentIcon } from "./ComponentList";
 import { PrimerSelectMenu } from "./components/PrimerSelectMenu";
 import { formatChoiceLabel, isFormula, tryEvaluateFormula } from "./util/formula";
 import type { Translations } from "./util/i18n";
+import { useEditorI18n } from "./util/i18n-context";
 import type { ComponentProperties, PropertyData } from "./util/lsp-bridge";
 
 function formatUnit(unit: string): string {
@@ -447,8 +448,8 @@ function ParameterRow({
           id={`param-label-${parameter.name}`}
           onMouseDown={handleLabelMouseDown}
           style={{
-            flex: "1 1 auto",
-            minWidth: 0,
+            flex: "1 1 88px",
+            minWidth: 72,
             fontSize: density === "compact" ? 11 : 12,
             fontWeight: 500,
             color: isSaving || isScrubbing ? "var(--ms-brand, #0891b2)" : "var(--color-fg-muted)",
@@ -497,7 +498,7 @@ function ParameterRow({
             </span>
           )}
         </div>
-        <div style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ flex: "0 1 136px", minWidth: 0, display: "flex", alignItems: "center", gap: 6 }}>
           {isBoolean ? (
             <ToggleSwitch
               size="small"
@@ -595,7 +596,9 @@ function ParameterRow({
                     : undefined
                 }
                 style={{
-                  width: 120,
+                  width: "100%",
+                  minWidth: 60,
+                  maxWidth: 120,
                   height: 26,
                   fontSize: 12,
                   fontFamily: "var(--ms-font-mono, monospace)",
@@ -1189,6 +1192,7 @@ function SchemaFieldRow({
 }
 
 export default function PropertiesWidget(props: PropertiesWidgetProps) {
+  const { t: i18n } = useEditorI18n();
   const { colorMode, resolvedColorMode } = useTheme();
   const isDark =
     colorMode === "dark" || colorMode === "night" || resolvedColorMode === "dark" || resolvedColorMode === "night";
@@ -1664,7 +1668,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
                 aria-label="Locate on schematic"
                 onClick={() => props.onLocateComponent?.(properties.name)}
               >
-                <span>Locate</span>
+                <span>{i18n.locate}</span>
               </Button>
             )}
             {props.onGoToSource && (
@@ -1676,7 +1680,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
                 aria-label="Go to source"
                 onClick={() => props.onGoToSource?.(properties.name)}
               >
-                <span>Source</span>
+                <span>{i18n.source}</span>
               </Button>
             )}
             {props.onDuplicateComponent && (
@@ -1688,7 +1692,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
                 aria-label="Duplicate component"
                 onClick={() => props.onDuplicateComponent?.(properties.name)}
               >
-                <span>Duplicate</span>
+                <span>{i18n.duplicate}</span>
               </Button>
             )}
             {props.onDeleteComponent && (
@@ -1700,7 +1704,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
                 aria-label="Delete component"
                 onClick={() => props.onDeleteComponent?.(properties.name)}
               >
-                <span>Delete</span>
+                <span>{i18n.deleteAction}</span>
               </Button>
             )}
           </div>
@@ -1834,7 +1838,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
                             size="small"
                             block
                             leadingVisual={SearchIcon}
-                            placeholder="Filter parameters..."
+                            placeholder={i18n.filterParameters}
                             value={filterText}
                             onChange={(e) => setFilterText(e.target.value)}
                             trailingAction={
@@ -1880,7 +1884,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
                               backgroundColor: onlyModified ? "var(--ms-brand, #0891b2)" : "var(--color-fg-muted)",
                             }}
                           />
-                          <span>Modified</span>
+                          <span>{i18n.modified}</span>
                         </button>
                       </div>
                     )}

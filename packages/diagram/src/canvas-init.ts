@@ -17,6 +17,7 @@ import {
   getActiveSyncAlignmentToolbar,
   getCurrentOptions,
   getDefaultConnectorForGraph,
+  getMetadataForGraph,
   getOptionsForGraph,
   getReadOnlyForGraph,
   getSelectedNodeIdForGraph,
@@ -543,9 +544,21 @@ export function initGraph(isDark: boolean, targetContainer?: HTMLElement): Graph
     }
   });
 
+  const isNodeResizable = (node: Node): boolean => {
+    if (isEphemeralDiagramNode(node.id)) return false;
+    const meta = getMetadataForGraph(g);
+    const opts = getOptionsForGraph(g);
+    const lang = String(meta?.["language"] ?? opts?.language ?? "").toLowerCase();
+    if (lang === "epanet") return false;
+    if (meta?.["disableNodeResize"] === true) return false;
+    const data = node.getData?.() as Record<string, unknown> | undefined;
+    if (data?.["resizable"] === false) return false;
+    return true;
+  };
+
   g.use(
     new TransformCtor({
-      resizing: { enabled: (node: Node) => !isEphemeralDiagramNode(node.id) },
+      resizing: { enabled: isNodeResizable },
       rotating: { enabled: (node: Node) => !isEphemeralDiagramNode(node.id) },
     }),
   );

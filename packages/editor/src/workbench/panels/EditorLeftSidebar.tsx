@@ -27,6 +27,7 @@ import TreeWidget from "../Tree";
 import { computePrimaryActionLabel } from "../util/ensemble-helpers";
 import { getFileIconPath } from "../util/file-icons";
 import type { Translations } from "../util/i18n";
+import { useEditorI18n } from "../util/i18n-context";
 import type { DiagramNode } from "../util/lsp-bridge";
 import { VariablesTree } from "../VariablesTree";
 import { EditorResizeHandle } from "./EditorResizeHandle";
@@ -276,6 +277,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
     showResultsView ? "variables" : "libraries",
   );
 
+  const { t } = useEditorI18n();
   if (!treeVisible) return null;
 
   const closeDrawer = () => {
@@ -364,7 +366,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
           ? {
               position: "absolute",
               top: floatingTopOffset,
-              left: 12,
+              insetInlineStart: 12,
               bottom: 12,
               zIndex: 30,
               display: "flex",
@@ -395,7 +397,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
         style={{
           position: isNarrow ? "absolute" : undefined,
           top: isNarrow ? 0 : undefined,
-          left: isNarrow ? 0 : undefined,
+          insetInlineStart: isNarrow ? 0 : undefined,
           bottom: isNarrow ? 0 : undefined,
           zIndex: isNarrow ? 45 : undefined,
           width: isNarrow ? "min(310px, 86vw)" : treeWidth,
@@ -492,7 +494,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                 color: "var(--color-fg-default)",
               }}
             >
-              Libraries &amp; Files
+              {t.librariesAndFiles}
             </span>
             <IconButton
               icon={XIcon}
@@ -634,7 +636,9 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                   userSelect: "none",
                 }}
               >
-                <span>Files ({Object.keys(projectFiles).length})</span>
+                <span>
+                  {t.files} ({Object.keys(projectFiles).length})
+                </span>
                 {isLoadingModel && <Spinner size="small" />}
               </div>
               {(onOpenNewModelModal || onAddProjectFile) && (

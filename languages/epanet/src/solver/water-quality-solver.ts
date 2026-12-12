@@ -8,16 +8,12 @@
  * across municipal water distribution networks.
  */
 
-import type { EpanetNetwork } from "../types.js";
+import type { EpanetNetwork, EpanetTankMixingModel } from "../types.js";
+import { solveExtendedPeriod, type EpanetEpsResult } from "./extended-period-solver.js";
 import { solveHydraulics } from "./todini-ggm.js";
 
 export type WaterQualityParameter =
-  | "CHLORINE"
-  | "WATER_AGE"
-  | "TRACE"
-  | "DBP_TTHM"
-  | "DBP_HAA5"
-  | "CHLORAMINE_NITRIFICATION";
+  "CHLORINE" | "WATER_AGE" | "TRACE" | "DBP_TTHM" | "DBP_HAA5" | "CHLORAMINE_NITRIFICATION";
 
 export interface WaterQualityOptions {
   parameter?: WaterQualityParameter | undefined; // default: "CHLORINE"
@@ -41,6 +37,12 @@ export interface WaterQualityOptions {
   cl2ToNWeightRatio?: number | undefined; // Mass ratio Cl2:N, default: 4.5:1
   freeAmmoniaMgL?: number | undefined; // Free ammonia as N, default: 0.1 mg/L
   nitriteNitrateThresholdMgL?: number | undefined; // Nitrification trigger, default: 0.05 mg/L
+
+  // Optional pre-solved EPS trajectory for coupled time-varying hydraulics
+  epsResult?: EpanetEpsResult | undefined;
+  useEpsHydraulics?: boolean | undefined; // default: true when tanks/patterns/controls exist
+  /** Use sub-step Lagrangian parcel deque tracking inside pipes for sharp front advection. */
+  lagrangianParcels?: boolean | undefined;
 }
 
 export interface NodeQualityProfile {
@@ -95,17 +97,53 @@ export function solveWaterQuality(net: EpanetNetwork, options?: WaterQualityOpti
   let sourceQuality = 0.0;
   if (param === "CHLORINE") sourceQuality = options?.sourceQualityMgL ?? 2.0;
   else if (param === "TRACE") sourceQuality = 100.0;
-  else if (param === "DBP_TTHM") sourceQuality = 15.0; // ug/L at plant effluent
-  else if (param === "DBP_HAA5") sourceQuality = 10.0; // ug/L at plant effluent
+  else if (param === "DBP_TTHM")
+    sourceQuality = 15.0; // ug/L at plant effluent
+  else if (param === "DBP_HAA5")
+    sourceQuality = 10.0; // ug/L at plant effluent
   else if (param === "CHLORAMINE_NITRIFICATION") sourceQuality = options?.sourceQualityMgL ?? 3.0; // mg/L monochloramine
 
   const minResidual = options?.minResidualThresholdMgL ?? 0.2;
   const maxAge = options?.maxAgeThresholdHours ?? 72.0;
 
-  // 1. Solve steady-state baseline hydraulics for velocities and flows
-  const hyd = solveHydraulics(net);
+  // 1. Resolve time-varying EPS hydraulics (or steady-state fallback)
+  const hasDynamicFeatures =
+    net.tanks.length > 0 ||
+    net.patterns.length > 0 ||
+    (net.controls?.length ?? 0) > 0 ||
+    (net.parsedRules?.length ?? 0) > 0;
+  const epsResult =
+    options?.epsResult ??
+    ((options?.useEpsHydraulics ?? hasDynamicFeatures)
+      ? solveExtendedPeriod(net, { durationHours: durationH })
+      : undefined);
+  const steadyHyd = epsResult ? undefined : solveHydraulics(net);
 
-  // Pre-calculate pipe travel times and reaction decay factors
+  // Per-pipe reaction overrides from [REACTIONS]
+  const pipeBulkMap = new Map<string, number>();
+  const pipeWallMap = new Map<string, number>();
+  for (const r of net.reactions ?? []) {
+    if (r.kind === "BULK") pipeBulkMap.set(r.targetId.toLowerCase(), r.value / 86400.0);
+    else if (r.kind === "WALL") pipeWallMap.set(r.targetId.toLowerCase(), r.value / 86400.0);
+  }
+
+  // [QUALITY] initial values and [SOURCES] injections
+  const initQualityMap = new Map<string, number>();
+  for (const q of net.initialQuality ?? []) {
+    initQualityMap.set(q.nodeId.toLowerCase(), q.initialQuality);
+  }
+  const sourceMap = new Map<string, { type: string; strength: number }>();
+  for (const s of net.sources ?? []) {
+    sourceMap.set(s.nodeId.toLowerCase(), { type: s.type, strength: s.strength });
+  }
+  const tankMixingMap = new Map<string, { model: EpanetTankMixingModel; fraction: number }>();
+  for (const m of net.mixing ?? []) {
+    tankMixingMap.set(m.tankId.toLowerCase(), { model: m.model, fraction: m.fraction ?? 0.25 });
+  }
+  // FIFO / LIFO / 2COMP tank internal state
+  const tankParcelQueues = new Map<string, number[]>();
+  const tankComp2Conc = new Map<string, number>();
+
   interface PipeTransport {
     id: string;
     fromNode: string;
@@ -116,43 +154,40 @@ export function solveWaterQuality(net: EpanetNetwork, options?: WaterQualityOpti
     decayFactor: number;
   }
 
-  const pipeTransports: PipeTransport[] = [];
-  for (const pipe of net.pipes) {
-    const flowLps = hyd.linkFlows.get(pipe.id) ?? 0.0;
-    const absFlowM3s = Math.abs(flowLps) / 1000.0;
-    const diamM = pipe.diameter / 1000.0;
-    const areaM2 = (Math.PI * diamM * diamM) / 4.0;
-    const vel = areaM2 > 0 ? absFlowM3s / areaM2 : 0.01;
-    const travelTime = vel > 0.001 ? pipe.length / vel : 86400.0;
+  const buildPipeTransports = (linkFlows: Map<string, number>): Map<string, PipeTransport[]> => {
+    const incoming = new Map<string, PipeTransport[]>();
+    for (const pipe of net.pipes) {
+      const flowLps = linkFlows.get(pipe.id) ?? 0.0;
+      const absFlowM3s = Math.abs(flowLps) / 1000.0;
+      const diamM = pipe.diameter / 1000.0;
+      const areaM2 = (Math.PI * diamM * diamM) / 4.0;
+      const vel = areaM2 > 0 ? absFlowM3s / areaM2 : 0.01;
+      const travelTime = vel > 0.001 ? pipe.length / vel : 86400.0;
 
-    // Directionality based on flow sign
-    const from = flowLps >= 0 ? pipe.node1 : pipe.node2;
-    const to = flowLps >= 0 ? pipe.node2 : pipe.node1;
+      const from = flowLps >= 0 ? pipe.node1 : pipe.node2;
+      const to = flowLps >= 0 ? pipe.node2 : pipe.node1;
 
-    // Total reaction decay rate in pipe: k_total = k_b + (4 * k_w / D)
-    const kTotalPerSec = kbPerSec + (4.0 * kwPerSec) / Math.max(0.01, diamM);
-    // Exponential decay factor over dtSec
-    const decayFactor = param === "CHLORINE" ? Math.exp(kTotalPerSec * dtSec) : 1.0;
+      const pKb = pipeBulkMap.get(pipe.id.toLowerCase()) ?? kbPerSec;
+      const pKw = pipeWallMap.get(pipe.id.toLowerCase()) ?? kwPerSec;
+      const kTotalPerSec = pKb + (4.0 * pKw) / Math.max(0.01, diamM);
+      const decayFactor = param === "CHLORINE" ? Math.exp(kTotalPerSec * dtSec) : 1.0;
 
-    pipeTransports.push({
-      id: pipe.id,
-      fromNode: from,
-      toNode: to,
-      velocityMps: vel,
-      travelTimeSec: travelTime,
-      hydraulicRadiusM: diamM / 4.0,
-      decayFactor,
-    });
-  }
-
-  // Map incoming pipes for each node
-  const incomingPipes = new Map<string, PipeTransport[]>();
-  for (const p of pipeTransports) {
-    if (!incomingPipes.has(p.toNode)) {
-      incomingPipes.set(p.toNode, []);
+      const pt: PipeTransport = {
+        id: pipe.id,
+        fromNode: from,
+        toNode: to,
+        velocityMps: vel,
+        travelTimeSec: travelTime,
+        hydraulicRadiusM: diamM / 4.0,
+        decayFactor,
+      };
+      if (!incoming.has(to)) incoming.set(to, []);
+      incoming.get(to)!.push(pt);
     }
-    incomingPipes.get(p.toNode)!.push(p);
-  }
+    return incoming;
+  };
+
+  let incomingPipes = buildPipeTransports(epsResult?.steps[0]?.linkFlows ?? steadyHyd!.linkFlows);
 
   // 2. Initialize nodal concentrations
   const nodeConcentrations = new Map<string, number[]>();
@@ -162,11 +197,14 @@ export function solveWaterQuality(net: EpanetNetwork, options?: WaterQualityOpti
     ...net.tanks.map((t) => t.id),
   ];
 
-  // Set initial condition
+  // Set initial condition (honoring [QUALITY] overrides)
   let currentConc = new Map<string, number>();
   for (const nid of allNodeIds) {
+    const explicitQ = initQualityMap.get(nid.toLowerCase());
     const isSource = net.reservoirs.some((r) => r.id === nid);
-    if (param === "CHLORINE") {
+    if (explicitQ !== undefined) {
+      currentConc.set(nid, explicitQ);
+    } else if (param === "CHLORINE") {
       currentConc.set(nid, isSource ? sourceQuality : sourceQuality * 0.7);
     } else if (param === "WATER_AGE") {
       currentConc.set(nid, isSource ? 0.0 : 12.0); // start at 12 hours initial age
@@ -180,119 +218,314 @@ export function solveWaterQuality(net: EpanetNetwork, options?: WaterQualityOpti
       // TRACE
       currentConc.set(nid, nid === (options?.traceNodeId ?? net.reservoirs[0]?.id) ? 100.0 : 0.0);
     }
-    nodeConcentrations.set(nid, [currentConc.get(nid)!]);
+    const initVal = currentConc.get(nid)!;
+    nodeConcentrations.set(nid, [initVal]);
+    if (net.tanks.some((t) => t.id === nid)) {
+      tankParcelQueues.set(nid.toLowerCase(), [initVal]);
+      tankComp2Conc.set(nid.toLowerCase(), initVal);
+    }
   }
 
   const timeHoursList: number[] = [0.0];
+  let lastEpsIdx = 0;
 
-  // 3. Time-marching advective-reactive Eulerian-Lagrangian integration
-  for (let step = 1; step <= totalSteps; step++) {
-    const tHours = (step * dtMin) / 60.0;
-    timeHoursList.push(tHours);
-
-    const nextConc = new Map<string, number>();
-
-    for (const nid of allNodeIds) {
-      const isReservoir = net.reservoirs.some((r) => r.id === nid);
-      if (isReservoir) {
-        // Reservoirs are infinite sources: maintain boundary condition
-        nextConc.set(nid, sourceQuality);
-        nodeConcentrations.get(nid)!.push(sourceQuality);
-        continue;
-      }
-
-      const inPipes = incomingPipes.get(nid) ?? [];
-
-      if (inPipes.length === 0) {
-        // Dead end or source without inputs
-        const prev = currentConc.get(nid) ?? 0.0;
-        if (param === "CHLORINE") {
-          const decayed = prev * Math.exp(kbPerSec * dtSec);
-          nextConc.set(nid, decayed);
-          nodeConcentrations.get(nid)!.push(decayed);
-        } else if (param === "WATER_AGE") {
-          const aged = prev + dtMin / 60.0;
-          nextConc.set(nid, aged);
-          nodeConcentrations.get(nid)!.push(aged);
-        } else if (param === "DBP_TTHM") {
-          const formed = prev + 0.5 * (toc / 2.0) * Math.pow(dtMin / 60.0, 0.35);
-          nextConc.set(nid, formed);
-          nodeConcentrations.get(nid)!.push(formed);
-        } else if (param === "DBP_HAA5") {
-          const formed = prev + 0.4 * (toc / 2.0) * Math.pow(dtMin / 60.0, 0.30);
-          nextConc.set(nid, formed);
-          nodeConcentrations.get(nid)!.push(formed);
-        } else if (param === "CHLORAMINE_NITRIFICATION") {
-          const decayed = prev * Math.exp(kbPerSec * 1.2 * dtSec);
-          nextConc.set(nid, decayed);
-          nodeConcentrations.get(nid)!.push(decayed);
-        } else {
-          nextConc.set(nid, prev);
-          nodeConcentrations.get(nid)!.push(prev);
-        }
-        continue;
-      }
-
-      // Advective mixing from incoming pipe parcels
-      let weightedConcSum = 0.0;
-      let totalFlowWeight = 0.0;
-
-      for (const p of inPipes) {
-        const fromConc = currentConc.get(p.fromNode) ?? 0.0;
-        const linkFlow = Math.max(0.001, Math.abs(hyd.linkFlows.get(p.id) ?? 1.0));
-
-        let arrivedConc = fromConc;
-        if (param === "CHLORINE") {
-          arrivedConc = fromConc * p.decayFactor;
-        } else if (param === "WATER_AGE") {
-          arrivedConc = fromConc + p.travelTimeSec / 3600.0;
-        } else if (param === "DBP_TTHM") {
-          const tH = p.travelTimeSec / 3600.0;
-          const deltaTthm = 1.2 * (toc / 2.0) * Math.pow(tempC / 20.0, 0.6) * Math.pow(ph / 7.0, 0.5) * Math.pow(Math.max(0.01, tH), 0.35);
-          arrivedConc = fromConc + deltaTthm;
-        } else if (param === "DBP_HAA5") {
-          const tH = p.travelTimeSec / 3600.0;
-          const deltaHaa5 = 0.9 * (toc / 2.0) * Math.pow(tempC / 20.0, 0.5) * Math.pow(Math.max(0.01, tH), 0.30);
-          arrivedConc = fromConc + deltaHaa5;
-        } else if (param === "CHLORAMINE_NITRIFICATION") {
-          const tH = p.travelTimeSec / 3600.0;
-          const kEff = (kbPerDay / 24.0) * (tempC / 20.0) * (1.0 + freeAmm / 0.1);
-          arrivedConc = fromConc * Math.exp(kEff * tH);
-        }
-
-        weightedConcSum += arrivedConc * linkFlow;
-        totalFlowWeight += linkFlow;
-      }
-
-      const mixed = totalFlowWeight > 0 ? weightedConcSum / totalFlowWeight : currentConc.get(nid)!;
-
-      // Tank mixing dynamics if node is a tank
-      const isTank = net.tanks.some((t) => t.id === nid);
-      let finalVal = mixed;
-      if (isTank) {
-        const prev = currentConc.get(nid)!;
-        // Continuous stirred tank reactor (CSTR) dilution with storage volume
-        const dilutionFraction = Math.min(0.2, (totalFlowWeight * 0.001 * dtSec) / 1000.0);
-        finalVal = prev * (1 - dilutionFraction) + mixed * dilutionFraction;
-        if (param === "CHLORINE") {
-          finalVal *= Math.exp(kbPerSec * dtSec);
-        } else if (param === "WATER_AGE") {
-          finalVal += dtMin / 60.0;
-        } else if (param === "DBP_TTHM") {
-          finalVal += 0.8 * (toc / 2.0) * Math.pow(dtMin / 60.0, 0.35);
-        } else if (param === "DBP_HAA5") {
-          finalVal += 0.6 * (toc / 2.0) * Math.pow(dtMin / 60.0, 0.30);
-        } else if (param === "CHLORAMINE_NITRIFICATION") {
-          const kTank = (kbPerDay / 86400.0) * 1.5;
-          finalVal *= Math.exp(kTank * dtSec);
-        }
-      }
-
-      nextConc.set(nid, Math.max(0, finalVal));
-      nodeConcentrations.get(nid)!.push(Math.max(0, finalVal));
+  if (options?.lagrangianParcels) {
+    interface Parcel {
+      volM3: number;
+      conc: number;
     }
+    interface PipeDeque {
+      id: string;
+      node1: string;
+      node2: string;
+      diamM: number;
+      totalVolM3: number;
+      kTotalPerSec: number;
+      prevSign: number;
+      segments: Parcel[]; // index 0 = upstream end, last = downstream end
+    }
+    const deques: PipeDeque[] = net.pipes.map((pipe) => {
+      const diamM = pipe.diameter > 5 ? pipe.diameter / 1000.0 : Math.max(0.01, pipe.diameter);
+      const areaM2 = (Math.PI * diamM * diamM) / 4.0;
+      const totalVolM3 = Math.max(1e-3, areaM2 * Math.max(1.0, pipe.length));
+      const pKb = pipeBulkMap.get(pipe.id.toLowerCase()) ?? kbPerSec;
+      const pKw = pipeWallMap.get(pipe.id.toLowerCase()) ?? kwPerSec;
+      const kTotalPerSec = pKb + (4.0 * pKw) / Math.max(0.01, diamM);
+      const initFlows = epsResult?.steps[0]?.linkFlows ?? steadyHyd!.linkFlows;
+      const q0 = initFlows.get(pipe.id) ?? 0;
+      const initC = currentConc.get(q0 >= 0 ? pipe.node1 : pipe.node2) ?? 0;
+      return {
+        id: pipe.id,
+        node1: pipe.node1,
+        node2: pipe.node2,
+        diamM,
+        totalVolM3,
+        kTotalPerSec,
+        prevSign: q0 >= 0 ? 1 : -1,
+        segments: [{ volM3: totalVolM3, conc: initC }],
+      };
+    });
 
-    currentConc = nextConc;
+    const subDtSec = Math.min(dtSec, 300.0);
+    const subStepsPerOut = Math.max(1, Math.round(dtSec / subDtSec));
+    const actualSubDt = dtSec / subStepsPerOut;
+
+    for (let step = 1; step <= totalSteps; step++) {
+      const tHours = (step * dtMin) / 60.0;
+      timeHoursList.push(tHours);
+
+      if (epsResult && epsResult.steps.length > 0) {
+        while (lastEpsIdx + 1 < epsResult.steps.length && epsResult.steps[lastEpsIdx + 1]!.timeHours <= tHours) {
+          lastEpsIdx++;
+        }
+      }
+      const activeFlows = epsResult?.steps[lastEpsIdx]?.linkFlows ?? steadyHyd!.linkFlows;
+
+      for (let sub = 0; sub < subStepsPerOut; sub++) {
+        const nodeMassIn = new Map<string, number>();
+        const nodeVolIn = new Map<string, number>();
+
+        // 1. React in-place & release downstream parcels
+        for (const dq of deques) {
+          const qLps = activeFlows.get(dq.id) ?? 0.0;
+          const sign = qLps >= 0 ? 1 : -1;
+          if (sign !== dq.prevSign) {
+            dq.segments.reverse();
+            dq.prevSign = sign;
+          }
+
+          for (const seg of dq.segments) {
+            if (param === "CHLORINE") {
+              seg.conc *= Math.exp(dq.kTotalPerSec * actualSubDt);
+            } else if (param === "WATER_AGE") {
+              seg.conc += actualSubDt / 3600.0;
+            }
+          }
+
+          const outVol = (Math.abs(qLps) / 1000.0) * actualSubDt;
+          if (outVol <= 1e-9) continue;
+
+          let rem = outVol;
+          let releasedMass = 0.0;
+          while (rem > 1e-9 && dq.segments.length > 0) {
+            const tail = dq.segments[dq.segments.length - 1]!;
+            if (tail.volM3 <= rem + 1e-9) {
+              releasedMass += tail.volM3 * tail.conc;
+              rem -= tail.volM3;
+              dq.segments.pop();
+            } else {
+              releasedMass += rem * tail.conc;
+              tail.volM3 -= rem;
+              rem = 0;
+            }
+          }
+
+          const toNode = qLps >= 0 ? dq.node2 : dq.node1;
+          nodeMassIn.set(toNode, (nodeMassIn.get(toNode) ?? 0.0) + releasedMass);
+          nodeVolIn.set(toNode, (nodeVolIn.get(toNode) ?? 0.0) + outVol);
+        }
+
+        // 2. Mix at nodes
+        const nextConc = new Map<string, number>();
+        for (const nid of allNodeIds) {
+          const isRes = net.reservoirs.some((r) => r.id === nid);
+          if (isRes) {
+            const src = sourceMap.get(nid.toLowerCase());
+            nextConc.set(nid, src ? src.strength : sourceQuality);
+            continue;
+          }
+          const vIn = nodeVolIn.get(nid) ?? 0.0;
+          const mIn = nodeMassIn.get(nid) ?? 0.0;
+          let cMix = vIn > 1e-9 ? mIn / vIn : (currentConc.get(nid) ?? 0.0);
+          if (param === "WATER_AGE" && vIn <= 1e-9) cMix += actualSubDt / 3600.0;
+          const src = sourceMap.get(nid.toLowerCase());
+          if (src) {
+            if (src.type === "CONCEN") cMix = src.strength;
+            else if (src.type === "SETPOINT") cMix = Math.max(cMix, src.strength);
+            else if (src.type === "FLOWPACED") cMix += src.strength;
+          }
+          nextConc.set(nid, Math.max(0, cMix));
+        }
+
+        // 3. Push upstream parcels
+        for (const dq of deques) {
+          const qLps = activeFlows.get(dq.id) ?? 0.0;
+          const inVol = (Math.abs(qLps) / 1000.0) * actualSubDt;
+          if (inVol <= 1e-9) continue;
+          const fromNode = qLps >= 0 ? dq.node1 : dq.node2;
+          const cUp = nextConc.get(fromNode) ?? 0.0;
+          const head = dq.segments[0];
+          if (head && Math.abs(head.conc - cUp) < 1e-4) {
+            head.volM3 += inVol;
+          } else {
+            dq.segments.unshift({ volM3: inVol, conc: cUp });
+          }
+        }
+        currentConc = nextConc;
+      }
+
+      for (const nid of allNodeIds) {
+        nodeConcentrations.get(nid)!.push(currentConc.get(nid) ?? 0.0);
+      }
+    }
+  } else {
+    // 3. Time-marching advective-reactive Eulerian-Lagrangian integration
+    for (let step = 1; step <= totalSteps; step++) {
+      const tHours = (step * dtMin) / 60.0;
+      timeHoursList.push(tHours);
+
+      if (epsResult && epsResult.steps.length > 0) {
+        let epsIdx = lastEpsIdx;
+        while (epsIdx + 1 < epsResult.steps.length && epsResult.steps[epsIdx + 1]!.timeHours <= tHours) {
+          epsIdx++;
+        }
+        if (epsIdx !== lastEpsIdx) {
+          lastEpsIdx = epsIdx;
+          incomingPipes = buildPipeTransports(epsResult.steps[epsIdx]!.linkFlows);
+        }
+      }
+
+      const nextConc = new Map<string, number>();
+
+      for (const nid of allNodeIds) {
+        const isReservoir = net.reservoirs.some((r) => r.id === nid);
+        if (isReservoir) {
+          // Reservoirs are infinite sources: maintain boundary condition
+          nextConc.set(nid, sourceQuality);
+          nodeConcentrations.get(nid)!.push(sourceQuality);
+          continue;
+        }
+
+        const inPipes = incomingPipes.get(nid) ?? [];
+
+        if (inPipes.length === 0) {
+          // Dead end or source without inputs
+          const prev = currentConc.get(nid) ?? 0.0;
+          if (param === "CHLORINE") {
+            const decayed = prev * Math.exp(kbPerSec * dtSec);
+            nextConc.set(nid, decayed);
+            nodeConcentrations.get(nid)!.push(decayed);
+          } else if (param === "WATER_AGE") {
+            const aged = prev + dtMin / 60.0;
+            nextConc.set(nid, aged);
+            nodeConcentrations.get(nid)!.push(aged);
+          } else if (param === "DBP_TTHM") {
+            const formed = prev + 0.5 * (toc / 2.0) * Math.pow(dtMin / 60.0, 0.35);
+            nextConc.set(nid, formed);
+            nodeConcentrations.get(nid)!.push(formed);
+          } else if (param === "DBP_HAA5") {
+            const formed = prev + 0.4 * (toc / 2.0) * Math.pow(dtMin / 60.0, 0.3);
+            nextConc.set(nid, formed);
+            nodeConcentrations.get(nid)!.push(formed);
+          } else if (param === "CHLORAMINE_NITRIFICATION") {
+            const decayed = prev * Math.exp(kbPerSec * 1.2 * dtSec);
+            nextConc.set(nid, decayed);
+            nodeConcentrations.get(nid)!.push(decayed);
+          } else {
+            nextConc.set(nid, prev);
+            nodeConcentrations.get(nid)!.push(prev);
+          }
+          continue;
+        }
+
+        const activeLinkFlows = epsResult?.steps[lastEpsIdx]?.linkFlows ?? steadyHyd!.linkFlows;
+
+        // Advective mixing from incoming pipe parcels
+        let weightedConcSum = 0.0;
+        let totalFlowWeight = 0.0;
+
+        for (const p of inPipes) {
+          const fromConc = currentConc.get(p.fromNode) ?? 0.0;
+          const linkFlow = Math.max(0.001, Math.abs(activeLinkFlows.get(p.id) ?? 1.0));
+
+          let arrivedConc = fromConc;
+          if (param === "CHLORINE") {
+            arrivedConc = fromConc * p.decayFactor;
+          } else if (param === "WATER_AGE") {
+            arrivedConc = fromConc + p.travelTimeSec / 3600.0;
+          } else if (param === "DBP_TTHM") {
+            const tH = p.travelTimeSec / 3600.0;
+            const deltaTthm =
+              1.2 *
+              (toc / 2.0) *
+              Math.pow(tempC / 20.0, 0.6) *
+              Math.pow(ph / 7.0, 0.5) *
+              Math.pow(Math.max(0.01, tH), 0.35);
+            arrivedConc = fromConc + deltaTthm;
+          } else if (param === "DBP_HAA5") {
+            const tH = p.travelTimeSec / 3600.0;
+            const deltaHaa5 = 0.9 * (toc / 2.0) * Math.pow(tempC / 20.0, 0.5) * Math.pow(Math.max(0.01, tH), 0.3);
+            arrivedConc = fromConc + deltaHaa5;
+          } else if (param === "CHLORAMINE_NITRIFICATION") {
+            const tH = p.travelTimeSec / 3600.0;
+            const kEff = (kbPerDay / 24.0) * (tempC / 20.0) * (1.0 + freeAmm / 0.1);
+            arrivedConc = fromConc * Math.exp(kEff * tH);
+          }
+
+          weightedConcSum += arrivedConc * linkFlow;
+          totalFlowWeight += linkFlow;
+        }
+
+        const mixed = totalFlowWeight > 0 ? weightedConcSum / totalFlowWeight : currentConc.get(nid)!;
+
+        // Tank mixing dynamics if node is a tank (MIXED, 2COMP, FIFO, LIFO)
+        const isTank = net.tanks.some((t) => t.id === nid);
+        let finalVal = mixed;
+        if (isTank) {
+          const tKey = nid.toLowerCase();
+          const mixCfg = tankMixingMap.get(tKey);
+          const mixModel = mixCfg?.model ?? "MIXED";
+          const prev = currentConc.get(nid)!;
+          const dilutionFraction = Math.min(0.25, (totalFlowWeight * 0.001 * dtSec) / 1000.0);
+
+          if (mixModel === "FIFO" || mixModel === "LIFO") {
+            const q = tankParcelQueues.get(tKey) ?? [prev];
+            q.push(mixed);
+            if (q.length > 32) q.shift();
+            tankParcelQueues.set(tKey, q);
+            finalVal = mixModel === "FIFO" ? (q[0] ?? mixed) : (q[q.length - 1] ?? mixed);
+          } else if (mixModel === "2COMP") {
+            const frac = Math.max(0.05, Math.min(0.95, mixCfg?.fraction ?? 0.25));
+            const c2 = tankComp2Conc.get(tKey) ?? prev;
+            const nextC1 = prev * (1 - dilutionFraction / frac) + mixed * (dilutionFraction / frac);
+            const nextC2 = c2 * (1 - dilutionFraction * 0.2) + nextC1 * (dilutionFraction * 0.2);
+            tankComp2Conc.set(tKey, nextC2);
+            finalVal = nextC1;
+          } else {
+            finalVal = prev * (1 - dilutionFraction) + mixed * dilutionFraction;
+          }
+          if (param === "CHLORINE") {
+            finalVal *= Math.exp(kbPerSec * dtSec);
+          } else if (param === "WATER_AGE") {
+            finalVal += dtMin / 60.0;
+          } else if (param === "DBP_TTHM") {
+            finalVal += 0.8 * (toc / 2.0) * Math.pow(dtMin / 60.0, 0.35);
+          } else if (param === "DBP_HAA5") {
+            finalVal += 0.6 * (toc / 2.0) * Math.pow(dtMin / 60.0, 0.3);
+          } else if (param === "CHLORAMINE_NITRIFICATION") {
+            const kTank = (kbPerDay / 86400.0) * 1.5;
+            finalVal *= Math.exp(kTank * dtSec);
+          }
+        }
+
+        // Apply [SOURCES] quality injection
+        const srcEntry = sourceMap.get(nid.toLowerCase());
+        if (srcEntry) {
+          if (srcEntry.type === "SETPOINT") finalVal = Math.max(finalVal, srcEntry.strength);
+          else if (srcEntry.type === "CONCEN") finalVal = srcEntry.strength;
+          else if (srcEntry.type === "FLOWPACED") finalVal += srcEntry.strength;
+          else if (srcEntry.type === "MASS") {
+            const flowLps = Math.max(1.0, totalFlowWeight);
+            finalVal += (srcEntry.strength * 1000.0) / (flowLps * 60.0);
+          }
+        }
+
+        nextConc.set(nid, Math.max(0, finalVal));
+        nodeConcentrations.get(nid)!.push(Math.max(0, finalVal));
+      }
+
+      currentConc = nextConc;
+    }
   }
 
   // 4. Summarize and identify critical nodes

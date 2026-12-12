@@ -2,17 +2,20 @@
 <script setup lang="ts">
 import { useData } from "vitepress";
 import { useSidebar } from "vitepress/theme";
+import { computed } from "vue";
+import { useI18n } from "../i18n";
 
 const { frontmatter } = useData();
 const { hasSidebar } = useSidebar();
+const { t } = useI18n();
 
-const legalLinks = [
-  { label: "Trademark Policy", href: "/trademark" },
-  { label: "Terms", href: "/terms" },
-  { label: "Privacy", href: "/privacy" },
-  { label: "Cookies", href: "/cookies" },
-  { label: "Security", href: "/security" },
-] as const;
+const legalLinks = computed(() => [
+  { label: t("footer.trademark"), href: "/trademark" },
+  { label: t("footer.terms"), href: "/terms" },
+  { label: t("footer.privacy"), href: "/privacy" },
+  { label: t("footer.cookies"), href: "/cookies" },
+  { label: t("footer.security"), href: "/security" },
+]);
 </script>
 
 <template>
@@ -57,11 +60,10 @@ const legalLinks = [
           </a>
           <div class="ms-footer-lead">
             <p class="ms-footer-tagline">
-              Democratizing digital engineering and Physical AI — from requirements to hardware.
+              {{ t("footer.tagline") }}
             </p>
             <p class="ms-footer-license">
-              Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise
-              License.
+              {{ t("footer.license") }}
             </p>
           </div>
         </div>
@@ -75,11 +77,9 @@ const legalLinks = [
 
       <!-- Bottom band: hairline divider, copyright, and trademark notice -->
       <div class="ms-footer-bottom">
-        <p class="ms-footer-copyright">Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.</p>
+        <p class="ms-footer-copyright">{{ t("footer.copyright") }}</p>
         <p class="ms-footer-disclaimer">
-          Third-party product and format names are trademarks of their respective owners, used solely to indicate
-          compatibility; ModelScript is an independent project not affiliated with or endorsed by any third-party
-          vendor.
+          {{ t("footer.disclaimer") }}
         </p>
       </div>
     </div>
@@ -139,7 +139,7 @@ const legalLinks = [
 /* ── Oversized washed-out corner watermark ── */
 .ms-footer-watermark {
   position: absolute;
-  right: max(16px, calc((100% - 1152px) / 2 - 8px));
+  inset-inline-end: max(16px, calc((100% - 1152px) / 2 - 8px));
   bottom: -48px;
   width: 200px;
   height: 200px;
@@ -267,10 +267,10 @@ const legalLinks = [
   content: "";
   position: absolute;
   top: 0;
-  left: 0;
-  right: 224px;
+  inset-inline-start: 0;
+  inset-inline-end: 224px;
   height: 1px;
-  background: linear-gradient(90deg, var(--vp-c-divider) 0%, var(--vp-c-divider) 80%, transparent 100%);
+  background: linear-gradient(to inline-end, var(--vp-c-divider) 0%, var(--vp-c-divider) 80%, transparent 100%);
   pointer-events: none;
 }
 
@@ -326,11 +326,11 @@ const legalLinks = [
   }
 
   .ms-footer-bottom::before {
-    right: 148px;
+    inset-inline-end: 148px;
   }
 
   .ms-footer-watermark {
-    right: -14px;
+    inset-inline-end: -14px;
     bottom: -32px;
     width: 152px;
     height: 152px;

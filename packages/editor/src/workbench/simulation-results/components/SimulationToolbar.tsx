@@ -11,6 +11,8 @@ export interface SimulationToolbarProps {
   xAxisVar: string;
   onXAxisVarChange: (v: string) => void;
   allVars: string[];
+  selectedVariables?: string[] | undefined;
+  onToggleVariable?: ((variable: string) => void) | undefined;
   isNormalized: boolean;
   onToggleNormalized: (v: boolean) => void;
   isLogScale: boolean;
@@ -67,6 +69,8 @@ export const SimulationToolbar: React.FC<SimulationToolbarProps> = ({
   xAxisVar,
   onXAxisVarChange,
   allVars,
+  selectedVariables,
+  onToggleVariable,
   isNormalized,
   onToggleNormalized,
   isLogScale,
@@ -290,6 +294,26 @@ export const SimulationToolbar: React.FC<SimulationToolbarProps> = ({
             </ActionList>
           </ActionMenu.Overlay>
         </ActionMenu>
+
+        {allVars.length > 0 && onToggleVariable && (
+          <ActionMenu>
+            <ActionMenu.Button size="small" variant="invisible">
+              Variables ({selectedVariables?.length ?? 0})
+            </ActionMenu.Button>
+            <ActionMenu.Overlay width="medium" style={{ maxHeight: 320, overflowY: "auto" }}>
+              <ActionList selectionVariant="multiple">
+                {allVars.map((v) => {
+                  const isSel = selectedVariables ? selectedVariables.includes(v) : false;
+                  return (
+                    <ActionList.Item key={v} selected={isSel} onSelect={() => onToggleVariable(v)}>
+                      <span style={{ fontFamily: "monospace", fontSize: 12 }}>{v}</span>
+                    </ActionList.Item>
+                  );
+                })}
+              </ActionList>
+            </ActionMenu.Overlay>
+          </ActionMenu>
+        )}
 
         {/* Pinned Run / Baseline Comparison */}
         {pinnedRunLabels && pinnedRunLabels.length > 0 ? (

@@ -445,10 +445,12 @@ export interface PanelSvgStageProps {
   svg: string;
   onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
   onSelectEntity?: ((entity: PanelSvgEntitySelection) => void) | undefined;
+  onCursorWorldMove?: ((x: number, y: number) => void) | undefined;
   emptyMessage?: string | undefined;
   canvasTheme?: "light" | "dark" | undefined;
   onToggleCanvasTheme?: (() => void) | undefined;
   hudExtra?: React.ReactNode;
+  statusBar?: React.ReactNode;
 }
 
 /**
@@ -460,10 +462,12 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
   svg,
   onRevealLine,
   onSelectEntity,
+  onCursorWorldMove,
   emptyMessage = "No visual output available.",
   canvasTheme,
   onToggleCanvasTheme,
   hudExtra,
+  statusBar,
 }) => {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -580,15 +584,28 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
     [offset.x, offset.y],
   );
 
-  const handleMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-      dragRef.current.moved = true;
-    }
-    setOffset({ x: dragRef.current.origX + dx, y: dragRef.current.origY + dy });
-  }, []);
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (onCursorWorldMove && stageRef.current) {
+        const rect = stageRef.current.getBoundingClientRect();
+        const fx = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0;
+        const fy = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0;
+        if (baseViewBox) {
+          onCursorWorldMove(baseViewBox.x + fx * baseViewBox.w, baseViewBox.y + fy * baseViewBox.h);
+        } else {
+          onCursorWorldMove(e.clientX - rect.left, e.clientY - rect.top);
+        }
+      }
+      if (!dragRef.current) return;
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        dragRef.current.moved = true;
+      }
+      setOffset({ x: dragRef.current.origX + dx, y: dragRef.current.origY + dy });
+    },
+    [onCursorWorldMove, baseViewBox],
+  );
 
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
@@ -883,7 +900,7 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
         )}
       </div>
 
-      {/* Subtle interaction hint when untouched */}
+      {/* Subtle interaction hint or custom status bar */}
       <div
         style={{
           position: "absolute",
@@ -900,11 +917,81 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
           pointerEvents: "none",
         }}
       >
-        Scroll to zoom · Drag to pan · Click element to inspect
+        {statusBar ?? "Scroll to zoom · Drag to pan · Click element to inspect"}
       </div>
     </div>
   );
 };
+
+export interface PanelLegendItem {
+  label: string;
+  color: string;
+}
+
+export interface PanelLegendProps {
+  title: string;
+  items: PanelLegendItem[];
+}
+
+export const PanelLegend: React.FC<PanelLegendProps> = ({ title, items }) => (
+  <div
+    style={{
+      padding: "6px 8px",
+      borderRadius: "6px",
+      background: "var(--ms-surface-glass, rgba(15,23,42,0.65))",
+      border: "1px solid var(--ms-border, rgba(148,163,184,0.22))",
+      fontSize: "11px",
+      lineHeight: 1.4,
+    }}
+  >
+    <div style={{ fontWeight: 600, marginBottom: "4px", fontSize: "10px", textTransform: "uppercase", opacity: 0.8 }}>
+      {title}
+    </div>
+    {items.map((it) => (
+      <div key={it.label} style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "2px" }}>
+        <span style={{ width: "10px", height: "10px", borderRadius: "2px", background: it.color, flexShrink: 0 }} />
+        <span>{it.label}</span>
+      </div>
+    ))}
+  </div>
+);
+
+export interface PanelLayerItem {
+  id: string;
+  label: string;
+  checked: boolean;
+}
+
+export interface PanelLayerListProps {
+  title?: string | undefined;
+  layers: PanelLayerItem[];
+  onToggle: (id: string) => void;
+}
+
+export const PanelLayerList: React.FC<PanelLayerListProps> = ({ title = "Layers", layers, onToggle }) => (
+  <div
+    style={{
+      padding: "6px 8px",
+      borderRadius: "6px",
+      background: "var(--ms-surface-glass, rgba(15,23,42,0.65))",
+      border: "1px solid var(--ms-border, rgba(148,163,184,0.22))",
+      fontSize: "11px",
+    }}
+  >
+    <div style={{ fontWeight: 600, marginBottom: "4px", fontSize: "10px", textTransform: "uppercase", opacity: 0.8 }}>
+      {title}
+    </div>
+    {layers.map((lyr) => (
+      <label
+        key={lyr.id}
+        style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", marginBottom: "2px" }}
+      >
+        <input type="checkbox" checked={lyr.checked} onChange={() => onToggle(lyr.id)} />
+        <span>{lyr.label}</span>
+      </label>
+    ))}
+  </div>
+);
 
 // ── Shared Data Grid Primitive ──
 

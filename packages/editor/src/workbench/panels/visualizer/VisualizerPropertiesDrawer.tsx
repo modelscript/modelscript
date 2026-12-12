@@ -117,7 +117,7 @@ export const VisualizerPropertiesDrawer: React.FC<VisualizerPropertiesDrawerProp
             ? {
                 position: "absolute",
                 top: floatingTopOffset,
-                right:
+                insetInlineEnd:
                   isFullScreenSplitCanvas && view === EditorView.SPLIT_COLUMNS
                     ? `calc(${(1 - splitRatio) * 100}% + ${12 + floatingRightInset}px)`
                     : 12 + floatingRightInset,

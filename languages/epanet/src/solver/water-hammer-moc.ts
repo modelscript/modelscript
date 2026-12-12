@@ -8,6 +8,8 @@
  * Discrete Vapor Cavity Model (DVCM) column separation, and surge protection devices.
  */
 
+import { WasmSparseLdltSession } from "./wasm-ldlt-bridge.js";
+
 export interface WaterHammerPipeParams {
   id: string;
   lengthM: number;
@@ -78,6 +80,7 @@ export interface WaterHammerOptions {
   dvcmWeightingFactor?: number | undefined; // DVCM weighting factor psi (default: 0.5 for Crank-Nicolson)
   surgeProtection?: SurgeProtectionDevice | undefined; // Protective surge suppression device
   protectionLocation?: "UPSTREAM" | "MIDPOINT" | "DOWNSTREAM" | undefined; // Default: "DOWNSTREAM"
+  useWasm?: boolean | undefined; // Accelerate interior MOC wave propagation via AssemblyScript WASM
 }
 
 export type PumpQuadrant = "NORMAL" | "ENERGY_DISSIPATION" | "TURBINE_RUNAWAY" | "REVERSE_PUMPING";
@@ -404,52 +407,58 @@ export function solveWaterHammerMoc(
       CM[i] = hB - B * qB + R * qB * Math.abs(qB);
     }
 
-    // 2. Interior nodes (i = 1 to N-1) with Discrete Vapor Cavity Model (DVCM)
-    for (let i = 1; i < N; i++) {
-      const cpVal = CP[i]!;
-      const cmVal = CM[i]!;
-      const hLiq = (cpVal + cmVal) / 2.0;
-      const qLiq = (cpVal - cmVal) / (2.0 * B);
-
-      const z_i = elevUp + (i / N) * (elevDn - elevUp);
-      const hVapNode = z_i + vaporHead;
-
-      if (enableDvcm && (hLiq < hVapNode || V_cav[i]! > 1e-7)) {
+    // 2. Interior nodes (i = 1 to N-1) with Discrete Vapor Cavity Model (DVCM) or WASM fast path
+    if (options?.useWasm && !enableDvcm) {
+      if (WasmSparseLdltSession.runMocInterior(N, B, R, elevUp + vaporHead, H_curr, Q_curr, H_next, Q_next)) {
         cavitationOccurred = true;
-        // Cavity is active: head is clamped to vapor pressure
-        const qIn = (cpVal - hVapNode) / B;
-        const qOut = (cmVal - hVapNode) / B;
-        const dQ_new = qOut - qIn; // Net rate of cavity volume growth
+      }
+    } else {
+      for (let i = 1; i < N; i++) {
+        const cpVal = CP[i]!;
+        const cmVal = CM[i]!;
+        const hLiq = (cpVal + cmVal) / 2.0;
+        const qLiq = (cpVal - cmVal) / (2.0 * B);
 
-        const dVol = deltaT * (psiDvcm * dQ_new + (1.0 - psiDvcm) * dQ_cav_old[i]!);
-        const vNew = V_cav[i]! + dVol;
-        dQ_cav_old[i] = dQ_new;
+        const z_i = elevUp + (i / N) * (elevDn - elevUp);
+        const hVapNode = z_i + vaporHead;
 
-        if (vNew <= 0.0 && V_cav[i]! > 0.0) {
-          // Vapor cavity collapses! Liquid columns collide
-          cavitationCollapseOccurred = true;
-          // Reconnection shock spike
-          const collapseHead = hLiq - (B * vNew) / (2.0 * deltaT);
-          H_next[i] = collapseHead;
-          Q_next[i] = qLiq;
-          V_cav[i] = 0.0;
-          if (collapseHead > maxCollapseSurgeM) {
-            maxCollapseSurgeM = collapseHead;
+        if (enableDvcm && (hLiq < hVapNode || V_cav[i]! > 1e-7)) {
+          cavitationOccurred = true;
+          // Cavity is active: head is clamped to vapor pressure
+          const qIn = (cpVal - hVapNode) / B;
+          const qOut = (cmVal - hVapNode) / B;
+          const dQ_new = qOut - qIn; // Net rate of cavity volume growth
+
+          const dVol = deltaT * (psiDvcm * dQ_new + (1.0 - psiDvcm) * dQ_cav_old[i]!);
+          const vNew = V_cav[i]! + dVol;
+          dQ_cav_old[i] = dQ_new;
+
+          if (vNew <= 0.0 && V_cav[i]! > 0.0) {
+            // Vapor cavity collapses! Liquid columns collide
+            cavitationCollapseOccurred = true;
+            // Reconnection shock spike
+            const collapseHead = hLiq - (B * vNew) / (2.0 * deltaT);
+            H_next[i] = collapseHead;
+            Q_next[i] = qLiq;
+            V_cav[i] = 0.0;
+            if (collapseHead > maxCollapseSurgeM) {
+              maxCollapseSurgeM = collapseHead;
+            }
+          } else if (vNew > 0.0) {
+            // Cavity remains open
+            V_cav[i] = vNew;
+            H_next[i] = hVapNode;
+            Q_next[i] = 0.5 * (qIn + qOut);
+          } else {
+            V_cav[i] = 0.0;
+            H_next[i] = hLiq;
+            Q_next[i] = qLiq;
           }
-        } else if (vNew > 0.0) {
-          // Cavity remains open
-          V_cav[i] = vNew;
-          H_next[i] = hVapNode;
-          Q_next[i] = 0.5 * (qIn + qOut);
         } else {
           V_cav[i] = 0.0;
           H_next[i] = hLiq;
           Q_next[i] = qLiq;
         }
-      } else {
-        V_cav[i] = 0.0;
-        H_next[i] = hLiq;
-        Q_next[i] = qLiq;
       }
     }
 

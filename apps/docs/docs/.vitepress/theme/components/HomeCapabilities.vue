@@ -1,9 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { IconName } from "../data/icons";
 import { type Tone, toneStyle } from "../data/tones";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
+
+const { isRtl, t } = useI18n();
 
 type DiagramId = "glr" | "salsa" | "arena" | "solvers" | "optimization" | "tgg" | "verification" | "hil";
 
@@ -18,80 +21,157 @@ interface Capability {
   link: string;
 }
 
-const capabilities: Capability[] = [
-  {
-    id: "glr",
-    icon: "code",
-    tone: ["indigo", "amber"],
-    badge: "SPPF · WASM",
-    title: "Keystroke-speed parsing",
-    body: "Incremental WebAssembly GLR parsing updates only edited spans, keeping IDE feedback responsive on large models.",
-    link: "/architecture/glr-parser",
-  },
-  {
-    id: "salsa",
-    icon: "database",
-    tone: ["cyan", "amber"],
-    badge: "Memoized DAG",
-    title: "Incremental workspace checks",
-    body: "Dependency-tracked Salsa queries cache semantic results and recompute only what changed across multi-file projects.",
-    link: "/architecture/salsa-queries",
-  },
-  {
-    id: "arena",
-    icon: "cube",
-    tone: ["teal", "indigo"],
-    badge: "SoA Linear Memory",
-    title: "Zero-overhead model flattening",
-    body: "Hierarchical systems lower directly into a flat struct-of-arrays DAE arena in linear memory, without AST allocations.",
-    link: "/architecture/dae-arena",
-  },
-  {
-    id: "solvers",
-    icon: "activity",
-    tone: ["indigo", "amber"],
-    badge: "BLT · Tearing · IDA",
-    title: "Stiff DAE & hybrid solvers",
-    body: "Automatic index reduction, BLT partitioning, and tearing feed SUNDIALS, BDF, and Rosenbrock integrators.",
-    link: "/algorithms/pantelides",
-  },
-  {
-    id: "optimization",
-    icon: "target",
-    tone: ["teal", "amber"],
-    badge: "Collocation · NLP",
-    title: "Optimal control & calibration",
-    body: "Direct collocation fits parameters and solves constrained optimal control problems with custom objectives.",
-    link: "/algorithms/optimization",
-  },
-  {
-    id: "tgg",
-    icon: "link",
-    tone: ["indigo", "cyan"],
-    badge: "Bi-directional Sync",
-    title: "Live cross-format sync",
-    body: "Triple graph grammars keep SysML v2, Modelica, STEP, and domain models consistent across one shared hypergraph.",
-    link: "/architecture/tgg",
-  },
-  {
-    id: "verification",
-    icon: "shield",
-    tone: ["emerald", "rose"],
-    badge: "SMT · CHC / IC3",
-    title: "Automated safety proofs",
-    body: "SMT theory combination, CHC/IC3, and abstract interpretation prove safety invariants on hybrid systems.",
-    link: "/algorithms/verification-chc",
-  },
-  {
-    id: "hil",
-    icon: "gauge",
-    tone: ["violet", "amber"],
-    badge: "Deterministic Δt",
-    title: "Deterministic SIL & HIL",
-    body: "Fixed-step WebAssembly runtimes execute predictably for software-in-the-loop and hardware-in-the-loop rigs.",
-    link: "/architecture/hil-wasm-runtime",
-  },
-];
+const capabilities = computed<Capability[]>(() =>
+  isRtl.value
+    ? [
+        {
+          id: "glr",
+          icon: "code",
+          tone: ["indigo", "amber"],
+          badge: "SPPF · WASM",
+          title: "تحليل نحوي بسرعة الضغطة",
+          body: "يحدّث المحلل التزايدي GLR في WebAssembly النطاقات المعدّلة فقط، ليحافظ على استجابة فورية للنماذج الضخمة.",
+          link: "/architecture/glr-parser",
+        },
+        {
+          id: "salsa",
+          icon: "database",
+          tone: ["cyan", "amber"],
+          badge: "DAG مخبّأ",
+          title: "فحص تزايدي لمساحة العمل",
+          body: "تخزّن استعلامات Salsa المتتبعة للاعتمادية النتائج الدلالية وتعيد حساب ما تغير فقط عبر المشاريع متعددة الملفات.",
+          link: "/architecture/salsa-queries",
+        },
+        {
+          id: "arena",
+          icon: "cube",
+          tone: ["teal", "indigo"],
+          badge: "ذاكرة خطية SoA",
+          title: "تسطيح النماذج دون عبء إضافي",
+          body: "تتحول الأنظمة الهرمية مباشرة إلى ساحة DAE مسطحة في الذاكرة الخطية دون تخصيصات AST وسيطة.",
+          link: "/architecture/dae-arena",
+        },
+        {
+          id: "solvers",
+          icon: "activity",
+          tone: ["indigo", "amber"],
+          badge: "BLT · تمزيق · IDA",
+          title: "حلالات DAE القاسية والهجينة",
+          body: "تقليل الرتبة التلقائي وتقسيم BLT والتمزيق تغذي مكاملات SUNDIALS وBDF وRosenbrock.",
+          link: "/algorithms/pantelides",
+        },
+        {
+          id: "optimization",
+          icon: "target",
+          tone: ["teal", "amber"],
+          badge: "Collocation · NLP",
+          title: "التحكم الأمثل والمعايرة",
+          body: "التجميع المباشر يطابق المعاملات ويحل مسائل التحكم الأمثل المقيدة بأهداف مخصصة.",
+          link: "/algorithms/optimization",
+        },
+        {
+          id: "tgg",
+          icon: "link",
+          tone: ["indigo", "cyan"],
+          badge: "مزامنة ثنائية الاتجاه",
+          title: "مزامنة حية عبر الصيغ",
+          body: "تحافظ قواعد الرسم البياني الثلاثية على اتساق SysML v2 وModelica وSTEP عبر رسم بياني مشترك.",
+          link: "/architecture/tgg",
+        },
+        {
+          id: "verification",
+          icon: "shield",
+          tone: ["emerald", "rose"],
+          badge: "SMT · CHC / IC3",
+          title: "براهين الأمان التلقائية",
+          body: "تركيب نظريات SMT وCHC/IC3 والتفسير المجرد تثبت ثوابت الأمان للأنظمة الهجينة.",
+          link: "/algorithms/verification-chc",
+        },
+        {
+          id: "hil",
+          icon: "gauge",
+          tone: ["violet", "amber"],
+          badge: "Δt حتمي",
+          title: "محاكاة SIL وHIL الحتمية",
+          body: "تعمل بيئات WebAssembly ذات الخطوة الثابتة بشكل متوقع لمنصات البرمجيات والعتاد في الحلقة.",
+          link: "/architecture/hil-wasm-runtime",
+        },
+      ]
+    : [
+        {
+          id: "glr",
+          icon: "code",
+          tone: ["indigo", "amber"],
+          badge: "SPPF · WASM",
+          title: "Keystroke-speed parsing",
+          body: "Incremental WebAssembly GLR parsing updates only edited spans, keeping IDE feedback responsive on large models.",
+          link: "/architecture/glr-parser",
+        },
+        {
+          id: "salsa",
+          icon: "database",
+          tone: ["cyan", "amber"],
+          badge: "Memoized DAG",
+          title: "Incremental workspace checks",
+          body: "Dependency-tracked Salsa queries cache semantic results and recompute only what changed across multi-file projects.",
+          link: "/architecture/salsa-queries",
+        },
+        {
+          id: "arena",
+          icon: "cube",
+          tone: ["teal", "indigo"],
+          badge: "SoA Linear Memory",
+          title: "Zero-overhead model flattening",
+          body: "Hierarchical systems lower directly into a flat struct-of-arrays DAE arena in linear memory, without AST allocations.",
+          link: "/architecture/dae-arena",
+        },
+        {
+          id: "solvers",
+          icon: "activity",
+          tone: ["indigo", "amber"],
+          badge: "BLT · Tearing · IDA",
+          title: "Stiff DAE & hybrid solvers",
+          body: "Automatic index reduction, BLT partitioning, and tearing feed SUNDIALS, BDF, and Rosenbrock integrators.",
+          link: "/algorithms/pantelides",
+        },
+        {
+          id: "optimization",
+          icon: "target",
+          tone: ["teal", "amber"],
+          badge: "Collocation · NLP",
+          title: "Optimal control & calibration",
+          body: "Direct collocation fits parameters and solves constrained optimal control problems with custom objectives.",
+          link: "/algorithms/optimization",
+        },
+        {
+          id: "tgg",
+          icon: "link",
+          tone: ["indigo", "cyan"],
+          badge: "Bi-directional Sync",
+          title: "Live cross-format sync",
+          body: "Triple graph grammars keep SysML v2, Modelica, STEP, and domain models consistent across one shared hypergraph.",
+          link: "/architecture/tgg",
+        },
+        {
+          id: "verification",
+          icon: "shield",
+          tone: ["emerald", "rose"],
+          badge: "SMT · CHC / IC3",
+          title: "Automated safety proofs",
+          body: "SMT theory combination, CHC/IC3, and abstract interpretation prove safety invariants on hybrid systems.",
+          link: "/algorithms/verification-chc",
+        },
+        {
+          id: "hil",
+          icon: "gauge",
+          tone: ["violet", "amber"],
+          badge: "Deterministic Δt",
+          title: "Deterministic SIL & HIL",
+          body: "Fixed-step WebAssembly runtimes execute predictably for software-in-the-loop and hardware-in-the-loop rigs.",
+          link: "/architecture/hil-wasm-runtime",
+        },
+      ],
+);
 
 /** First row stays visible; the rest expands on demand to keep the homepage scannable. */
 const INITIAL_VISIBLE = 4;
@@ -149,12 +229,9 @@ const meshKnots = knots.map((x) => ({ x, y: +stateY(x).toFixed(1) }));
   <section class="ms-section ms-section-alt home-caps">
     <div class="ms-container">
       <header class="ms-section-head">
-        <span class="ms-eyebrow">Under the hood</span>
-        <h2 class="ms-h2">Compiler-grade engineering, documented in the open</h2>
-        <p class="ms-lead">
-          Every algorithm is documented in the architecture and algorithms catalog, so you can read exactly how your
-          models are compiled and solved.
-        </p>
+        <span class="ms-eyebrow">{{ t("caps.eyebrow") }}</span>
+        <h2 class="ms-h2">{{ t("caps.title") }}</h2>
+        <p class="ms-lead">{{ t("caps.lead") }}</p>
       </header>
 
       <div class="caps-grid">
@@ -388,12 +465,12 @@ const meshKnots = knots.map((x) => ({ x, y: +stateY(x).toFixed(1) }));
           :aria-expanded="showAll"
           @click="showAll = !showAll"
         >
-          {{ showAll ? "Show fewer" : `Show all ${capabilities.length} techniques` }}
+          {{ showAll ? t("caps.showFewer") : t("caps.showAll", { count: capabilities.length }) }}
         </button>
-        <a href="/architecture/overview">Architecture overview <MsIcon name="arrowRight" :size="14" :stroke="2" /></a>
-        <a href="/algorithms/overview">Algorithms catalog <MsIcon name="arrowRight" :size="14" :stroke="2" /></a>
+        <a href="/architecture/overview">{{ t("caps.archOverview") }} <MsIcon name="arrowRight" :size="14" :stroke="2" /></a>
+        <a href="/algorithms/overview">{{ t("caps.algosCatalog") }} <MsIcon name="arrowRight" :size="14" :stroke="2" /></a>
         <a href="/modelscript-reference-manual.pdf" target="_blank" rel="noopener">
-          PDF reference manual (39 MB) <MsIcon name="download" :size="14" :stroke="2" />
+          {{ t("caps.pdfManual") }} <MsIcon name="download" :size="14" :stroke="2" />
         </a>
       </div>
     </div>

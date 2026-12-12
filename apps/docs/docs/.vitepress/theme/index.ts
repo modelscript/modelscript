@@ -12,10 +12,19 @@ import "katex/dist/katex.min.css";
 import type { Theme } from "vitepress";
 import DefaultTheme from "vitepress/theme";
 import { defineAsyncComponent } from "vue";
+import BlogIndex from "./components/BlogIndex.vue";
+import BlogLiveEditor from "./components/BlogLiveEditor.vue";
 import HomeHero from "./components/HomeHero.vue";
+import IndustriesIndex from "./components/IndustriesIndex.vue";
+import IndustryPage from "./components/IndustryPage.vue";
+import { initI18n } from "./i18n";
 import Layout from "./Layout.vue";
 import { registerSharedNavComponents } from "./register-nav";
 import "./style.css";
+
+if (typeof window !== "undefined") {
+  initI18n();
+}
 
 // Suppress upstream THREE.Clock deprecation warning from @react-three/fiber without eagerly importing three.js
 if (typeof window !== "undefined") {
@@ -61,10 +70,7 @@ export default {
       "LanguageExample",
       defineAsyncComponent(() => import("./components/LanguageExample.vue")),
     );
-    app.component(
-      "BlogLiveEditor",
-      defineAsyncComponent(() => import("./components/BlogLiveEditor.vue")),
-    );
+    app.component("BlogLiveEditor", BlogLiveEditor);
     app.component(
       "BlogRobotZonotope",
       defineAsyncComponent(() => import("./components/BlogRobotZonotope.vue")),
@@ -209,14 +215,8 @@ export default {
       "HomeCta",
       defineAsyncComponent(() => import("./components/HomeCta.vue")),
     );
-    app.component(
-      "IndustriesIndex",
-      defineAsyncComponent(() => import("./components/IndustriesIndex.vue")),
-    );
-    app.component(
-      "IndustryPage",
-      defineAsyncComponent(() => import("./components/IndustryPage.vue")),
-    );
+    app.component("IndustriesIndex", IndustriesIndex);
+    app.component("IndustryPage", IndustryPage);
     if (__FEATURE_FLAG_PRICING__) {
       app.component(
         "PricingPlans",
@@ -239,10 +239,7 @@ export default {
       "WaitlistCapture",
       defineAsyncComponent(() => import("./components/WaitlistCapture.vue")),
     );
-    app.component(
-      "BlogIndex",
-      defineAsyncComponent(() => import("./components/BlogIndex.vue")),
-    );
+    app.component("BlogIndex", BlogIndex);
     app.component(
       "ModelScriptArtifact",
       defineAsyncComponent(() => import("./components/ModelScriptArtifact.vue")),

@@ -1,8 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { computed } from "vue";
-import type { LanguageExampleItem } from "../util/example-loader";
+import { inBrowser } from "vitepress";
+import { computed, ref, watch } from "vue";
+import { useI18n } from "../i18n";
+import { loadLanguageExample, type LanguageExampleItem } from "../util/example-loader";
 import VerificationEditorStage from "./VerificationEditorStage.vue";
+
+const { t } = useI18n();
 
 export interface BlogLiveEditorFile {
   filename: string;
@@ -52,6 +56,17 @@ function extractExtension(filename: string): string {
   return dotIdx > 0 ? filename.slice(dotIdx) : "";
 }
 
+const fallbackExample = ref<LanguageExampleItem | undefined>(undefined);
+
+watch(
+  () => props.lang,
+  async (slug) => {
+    if (!inBrowser || !slug) return;
+    fallbackExample.value = await loadLanguageExample(slug).catch(() => undefined);
+  },
+  { immediate: true },
+);
+
 const inlineExample = computed<LanguageExampleItem | undefined>(() => {
   if (!props.files || props.files.length === 0) return undefined;
   const primary = props.files[0]!;
@@ -66,8 +81,8 @@ const inlineExample = computed<LanguageExampleItem | undefined>(() => {
     code: primary.code,
     lineCount: primary.code.split("\n").length,
     permalinkToken: "",
-    svgDark: "",
-    svgLight: "",
+    svgDark: fallbackExample.value?.svgDark ?? "",
+    svgLight: fallbackExample.value?.svgLight ?? "",
     companionFiles: props.files.slice(1).map((f) => ({
       filename: f.filename,
       langSlug: f.langSlug ?? f.lang ?? props.lang,
@@ -92,7 +107,7 @@ const inlineExample = computed<LanguageExampleItem | undefined>(() => {
       :title-override="title"
       :description-override="description"
       :domain-label="domain"
-      pill-label="Runs locally in your browser · Nothing loads until you click"
+      :pill-label="t('blog.liveEditorPill')"
       card-class="ms-blog-live-card"
     />
 

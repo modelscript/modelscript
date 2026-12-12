@@ -1,41 +1,40 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { computed } from "vue";
 import { isEnterpriseEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
 
-/**
- * Homepage teaser for regulated / enterprise buyers. The full CI-gate, HPC and appliance
- * showcase plus the ROI estimator live on `/enterprise`, keeping the homepage focused on
- * what ModelScript is before it asks enterprise visitors to size a deployment.
- */
-const pillars: { icon: IconName; title: string; body: string; href: string }[] = [
+const { t } = useI18n();
+
+const pillars = computed<{ icon: IconName; title: string; body: string; href: string }[]>(() => [
   {
     icon: "terminal",
-    title: "Headless CI/CD gates",
-    body: "Block pull requests on lint, safety-invariant, and grid-code failures, with SARIF, JUnit, and signed evidence.",
+    title: t("ent.p1.title"),
+    body: t("ent.p1.body"),
     href: isEnterpriseEnabled ? "/enterprise#showcase" : "/guide/ci-cd",
   },
   {
     icon: "grid",
-    title: "100k-case HPC sweeps",
-    body: "Shard Monte Carlo and N-1 contingency studies across Slurm job arrays or Kubernetes Indexed Jobs.",
+    title: t("ent.p2.title"),
+    body: t("ent.p2.body"),
     href: isEnterpriseEnabled ? "/enterprise#showcase" : "/guide/hpc-batch-sweeps",
   },
   {
     icon: "bot",
-    title: "Sovereign AI & RLVR factory",
-    body: `Compile 4-gate pre-train datasets and run ${METRICS.theoryOracles}-oracle RLVR rollouts over internal vaults with zero data egress.`,
+    title: t("ent.p3.title"),
+    body: t("ent.p3.body", { oracles: METRICS.theoryOracles }),
     href: isEnterpriseEnabled ? "/enterprise#showcase" : "/guide/rlvr-and-slm",
   },
   {
     icon: "shield",
-    title: "Zero-egress appliance",
-    body: "Run the full stack air-gapped with offline Ed25519 licensing, SHA-256 stdlib bundles, SSO, and RBAC.",
+    title: t("ent.p4.title"),
+    body: t("ent.p4.body"),
     href: "/guide/air-gapped-appliance",
   },
-];
+]);
 
 const regimes = ["NERC CIP", "FERC CEII", "ITAR / EAR", "FDA 21 CFR Part 11", "National Labs"];
 </script>
@@ -47,26 +46,21 @@ const regimes = ["NERC CIP", "FERC CEII", "ITAR / EAR", "FDA 21 CFR Part 11", "N
         <div class="ent-glow" aria-hidden="true" />
         <div class="ent-head">
           <div>
-            <span class="ms-eyebrow">For corporate, industrial &amp; government labs</span>
-            <h2 id="home-ent-title" class="ent-title">
-              Keep your incumbent tools. Add gates, sweeps, and sovereign Physical AI.
-            </h2>
-            <p class="ent-lead">
-              ModelScript wraps the Modelica, SysML v2, PSS/E, PSCAD, STEP, and SPICE archives you already own—powering
-              deterministic verification, 100k-case sweeps, and private RLVR &amp; dataset factories inside your enclave.
-            </p>
+            <span class="ms-eyebrow">{{ t("ent.eyebrow") }}</span>
+            <h2 id="home-ent-title" class="ent-title">{{ t("ent.title") }}</h2>
+            <p class="ent-lead">{{ t("ent.lead") }}</p>
           </div>
           <div class="ent-actions">
             <a v-if="isEnterpriseEnabled" class="ms-btn ms-btn-brand" href="/enterprise">
-              Explore enterprise
+              {{ t("ent.ctaExplore") }}
               <MsIcon name="arrowRight" :size="15" />
             </a>
             <a v-else class="ms-btn ms-btn-brand" href="/guide/air-gapped-appliance">
-              Air-gapped appliance
+              {{ t("ent.ctaAirgap") }}
               <MsIcon name="arrowRight" :size="15" />
             </a>
-            <a v-if="isEnterpriseEnabled" class="ms-btn ms-btn-ghost" href="/enterprise#roi">Estimate your ROI</a>
-            <a v-else class="ms-btn ms-btn-ghost" href="/guide/security-and-procurement">Security &amp; compliance</a>
+            <a v-if="isEnterpriseEnabled" class="ms-btn ms-btn-ghost" href="/enterprise#roi">{{ t("ent.ctaRoi") }}</a>
+            <a v-else class="ms-btn ms-btn-ghost" href="/guide/security-and-procurement">{{ t("ent.ctaSecurity") }}</a>
           </div>
         </div>
 
@@ -79,7 +73,7 @@ const regimes = ["NERC CIP", "FERC CEII", "ITAR / EAR", "FDA 21 CFR Part 11", "N
         </div>
 
         <div class="ent-regimes" aria-label="Designed for regulated environments">
-          <span class="ent-regimes-label">Designed for</span>
+          <span class="ent-regimes-label">{{ t("ent.designedFor") }}</span>
           <span v-for="r in regimes" :key="r" class="ent-regime">{{ r }}</span>
         </div>
       </div>

@@ -30,9 +30,20 @@ import {
 } from "@modelscript/diagram";
 import type { DiagramData } from "@modelscript/diagram/protocol";
 import type { Theme } from "@monaco-editor/react";
-import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  forwardRef,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { DiagramZonotopeOverlay } from "./panels/DiagramZonotopeOverlay";
 import { clearPlacement, movePlacementGhost } from "./placement";
+import { useEditorI18n } from "./util/i18n-context";
 import type { EditorRelationalHypergraphRecord } from "./util/lsp-bridge";
 
 const SharedScissor3DHost = lazy(() =>
@@ -458,7 +469,17 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
 
   const syncEmbeddedPortals = useCallback(() => {
     syncZonotopeViewport();
-    const g = getGraphFor(containerRef.current) as DiagramGraphInstance | null;
+    const g = getGraphFor(containerRef.current) as
+      | (DiagramGraphInstance & {
+          zoom?: () => number;
+          translate?: () => { tx: number; ty: number };
+        })
+      | null;
+    if (tileUnderlayRef.current && g && typeof g.zoom === "function" && typeof g.translate === "function") {
+      const z = g.zoom();
+      const tr = g.translate();
+      tileUnderlayRef.current.style.transform = `translate(${tr.tx}px, ${tr.ty}px) scale(${z})`;
+    }
     if (!g || typeof g.computeEmbedded3DScissorRects !== "function") {
       setEmbeddedPortals((prev) => (prev.length === 0 ? prev : []));
       return;
@@ -523,8 +544,8 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
         (!g.portal3DManager.getPortal || g.portal3DManager.getPortal(targetCell.id))
       ) {
         g.portal3DManager.updatePortalBounds(targetCell.id, targetCell.getBBox());
+        scheduleSyncEmbeddedPortals();
       }
-      scheduleSyncEmbeddedPortals();
     },
     [scheduleSyncEmbeddedPortals],
   );
@@ -912,6 +933,31 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
         setSimPlayback(nextState);
       }
       setScrubbedPoint({ time: targetTime, values: sampled.values });
+
+      // Animate EPANET 2D junction colors & pipe flow dashes during EPS playback
+      if (g && propsRef.current.diagramData?.metadata?.["language"] === "epanet") {
+        const nodes =
+          (g as { getNodes?: () => Array<{ id: string; attr?: (p: string, v: unknown) => void }> }).getNodes?.() ?? [];
+        for (const n of nodes) {
+          const pVal = sampled.values[`P_${n.id}_m`];
+          if (typeof pVal === "number" && Number.isFinite(pVal)) {
+            const col = pVal < 14 ? "#ef4444" : pVal < 30 ? "#f59e0b" : pVal < 60 ? "#22c55e" : "#38bdf8";
+            n.attr?.("body/fill", col);
+          }
+        }
+        const edges =
+          (g as { getEdges?: () => Array<{ id: string; attr?: (p: string, v: unknown) => void }> }).getEdges?.() ?? [];
+        const isPlayingNow = Boolean(simStateRef.current?.isPlaying);
+        for (const e of edges) {
+          const qKey = `Q_${e.id.replace(/^(pipe|pump|valve)_/, "")}_Lps`;
+          const qVal = sampled.values[qKey];
+          if (typeof qVal === "number" && Number.isFinite(qVal)) {
+            const col = Math.abs(qVal) < 0.05 ? "#64748b" : Math.abs(qVal) > 30 ? "#ef4444" : "#22c55e";
+            e.attr?.("line/stroke", col);
+          }
+          e.attr?.("line/strokeDasharray", isPlayingNow ? "6 6" : null);
+        }
+      }
     } else {
       g?.syncPlotCrosshair?.(targetTime);
       if (prev) {
@@ -1505,7 +1551,13 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
         if (!props.diagramData.isLoading && rect.width > 0 && rect.height > 0) {
           hasFittedViewportRef.current = true;
         }
+        if (mapUnderlayBounds) {
+          const gBg = getGraphFor(containerRef.current) as { drawBackground?: (o: { color: string }) => void } | null;
+          gBg?.drawBackground?.({ color: "transparent" });
+        }
         syncEmbeddedPortals();
+        setTimeout(syncEmbeddedPortals, 80);
+        setTimeout(syncEmbeddedPortals, 320);
       } catch (err) {
         console.error("Failed to render diagram:", err);
       } finally {
@@ -1695,10 +1747,29 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
     }
   }, [embeddedPortals, scrubbedPoint.time, simPlayback?.current]);
 
+  const [isTelemetryPlotPinned, setIsTelemetryPlotPinned] = useState(false);
+  const [showTelemetryHud, setShowTelemetryHud] = useState(true);
+  const [showTimeScrubber, setShowTimeScrubber] = useState(true);
+
   const handlePinScrubbedPlot = useCallback(() => {
+    const g = getGraphFor(containerRef.current) as
+      | (DiagramGraphInstance & {
+          getNodes?: () => Array<{ id: string; getData?: () => Record<string, unknown> | undefined }>;
+          removeCell?: (cell: unknown) => void;
+        })
+      | null;
+    if (g && typeof g.getNodes === "function" && typeof g.removeCell === "function") {
+      const existing = g.getNodes().filter((n) => Boolean(n.getData?.()?.["plotWidget"]));
+      if (existing.length > 0) {
+        for (const cell of existing) g.removeCell(cell);
+        setIsTelemetryPlotPinned(false);
+        return;
+      }
+    }
     const simData = simDataRef.current;
     const currentTime = scrubbedPoint.time ?? simStateRef.current?.current ?? null;
     if (currentTime == null) return;
+    setIsTelemetryPlotPinned(true);
 
     if (simData && simData.time.length > 0) {
       const plotSignalNames = simData.signalNames.filter((n) => n !== "time").slice(0, 4);
@@ -1959,22 +2030,152 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
     };
   }, []);
 
+  const [showMapUnderlay, setShowMapUnderlay] = useState(true);
+  const tileUnderlayRef = useRef<HTMLDivElement | null>(null);
+  const mapUnderlayBounds = useMemo(() => {
+    const bg = props.diagramData?.diagramBackground as
+      { children?: Array<{ tagName?: string; attrs?: Record<string, unknown> }> } | null | undefined;
+    if (!bg?.children) return null;
+    const tiles = bg.children
+      .filter((c) => c?.tagName === "image" && typeof c.attrs?.["href"] === "string")
+      .map((c) => ({
+        href: String(c.attrs!["href"]),
+        x: Number(c.attrs!["x"] ?? 0),
+        y: Number(c.attrs!["y"] ?? 0),
+        width: Number(c.attrs!["width"] ?? 256),
+        height: Number(c.attrs!["height"] ?? 256),
+        opacity: Number(c.attrs!["opacity"] ?? 0.55),
+      }));
+    if (tiles.length === 0) return null;
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (const t of tiles) {
+      if (t.x < minX) minX = t.x;
+      if (t.y < minY) minY = t.y;
+      if (t.x + t.width > maxX) maxX = t.x + t.width;
+      if (t.y + t.height > maxY) maxY = t.y + t.height;
+    }
+    return {
+      tiles,
+      minX,
+      minY,
+      width: Math.max(1, Math.ceil(maxX - minX)),
+      height: Math.max(1, Math.ceil(maxY - minY)),
+      opacity: tiles[0]?.opacity ?? 0.55,
+    };
+  }, [props.diagramData?.diagramBackground]);
+
+  useEffect(() => {
+    const g = getGraphFor(containerRef.current) as {
+      drawBackground?: (opts: { color: string }) => void;
+      zoom?: () => number;
+      translate?: () => { tx: number; ty: number };
+    } | null;
+    if (g?.drawBackground) {
+      g.drawBackground({
+        color: mapUnderlayBounds && showMapUnderlay ? "transparent" : props.theme === "vs-dark" ? "#0f172a" : "#ffffff",
+      });
+    }
+    if (tileUnderlayRef.current && g && typeof g.zoom === "function" && typeof g.translate === "function") {
+      const z = g.zoom();
+      const tr = g.translate();
+      tileUnderlayRef.current.style.transform = `translate(${tr.tx}px, ${tr.ty}px) scale(${z})`;
+    }
+  }, [mapUnderlayBounds, showMapUnderlay, props.theme]);
+
+  const { t } = useEditorI18n();
   const diagramCanvas = (
-    <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
+    <div dir="ltr" style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
+      {mapUnderlayBounds && showMapUnderlay && (
+        <div
+          ref={tileUnderlayRef}
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            transformOrigin: "0 0",
+            willChange: "transform",
+            pointerEvents: "none",
+            zIndex: 0,
+          }}
+        >
+          {mapUnderlayBounds.tiles.map((tile, idx) => (
+            <img
+              key={`${idx}-${tile.href}`}
+              src={tile.href}
+              alt=""
+              draggable={false}
+              style={{
+                position: "absolute",
+                left: tile.x,
+                top: tile.y,
+                width: tile.width,
+                height: tile.height,
+                opacity: tile.opacity,
+                maxWidth: "none",
+                maxHeight: "none",
+                pointerEvents: "none",
+                userSelect: "none",
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {mapUnderlayBounds && (
+        <div
+          style={{
+            position: "absolute",
+            bottom: 16,
+            insetInlineStart: 16,
+            zIndex: 25,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "4px 10px",
+            borderRadius: 6,
+            background: props.theme === "vs-dark" ? "rgba(15, 23, 42, 0.85)" : "rgba(255, 255, 255, 0.90)",
+            border: "1px solid var(--borderColor-default, rgba(148,163,184,0.28))",
+            backdropFilter: "blur(8px)",
+            fontSize: 11,
+            color: props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
+          }}
+        >
+          <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}>
+            <input
+              type="checkbox"
+              checked={showMapUnderlay}
+              onChange={(e) => setShowMapUnderlay(e.target.checked)}
+              style={{ margin: 0, cursor: "pointer" }}
+            />
+            <span>{t.satelliteLayer}</span>
+          </label>
+        </div>
+      )}
+      {mapUnderlayBounds && showMapUnderlay && (
+        <style>{`.ms-diagram-has-map, .ms-diagram-has-map .x6-graph, .ms-diagram-has-map .x6-graph-background, .ms-diagram-has-map .ms-graph, .ms-diagram-has-map .ms-graph-svg { background-color: transparent !important; background: transparent !important; }`}</style>
+      )}
       <div
         ref={containerRef}
         role="application"
         aria-label="Schematic diagram canvas"
+        className={mapUnderlayBounds && showMapUnderlay ? "ms-diagram-has-map" : undefined}
         style={
           {
+            position: "relative",
+            zIndex: 1,
             width: "100%",
             height: "100%",
             maxWidth: "100%",
             maxHeight: "100%",
             outline: "none",
+            backgroundColor: mapUnderlayBounds && showMapUnderlay ? "transparent" : undefined,
             "--vscode-editor-foreground": props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
             "--vscode-foreground": props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
-            "--vscode-editor-background": props.theme === "vs-dark" ? "#0f172a" : "#ffffff",
+            "--vscode-editor-background":
+              mapUnderlayBounds && showMapUnderlay ? "transparent" : props.theme === "vs-dark" ? "#0f172a" : "#ffffff",
           } as React.CSSProperties
         }
         tabIndex={0}
@@ -2179,7 +2380,30 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
         const hudCenterLeft = `calc(${hudLeft}px + (100% - ${hudLeft + hudRight}px) / 2)`;
         return (
           <>
-            {scrubbedPoint.time != null && (
+            {scrubbedPoint.time != null && !showTelemetryHud && (
+              <button
+                type="button"
+                onClick={() => setShowTelemetryHud(true)}
+                style={{
+                  position: "absolute",
+                  top: hudTop,
+                  right: hudRight,
+                  zIndex: 20,
+                  cursor: "pointer",
+                  fontSize: "10px",
+                  fontWeight: 600,
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  border: "1px solid var(--borderColor-default, var(--ms-border))",
+                  backgroundColor: "var(--ms-surface-glass)",
+                  color: "var(--fgColor-accent, #38bdf8)",
+                  backdropFilter: "blur(8px)",
+                }}
+              >
+                Show Telemetry
+              </button>
+            )}
+            {scrubbedPoint.time != null && showTelemetryHud && (
               <div
                 data-testid="diagram-time-scrub-hud"
                 style={{
@@ -2237,11 +2461,54 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
                     color: "var(--fgColor-accent, #38bdf8)",
                   }}
                 >
-                  + Pin Plot
+                  {isTelemetryPlotPinned ? "Unpin Plot" : "+ Pin Plot"}
+                </button>
+                <button
+                  type="button"
+                  title="Hide telemetry HUD"
+                  aria-label="Hide telemetry HUD"
+                  onClick={() => setShowTelemetryHud(false)}
+                  style={{
+                    pointerEvents: "auto",
+                    cursor: "pointer",
+                    fontSize: "11px",
+                    lineHeight: 1,
+                    padding: "2px 6px",
+                    borderRadius: "999px",
+                    border: "1px solid transparent",
+                    backgroundColor: "transparent",
+                    color: "var(--fgColor-muted, #94a3b8)",
+                  }}
+                >
+                  ×
                 </button>
               </div>
             )}
-            {simPlayback && (
+            {simPlayback && !showTimeScrubber && (
+              <button
+                type="button"
+                onClick={() => setShowTimeScrubber(true)}
+                style={{
+                  position: "absolute",
+                  bottom: hudBottom,
+                  left: hudCenterLeft,
+                  transform: "translateX(-50%)",
+                  zIndex: 25,
+                  cursor: "pointer",
+                  fontSize: "10px",
+                  fontWeight: 600,
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  border: "1px solid var(--borderColor-default, var(--ms-border))",
+                  backgroundColor: "var(--ms-surface-glass)",
+                  color: "var(--fgColor-accent, #38bdf8)",
+                  backdropFilter: "blur(10px)",
+                }}
+              >
+                Show Timeline
+              </button>
+            )}
+            {simPlayback && showTimeScrubber && (
               <div
                 data-testid="diagram-sim-transport"
                 style={{
@@ -2345,7 +2612,25 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
                     color: "var(--fgColor-accent, #38bdf8)",
                   }}
                 >
-                  + Pin Plot
+                  {isTelemetryPlotPinned ? "Unpin Plot" : "+ Pin Plot"}
+                </button>
+                <button
+                  type="button"
+                  title="Hide time scrubber"
+                  aria-label="Hide time scrubber"
+                  onClick={() => setShowTimeScrubber(false)}
+                  style={{
+                    cursor: "pointer",
+                    fontSize: "11px",
+                    lineHeight: 1,
+                    padding: "2px 6px",
+                    borderRadius: "999px",
+                    border: "1px solid transparent",
+                    backgroundColor: "transparent",
+                    color: "var(--fgColor-muted, #94a3b8)",
+                  }}
+                >
+                  ×
                 </button>
               </div>
             )}

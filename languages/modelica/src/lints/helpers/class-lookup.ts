@@ -100,6 +100,16 @@ function findDeclInClassInternal(db: CodeGraph, classNode: u32, targetId: u32, $
  */
 export function findInnerClassInClass(db: CodeGraph, classNode: u32, targetId: u32, $: ModelicaGrammarSymbols): u32 {
   if (classNode == 0 || targetId == 0) return 0;
+  const memoKind: u32 = classNode ^ 0x44440000;
+  const span = db.ast.getTextSpan(targetId);
+  const cached = db.ast.getCachedByName(memoKind, span);
+  if (cached >= 0) return cached as u32;
+  const res = findInnerClassInClassInternal(db, classNode, targetId, $);
+  db.ast.setCachedByName(memoKind, span, res);
+  return res;
+}
+
+function findInnerClassInClassInternal(db: CodeGraph, classNode: u32, targetId: u32, $: ModelicaGrammarSymbols): u32 {
   const comp = findComposition(db, classNode, $);
   if (comp != 0) {
     let sec = db.ast.getFirstChild(comp);
@@ -824,6 +834,59 @@ function getMemberKindInClassInternal(
   return MEMBER_NONE;
 }
 
+function isImportedInClass(db: CodeGraph, classNode: u32, identNode: u32, $: ModelicaGrammarSymbols): boolean {
+  if ($.import_clause == 0 || classNode == 0 || identNode == 0) return false;
+  const memoKind: u32 = classNode ^ 0x55550000;
+  const span = db.ast.getTextSpan(identNode);
+  const cached = db.ast.getCachedByName(memoKind, span);
+  if (cached >= 0) return cached != 0;
+
+  let found = false;
+  const comp = findComposition(db, classNode, $);
+  if (comp != 0) {
+    let sec = db.ast.getFirstChild(comp);
+    while (sec != 0 && !found) {
+      const sType = db.ast.getType(sec);
+      if (sType != $.equation_section && sType != $.algorithm_section) {
+        for (const imp of db.ast.getDescendants(sec, $.import_clause)) {
+          if (isDescendantOfInnerClass(db, imp, classNode, $)) continue;
+          let firstId: u32 = 0;
+          let lastId: u32 = 0;
+          for (const id of db.ast.getDescendants(imp, $.identifier)) {
+            if (firstId == 0) firstId = id;
+            lastId = id;
+          }
+          if (firstId != 0 && lastId != 0) {
+            if (db.ast.textEqualsNode(identNode, firstId) || db.ast.textEqualsNode(identNode, lastId)) {
+              found = true;
+              break;
+            }
+          }
+        }
+      }
+      sec = db.ast.getNextSibling(sec);
+    }
+  } else {
+    for (const imp of db.ast.getDescendants(classNode, $.import_clause)) {
+      if (isDescendantOfInnerClass(db, imp, classNode, $)) continue;
+      let firstId: u32 = 0;
+      let lastId: u32 = 0;
+      for (const id of db.ast.getDescendants(imp, $.identifier)) {
+        if (firstId == 0) firstId = id;
+        lastId = id;
+      }
+      if (firstId != 0 && lastId != 0) {
+        if (db.ast.textEqualsNode(identNode, firstId) || db.ast.textEqualsNode(identNode, lastId)) {
+          found = true;
+          break;
+        }
+      }
+    }
+  }
+  db.ast.setCachedByName(memoKind, span, found ? 1 : 0);
+  return found;
+}
+
 /**
  * Checks if a variable identifier `identNode` is declared in `classNode` or any of its inherited base classes via `extends`.
  */
@@ -839,22 +902,7 @@ export function isVariableDeclaredInClass(
   // 2. Direct inner class definition in classNode
   if (findInnerClassInClass(db, classNode, identNode, $) != 0) return true;
   // 2.5. Direct import_clause in classNode
-  if ($.import_clause != 0) {
-    for (const imp of db.ast.getDescendants(classNode, $.import_clause)) {
-      if (isDescendantOfInnerClass(db, imp, classNode, $)) continue;
-      let firstId: u32 = 0;
-      let lastId: u32 = 0;
-      for (const id of db.ast.getDescendants(imp, $.identifier)) {
-        if (firstId == 0) firstId = id;
-        lastId = id;
-      }
-      if (firstId != 0 && lastId != 0) {
-        if (db.ast.textEqualsNode(identNode, firstId) || db.ast.textEqualsNode(identNode, lastId)) {
-          return true;
-        }
-      }
-    }
-  }
+  if (isImportedInClass(db, classNode, identNode, $)) return true;
   // 3. Inherited member or record component
   return getMemberKindInClass(db, classNode, identNode, $) != MEMBER_NONE;
 }

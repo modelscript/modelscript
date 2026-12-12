@@ -70,8 +70,16 @@ export interface EpanetTank {
   diameter: number;
   minVol: number;
   volCurveId?: string | undefined;
+  overflow?: boolean | undefined; // EPANET 2.3 tank overflow flag
   range: EpanetRange;
   fieldRanges?: EpanetRange[] | undefined;
+}
+
+export interface EpanetLeakageEntry {
+  pipeId: string;
+  c1: number; // FAVAD leakage area/length coefficient
+  c2: number; // FAVAD pressure exponent (default: 0.5 or 1.0)
+  range?: EpanetRange | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -98,6 +106,7 @@ export interface EpanetPump {
   headCurveId?: string | undefined;
   power?: number | undefined; // kW or hp
   speed?: number | undefined;
+  patternId?: string | undefined;
   status: "OPEN" | "CLOSED";
   range: EpanetRange;
   fieldRanges?: EpanetRange[] | undefined;
@@ -112,9 +121,87 @@ export interface EpanetValve {
   diameter: number;
   type: EpanetValveType;
   setting: number;
+  headlossCurveId?: string | undefined; // For GPV valves referencing a [CURVES] headloss curve
   minorLoss: number;
+  status?: "OPEN" | "CLOSED" | undefined;
   range: EpanetRange;
   fieldRanges?: EpanetRange[] | undefined;
+}
+
+export interface EpanetEmitter {
+  nodeId: string;
+  flowCoeff: number;
+  range?: EpanetRange | undefined;
+}
+
+export interface EpanetDemandEntry {
+  nodeId: string;
+  baseDemand: number;
+  patternId?: string | undefined;
+  category?: string | undefined;
+  range?: EpanetRange | undefined;
+}
+
+export interface EpanetCoordinate {
+  nodeId: string;
+  x: number;
+  y: number;
+  range?: EpanetRange | undefined;
+}
+
+export interface EpanetVertex {
+  linkId: string;
+  x: number;
+  y: number;
+  range?: EpanetRange | undefined;
+}
+
+export interface EpanetStatusOverride {
+  linkId: string;
+  status?: "OPEN" | "CLOSED" | undefined;
+  setting?: number | undefined;
+  range?: EpanetRange | undefined;
+}
+
+export interface EpanetEnergyOptions {
+  globalEfficiency?: number | undefined;
+  globalPrice?: number | undefined;
+  demandCharge?: number | undefined;
+  pumpEfficiencies?: Record<string, string> | undefined; // pumpId -> curveId
+  pumpPrices?: Record<string, number> | undefined;
+}
+
+export interface EpanetReactionEntry {
+  kind: "BULK" | "WALL" | "TANK" | "ORDER";
+  targetId: string; // pipeId, tankId, or "BULK"/"WALL"/"TANK"
+  value: number;
+}
+
+export interface EpanetSourceEntry {
+  nodeId: string;
+  type: "CONCEN" | "MASS" | "SETPOINT" | "FLOWPACED";
+  strength: number;
+  patternId?: string | undefined;
+}
+
+export interface EpanetQualityEntry {
+  nodeId: string;
+  initialQuality: number;
+}
+
+export type EpanetTankMixingModel = "MIXED" | "2COMP" | "FIFO" | "LIFO";
+
+export interface EpanetMixingEntry {
+  tankId: string;
+  model: EpanetTankMixingModel;
+  fraction?: number | undefined; // For 2COMP
+}
+
+export interface EpanetIsolationValve {
+  id: string;
+  pipeId: string;
+  positionRatio?: number | undefined; // 0..1 along pipe
+  closed?: boolean | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -161,6 +248,33 @@ export interface EpanetRule {
   range?: EpanetRange | undefined;
 }
 
+export type EpanetRuleOperator = "IS" | "NOT" | "ABOVE" | "BELOW" | "=" | "<>" | ">" | "<" | ">=" | "<=";
+
+export interface EpanetRuleCondition {
+  conjunction: "IF" | "AND" | "OR";
+  objectType: "SYSTEM" | "NODE" | "JUNCTION" | "RESERVOIR" | "TANK" | "LINK" | "PIPE" | "PUMP" | "VALVE";
+  objectId?: string | undefined;
+  attribute: "DEMAND" | "HEAD" | "GRADE" | "PRESSURE" | "LEVEL" | "FLOW" | "STATUS" | "SETTING" | "TIME" | "CLOCKTIME";
+  operator: EpanetRuleOperator;
+  value: string | number;
+}
+
+export interface EpanetRuleAction {
+  objectType: "LINK" | "PIPE" | "PUMP" | "VALVE";
+  objectId: string;
+  attribute: "STATUS" | "SETTING";
+  value: string | number;
+}
+
+export interface EpanetParsedRule {
+  id: string;
+  priority: number;
+  conditions: EpanetRuleCondition[];
+  thenActions: EpanetRuleAction[];
+  elseActions: EpanetRuleAction[];
+  range?: EpanetRange | undefined;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Network Options & Root Document
 // ─────────────────────────────────────────────────────────────────────────────
@@ -177,9 +291,17 @@ export interface EpanetOptions {
   trials: number;
   accuracy: number;
   flowChange: number;
+  emitterExponent?: number | undefined; // Default 0.5
+  unbalanced?: "STOP" | "CONTINUE" | undefined;
+  checkFreq?: number | undefined;
+  maxCheck?: number | undefined;
+  dampLimit?: number | undefined;
   durationHours?: number | undefined; // EPS total duration, default 24h
   hydraulicStepHours?: number | undefined; // EPS time step, default 1h
   patternStepHours?: number | undefined; // Demand pattern interval, default 1h
+  patternStartHours?: number | undefined; // Pattern start offset, default 0h
+  startClockTimeHours?: number | undefined; // Simulation start clocktime, default 0h
+  reportStepHours?: number | undefined; // Reporting interval, default 1h
   demandModel?: "DDA" | "PDD" | undefined; // Demand-Driven vs Pressure-Dependent
   pddMinPressure?: number | undefined; // Minimum pressure for zero flow, default 0 m
   pddReqPressure?: number | undefined; // Required service pressure, default 20 m
@@ -196,8 +318,20 @@ export interface EpanetNetwork {
   valves: EpanetValve[];
   curves: EpanetCurve[];
   patterns: EpanetPattern[];
+  emitters?: EpanetEmitter[] | undefined;
+  demands?: EpanetDemandEntry[] | undefined;
+  coordinates?: EpanetCoordinate[] | undefined;
+  vertices?: EpanetVertex[] | undefined;
+  statusOverrides?: EpanetStatusOverride[] | undefined;
   controls?: EpanetControl[] | undefined;
   rules?: EpanetRule[] | undefined;
+  parsedRules?: EpanetParsedRule[] | undefined;
+  energy?: EpanetEnergyOptions | undefined;
+  reactions?: EpanetReactionEntry[] | undefined;
+  sources?: EpanetSourceEntry[] | undefined;
+  initialQuality?: EpanetQualityEntry[] | undefined;
+  mixing?: EpanetMixingEntry[] | undefined;
+  leakage?: EpanetLeakageEntry[] | undefined;
   options: EpanetOptions;
   filename?: string | undefined;
 }

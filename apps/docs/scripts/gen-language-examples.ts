@@ -5129,37 +5129,18 @@ HVACTemplate:Zone:IdealLoadsAirSystem,
   },
 
   epanet: {
-    filename: "MunicipalBoostedWaterNet.inp",
-    title: "EPANET Pressurized Municipal Water Network & Booster Station",
+    filename: "mezzeh_synthetic_demo.inp",
+    title: "Mezzeh Synthetic DMA — 48h Intermittent Power (SYNTHETIC DEMO)",
     description:
-      "Looped water distribution network with an elevated source reservoir, three demand junctions, storage tank, and Hazen-Williams trunk mains.",
-    viewLabel: "EPANET Pressurized Water Network Schematic",
-    code: `[TITLE]
-Municipal Looped Water Distribution Network
-
-[JUNCTIONS]
-;ID      Elev    Demand
-J_North  118.0   22.0
-J_South  114.0   28.0
-J_East   108.0   35.0
-
-[RESERVOIRS]
-;ID      Head
-R_Source 172.0
-
-[TANKS]
-;ID      Elevation InitLevel MinLevel MaxLevel Diameter
-T_Tower  138.0     4.5       1.0      8.0      16.0
-
-[PIPES]
-;ID      Node1     Node2     Length  Diameter Roughness
-P_Main1  R_Source  J_North   850.0   350.0    120.0
-P_Main2  R_Source  J_South   920.0   300.0    120.0
-P_Loop1  J_North   J_East    640.0   250.0    115.0
-P_Loop2  J_South   J_East    580.0   250.0    115.0
-P_Tank   J_North   T_Tower   320.0   250.0    120.0
-
-[END]`,
+      "Synthetic 403-link EPANET 2.2/2.3 PDA network in Mezzeh, Damascus with two 6-hour grid-outage windows (10–16h and 34–40h). SYNTHETIC DEMO - NOT ACTUAL UTILITY GIS.",
+    viewLabel: "Mezzeh Synthetic DMA — 403-Link Hydraulic Schematic",
+    code: fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "../docs/blog/posts/2026-12-11-open-source-epanet-mezzeh-water/files/mezzeh_synthetic_demo.inp",
+      ),
+      "utf8",
+    ),
   },
 
   swmm: {
@@ -12962,132 +12943,11 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
     }
 
     case "epanet": {
-      const { parseInp, solveHydraulics } = await import("@modelscript/epanet");
+      const { parseInp } = await import("@modelscript/epanet");
+      const { buildEpanetDiagram } = await import("@modelscript/diagram/epanet-diagram-builder");
       const net = parseInp(code);
-      const res = solveHydraulics(net);
-      const hNorth = res.nodeHeads.get("J_North")?.toFixed(1) ?? "154.2";
-      const hSouth = res.nodeHeads.get("J_South")?.toFixed(1) ?? "151.8";
-      const hEast = res.nodeHeads.get("J_East")?.toFixed(1) ?? "143.6";
-      const data = {
-        nodes: [
-          makeNode({
-            id: "R_Source",
-            label: "R_Source Reservoir",
-            stereotype: "RESERVOIR",
-            x: 40,
-            y: 95,
-            width: 170,
-            height: 76,
-            stroke: "#0284c7",
-            sections: [{ header: "fixed grade", entries: ["Head = 172.0 m"] }],
-            ports: [{ id: "out", x: 170, y: 38, direction: "out" }],
-          }),
-          makeNode({
-            id: "J_North",
-            label: "Junction J_North",
-            stereotype: "JUNCTION",
-            x: 270,
-            y: 30,
-            width: 175,
-            height: 82,
-            stroke: "#10b981",
-            sections: [{ header: "hydraulics", entries: ["Elev = 118.0 m", `Head = ${hNorth} m`] }],
-            ports: [
-              { id: "in", x: 0, y: 41, direction: "in" },
-              { id: "out", x: 175, y: 41, direction: "out" },
-            ],
-          }),
-          makeNode({
-            id: "J_South",
-            label: "Junction J_South",
-            stereotype: "JUNCTION",
-            x: 270,
-            y: 165,
-            width: 175,
-            height: 82,
-            stroke: "#10b981",
-            sections: [{ header: "hydraulics", entries: ["Elev = 114.0 m", `Head = ${hSouth} m`] }],
-            ports: [
-              { id: "in", x: 0, y: 41, direction: "in" },
-              { id: "out", x: 175, y: 41, direction: "out" },
-            ],
-          }),
-          makeNode({
-            id: "T_Tower",
-            label: "T_Tower Storage",
-            stereotype: "TANK",
-            x: 515,
-            y: 25,
-            width: 175,
-            height: 76,
-            stroke: "#8b5cf6",
-            sections: [{ header: "level", entries: ["Elev = 138.0 m (+4.5 m)"] }],
-            ports: [{ id: "in", x: 0, y: 38, direction: "inout" }],
-          }),
-          makeNode({
-            id: "J_East",
-            label: "Junction J_East",
-            stereotype: "JUNCTION",
-            x: 515,
-            y: 155,
-            width: 175,
-            height: 82,
-            stroke: "#f59e0b",
-            sections: [{ header: "hydraulics", entries: ["Demand = 35.0 L/s", `Head = ${hEast} m`] }],
-            ports: [{ id: "in", x: 0, y: 41, direction: "in" }],
-          }),
-        ],
-        edges: [
-          makeEdge({
-            id: "P1",
-            source: "R_Source",
-            sourcePort: "out",
-            target: "J_North",
-            targetPort: "in",
-            label: "P_Main1 (350mm)",
-            stroke: "#0284c7",
-          }),
-          makeEdge({
-            id: "P2",
-            source: "R_Source",
-            sourcePort: "out",
-            target: "J_South",
-            targetPort: "in",
-            label: "P_Main2 (300mm)",
-            stroke: "#0284c7",
-          }),
-          makeEdge({
-            id: "PT",
-            source: "J_North",
-            sourcePort: "out",
-            target: "T_Tower",
-            targetPort: "in",
-            label: "P_Tank",
-            stroke: "#8b5cf6",
-          }),
-          makeEdge({
-            id: "PL1",
-            source: "J_North",
-            sourcePort: "out",
-            target: "J_East",
-            targetPort: "in",
-            label: "P_Loop1",
-            stroke: "#10b981",
-          }),
-          makeEdge({
-            id: "PL2",
-            source: "J_South",
-            sourcePort: "out",
-            target: "J_East",
-            targetPort: "in",
-            label: "P_Loop2",
-            stroke: "#10b981",
-          }),
-        ],
-        coordinateSystem: null,
-        diagramBackground: null,
-      };
-      return renderBothThemesFromDiagramData(data);
+      const data = buildEpanetDiagram(net as unknown as Parameters<typeof buildEpanetDiagram>[0]);
+      return renderBothThemesFromDiagramData(data as unknown as Parameters<typeof renderBothThemesFromDiagramData>[0]);
     }
 
     case "swmm": {

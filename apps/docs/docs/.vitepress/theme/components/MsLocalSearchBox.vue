@@ -2,8 +2,11 @@
 <script setup lang="ts">
 import OriginalVPLocalSearchBox from "@vitepress-original/VPLocalSearchBox.vue";
 import { useRouter, withBase } from "vitepress";
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
+
+const { isRtl, t } = useI18n();
 
 interface PopularPageItem {
   title: string;
@@ -17,56 +20,29 @@ const MAX_RECENT_SEARCHES = 5;
 
 const QUICK_CHIPS = ["FMU", "SysML v2", "CLI", "BLT", "LSP", "SPICE", "WebGPU", "Air-gapped"] as const;
 
-const POPULAR_PAGES: readonly PopularPageItem[] = [
-  {
-    title: "Introduction",
-    description: "Overview of ModelScript & the polyglot digital thread",
-    link: "/guide/introduction",
-    badge: "Guide",
-  },
-  {
-    title: "Getting Started",
-    description: "Install, build, and simulate your first model",
-    link: "/guide/getting-started",
-    badge: "Guide",
-  },
-  {
-    title: "Supported Languages",
-    description: `Browse all ${METRICS.languages} engineering formats & maturity tiers`,
-    link: "/languages/overview",
-    badge: "Formats",
-  },
-  {
-    title: "Modelica",
-    description: "Arena-native flattener, BLT sorting & MSL simulation",
-    link: "/languages/modelica",
-    badge: "Format",
-  },
-  {
-    title: "SysML v2",
-    description: "MBSE architecture, requirements & formal verification",
-    link: "/languages/sysml2",
-    badge: "Format",
-  },
-  {
-    title: "CLI Reference",
-    description: "Flatten, simulate, lint, export FMU & batch sweeps",
-    link: "/cli/commands",
-    badge: "CLI",
-  },
-  {
-    title: "Architecture Overview",
-    description: "GLR parser, Salsa queries & linear-memory DAE arena",
-    link: "/architecture/overview",
-    badge: "Arch",
-  },
-  {
-    title: "Air-Gapped Appliance",
-    description: "Self-hosted, federated & corporate deployment guide",
-    link: "/guide/air-gapped-appliance",
-    badge: "Deploy",
-  },
-];
+const POPULAR_PAGES = computed<readonly PopularPageItem[]>(() =>
+  isRtl.value
+    ? [
+        { title: "مقدمة", description: "نظرة عامة على مودل سكريبت والخيط الرقمي متعدد الصيغ", link: "/guide/introduction", badge: "دليل" },
+        { title: "دليل البداية", description: "ثبّت وابنِ وحاكِ أول نموذج لك", link: "/guide/getting-started", badge: "دليل" },
+        { title: "اللغات المدعومة", description: `تصفح جميع الصيغ الهندسية (${METRICS.languages}) ومستويات النضج`, link: "/languages/overview", badge: "صيغ" },
+        { title: "Modelica", description: "تسطيح أصيل وفرز BLT ومحاكاة MSL", link: "/languages/modelica", badge: "صيغة" },
+        { title: "SysML v2", description: "معمارية النظم والمتطلبات والتحقق الرسمي", link: "/languages/sysml2", badge: "صيغة" },
+        { title: "مرجع CLI", description: "سطّح وحاكِ ودقّق وصدّر FMU ومسح الحالات", link: "/cli/commands", badge: "CLI" },
+        { title: "نظرة عامة على المعمارية", description: "محلل GLR واستعلامات Salsa وساحة DAE الخطية", link: "/architecture/overview", badge: "معمارية" },
+        { title: "المنظومة المعزولة", description: "دليل النشر الذاتي والمؤسسي دون اتصال", link: "/guide/air-gapped-appliance", badge: "نشر" },
+      ]
+    : [
+        { title: "Introduction", description: "Overview of ModelScript & the polyglot digital thread", link: "/guide/introduction", badge: "Guide" },
+        { title: "Getting Started", description: "Install, build, and simulate your first model", link: "/guide/getting-started", badge: "Guide" },
+        { title: "Supported Languages", description: `Browse all ${METRICS.languages} engineering formats & maturity tiers`, link: "/languages/overview", badge: "Formats" },
+        { title: "Modelica", description: "Arena-native flattener, BLT sorting & MSL simulation", link: "/languages/modelica", badge: "Format" },
+        { title: "SysML v2", description: "MBSE architecture, requirements & formal verification", link: "/languages/sysml2", badge: "Format" },
+        { title: "CLI Reference", description: "Flatten, simulate, lint, export FMU & batch sweeps", link: "/cli/commands", badge: "CLI" },
+        { title: "Architecture Overview", description: "GLR parser, Salsa queries & linear-memory DAE arena", link: "/architecture/overview", badge: "Arch" },
+        { title: "Air-Gapped Appliance", description: "Self-hosted, federated & corporate deployment guide", link: "/guide/air-gapped-appliance", badge: "Deploy" },
+      ],
+);
 
 const emit = defineEmits<{
   (e: "close"): void;
@@ -201,6 +177,19 @@ function attachToSearchShell(): boolean {
   input.addEventListener("input", onInputChange);
   input.addEventListener("keydown", onInputKeyDown, { capture: true });
   shell.addEventListener("click", onShellClick);
+
+  if (isRtl.value) {
+    input.placeholder = "بحث في التوثيق...";
+    const shortcutMap: Record<string, string> = {
+      "to navigate": "للتنقل",
+      "to select": "للاختيار",
+      "to close": "للإغلاق",
+    };
+    shortcuts.querySelectorAll<HTMLElement>("span").forEach((sp) => {
+      const txt = sp.textContent?.trim() ?? "";
+      if (shortcutMap[txt]) sp.textContent = shortcutMap[txt]!;
+    });
+  }
   return true;
 }
 
@@ -246,8 +235,8 @@ onBeforeUnmount(() => {
     <div class="ms-search-empty">
       <div v-if="recentSearches.length > 0" class="ms-search-section">
         <div class="ms-search-section-head">
-          <span class="ms-search-section-title">Recent searches</span>
-          <button type="button" class="ms-search-clear-btn" @click="clearRecentSearches">Clear</button>
+          <span class="ms-search-section-title">{{ t("search.recent") }}</span>
+          <button type="button" class="ms-search-clear-btn" @click="clearRecentSearches">{{ t("search.clear") }}</button>
         </div>
         <div class="ms-search-chips">
           <button
@@ -264,7 +253,7 @@ onBeforeUnmount(() => {
 
       <div class="ms-search-section">
         <div class="ms-search-section-head">
-          <span class="ms-search-section-title">Try searching</span>
+          <span class="ms-search-section-title">{{ t("search.try") }}</span>
         </div>
         <div class="ms-search-chips">
           <button
@@ -281,7 +270,7 @@ onBeforeUnmount(() => {
 
       <div class="ms-search-section">
         <div class="ms-search-section-head">
-          <span class="ms-search-section-title">Popular pages</span>
+          <span class="ms-search-section-title">{{ t("search.popular") }}</span>
         </div>
         <ul class="ms-search-popular" role="listbox" aria-label="Popular documentation pages">
           <li

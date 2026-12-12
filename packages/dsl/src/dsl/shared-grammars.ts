@@ -148,6 +148,7 @@ type IniKey =
   | "IniIdentifier"
   | "IniNumber"
   | "IniString"
+  | "IniSymbol"
   | "IniComment";
 
 /**
@@ -160,10 +161,11 @@ export const iniSectionRules = {
   IniKeyValue: ($): RuleLike<string> =>
     seq(semanticToken("property", field("key", $.IniIdentifier)), "=", field("value", $.IniScalar)),
   IniRecord: ($): RuleLike<string> => field("head", $.IniScalar),
-  IniScalar: ($): RuleLike<string> => choice($.IniNumber, $.IniString, $.IniIdentifier),
+  IniScalar: ($): RuleLike<string> => choice($.IniNumber, $.IniString, $.IniIdentifier, $.IniSymbol),
   IniIdentifier: (): RuleLike<string> => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_./:-]*/),
   IniNumber: (): RuleLike<string> => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
   IniString: (): RuleLike<string> => semanticToken("string", choice(/"[^"\r\n]*"/, /'[^'\r\n]*'/)),
+  IniSymbol: (): RuleLike<string> => token(/[^\s[\]=;#]+/),
   IniComment: (): RuleLike<string> => semanticToken("comment", token(/[;#][^\r\n]*/)),
 } satisfies Record<IniKey, RuleBuilder<IniKey, string>>;
 

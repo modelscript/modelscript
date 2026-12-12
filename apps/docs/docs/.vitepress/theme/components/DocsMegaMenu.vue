@@ -1,197 +1,86 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { computed } from "vue";
 import { isPricingEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
+import { useI18n } from "../i18n";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
+
+const { t } = useI18n();
 
 const props = defineProps<{ screenMenu?: boolean }>();
 
 const totalRules = METRICS.lintRulesFormatted;
 const totalLangs = METRICS.languages;
 
-const columns: MegaMenuColumn[] = [
+const columns = computed<MegaMenuColumn[]>(() => [
   {
     id: "getting-started",
-    label: "Guides, Physical AI & Air-Gap",
+    label: t("docsMenu.col1.label"),
     items: [
-      {
-        name: "Introduction",
-        tagline: "Clean-room compiler, digital thread & Physical AI stack",
-        href: "/guide/introduction",
-        icon: "globe",
-        accent: "#22d3ee",
-      },
-      {
-        name: "Getting Started",
-        tagline: "Build, simulate, and verify your first multi-domain model",
-        href: "/guide/getting-started",
-        icon: "play",
-        accent: "#38bdf8",
-      },
-      {
-        name: "RLVR, Datasets & SLMs",
-        tagline: "Verifiable RL rewards, 4-gate datasets & WebGPU SLMs",
-        href: "/guide/rlvr-and-slm",
-        icon: "bot",
-        accent: "#34d399",
-      },
-      {
-        name: "AI Agents & MCP Workflows",
-        tagline: "Configure Claude, Cursor & closed-loop synthesis pipelines",
-        href: "/guide/ai-agents",
-        icon: "sparkles",
-        accent: "#a78bfa",
-      },
-      {
-        name: "Clean-Room Standard Libraries",
-        tagline: `${METRICS.cleanroomStdlibs} zero-I/O WASM libraries with open standards provenance`,
-        href: "/guide/cleanroom-standard-libraries",
-        icon: "box",
-        accent: "#2dd4bf",
-      },
-      {
-        name: "Air-Gapped Enterprise Appliance",
-        tagline: "Zero-egress K8s/Docker, Ed25519 licensing & sovereign AI",
-        href: "/guide/air-gapped-appliance",
-        icon: "shield",
-        accent: "#818cf8",
-      },
+      { name: t("docsMenu.col1.intro.name"), tagline: t("docsMenu.col1.intro.tag"), href: "/guide/introduction", icon: "globe", accent: "#22d3ee" },
+      { name: t("docsMenu.col1.start.name"), tagline: t("docsMenu.col1.start.tag"), href: "/guide/getting-started", icon: "play", accent: "#38bdf8" },
+      { name: t("docsMenu.col1.rlvr.name"), tagline: t("docsMenu.col1.rlvr.tag"), href: "/guide/rlvr-and-slm", icon: "bot", accent: "#34d399" },
+      { name: t("docsMenu.col1.agents.name"), tagline: t("docsMenu.col1.agents.tag"), href: "/guide/ai-agents", icon: "sparkles", accent: "#a78bfa" },
+      { name: t("docsMenu.col1.stdlibs.name"), tagline: t("docsMenu.col1.stdlibs.tag", { count: METRICS.cleanroomStdlibs }), href: "/guide/cleanroom-standard-libraries", icon: "box", accent: "#2dd4bf" },
+      { name: t("docsMenu.col1.airgap.name"), tagline: t("docsMenu.col1.airgap.tag"), href: "/guide/air-gapped-appliance", icon: "shield", accent: "#818cf8" },
     ],
   },
   {
     id: "languages",
-    label: `Polyglot Languages (${totalLangs} Formats)`,
+    label: t("docsMenu.col2.label", { count: totalLangs }),
     items: [
-      {
-        name: "Overview & Matrix",
-        tagline: `Interactive matrix across ${totalLangs} formats (${METRICS.engineeringLanguages} engineering)`,
-        href: "/languages/overview",
-        icon: "grid",
-        accent: "#22d3ee",
-      },
-      {
-        name: "Modelica (.mo)",
-        tagline: "Acausal multi-domain physical systems & MSL 4.0 / 4.1",
-        href: "/languages/modelica",
-        icon: "activity",
-        accent: "#818cf8",
-      },
-      {
-        name: "SysML v2, ReqIF & OSCAL",
-        tagline: "Systems architecture, KerML, requirements & NIST OSCAL",
-        href: "/languages/sysml2",
-        icon: "workflow",
-        accent: "#38bdf8",
-      },
-      {
-        name: "Simulink & SSP / FMI",
-        tagline: "Block diagrams, state machines & FMU system packaging",
-        href: "/languages/simulink",
-        icon: "box",
-        accent: "#34d399",
-      },
-      {
-        name: "STEP CAD, QIF & OpenSCAD",
-        tagline: "ISO 10303 AP242 B-Rep, QIF metrology & CSG solids",
-        href: "/languages/step",
-        icon: "cube",
-        accent: "#2dd4bf",
-      },
-      {
-        name: "Power Systems & EMT",
-        tagline: "PSCAD- & PSS/E-compatible EMT/power flow, OpenDSS & SPICE",
-        href: "/languages/pscad",
-        icon: "zap",
-        accent: "#facc15",
-      },
+      { name: t("docsMenu.col2.overview.name"), tagline: t("docsMenu.col2.overview.tag", { total: totalLangs, eng: METRICS.engineeringLanguages }), href: "/languages/overview", icon: "grid", accent: "#22d3ee" },
+      { name: t("docsMenu.col2.modelica.name"), tagline: t("docsMenu.col2.modelica.tag"), href: "/languages/modelica", icon: "activity", accent: "#818cf8" },
+      { name: t("docsMenu.col2.sysml.name"), tagline: t("docsMenu.col2.sysml.tag"), href: "/languages/sysml2", icon: "workflow", accent: "#38bdf8" },
+      { name: t("docsMenu.col2.simulink.name"), tagline: t("docsMenu.col2.simulink.tag"), href: "/languages/simulink", icon: "box", accent: "#34d399" },
+      { name: t("docsMenu.col2.cad.name"), tagline: t("docsMenu.col2.cad.tag"), href: "/languages/step", icon: "cube", accent: "#2dd4bf" },
+      { name: t("docsMenu.col2.power.name"), tagline: t("docsMenu.col2.power.tag"), href: "/languages/pscad", icon: "zap", accent: "#facc15" },
     ],
   },
   {
     id: "toolchain-reference",
-    label: "Toolchain & Reference",
+    label: t("docsMenu.col3.label"),
     items: [
-      {
-        name: "CLI Command Reference",
-        tagline: "Complete reference for all msx commands, actions & flags",
-        href: "/cli/commands",
-        icon: "terminal",
-        accent: "#34d399",
-      },
-      {
-        name: "Compiler Linter Rules",
-        tagline: `Searchable catalog of ${totalRules} static diagnostics across ${totalLangs} formats`,
-        href: "/reference/linter-rules",
-        icon: "check",
-        accent: "#22d3ee",
-      },
-      {
-        name: "InfoSec & Procurement Pack",
-        tagline: "Zero-egress architecture, OIDC, NERC CIP, CEII & ITAR",
-        href: "/guide/security-and-procurement",
-        icon: "shield",
-        accent: "#fbbf24",
-      },
-      {
-        name: "Standards & Export Formats",
-        tagline: "FMI 2.0/3.0, SSP, Croissant JSON-LD, SARIF & ReqIF",
-        href: "/reference/export-formats",
-        icon: "upload",
-        accent: "#38bdf8",
-      },
-      {
-        name: "MCP & IDE Reference",
-        tagline: `All ${METRICS.mcpTools} MCP tool schemas, LSP capabilities & DAP debugger`,
-        href: "/reference/mcp-and-ide",
-        icon: "layers",
-        accent: "#a78bfa",
-      },
+      { name: t("docsMenu.col3.cli.name"), tagline: t("docsMenu.col3.cli.tag"), href: "/cli/commands", icon: "terminal", accent: "#34d399" },
+      { name: t("docsMenu.col3.lints.name"), tagline: t("docsMenu.col3.lints.tag", { rules: totalRules, langs: totalLangs }), href: "/reference/linter-rules", icon: "check", accent: "#22d3ee" },
+      { name: t("docsMenu.col3.infosec.name"), tagline: t("docsMenu.col3.infosec.tag"), href: "/guide/security-and-procurement", icon: "shield", accent: "#fbbf24" },
+      { name: t("docsMenu.col3.exports.name"), tagline: t("docsMenu.col3.exports.tag"), href: "/reference/export-formats", icon: "upload", accent: "#38bdf8" },
+      { name: t("docsMenu.col3.mcp.name"), tagline: t("docsMenu.col3.mcp.tag", { tools: METRICS.mcpTools }), href: "/reference/mcp-and-ide", icon: "layers", accent: "#a78bfa" },
       ...(isPricingEnabled
-        ? [
-            {
-              name: "Pricing & Sovereign Pilots",
-              tagline: "Community edition, academic labs & air-gapped appliances",
-              href: "/pricing",
-              icon: "shield" as const,
-              accent: "#34d399",
-            },
-          ]
+        ? [{ name: t("docsMenu.col3.pricing.name"), tagline: t("docsMenu.col3.pricing.tag"), href: "/pricing", icon: "shield" as const, accent: "#34d399" }]
         : []),
     ],
   },
-];
+]);
 
-const feature: MegaMenuFeature = {
-  eyebrow: `Polyglot Compiler & Dataset Engine`,
-  title: "Compile, verify & build datasets",
-  body: `Audit multi-format engineering repositories through 4 formal gates into certified Relational Zonotope training shards.`,
+const feature = computed<MegaMenuFeature>(() => ({
+  eyebrow: t("docsMenu.feat.eyebrow"),
+  title: t("docsMenu.feat.title"),
+  body: t("docsMenu.feat.body"),
   code: "msx ml-dataset compile ./models --out-dir ./shards",
-  ctaLabel: `Browse all ${totalLangs} languages`,
+  ctaLabel: t("docsMenu.feat.cta", { count: totalLangs }),
   ctaHref: "/languages/overview",
-};
+}));
 
-const footerLinks: MegaMenuFooterLink[] = [
-  { label: "Documentation Home", href: "/guide/introduction", icon: "globe" },
-  { label: `All ${totalLangs} Languages Matrix`, href: "/languages/overview", icon: "grid" },
-  { label: "RLVR & Certified Datasets", href: "/guide/rlvr-and-slm", icon: "bot" },
-  { label: "Air-Gapped Appliance", href: "/guide/air-gapped-appliance", icon: "shield" },
-  {
-    label: "PDF Reference Manual (39 MB)",
-    href: "/modelscript-reference-manual.pdf",
-    icon: "download",
-    target: "_blank",
-  },
-];
+const footerLinks = computed<MegaMenuFooterLink[]>(() => [
+  { label: t("docsMenu.foot.home"), href: "/guide/introduction", icon: "globe" },
+  { label: t("docsMenu.foot.matrix", { count: totalLangs }), href: "/languages/overview", icon: "grid" },
+  { label: t("docsMenu.foot.rlvr"), href: "/guide/rlvr-and-slm", icon: "bot" },
+  { label: t("docsMenu.foot.airgap"), href: "/guide/air-gapped-appliance", icon: "shield" },
+  { label: t("docsMenu.foot.pdf"), href: "/modelscript-reference-manual.pdf", icon: "download", target: "_blank" },
+]);
 </script>
 
 <template>
   <NavMegaMenu
     menu-id="docs"
-    label="Docs"
+    :label="t('nav.docs')"
     :active-prefixes="['/guide/', '/cli/', '/reference/', '/languages/']"
     :columns="columns"
     :feature="feature"
     :footer-links="footerLinks"
-    :mobile-all-link="{ label: 'Documentation Home →', href: '/guide/introduction' }"
+    :mobile-all-link="{ label: t('docsMenu.mobileAll'), href: '/guide/introduction' }"
     :screen-menu="props.screenMenu"
   />
 </template>

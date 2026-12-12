@@ -171,6 +171,17 @@ export function translateConnectedEdgeStubs(
   const minStub = options?.minStub ?? 10;
 
   for (const edge of connectedEdges) {
+    const routerObj =
+      typeof (edge as { getRouter?: () => unknown }).getRouter === "function"
+        ? (edge as { getRouter: () => { name?: string } | string | undefined }).getRouter()
+        : (edge as { router?: { name?: string } | string | undefined }).router;
+    const routerName = typeof routerObj === "string" ? routerObj : routerObj?.name;
+    if (routerName === "normal") {
+      // Straight / piecewise-polyline geographic edges (e.g. EPANET pipes):
+      // preserve existing polyline vertices and let the terminal segment track the moved node directly.
+      continue;
+    }
+
     const vertices: PointLike[] = typeof edge.getVertices === "function" ? edge.getVertices() || [] : [];
 
     const sourceId =

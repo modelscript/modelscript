@@ -105,6 +105,7 @@ function inferLanguageIdFromUri(uri: string, doc: TextDocument | undefined): str
   if (/\.(raw|dyr|seq|sav)($|\?|#)/.test(lower)) return "psse";
   if (/\.(xml|rdf)($|\?|#)/.test(lower)) return "cgmes";
   if (/\.(dz|pfd|dsl)($|\?|#)/.test(lower)) return "powerfactory";
+  if (/\.(epanet|net|inp)($|\?|#)/.test(lower)) return "epanet";
   if (/\.(mo)($|\?|#)/.test(lower)) return "modelica";
   return "";
 }
@@ -386,10 +387,11 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
             }
           }
 
+          const useSparseHybrid = arena.getVarCount() > 48;
           emitProgress(
             "openipsl-sim",
             6,
-            "Integrating OpenIPSL 3.1.0 sparse DAE",
+            `Integrating ${provider.targetName} ${useSparseHybrid ? "sparse hybrid DAE (CVODE + KLU)" : "DAE (Radau5)"}`,
             82,
             `${arena.getVarCount()} vars · ${arena.getEqCount()} eqs`,
           );
@@ -399,7 +401,7 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
             startTime: 0,
             stopTime,
             step: interval,
-            solver: "radau5",
+            solver: useSparseHybrid ? "cvode" : "radau5",
             rtol: 1e-6,
             atol: 1e-6,
             maxWallMs: 30000,

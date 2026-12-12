@@ -328,29 +328,29 @@ function renderBrandMark(logoDataUri: string | null, isLight = false): string {
   const strokeOp = isLight ? "0.18" : "0.24";
   if (logoDataUri) {
     return `<g>
-    <rect x="88" y="78" width="44" height="44" rx="10" fill="${backingFill}" />
-    <image href="${logoDataUri}" x="88" y="78" width="44" height="44" clip-path="url(#ms-logo-clip)" preserveAspectRatio="xMidYMid slice" />
-    <rect x="88" y="78" width="44" height="44" rx="10" fill="none" stroke="${strokeColor}" stroke-opacity="${strokeOp}" stroke-width="1.2" />
+    <rect x="88" y="88" width="44" height="44" rx="10" fill="${backingFill}" />
+    <image href="${logoDataUri}" x="88" y="88" width="44" height="44" clip-path="url(#ms-logo-clip)" preserveAspectRatio="xMidYMid slice" />
+    <rect x="88" y="88" width="44" height="44" rx="10" fill="none" stroke="${strokeColor}" stroke-opacity="${strokeOp}" stroke-width="1.2" />
   </g>`;
   }
 
   // Vector fallback matching the crisp ModelScript "MS" square badge
   return `<g>
-    <rect x="88" y="78" width="44" height="44" rx="10" fill="${backingFill}" stroke="${strokeColor}" stroke-opacity="${strokeOp}" stroke-width="1.2" />
-    <text x="126" y="114" text-anchor="end" fill="${textFill}" font-family="'Inter', 'DejaVu Sans', sans-serif" font-size="21" font-weight="900" letter-spacing="-0.8">MS</text>
+    <rect x="88" y="88" width="44" height="44" rx="10" fill="${backingFill}" stroke="${strokeColor}" stroke-opacity="${strokeOp}" stroke-width="1.2" />
+    <text x="126" y="124" text-anchor="end" fill="${textFill}" font-family="'Inter', 'DejaVu Sans', sans-serif" font-size="21" font-weight="900" letter-spacing="-0.8">MS</text>
   </g>`;
 }
 
 function renderEyebrowPill(eyebrow: string, accent: string, isLight = false): string {
   const label = normalizeText(eyebrow).toUpperCase().slice(0, 34);
-  const pillWidth = Math.max(132, Math.round(label.length * 10.6 + 58));
+  const pillWidth = Math.max(120, Math.round(label.length * 9.3 + 51));
   const pillX = 1112 - pillWidth;
   const pill = resolveEyebrowPillColors(accent, isLight, false);
   return `<g>
-    <rect x="${pillX}" y="82" width="${pillWidth}" height="36" rx="18" fill="${pill.bg}" fill-opacity="${pill.bgOpacity}" stroke="${pill.stroke}" stroke-opacity="${pill.strokeOpacity}" stroke-width="1.2" />
-    <circle cx="${pillX + 20}" cy="100" r="7" fill="${pill.dot}" fill-opacity="0.22" />
-    <circle cx="${pillX + 20}" cy="100" r="3.5" fill="${pill.dot}" />
-    <text x="${pillX + 35}" y="105" fill="${pill.fg}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="700" letter-spacing="1.4">${escapeXml(label)}</text>
+    <rect x="${pillX}" y="92" width="${pillWidth}" height="36" rx="18" fill="${pill.bg}" fill-opacity="${pill.bgOpacity}" stroke="${pill.stroke}" stroke-opacity="${pill.strokeOpacity}" stroke-width="1.2" />
+    <circle cx="${pillX + 20}" cy="110" r="7" fill="${pill.dot}" fill-opacity="0.22" />
+    <circle cx="${pillX + 20}" cy="110" r="3.5" fill="${pill.dot}" />
+    <text x="${pillX + 35}" y="115" fill="${pill.fg}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13.5" font-weight="700" letter-spacing="1.4">${escapeXml(label)}</text>
   </g>`;
 }
 
@@ -379,7 +379,7 @@ function renderTagPills(tags: string[], accent: string, isLight = false): string
   return parts.join("\n  ");
 }
 
-function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string {
+export function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string {
   const isLight = opts.theme === "light";
   const accent = opts.accent || "#38bdf8";
   const accentSecondary = opts.accentSecondary || "#818cf8";
@@ -387,16 +387,16 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
   const eyebrowPill = resolveEyebrowPillColors(accent, isLight, true);
   const logoDataUri = getLogoDataUri(isLight ? "light" : "dark");
 
-  const titleLines = wrapLines(opts.title, 38, 3);
-  const titleFontSize = titleLines.length >= 3 ? 29 : titleLines.length === 2 ? 34 : 38;
+  const titleLines = wrapLines(opts.title, 52, 3);
+  const titleFontSize = titleLines.length >= 3 ? 34 : titleLines.length === 2 ? 38 : 44;
   const titleLineHeight = Math.round(titleFontSize * 1.24);
-  const titleStartY = titleLines.length >= 3 ? 222 : titleLines.length === 2 ? 240 : 262;
+  const titleStartY = titleLines.length >= 3 ? 202 : titleLines.length === 2 ? 224 : 252;
 
-  const subLines = wrapLines(opts.subtitle, 62, 3);
-  const subStartY = titleStartY + (titleLines.length - 1) * titleLineHeight + 30;
+  const subLines = wrapLines(opts.subtitle, 84, 3);
+  const subStartY = titleStartY + (titleLines.length - 1) * titleLineHeight + 38;
 
   const eyebrowLabel = normalizeText(opts.eyebrow).toUpperCase().slice(0, 34);
-  const eyebrowW = Math.max(118, Math.round(eyebrowLabel.length * 8.6 + 44));
+  const eyebrowW = Math.max(110, Math.round(eyebrowLabel.length * 8.2 + 42));
 
   const titleColor = isLight ? "#0f172a" : "#f8fafc";
   const subColor = isLight ? "#334155" : "#cbd5e1";
@@ -430,7 +430,7 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
       const w = pillWidths[idx]!;
       const x = pillX;
       pillX += w + 8;
-      return `<g transform="translate(${x}, 398)">
+      return `<g transform="translate(${x}, 444)">
     <rect width="${w}" height="26" rx="13" fill="${pillBg}" fill-opacity="${pillBgOp}" stroke="${pillAccent}" stroke-opacity="0.38" stroke-width="1.2" />
     <text x="${w / 2}" y="17" text-anchor="middle" fill="${pillText}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="600">${escapeXml(label)}</text>
   </g>`;
@@ -443,13 +443,13 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
   const logoStrokeOp = isLight ? "0.2" : "0.35";
   const logoMark = logoDataUri
     ? `<g>
-    <rect x="242" y="143" width="32" height="32" rx="8" fill="${logoBackingFill}" />
-    <image href="${logoDataUri}" x="242" y="143" width="32" height="32" clip-path="url(#ms-glass-logo-clip)" preserveAspectRatio="xMidYMid slice" />
-    <rect x="242" y="143" width="32" height="32" rx="8" fill="none" stroke="${logoStrokeColor}" stroke-opacity="${logoStrokeOp}" stroke-width="1" />
+    <rect x="88" y="98" width="44" height="44" rx="10" fill="${logoBackingFill}" />
+    <image href="${logoDataUri}" x="88" y="98" width="44" height="44" clip-path="url(#ms-glass-logo-clip)" preserveAspectRatio="xMidYMid slice" />
+    <rect x="88" y="98" width="44" height="44" rx="10" fill="none" stroke="${logoStrokeColor}" stroke-opacity="${logoStrokeOp}" stroke-width="1.2" />
   </g>`
     : `<g>
-    <rect x="242" y="143" width="32" height="32" rx="8" fill="${logoBackingFill}" stroke="${logoStrokeColor}" stroke-opacity="${logoStrokeOp}" stroke-width="1" />
-    <text x="270" y="169" text-anchor="end" fill="${logoFallbackText}" font-family="'Inter', 'DejaVu Sans', sans-serif" font-size="15" font-weight="900" letter-spacing="-0.6">MS</text>
+    <rect x="88" y="98" width="44" height="44" rx="10" fill="${logoBackingFill}" stroke="${logoStrokeColor}" stroke-opacity="${logoStrokeOp}" stroke-width="1.2" />
+    <text x="126" y="134" text-anchor="end" fill="${logoFallbackText}" font-family="'Inter', 'DejaVu Sans', sans-serif" font-size="20" font-weight="900" letter-spacing="-0.8">MS</text>
   </g>`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
@@ -474,10 +474,10 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
       <stop offset="100%" stop-color="${accentSecondary}" />
     </linearGradient>
     <clipPath id="glass-clip">
-      <rect x="210" y="117" width="780" height="396" rx="24" />
+      <rect x="36" y="68" width="1128" height="494" rx="24" />
     </clipPath>
     <clipPath id="ms-glass-logo-clip">
-      <rect x="242" y="143" width="32" height="32" rx="8" />
+      <rect x="88" y="98" width="44" height="44" rx="10" />
     </clipPath>
   </defs>
 
@@ -486,22 +486,22 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
   <rect width="1200" height="630" fill="url(#photo-vignette)" />
 
   <!-- Centered frosted glass card shadow & translucent surface -->
-  <rect x="212" y="125" width="780" height="396" rx="24" fill="#000000" fill-opacity="${isLight ? "0.22" : "0.40"}" />
-  <rect x="210" y="117" width="780" height="396" rx="24" fill="url(#glass-fill)" />
-  <rect x="210" y="117" width="780" height="396" rx="24" fill="url(#glass-sheen)" />
+  <rect x="38" y="76" width="1128" height="494" rx="24" fill="#000000" fill-opacity="${isLight ? "0.22" : "0.40"}" />
+  <rect x="36" y="68" width="1128" height="494" rx="24" fill="url(#glass-fill)" />
+  <rect x="36" y="68" width="1128" height="494" rx="24" fill="url(#glass-sheen)" />
   <g clip-path="url(#glass-clip)">
-    <rect x="210" y="117" width="780" height="4" fill="url(#accent-bar)" />
-    <rect x="210" y="121" width="780" height="1" fill="#ffffff" fill-opacity="${isLight ? "0.7" : "0.18"}" />
+    <rect x="36" y="68" width="1128" height="4" fill="url(#accent-bar)" />
+    <rect x="36" y="72" width="1128" height="1" fill="#ffffff" fill-opacity="${isLight ? "0.7" : "0.18"}" />
   </g>
-  <rect x="210" y="117" width="780" height="396" rx="24" fill="none" stroke="${isLight ? "#ffffff" : "#ffffff"}" stroke-opacity="${isLight ? "0.78" : "0.28"}" stroke-width="1.5" />
+  <rect x="36" y="68" width="1128" height="494" rx="24" fill="none" stroke="${isLight ? "#ffffff" : "#ffffff"}" stroke-opacity="${isLight ? "0.78" : "0.28"}" stroke-width="1.5" />
 
   <!-- Glass card top bar -->
   ${logoMark}
-  <text x="284" y="166" fill="${titleColor}" font-family="'Inter', 'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="19" font-weight="700" letter-spacing="-0.4">ModelScript</text>
+  <text x="148" y="128" fill="${titleColor}" font-family="'Inter', 'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="22" font-weight="700" letter-spacing="-0.4">ModelScript</text>
   <g>
-    <rect x="${958 - eyebrowW}" y="145" width="${eyebrowW}" height="28" rx="14" fill="${eyebrowPill.bg}" fill-opacity="${eyebrowPill.bgOpacity}" stroke="${eyebrowPill.stroke}" stroke-opacity="${eyebrowPill.strokeOpacity}" stroke-width="1.2" />
-    <circle cx="${958 - eyebrowW + 16}" cy="159" r="3" fill="${eyebrowPill.dot}" />
-    <text x="${958 - eyebrowW + 27}" y="163" fill="${eyebrowPill.fg}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="11.5" font-weight="700" letter-spacing="1.2">${escapeXml(eyebrowLabel)}</text>
+    <rect x="${1112 - eyebrowW}" y="104" width="${eyebrowW}" height="32" rx="16" fill="${eyebrowPill.bg}" fill-opacity="${eyebrowPill.bgOpacity}" stroke="${eyebrowPill.stroke}" stroke-opacity="${eyebrowPill.strokeOpacity}" stroke-width="1.2" />
+    <circle cx="${1112 - eyebrowW + 18}" cy="120" r="3.5" fill="${eyebrowPill.dot}" />
+    <text x="${1112 - eyebrowW + 30}" y="124" fill="${eyebrowPill.fg}" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="12" font-weight="700" letter-spacing="1.2">${escapeXml(eyebrowLabel)}</text>
   </g>
 
   <!-- Centered headline, subtitle & metadata pills -->
@@ -510,8 +510,8 @@ function renderPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): string
   ${pillsSvg}
 
   <!-- Glass card footer -->
-  <line x1="242" y1="446" x2="958" y2="446" stroke="${isLight ? "#94a3b8" : "#ffffff"}" stroke-opacity="${isLight ? "0.34" : "0.14"}" stroke-width="1" />
-  <text x="600" y="480" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="14">
+  <line x1="88" y1="494" x2="1112" y2="494" stroke="${isLight ? "#94a3b8" : "#ffffff"}" stroke-opacity="${isLight ? "0.34" : "0.14"}" stroke-width="1" />
+  <text x="600" y="528" text-anchor="middle" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="14">
     <tspan fill="${isLight ? "#0f172a" : "#f1f5f9"}" font-weight="600">modelscript.org</tspan><tspan fill="#64748b">  ·  </tspan><tspan fill="${isLight ? "#475569" : "#cbd5e1"}">${escapeXml(opts.footerMeta)}</tspan>
   </text>
 </svg>
@@ -542,7 +542,7 @@ function renderLeftPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): st
   const subStartY = titleStartY + (titleLines.length - 1) * titleLineHeight + 28;
 
   const eyebrowLabel = normalizeText(opts.eyebrow).toUpperCase().slice(0, 30);
-  const eyebrowW = Math.max(114, Math.round(eyebrowLabel.length * 8.4 + 42));
+  const eyebrowW = Math.max(106, Math.round(eyebrowLabel.length * 7.9 + 40));
 
   const titleColor = isLight ? "#0f172a" : "#f8fafc";
   const subColor = isLight ? "#334155" : "#cbd5e1";
@@ -707,14 +707,9 @@ function renderLeftPhotoGlassCardSvg(opts: OgCardOptions, bgDataUri: string): st
 }
 
 export function renderOgCardSvg(opts: OgCardOptions): string {
-  if (opts.backgroundImagePath) {
-    const bgDataUri = getImageDataUri(opts.backgroundImagePath);
-    if (bgDataUri) {
-      if (opts.backgroundLayout === "left") {
-        return renderLeftPhotoGlassCardSvg(opts, bgDataUri);
-      }
-      return renderPhotoGlassCardSvg(opts, bgDataUri);
-    }
+  const bgDataUri = opts.backgroundImagePath ? getImageDataUri(opts.backgroundImagePath) : null;
+  if (bgDataUri && opts.backgroundLayout === "left") {
+    return renderLeftPhotoGlassCardSvg(opts, bgDataUri);
   }
   const isLight = opts.theme === "light";
   const accent = opts.accent || "#22d3ee";
@@ -794,31 +789,36 @@ export function renderOgCardSvg(opts: OgCardOptions): string {
       <path d="M 60 0 L 0 0 0 60" stroke="${isLight ? "#64748b" : "#94a3b8"}" stroke-opacity="${isLight ? "0.10" : "0.065"}" stroke-width="1" fill="none" />
     </pattern>
     <clipPath id="card-clip">
-      <rect x="36" y="36" width="1128" height="558" rx="24" />
+      <rect x="36" y="68" width="1128" height="494" rx="24" />
     </clipPath>
     <clipPath id="ms-logo-clip">
-      <rect x="88" y="78" width="44" height="44" rx="10" />
+      <rect x="88" y="88" width="44" height="44" rx="10" />
     </clipPath>
   </defs>
 
-  <!-- Canvas, subtle blueprint grid & ambient glows -->
-  <rect width="1200" height="630" fill="url(#bg)" />
+  <!-- Canvas, subtle blueprint grid & ambient glows (or full-bleed background photograph) -->
+  ${
+    bgDataUri
+      ? `<image href="${bgDataUri}" x="0" y="0" width="1200" height="630" preserveAspectRatio="xMidYMid slice" />
+  <rect width="1200" height="630" fill="${isLight ? "#ffffff" : "#040711"}" fill-opacity="${isLight ? "0.24" : "0.42"}" />`
+      : `<rect width="1200" height="630" fill="url(#bg)" />
   <rect width="1200" height="630" fill="url(#cad-grid)" />
   <rect width="1200" height="630" fill="url(#glow-primary)" />
-  <rect width="1200" height="630" fill="url(#glow-secondary)" />
+  <rect width="1200" height="630" fill="url(#glow-secondary)" />`
+  }
 
   <!-- Frosted glass outer card & clipped top hairline -->
-  <rect x="36" y="36" width="1128" height="558" rx="24" fill="${isLight ? "#ffffff" : "#0a1020"}" fill-opacity="${isLight ? "0.88" : "0.72"}" />
+  <rect x="36" y="68" width="1128" height="494" rx="24" fill="${isLight ? "#ffffff" : "#0a1020"}" fill-opacity="${bgDataUri ? (isLight ? "0.72" : "0.62") : isLight ? "0.88" : "0.72"}" />
   <g clip-path="url(#card-clip)">
-    <rect x="36" y="36" width="1128" height="4" fill="url(#accent-bar)" />
-    <rect x="36" y="40" width="1128" height="1" fill="#ffffff" fill-opacity="${isLight ? "0.7" : "0.08"}" />
+    <rect x="36" y="68" width="1128" height="4" fill="url(#accent-bar)" />
+    <rect x="36" y="72" width="1128" height="1" fill="#ffffff" fill-opacity="${isLight ? "0.7" : "0.08"}" />
     ${motifSvg}
   </g>
-  <rect x="36" y="36" width="1128" height="558" rx="24" fill="none" stroke="${isLight ? "#cbd5e1" : "#94a3b8"}" stroke-opacity="${isLight ? "0.9" : "0.18"}" stroke-width="1.2" />
+  <rect x="36" y="68" width="1128" height="494" rx="24" fill="none" stroke="${isLight ? "#cbd5e1" : "#94a3b8"}" stroke-opacity="${isLight ? "0.9" : "0.18"}" stroke-width="1.2" />
 
   <!-- Top header: ModelScript logo + wordmark & eyebrow badge -->
   ${renderBrandMark(logoDataUri, isLight)}
-  <text x="146" y="109" fill="${titleColor}" font-family="'Inter', 'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="25" font-weight="700" letter-spacing="-0.4">ModelScript</text>
+  <text x="146" y="119" fill="${titleColor}" font-family="'Inter', 'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="25" font-weight="700" letter-spacing="-0.4">ModelScript</text>
   ${renderEyebrowPill(opts.eyebrow, accent, isLight)}
 
   <!-- Primary title, subtitle & optional metadata pills -->
@@ -827,13 +827,13 @@ export function renderOgCardSvg(opts: OgCardOptions): string {
   ${pillsSvg}
 
   <!-- Precision footer bar -->
-  <line x1="88" y1="514" x2="1112" y2="514" stroke="${isLight ? "#cbd5e1" : "#94a3b8"}" stroke-opacity="${isLight ? "0.75" : "0.16"}" stroke-width="1" />
-  <text x="88" y="550" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16.5">
+  <line x1="88" y1="494" x2="1112" y2="494" stroke="${isLight ? "#cbd5e1" : "#94a3b8"}" stroke-opacity="${isLight ? "0.75" : "0.16"}" stroke-width="1" />
+  <text x="88" y="528" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="16.5">
     <tspan fill="${isLight ? "#0f172a" : "#f1f5f9"}" font-weight="600">modelscript.org</tspan><tspan fill="#64748b">  ·  </tspan><tspan fill="${isLight ? "#475569" : "#94a3b8"}">${escapeXml(opts.footerMeta)}</tspan>
   </text>
   ${
     routeText
-      ? `<text x="1112" y="550" text-anchor="end" fill="#64748b" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="15.5">${escapeXml(routeText)}</text>`
+      ? `<text x="1112" y="528" text-anchor="end" fill="#64748b" font-family="'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="15.5">${escapeXml(routeText)}</text>`
       : ""
   }
 </svg>

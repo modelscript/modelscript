@@ -10,6 +10,7 @@ import {
 } from "@primer/octicons-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { detectLanguageFromFilename } from "../constants";
+import { useEditorI18n } from "../util/i18n-context";
 import {
   didChange,
   didOpen,
@@ -67,6 +68,7 @@ export const EditorProjectionParityPanel: React.FC<EditorProjectionParityPanelPr
   onSelectProjectFile,
   onRevealLine,
 }) => {
+  const { t } = useEditorI18n();
   const isDark = colorMode === "dark";
   const canonicalDialect = normalizeInspectorDialect(dialect);
   const fileNames = useMemo(() => Object.keys(projectFiles ?? {}), [projectFiles]);
@@ -455,7 +457,7 @@ export const EditorProjectionParityPanel: React.FC<EditorProjectionParityPanelPr
                 }}
               >
                 <PlayIcon size={12} />
-                {parityRunning ? `Verifying ${Math.round(parityProgress.percent)}%` : "Cross-Verify"}
+                {parityRunning ? `${t.verifying} ${Math.round(parityProgress.percent)}%` : t.crossVerify}
               </button>
 
               {parityResult?.generatedModel?.source && (

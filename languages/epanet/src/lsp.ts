@@ -66,8 +66,171 @@ function epanetRangeToLspRange(lines: string[], r: EpanetRange): LspRange {
   };
 }
 
+const KNOWN_EPANET_SECTIONS = new Set([
+  "TITLE",
+  "JUNCTIONS",
+  "RESERVOIRS",
+  "TANKS",
+  "PIPES",
+  "PUMPS",
+  "VALVES",
+  "TAGS",
+  "DEMANDS",
+  "STATUS",
+  "PATTERNS",
+  "CURVES",
+  "CONTROLS",
+  "RULES",
+  "ENERGY",
+  "EMITTERS",
+  "QUALITY",
+  "SOURCES",
+  "REACTIONS",
+  "MIXING",
+  "TIMES",
+  "REPORT",
+  "OPTIONS",
+  "COORDINATES",
+  "VERTICES",
+  "LABELS",
+  "BACKDROP",
+  "LEAKAGE",
+  "END",
+]);
+
+function isNumericToken(s: string): boolean {
+  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(s);
+}
+
+function validateEpanetSyntax(lines: string[]): LspDiagnostic[] {
+  const diags: LspDiagnostic[] = [];
+  let currentSection: string | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i] ?? "";
+    const commentIdx = rawLine.search(/[;#]/);
+    const codePart = (commentIdx >= 0 ? rawLine.slice(0, commentIdx) : rawLine).trim();
+    if (!codePart) continue;
+
+    const firstNonWs = rawLine.search(/\S/);
+    const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+    const endChar = startChar + codePart.length;
+    const range = {
+      start: { line: i, character: startChar },
+      end: { line: i, character: endChar },
+    };
+
+    if (codePart.startsWith("[")) {
+      const closeIdx = codePart.indexOf("]");
+      if (closeIdx < 0 || closeIdx !== codePart.length - 1) {
+        diags.push({
+          range,
+          severity: 1,
+          code: "M8100",
+          rule: "syntax-error",
+          source: "epanet-parser",
+          message: "Malformed section header: expected '[SECTION_NAME]'.",
+        });
+        continue;
+      }
+      const secName = codePart.slice(1, closeIdx).trim().toUpperCase();
+      if (!KNOWN_EPANET_SECTIONS.has(secName)) {
+        diags.push({
+          range,
+          severity: 1,
+          code: "M8100",
+          rule: "unknown-section",
+          source: "epanet-parser",
+          message: `Unknown EPANET section '[${secName}]'.`,
+        });
+      }
+      currentSection = secName;
+      continue;
+    }
+
+    if (currentSection === null) {
+      diags.push({
+        range,
+        severity: 1,
+        code: "M8100",
+        rule: "syntax-error",
+        source: "epanet-parser",
+        message: "Unexpected statement outside of any [SECTION] block.",
+      });
+      continue;
+    }
+
+    const tokens = codePart.split(/\s+/);
+    const pushColError = (msg: string) => {
+      diags.push({
+        range,
+        severity: 1,
+        code: "M8100",
+        rule: "syntax-error",
+        source: "epanet-parser",
+        message: msg,
+      });
+    };
+
+    switch (currentSection) {
+      case "JUNCTIONS":
+        if (tokens.length < 2 || !isNumericToken(tokens[1]!)) {
+          pushColError("Invalid [JUNCTIONS] record: expected 'ID Elevation [Demand] [Pattern]'.");
+        } else if (tokens.length >= 3 && !isNumericToken(tokens[2]!)) {
+          pushColError(`Invalid [JUNCTIONS] demand '${tokens[2]}': expected a numeric value.`);
+        }
+        break;
+      case "RESERVOIRS":
+        if (tokens.length < 2 || !isNumericToken(tokens[1]!)) {
+          pushColError("Invalid [RESERVOIRS] record: expected 'ID Head [Pattern]'.");
+        }
+        break;
+      case "TANKS":
+        if (tokens.length < 6 || [1, 2, 3, 4, 5].some((idx) => !isNumericToken(tokens[idx]!))) {
+          pushColError("Invalid [TANKS] record: expected 'ID Elevation InitLevel MinLevel MaxLevel Diameter'.");
+        }
+        break;
+      case "PIPES":
+        if (tokens.length < 6 || [3, 4, 5].some((idx) => !isNumericToken(tokens[idx]!))) {
+          pushColError(
+            "Invalid [PIPES] record: expected 'ID Node1 Node2 Length Diameter Roughness [MinorLoss] [Status]'.",
+          );
+        }
+        break;
+      case "PUMPS":
+        if (tokens.length < 3) {
+          pushColError("Invalid [PUMPS] record: expected 'ID Node1 Node2 Parameters'.");
+        }
+        break;
+      case "VALVES":
+        if (tokens.length < 6 || !isNumericToken(tokens[3]!) || !isNumericToken(tokens[5]!)) {
+          pushColError("Invalid [VALVES] record: expected 'ID Node1 Node2 Diameter Type Setting [MinorLoss]'.");
+        }
+        break;
+      case "COORDINATES":
+      case "VERTICES":
+        if (tokens.length < 3 || !isNumericToken(tokens[1]!) || !isNumericToken(tokens[2]!)) {
+          pushColError(`Invalid [${currentSection}] record: expected 'ID X-Coord Y-Coord'.`);
+        }
+        break;
+      case "CURVES":
+        if (tokens.length < 3 || !isNumericToken(tokens[1]!) || !isNumericToken(tokens[2]!)) {
+          pushColError("Invalid [CURVES] record: expected 'ID X-Value Y-Value'.");
+        }
+        break;
+      case "EMITTERS":
+        if (tokens.length < 2 || !isNumericToken(tokens[1]!)) {
+          pushColError("Invalid [EMITTERS] record: expected 'JunctionID FlowCoeff'.");
+        }
+        break;
+    }
+  }
+  return diags;
+}
+
 export function validateEpanet(content: string): LspDiagnostic[] {
   const lines = content.split(/\r?\n/);
+  const syntaxDiags = validateEpanetSyntax(lines);
   let net: EpanetNetwork;
   try {
     net = parseInp(content);
@@ -77,6 +240,7 @@ export function validateEpanet(content: string): LspDiagnostic[] {
     const firstNonWs = firstLine.search(/\S/);
     const startChar = firstNonWs >= 0 ? firstNonWs : 0;
     return [
+      ...syntaxDiags,
       {
         range: {
           start: { line: 0, character: startChar },
@@ -92,7 +256,7 @@ export function validateEpanet(content: string): LspDiagnostic[] {
   }
 
   const rawDiags = lintEpanet(net);
-  return rawDiags.map((d) => {
+  const semanticDiags = rawDiags.map((d) => {
     let sev: 1 | 2 | 3 | 4 = 1;
     if (d.severity === "warning") sev = 2;
     else if (d.severity === "info") sev = 3;
@@ -110,6 +274,7 @@ export function validateEpanet(content: string): LspDiagnostic[] {
         : {}),
     };
   });
+  return [...syntaxDiags, ...semanticDiags];
 }
 
 export function getEpanetDocumentSymbols(content: string): LspDocumentSymbol[] {

@@ -451,18 +451,21 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     simulationVariables={simulationVariables}
                     simulationStatus={simulationStatus}
                     selectedVariables={selectedSimulationVariables}
+                    onToggleVariable={onToggleSimulationVariable}
                     onVariablesLoaded={handleVariablesLoaded}
                     error={simulationStatus?.status === "failed" ? simulationStatus.error : null}
                     colorMode={colorMode === "dark" ? "dark" : "light"}
                     compact={Boolean(embed || hideCenterFloatingToolbar)}
                     dialect={dialect}
                     xAxisLabel={
-                      dialect === "kicad" &&
-                      pcbAnalysisMode === "ac" &&
-                      !activeFileName?.toLowerCase().endsWith(".kicad_sch") &&
-                      !editorValue.trimStart().startsWith("(kicad_sch")
-                        ? "Frequency (Hz)"
-                        : undefined
+                      dialect === "epanet"
+                        ? "time (h)"
+                        : dialect === "kicad" &&
+                            pcbAnalysisMode === "ac" &&
+                            !activeFileName?.toLowerCase().endsWith(".kicad_sch") &&
+                            !editorValue.trimStart().startsWith("(kicad_sch")
+                          ? "Frequency (Hz)"
+                          : undefined
                     }
                     modelName={selectedTreeClassName ?? activeFileName ?? documentUri}
                     onRetry={onSimulate}
