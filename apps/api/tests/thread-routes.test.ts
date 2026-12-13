@@ -138,4 +138,34 @@ test("Digital Thread Hypergraph Explorer REST Endpoints", async (t) => {
     assert.strictEqual(res.body.success, true);
     assert.ok(res.body.threadCount >= 3);
   });
+
+  await t.test(
+    "POST /api/v1/threads/correspondence/evaluate indexes E/E workspace files and persists PagedStorageEngine graph",
+    async () => {
+      const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
+      const exDir = path.join(repoRoot, "packages/examples/ev-bms-ee-thread");
+      const files = fs
+        .readdirSync(exDir, { withFileTypes: true })
+        .filter((e) => e.isFile() && /\.(?:dbc|arxml|c|kicad_sch|wireviz\.yml|a2l|json)$/i.test(e.name))
+        .map((e) => ({
+          path: e.name,
+          content: fs.readFileSync(path.join(exDir, e.name), "utf-8"),
+        }));
+
+      const res = await request(app)
+        .post("/api/v1/threads/correspondence/evaluate")
+        .send({ files, query: "BMS_CellTemp", impact: "J1", persistPaged: true })
+        .expect(200);
+
+      const codes = new Set<string>(res.body.report.diagnostics.map((d: { code: string }) => d.code));
+      for (const expected of ["EE001", "EE002", "EE003", "EE004", "EE005", "EE006"]) {
+        assert.ok(codes.has(expected), `Expected ${expected} in API correspondence diagnostics`);
+      }
+      assert.ok(Array.isArray(res.body.chains) && res.body.chains.length > 0);
+      assert.ok(typeof res.body.mermaid === "string" && res.body.mermaid.includes("flowchart LR"));
+      assert.ok(res.body.impact.impactedLanguages.includes("kicad"));
+      assert.ok(res.body.impact.impactedLanguages.includes("wireviz"));
+      assert.ok(res.body.pagedStats.triplesInserted > 0);
+    },
+  );
 });

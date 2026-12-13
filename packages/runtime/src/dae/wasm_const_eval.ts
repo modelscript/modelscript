@@ -456,6 +456,13 @@ function isUnfixedParamWithoutBinding(arena: DAEBuilder, vIdx: number): boolean 
   );
 }
 
+let activeConstEvalMemo: {
+  arena: DAEBuilder;
+  paramMap: ArenaFoldParamLookup | undefined;
+  onlyConstants: boolean;
+  map: Map<number, ArenaConstantValue | null>;
+} | null = null;
+
 export function evaluateConstantArenaExpression(
   arena: DAEBuilder,
   exprId: number,
@@ -472,7 +479,59 @@ export function evaluateConstantArenaExpression(
   if (exprId < 0 || exprId >= arena.exprCount || visitedDepth > 100) {
     return null;
   }
+  if (
+    activeConstEvalMemo &&
+    activeConstEvalMemo.arena === arena &&
+    activeConstEvalMemo.paramMap === paramMap &&
+    activeConstEvalMemo.onlyConstants === onlyConstants
+  ) {
+    if (activeConstEvalMemo.map.has(exprId)) {
+      return activeConstEvalMemo.map.get(exprId)!;
+    }
+    const res = evaluateConstantArenaExpressionImpl(
+      arena,
+      exprId,
+      paramMap,
+      nameToIdx,
+      visitedDepth,
+      db,
+      scopeId,
+      onlyConstants,
+    );
+    activeConstEvalMemo.map.set(exprId, res);
+    return res;
+  }
+  const prevMemo = activeConstEvalMemo;
+  const curMap = new Map<number, ArenaConstantValue | null>();
+  activeConstEvalMemo = { arena, paramMap, onlyConstants, map: curMap };
+  try {
+    const res = evaluateConstantArenaExpressionImpl(
+      arena,
+      exprId,
+      paramMap,
+      nameToIdx,
+      visitedDepth,
+      db,
+      scopeId,
+      onlyConstants,
+    );
+    curMap.set(exprId, res);
+    return res;
+  } finally {
+    activeConstEvalMemo = prevMemo;
+  }
+}
 
+function evaluateConstantArenaExpressionImpl(
+  arena: DAEBuilder,
+  exprId: number,
+  paramMap?: ArenaFoldParamLookup,
+  nameToIdx?: Map<string, number>,
+  visitedDepth = 0,
+  db?: QueryDB,
+  scopeId?: SymbolId,
+  onlyConstants = false,
+): ArenaConstantValue | null {
   const kind = arena.getExprKind(exprId);
 
   // --- 1. Scalar Literals ---
@@ -917,10 +976,14 @@ export function evaluateConstantArenaExpression(
       onlyConstants,
     );
     if (baseVal === null || !Array.isArray(baseVal)) return null;
-    // Apply 1-based subscript indices across each dimension of `baseVal`.
-    let curr: ArenaConstantValue | undefined = baseVal;
+    // Apply 1-based subscript indices (and `:` / array slices) across each dimension of `baseVal`.
+    const evalSubs: (number | number[] | ":")[] = [];
     for (let i = 0; i < subCount; i++) {
       const subExprId = i === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + i);
+      if (arena.getExprKind(subExprId) === ExprKind.Colon) {
+        evalSubs.push(":");
+        continue;
+      }
       const subVal = evaluateConstantArenaExpression(
         arena,
         subExprId,
@@ -931,12 +994,43 @@ export function evaluateConstantArenaExpression(
         scopeId,
         onlyConstants,
       );
-      if (typeof subVal !== "number" || !Array.isArray(curr)) return null;
-      const idx = Math.trunc(subVal) - 1;
-      if (idx < 0 || idx >= curr.length) return null;
-      curr = curr[idx];
+      if (typeof subVal === "number") {
+        evalSubs.push(Math.trunc(subVal));
+      } else if (Array.isArray(subVal) && subVal.every((x) => typeof x === "number")) {
+        evalSubs.push((subVal as number[]).map((x) => Math.trunc(x)));
+      } else {
+        return null;
+      }
     }
-    return curr ?? null;
+    const applySubs = (val: ArenaConstantValue, dim: number): ArenaConstantValue | null => {
+      if (dim >= evalSubs.length) return val;
+      if (!Array.isArray(val)) return null;
+      const s = evalSubs[dim]!;
+      if (s === ":") {
+        const out: ArenaConstantValue[] = [];
+        for (const el of val) {
+          const r = applySubs(el, dim + 1);
+          if (r === null) return null;
+          out.push(r);
+        }
+        return out;
+      }
+      if (Array.isArray(s)) {
+        const out: ArenaConstantValue[] = [];
+        for (const idx1 of s) {
+          const idx0 = idx1 - 1;
+          if (idx0 < 0 || idx0 >= val.length) return null;
+          const r = applySubs(val[idx0]!, dim + 1);
+          if (r === null) return null;
+          out.push(r);
+        }
+        return out;
+      }
+      const idx0 = s - 1;
+      if (idx0 < 0 || idx0 >= val.length) return null;
+      return applySubs(val[idx0]!, dim + 1);
+    };
+    return applySubs(baseVal, 0);
   }
 
   // --- 4. Unary & Binary Operators ---
@@ -1938,6 +2032,72 @@ export function evaluateConstantArenaExpression(
               }
             }
           }
+          if (
+            argCount === 2 &&
+            (funcName === "Modelica.Math.Matrices.solve" || funcName.endsWith(".Matrices.solve")) &&
+            Array.isArray(callArgs[1])
+          ) {
+            const rawA = arg1 as unknown[];
+            const rawB = callArgs[1] as unknown[];
+            const n = rawA.length;
+            if (
+              n > 0 &&
+              rawB.length === n &&
+              rawB.every((x) => typeof x === "number" && Number.isFinite(x)) &&
+              rawA.every(
+                (row) =>
+                  Array.isArray(row) &&
+                  row.length === n &&
+                  row.every((x) => typeof x === "number" && Number.isFinite(x)),
+              )
+            ) {
+              const A = (rawA as number[][]).map((row) => row.slice());
+              const b = (rawB as number[]).slice();
+              let singular = false;
+              for (let col = 0; col < n; col++) {
+                let pivotRow = col;
+                let maxVal = Math.abs(A[col]![col]!);
+                for (let r = col + 1; r < n; r++) {
+                  const v = Math.abs(A[r]![col]!);
+                  if (v > maxVal) {
+                    maxVal = v;
+                    pivotRow = r;
+                  }
+                }
+                if (maxVal === 0 || !Number.isFinite(maxVal)) {
+                  singular = true;
+                  break;
+                }
+                if (pivotRow !== col) {
+                  const tmpRow = A[col]!;
+                  A[col] = A[pivotRow]!;
+                  A[pivotRow] = tmpRow;
+                  const tmpB = b[col]!;
+                  b[col] = b[pivotRow]!;
+                  b[pivotRow] = tmpB;
+                }
+                const pivot = A[col]![col]!;
+                for (let r = col + 1; r < n; r++) {
+                  const factor = A[r]![col]! / pivot;
+                  for (let c = col + 1; c < n; c++) {
+                    A[r]![c] = A[r]![c]! - factor * A[col]![c]!;
+                  }
+                  b[r] = b[r]! - factor * b[col]!;
+                }
+              }
+              if (!singular) {
+                const x = new Array<number>(n).fill(0);
+                for (let r = n - 1; r >= 0; r--) {
+                  let sum = b[r]!;
+                  for (let c = r + 1; c < n; c++) {
+                    sum -= A[r]![c]! * x[c]!;
+                  }
+                  x[r] = sum / A[r]![r]!;
+                }
+                if (x.every((v) => Number.isFinite(v))) return x;
+              }
+            }
+          }
         }
         if (Array.isArray(arg1) && argCount === 1) {
           const flat = (arg1 as unknown[]).flat(Infinity) as number[];
@@ -1968,6 +2128,31 @@ export function evaluateConstantArenaExpression(
               if (rem <= 1) return ns;
               ns += 2;
             }
+          }
+        }
+        if (
+          (funcName === "numberOfSymmetricBaseSystems" || funcName.endsWith(".numberOfSymmetricBaseSystems")) &&
+          (callArgs.length === 0 || (callArgs.length === 1 && typeof callArgs[0] === "number"))
+        ) {
+          const mVal = callArgs.length === 1 ? (callArgs[0] as number) : 3;
+          if (Number.isFinite(mVal)) {
+            let n = 1;
+            let cur = Math.trunc(mVal);
+            while (cur > 2 && cur % 2 === 0) {
+              n *= 2;
+              cur = Math.trunc(cur / 2);
+            }
+            return n;
+          }
+        }
+        if (
+          (funcName === "isPowerOf2" || funcName.endsWith(".isPowerOf2")) &&
+          callArgs.length === 1 &&
+          typeof callArgs[0] === "number"
+        ) {
+          const v = callArgs[0];
+          if (Number.isInteger(v)) {
+            return v > 0 && (v & (v - 1)) === 0;
           }
         }
         if (typeof arg1 === "number" && argCount <= 2) {

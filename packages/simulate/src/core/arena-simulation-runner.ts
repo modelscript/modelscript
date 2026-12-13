@@ -554,9 +554,18 @@ export function executeArenaSimulation(
     let terminatedEarly = false;
     let doneSteps = 0;
 
+    const chunkLoopStartMs = Date.now();
     while (doneSteps < steps) {
       const curSteps = Math.min(chunkSize, steps - doneSteps);
-      const chunkRes = sim.simulate(curSteps, step, valuesByStringId, curStateIds, curDerivIds, simOptions);
+      let chunkSimOptions = simOptions;
+      if (simOptions.maxWallMs && Number.isFinite(simOptions.maxWallMs) && simOptions.maxWallMs > 0) {
+        const remaining = simOptions.maxWallMs - (Date.now() - chunkLoopStartMs);
+        if (remaining <= 0) {
+          throw new Error(`${chosenSolver} wall-time limit (${simOptions.maxWallMs}ms)`);
+        }
+        chunkSimOptions = { ...simOptions, maxWallMs: remaining };
+      }
+      const chunkRes = sim.simulate(curSteps, step, valuesByStringId, curStateIds, curDerivIds, chunkSimOptions);
       const startIdx = doneSteps === 0 ? 0 : 1;
       for (let i = startIdx; i < chunkRes.t.length; i++) {
         allT.push(chunkRes.t[i]!);

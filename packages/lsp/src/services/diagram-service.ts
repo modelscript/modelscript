@@ -399,6 +399,8 @@ interface SysML2DiagramOpsLike {
 interface DiagramValidationServiceLike {
   lastIndexedText?: Map<string, string>;
   dependenciesReady?: boolean;
+  beginDiagramRequest?: () => void;
+  endDiagramRequest?: () => void;
   syncDocumentForDiagram?: (uri: string, explicitText?: string) => Promise<boolean>;
   flushValidation?: (uri: string) => Promise<void>;
   validateTextDocument?: (doc: TextDocument) => Promise<void>;
@@ -876,6 +878,15 @@ export class DiagramService {
     }
 
     const t0 = performance.now();
+    this.validationService?.beginDiagramRequest?.();
+    let endedDiagramRequest = false;
+    const finishDiagramRequest = () => {
+      if (!endedDiagramRequest) {
+        endedDiagramRequest = true;
+        this.validationService?.endDiagramRequest?.();
+      }
+    };
+
     let classInstance = this.workspaceManager.resolveClassInstance(params.uri, params.className);
 
     if (!classInstance && params.className) {
@@ -885,6 +896,7 @@ export class DiagramService {
     }
 
     if (!classInstance) {
+      finishDiagramRequest();
       // Dependencies are ready but class instance not yet available (re-validation in progress).
       // Return last cached data to avoid blanking the diagram during the brief window
       // between dependencies loading and re-validation completing.
@@ -900,6 +912,7 @@ export class DiagramService {
     const inflightKey = `${cacheKey}|${version}`;
     const existingInflight = this.inflightDiagramBuilds.get(inflightKey);
     if (existingInflight) {
+      finishDiagramRequest();
       return existingInflight;
     }
 
@@ -937,6 +950,8 @@ export class DiagramService {
         const stack = e instanceof Error ? (e.stack ?? "") : "";
         this.connection.console.error(`[diagram] Error building diagram data: ${msg}\n${stack}`);
         return null;
+      } finally {
+        finishDiagramRequest();
       }
     })();
 

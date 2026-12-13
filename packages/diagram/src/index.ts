@@ -164,6 +164,7 @@ export * from "./simulink-diagram-builder.js";
 export * from "./spice-diagram-builder.js";
 export * from "./svg-renderer.js";
 export * from "./swimlane-layout.js";
+export * from "./swmm-3d-builder.js";
 export * from "./swmm-diagram-builder.js";
 export * from "./telemetry.js";
 export type { TopologyEdge, TopologyGraph, TopologyNode } from "./topology.js";

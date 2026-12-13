@@ -26,42 +26,84 @@ interface GlobalSysml2Fallbacks {
 }
 const globalFallbacks = globalThis as unknown as GlobalSysml2Fallbacks;
 
-const rawIndexerHooks = extractIndexerHooks(sysml2Language) ?? globalFallbacks.__sysml2IndexerHooksFallback ?? [];
-// Preserve primary declaration/alias hooks (e.g. AliasMember's `kind: "Alias"` on `memberName`) when
-// an inner `ref(...)` inside the same rule also emits a secondary `kind: "Reference"` hook.
-const indexerHooks = rawIndexerHooks
-  .filter((h) => !(h.ruleName === "AliasMember" && h.kind === "Reference"))
-  .map((h) =>
-    h.ruleName === "AliasMember"
-      ? {
-          ...h,
-          inheritPaths: h.inheritPaths?.length ? h.inheritPaths : ["memberElement"],
-          metadataFieldPaths: {
-            ...h.metadataFieldPaths,
-            memberElement: "memberElement",
-          },
-        }
-      : h,
-  );
-export const queryHooks =
-  extractQueryHooksMap(sysml2Language) ?? globalFallbacks.__sysml2QueryHooksFallback ?? new Map();
-const refHooks = extractRefHooks(sysml2Language) ?? globalFallbacks.__sysml2RefHooksFallback ?? [];
-export const gfxConfig = extractGraphicsConfig(sysml2Language) ?? {};
+interface Sysml2FactoryMetadata {
+  allIndexerHooks: ReturnType<typeof extractIndexerHooks>;
+  queryHooks: ReturnType<typeof extractQueryHooksMap>;
+  gfxConfig: ReturnType<typeof extractGraphicsConfig>;
+}
 
-// Convert refHooks into indexerHooks so reference nodes get indexed too.
-// The resolver needs reference entries in the index to detect unresolved refs.
-const defRuleNames = new Set(indexerHooks.map((h) => h.ruleName));
-const refAsIndexerHooks = (refHooks ?? [])
-  .filter((rh) => !defRuleNames.has(rh.ruleName))
-  .map((rh) => ({
-    ruleName: rh.ruleName,
-    kind: "Reference",
-    namePath: rh.namePath,
-    exportPaths: [],
-    inheritPaths: [],
-    metadataFieldPaths: {},
-  }));
-const allIndexerHooks = [...indexerHooks, ...refAsIndexerHooks];
+let cachedMetadata: Sysml2FactoryMetadata | null = null;
+
+function getSysml2Metadata(): Sysml2FactoryMetadata {
+  if (cachedMetadata) return cachedMetadata;
+  const rawIndexerHooks = extractIndexerHooks(sysml2Language) ?? globalFallbacks.__sysml2IndexerHooksFallback ?? [];
+  // Preserve primary declaration/alias hooks (e.g. AliasMember's `kind: "Alias"` on `memberName`) when
+  // an inner `ref(...)` inside the same rule also emits a secondary `kind: "Reference"` hook.
+  const indexerHooks = rawIndexerHooks
+    .filter((h) => !(h.ruleName === "AliasMember" && h.kind === "Reference"))
+    .map((h) =>
+      h.ruleName === "AliasMember"
+        ? {
+            ...h,
+            inheritPaths: h.inheritPaths?.length ? h.inheritPaths : ["memberElement"],
+            metadataFieldPaths: {
+              ...h.metadataFieldPaths,
+              memberElement: "memberElement",
+            },
+          }
+        : h,
+    );
+  const resolvedQueryHooks =
+    extractQueryHooksMap(sysml2Language) ?? globalFallbacks.__sysml2QueryHooksFallback ?? new Map();
+  const refHooks = extractRefHooks(sysml2Language) ?? globalFallbacks.__sysml2RefHooksFallback ?? [];
+  const resolvedGfxConfig = extractGraphicsConfig(sysml2Language) ?? {};
+
+  // Convert refHooks into indexerHooks so reference nodes get indexed too.
+  // The resolver needs reference entries in the index to detect unresolved refs.
+  const defRuleNames = new Set(indexerHooks.map((h) => h.ruleName));
+  const refAsIndexerHooks = (refHooks ?? [])
+    .filter((rh) => !defRuleNames.has(rh.ruleName))
+    .map((rh) => ({
+      ruleName: rh.ruleName,
+      kind: "Reference",
+      namePath: rh.namePath,
+      exportPaths: [],
+      inheritPaths: [],
+      metadataFieldPaths: {},
+    }));
+  cachedMetadata = {
+    allIndexerHooks: [...indexerHooks, ...refAsIndexerHooks],
+    queryHooks: resolvedQueryHooks,
+    gfxConfig: resolvedGfxConfig,
+  };
+  return cachedMetadata;
+}
+
+export const queryHooks: ReturnType<typeof extractQueryHooksMap> = new Proxy(new Map(), {
+  get(_target, prop) {
+    const target = getSysml2Metadata().queryHooks;
+    const val = Reflect.get(target, prop, target);
+    return typeof val === "function" ? val.bind(target) : val;
+  },
+});
+
+export const gfxConfig: ReturnType<typeof extractGraphicsConfig> = new Proxy(
+  {} as ReturnType<typeof extractGraphicsConfig>,
+  {
+    get(_target, prop) {
+      return Reflect.get(getSysml2Metadata().gfxConfig, prop);
+    },
+    has(_target, prop) {
+      return Reflect.has(getSysml2Metadata().gfxConfig, prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getSysml2Metadata().gfxConfig);
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(getSysml2Metadata().gfxConfig, prop);
+    },
+  },
+);
 
 import fs from "node:fs";
 import path from "node:path";
@@ -73,7 +115,7 @@ export { KERML_STDLIB_URI, kermlStdlibEntries };
  * Creates a configured LanguageWorkspaceIndex for SysML2.
  */
 export function createSysML2WorkspaceIndex(): LanguageWorkspaceIndex {
-  return new LanguageWorkspaceIndex(allIndexerHooks, {
+  return new LanguageWorkspaceIndex(getSysml2Metadata().allIndexerHooks, {
     skipNodeTypes: new Set([
       "Documentation",
       "TextualRepresentation",

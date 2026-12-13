@@ -267,6 +267,19 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
       continue;
     }
 
+    if (dae.getVarCausality(i) === Causality.Input && !varName.includes(".")) {
+      const explicitExprId =
+        typeof dae.getExplicitVarExpression === "function"
+          ? dae.getExplicitVarExpression(i)
+          : dae.hasExplicitVarExpression(i)
+            ? dae.getVarExpression(i)
+            : -1;
+      if (typeof explicitExprId !== "number" || explicitExprId < 0) {
+        knowns.add(varName);
+        continue;
+      }
+    }
+
     if (variability === Variability.Parameter) {
       if (initComputedParams.has(varName)) {
         continue;
@@ -1306,11 +1319,13 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
       }
     }
 
-    // Pass B: freeze unmatched top-level Input variables (partial/block test models)
-    if (unknowns.size > totalEffectiveEquations) {
+    // Pass B: freeze unmatched (then top-level) Input variables (partial/block test models)
+    for (const onlyUnmatched of [true, false]) {
+      if (unknowns.size <= totalEffectiveEquations) break;
       for (const u of Array.from(unknowns)) {
         if (unknowns.size <= totalEffectiveEquations) break;
-        if (prelimMatchVarToEq.has(u)) continue;
+        if (onlyUnmatched && prelimMatchVarToEq.has(u)) continue;
+        if (!onlyUnmatched && u.includes(".")) continue;
         const vIdx = dae.getVarIdxByName(u);
         if (vIdx >= 0 && dae.getVarCausality(vIdx) === Causality.Input) {
           tryFreezeVar(u);

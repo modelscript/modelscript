@@ -119,9 +119,9 @@ describe("AUTOSAR Projections (@modelscript/autosar)", () => {
   });
 
   it("should compile declarative AUTOSAR TGG rules and round-trip SysML v2 edits back into ARXML", () => {
-    assert.equal(autosarTggRules.length, 6);
+    assert.equal(autosarTggRules.length, 8);
     const compiled = compileTGGRules(autosarPolyglotConfig);
-    assert.equal(compiled.ruleCount, 6);
+    assert.equal(compiled.ruleCount, 8);
     assert.ok(compiled.sourceCode.includes("tgg_forward_AutosarSwcToSysmlPartDef"));
     assert.ok(compiled.sourceCode.includes("tgg_backward_AutosarRunnableToSysmlAction"));
     assert.ok(compiled.sourceCode.includes("tgg_forward_AutosarClientServerPortToConjugatedPort"));
@@ -157,7 +157,10 @@ describe("AUTOSAR Projections (@modelscript/autosar)", () => {
       .replace("action RE_ComputeTorque;", "action RE_ComputeTorque_5ms;");
 
     const syncRes = synchronizeSysmlToAutosar(origArxml, modifiedSysml);
-    assert.ok(syncRes.updatedText.includes("<SHORT-NAME>Steering_IB</SHORT-NAME>"), "Must preserve IB shortName via shadow complement");
+    assert.ok(
+      syncRes.updatedText.includes("<SHORT-NAME>Steering_IB</SHORT-NAME>"),
+      "Must preserve IB shortName via shadow complement",
+    );
     assert.ok(syncRes.updatedText.includes("/Interfaces/IF_WheelAngle"));
     assert.ok(syncRes.updatedText.includes("<SYMBOL>Steering_ComputeTorque_5ms</SYMBOL>"));
     assert.ok(syncRes.updatedText.includes("<SHORT-NAME>YawRateIn</SHORT-NAME>"));

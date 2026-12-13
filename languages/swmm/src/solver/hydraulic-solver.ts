@@ -8,7 +8,17 @@
  */
 
 import { swmmConduitMomentumStepWasm } from "@modelscript/runtime";
-import type { SwmmCrossSection, SwmmDeck, SwmmSubcatchment, SwmmWeir } from "../types.js";
+import type {
+  SwmmControlRule,
+  SwmmCrossSection,
+  SwmmDeck,
+  SwmmOrifice,
+  SwmmOutlet,
+  SwmmPump,
+  SwmmStorage,
+  SwmmSubcatchment,
+  SwmmWeir,
+} from "../types.js";
 
 export interface ConduitFlowResult {
   conduitId: string;
@@ -42,12 +52,28 @@ export interface NodeHydraulicResult {
   overflow: number; // Flooding/surcharge rate
 }
 
+export interface OrificeFlowResult {
+  orificeId: string;
+  flowRate: number;
+  headDiff: number;
+  status: "NORMAL" | "SURCHARGED" | "DRY" | "SUBMERGED";
+}
+
+export interface PumpFlowResult {
+  pumpId: string;
+  flowRate: number;
+  status: "ON" | "OFF";
+}
+
 export interface SwmmRoutingResult {
   conduits: Map<string, ConduitFlowResult>;
   weirs?: Map<string, WeirFlowResult> | undefined;
+  orifices?: Map<string, OrificeFlowResult> | undefined;
+  pumps?: Map<string, PumpFlowResult> | undefined;
   nodes: Map<string, NodeHydraulicResult>;
   totalInflow: number;
   totalOutflow: number;
+  continuityErrorPct?: number | undefined;
   isFlooding: boolean;
   subcatchmentRunoff?: Map<string, number> | undefined;
 }
@@ -68,6 +94,18 @@ export interface SwmmDynamicWaveOptions {
   rainfallIntensityMmPerHr?: number | undefined; // default 36 mm/hr (1e-5 m/s)
   infiltrationRateMmPerHr?: number | undefined; // default 5 mm/hr
   surchargeWaveSpeed?: number | undefined; // Preissmann slot acoustic wave speed c_s (m/s, default 25 m/s)
+  controlRules?: SwmmControlRule[] | undefined; // Inline RTC rules evaluated at each time step
+}
+
+export interface SwmmInlineRtcEvent {
+  timeSeconds: number;
+  ruleId: string;
+  linkId: string;
+  linkType: "PUMP" | "WEIR" | "ORIFICE";
+  appliedSetting: number;
+  triggeredByNode: string;
+  measuredDepth: number;
+  thresholdDepth: number;
 }
 
 export interface SwmmDynamicWaveResult extends SwmmRoutingResult {
@@ -75,6 +113,7 @@ export interface SwmmDynamicWaveResult extends SwmmRoutingResult {
   peakConduitFlows: Record<string, number>;
   surchargedConduits: string[];
   subcatchmentRunoff: Map<string, number>;
+  rtcEvents?: SwmmInlineRtcEvent[] | undefined;
 }
 
 /**
@@ -142,15 +181,17 @@ export function computeCircularSection(
 }
 
 /**
- * Computes circular conduit cross-section augmented with a narrow vertical Preissmann slot
+ * Computes conduit cross-section augmented with a narrow vertical Preissmann slot
  * above the pipe crown (d > 0.98 * D) so pressurized surcharged pipes can be solved seamlessly
  * with the free-surface 1D Saint-Venant equations:
  *   T_slot = g * A_full / c_s^2
+ * Supports CIRCULAR, RECT_CLOSED, RECT_OPEN, TRAPEZOIDAL, TRIANGULAR, and PARABOLIC shapes.
  */
 export function computePreissmannSection(
   D: number,
   depth: number,
   waveSpeed = 25.0,
+  xsec?: SwmmCrossSection | undefined,
 ): {
   area: number;
   hydRadius: number;
@@ -159,31 +200,162 @@ export function computePreissmannSection(
   isSurcharged: boolean;
 } {
   const g = 9.80665;
+  const cs = Math.max(5.0, waveSpeed);
+  const barrels = Math.max(1, xsec?.barrels ?? 1);
+  const shape = xsec?.shape ?? "CIRCULAR";
+  const yFull = Math.max(1e-4, xsec?.geom1 ?? D);
+
+  if (shape === "RECT_CLOSED" || shape === "RECT_OPEN") {
+    const W = Math.max(1e-4, xsec?.geom2 ?? yFull);
+    const aFull = W * yFull;
+    const pFull = shape === "RECT_CLOSED" ? 2.0 * (W + yFull) : W + 2.0 * yFull;
+    const rFull = aFull / pFull;
+    const tSlot = Math.max(1e-4 * W, (g * aFull) / (cs * cs));
+    if (depth <= 0.0) {
+      return { area: 0.0, hydRadius: 0.0, topWidth: tSlot * barrels, wettedPerimeter: 0.0, isSurcharged: false };
+    }
+    if (shape === "RECT_CLOSED" && depth >= yFull) {
+      const sur = depth - yFull;
+      return {
+        area: (aFull + tSlot * sur) * barrels,
+        hydRadius: rFull,
+        topWidth: tSlot * barrels,
+        wettedPerimeter: pFull * barrels,
+        isSurcharged: true,
+      };
+    }
+    const dClamped = shape === "RECT_OPEN" ? depth : Math.min(depth, yFull);
+    const area = W * dClamped;
+    const wp = W + 2.0 * dClamped;
+    return {
+      area: area * barrels,
+      hydRadius: wp > 0 ? area / wp : 0.0,
+      topWidth: W * barrels,
+      wettedPerimeter: wp * barrels,
+      isSurcharged: shape === "RECT_CLOSED" && depth >= 0.98 * yFull,
+    };
+  }
+
+  if (shape === "TRAPEZOIDAL") {
+    const b = Math.max(0.0, xsec?.geom2 ?? yFull);
+    const z1 = Math.max(0.0, xsec?.geom3 ?? 1.0);
+    const z2 = Math.max(0.0, xsec?.geom4 ?? z1);
+    const zAvg = 0.5 * (z1 + z2);
+    if (depth <= 0.0) {
+      return {
+        area: 0.0,
+        hydRadius: 0.0,
+        topWidth: Math.max(1e-3, b) * barrels,
+        wettedPerimeter: 0.0,
+        isSurcharged: false,
+      };
+    }
+    const d = Math.min(depth, yFull * 2.0);
+    const topW = b + (z1 + z2) * d;
+    const area = (b + zAvg * d) * d;
+    const wp = b + d * (Math.sqrt(1 + z1 * z1) + Math.sqrt(1 + z2 * z2));
+    return {
+      area: area * barrels,
+      hydRadius: wp > 0 ? area / wp : 0.0,
+      topWidth: topW * barrels,
+      wettedPerimeter: wp * barrels,
+      isSurcharged: depth > yFull,
+    };
+  }
+
+  if (shape === "TRIANGULAR") {
+    const topMax = Math.max(1e-4, xsec?.geom2 ?? yFull);
+    const z = topMax / (2.0 * yFull);
+    if (depth <= 0.0) {
+      return { area: 0.0, hydRadius: 0.0, topWidth: 1e-3 * barrels, wettedPerimeter: 0.0, isSurcharged: false };
+    }
+    const d = Math.min(depth, yFull * 2.0);
+    const topW = 2.0 * z * d;
+    const area = z * d * d;
+    const wp = 2.0 * d * Math.sqrt(1.0 + z * z);
+    return {
+      area: area * barrels,
+      hydRadius: wp > 0 ? area / wp : 0.0,
+      topWidth: topW * barrels,
+      wettedPerimeter: wp * barrels,
+      isSurcharged: depth > yFull,
+    };
+  }
+
+  if (shape === "PARABOLIC") {
+    const topMax = Math.max(1e-4, xsec?.geom2 ?? yFull);
+    if (depth <= 0.0) {
+      return { area: 0.0, hydRadius: 0.0, topWidth: 1e-3 * barrels, wettedPerimeter: 0.0, isSurcharged: false };
+    }
+    const d = Math.min(depth, yFull * 2.0);
+    const topW = topMax * Math.sqrt(d / yFull);
+    const area = (2.0 / 3.0) * topW * d;
+    const xRatio = (4.0 * d) / topW;
+    const wp = topW * (1.0 + (2.0 / 3.0) * xRatio * xRatio);
+    return {
+      area: area * barrels,
+      hydRadius: wp > 0 ? area / wp : 0.0,
+      topWidth: topW * barrels,
+      wettedPerimeter: wp * barrels,
+      isSurcharged: depth > yFull,
+    };
+  }
+
+  if (shape === "ARCH" || shape === "HORSESHOE") {
+    const W = Math.max(1e-4, xsec?.geom2 ?? yFull * 1.1);
+    const aFull = 0.785 * W * yFull;
+    const pFull = 2.0 * yFull + W;
+    const tSlot = Math.max(1e-4 * W, (g * aFull) / (cs * cs));
+    if (depth <= 0.0) {
+      return { area: 0.0, hydRadius: 0.0, topWidth: tSlot * barrels, wettedPerimeter: 0.0, isSurcharged: false };
+    }
+    if (depth >= yFull) {
+      return {
+        area: (aFull + tSlot * (depth - yFull)) * barrels,
+        hydRadius: aFull / pFull,
+        topWidth: tSlot * barrels,
+        wettedPerimeter: pFull * barrels,
+        isSurcharged: true,
+      };
+    }
+    const frac = depth / yFull;
+    const area = aFull * Math.pow(frac, 1.35);
+    const wp = pFull * Math.pow(frac, 0.7);
+    const topW = W * Math.sin(Math.PI * Math.min(0.95, Math.max(0.05, frac)));
+    return {
+      area: area * barrels,
+      hydRadius: wp > 0 ? area / wp : 0.0,
+      topWidth: Math.max(tSlot, topW) * barrels,
+      wettedPerimeter: wp * barrels,
+      isSurcharged: depth >= 0.98 * yFull,
+    };
+  }
+
+  // Default: CIRCULAR
   const aFull = (Math.PI * D * D) / 4.0;
   const pFull = Math.PI * D;
   const rFull = D / 4.0;
-  const cs = Math.max(5.0, waveSpeed);
   const tSlot = Math.max(1e-4 * D, (g * aFull) / (cs * cs));
 
   if (depth <= 0.0) {
-    return { area: 0.0, hydRadius: 0.0, topWidth: tSlot, wettedPerimeter: 0.0, isSurcharged: false };
+    return { area: 0.0, hydRadius: 0.0, topWidth: tSlot * barrels, wettedPerimeter: 0.0, isSurcharged: false };
   }
   if (depth >= D) {
     const surDepth = depth - D;
     return {
-      area: aFull + tSlot * surDepth,
+      area: (aFull + tSlot * surDepth) * barrels,
       hydRadius: rFull,
-      topWidth: tSlot,
-      wettedPerimeter: pFull,
+      topWidth: tSlot * barrels,
+      wettedPerimeter: pFull * barrels,
       isSurcharged: true,
     };
   }
   const openSec = computeCircularSection(D, depth);
   return {
-    area: openSec.area,
+    area: openSec.area * barrels,
     hydRadius: openSec.hydRadius,
-    topWidth: Math.max(tSlot, openSec.topWidth),
-    wettedPerimeter: openSec.wettedPerimeter,
+    topWidth: Math.max(tSlot, openSec.topWidth) * barrels,
+    wettedPerimeter: openSec.wettedPerimeter * barrels,
     isSurcharged: depth >= 0.98 * D,
   };
 }
@@ -381,6 +553,205 @@ function summarizeWeirResults(
 }
 
 /**
+ * Evaluates EPA SWMM orifice discharge (orifice equation when submerged, weir approximation when partially full).
+ */
+export function computeOrificeFlow(
+  orifice: SwmmOrifice,
+  xsec: SwmmCrossSection | undefined,
+  headIn: number,
+  headOut: number,
+  elevIn: number,
+  g: number,
+  linkOffsets: "DEPTH" | "ELEVATION" = "DEPTH",
+): { flow: number; dQdH: number; headDiff: number; isSurcharged: boolean; isSubmerged: boolean } {
+  const setting = orifice.setting !== undefined ? Math.max(0.0, Math.min(1.0, orifice.setting)) : 1.0;
+  if (setting <= 0.0) {
+    return { flow: 0.0, dQdH: 0.0, headDiff: 0.0, isSurcharged: false, isSubmerged: false };
+  }
+
+  const crestElev = linkOffsets === "ELEVATION" ? orifice.offset : elevIn + orifice.offset;
+  let dir = 1.0;
+  let h1 = headIn;
+  let h2 = headOut;
+  if (headOut > headIn) {
+    if (orifice.flapGate) {
+      return { flow: 0.0, dQdH: 0.0, headDiff: 0.0, isSurcharged: false, isSubmerged: false };
+    }
+    dir = -1.0;
+    h1 = headOut;
+    h2 = headIn;
+  }
+
+  const hAboveCrest = h1 - crestElev;
+  if (hAboveCrest <= 0.0) {
+    return { flow: 0.0, dQdH: 0.0, headDiff: 0.0, isSurcharged: false, isSubmerged: false };
+  }
+
+  const yFull = Math.max(1e-3, (xsec?.geom1 ?? 0.5) * setting);
+  const shape = xsec?.shape ?? "CIRCULAR";
+  const wFull = xsec?.geom2 && xsec.geom2 > 0 ? xsec.geom2 : yFull;
+  const area = shape === "RECT_CLOSED" || shape === "RECT_OPEN" ? wFull * yFull : (Math.PI * yFull * yFull) / 4.0;
+  const cd = Math.max(0.0, orifice.dischargeCoeff);
+
+  const centerElev = orifice.type === "BOTTOM" ? crestElev : crestElev + 0.5 * yFull;
+  const isSubmerged = h2 > centerElev;
+  const effectiveHead = isSubmerged ? Math.max(0.0, h1 - h2) : Math.max(0.0, h1 - centerElev);
+  const isSurcharged = hAboveCrest > yFull;
+
+  let flowMag = 0.0;
+  let dQdH = 0.0;
+  if (hAboveCrest < yFull && !isSubmerged) {
+    // Partially full orifice acts like a weir
+    const f = Math.min(1.0, hAboveCrest / yFull);
+    flowMag = cd * area * Math.sqrt(2.0 * g * yFull) * Math.pow(f, 1.5);
+    dQdH = (1.5 * flowMag) / Math.max(hAboveCrest, 1e-4);
+  } else {
+    flowMag = cd * area * Math.sqrt(2.0 * g * Math.max(1e-6, effectiveHead));
+    dQdH = (0.5 * flowMag) / Math.max(effectiveHead, 1e-3);
+  }
+
+  return { flow: dir * flowMag, dQdH, headDiff: effectiveHead, isSurcharged, isSubmerged };
+}
+
+/**
+ * Evaluates EPA SWMM pump discharge from pump curve and startup/shutoff depths.
+ */
+export function computePumpFlow(
+  pump: SwmmPump,
+  deck: SwmmDeck,
+  depthIn: number,
+  headIn: number,
+  headOut: number,
+): { flow: number; isOn: boolean } {
+  if (pump.initStatus === "OFF" || (pump.setting !== undefined && pump.setting <= 0.0)) {
+    return { flow: 0.0, isOn: false };
+  }
+  if (pump.shutoffDepth !== undefined && depthIn <= pump.shutoffDepth) {
+    return { flow: 0.0, isOn: false };
+  }
+  if (pump.startupDepth !== undefined && depthIn < pump.startupDepth && depthIn <= 0.05) {
+    return { flow: 0.0, isOn: false };
+  }
+  if (depthIn <= 0.02) {
+    return { flow: 0.0, isOn: false };
+  }
+
+  const setting = pump.setting !== undefined ? Math.max(0.0, pump.setting) : 1.0;
+  const curve = pump.pumpCurve ? deck.curves?.get(pump.pumpCurve.toUpperCase()) : undefined;
+  if (!curve || curve.points.length === 0) {
+    return { flow: 0.1 * setting, isOn: true };
+  }
+
+  const dH = Math.max(0.0, headOut - headIn);
+  const pts = [...curve.points].sort((a, b) => a.x - b.x);
+  const xVal = curve.type === "PUMP1" || curve.type === "PUMP2" ? depthIn : dH;
+  if (xVal <= pts[0]!.x) return { flow: pts[0]!.y * setting, isOn: true };
+  if (xVal >= pts[pts.length - 1]!.x) return { flow: pts[pts.length - 1]!.y * setting, isOn: true };
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i]!;
+    const p1 = pts[i + 1]!;
+    if (xVal >= p0.x && xVal <= p1.x) {
+      const t = p1.x > p0.x ? (xVal - p0.x) / (p1.x - p0.x) : 0.0;
+      return { flow: (p0.y + t * (p1.y - p0.y)) * setting, isOn: true };
+    }
+  }
+  return { flow: pts[0]!.y * setting, isOn: true };
+}
+
+export function computeOutletFlow(
+  outlet: SwmmOutlet,
+  deck: SwmmDeck,
+  headIn: number,
+  headOut: number,
+  elevIn: number,
+  linkOffsets: "DEPTH" | "ELEVATION" = "DEPTH",
+): { flow: number; dQdH: number } {
+  const crestElev = linkOffsets === "ELEVATION" ? outlet.offset : elevIn + outlet.offset;
+  if (headIn <= crestElev || (outlet.flapGate && headOut > headIn)) {
+    return { flow: 0.0, dQdH: 0.0 };
+  }
+  const hDiff = outlet.type.endsWith("HEAD")
+    ? Math.max(0.0, headIn - Math.max(crestElev, headOut))
+    : headIn - crestElev;
+  if (hDiff <= 0.0) return { flow: 0.0, dQdH: 0.0 };
+
+  if (outlet.type.startsWith("TABULAR") && outlet.curveName) {
+    const curve = deck.curves?.get(outlet.curveName.toUpperCase());
+    if (curve && curve.points.length > 0) {
+      const pts = [...curve.points].sort((a, b) => a.x - b.x);
+      let q = pts[0]!.y;
+      if (hDiff >= pts[pts.length - 1]!.x) {
+        q = pts[pts.length - 1]!.y;
+      } else {
+        for (let i = 0; i < pts.length - 1; i++) {
+          if (hDiff >= pts[i]!.x && hDiff <= pts[i + 1]!.x) {
+            const span = pts[i + 1]!.x - pts[i]!.x;
+            const t = span > 0 ? (hDiff - pts[i]!.x) / span : 0.0;
+            q = pts[i]!.y + t * (pts[i + 1]!.y - pts[i]!.y);
+            break;
+          }
+        }
+      }
+      return { flow: Math.max(0.0, q), dQdH: q / Math.max(hDiff, 1e-3) };
+    }
+  }
+
+  const coeff = outlet.coeff ?? 1.0;
+  const expon = outlet.expon ?? 0.5;
+  const flow = Math.max(0.0, coeff * Math.pow(hDiff, expon));
+  const dQdH = expon > 0 ? (expon * flow) / Math.max(hDiff, 1e-3) : 0.0;
+  return { flow, dQdH };
+}
+
+function getStorageSurfaceArea(st: SwmmStorage, depth: number, deck: SwmmDeck): number {
+  const d = Math.max(0.0, depth);
+  if (st.shape === "TABULAR" && st.curveName) {
+    const curve = deck.curves?.get(st.curveName.toUpperCase());
+    if (curve && curve.points.length > 0) {
+      const pts = [...curve.points].sort((a, b) => a.x - b.x);
+      if (d <= pts[0]!.x) return Math.max(1.13, pts[0]!.y);
+      if (d >= pts[pts.length - 1]!.x) return Math.max(1.13, pts[pts.length - 1]!.y);
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (d >= pts[i]!.x && d <= pts[i + 1]!.x) {
+          const span = pts[i + 1]!.x - pts[i]!.x;
+          const t = span > 0 ? (d - pts[i]!.x) / span : 0.0;
+          return Math.max(1.13, pts[i]!.y + t * (pts[i + 1]!.y - pts[i]!.y));
+        }
+      }
+    }
+  }
+  // FUNCTIONAL: A(d) = A * d^B + C
+  const a = st.funcA ?? 100.0;
+  const b = st.funcB ?? 0.0;
+  const c = st.funcC ?? 0.0;
+  return Math.max(1.13, a * Math.pow(d, b) + c);
+}
+
+function sampleDeckRainfallMmHr(deck: SwmmDeck, tSeconds: number, defaultRainMmHr: number, isUS: boolean): number {
+  if (!deck.rainGages || deck.rainGages.size === 0 || !deck.timeSeries || deck.timeSeries.size === 0) {
+    return defaultRainMmHr;
+  }
+  const firstGage = deck.rainGages.values().next().value;
+  if (!firstGage?.tseries) return defaultRainMmHr;
+  const pts = deck.timeSeries.get(firstGage.tseries.toUpperCase());
+  if (!pts || pts.length === 0) return defaultRainMmHr;
+
+  const tHr = tSeconds / 3600.0;
+  let rawVal = pts[0]!.value;
+  for (let i = 0; i < pts.length; i++) {
+    if (tHr >= pts[i]!.timeHours) {
+      rawVal = pts[i]!.value;
+    } else {
+      break;
+    }
+  }
+  const ratePerHr = firstGage.format === "VOLUME" ? rawVal / Math.max(0.05, firstGage.intervalHours) : rawVal;
+  const mmPerHr = isUS ? ratePerHr * 25.4 : ratePerHr;
+  return Math.max(0.0, mmPerHr * (firstGage.scf ?? 1.0));
+}
+
+/**
  * Unsteady time-stepping 1D Saint-Venant Dynamic Wave (`DYNWAVE`) solver with Preissmann slot
  * surcharge pressurization and nonlinear reservoir subcatchment rainfall-runoff.
  *
@@ -400,11 +771,12 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
   const waveSpeed = options?.surchargeWaveSpeed ?? 25.0;
 
   // Rainfall and infiltration rates in m/s (or ft/s)
-  const rainMmHr = options?.rainfallIntensityMmPerHr ?? 36.0;
-  const infilMmHr = options?.infiltrationRateMmPerHr ?? 5.0;
-  const netRainRate = Math.max(0.0, (rainMmHr - infilMmHr) / (1000.0 * 3600.0)) * (isUS ? 3.28084 : 1.0);
+  const rainMmHrDefault = options?.rainfallIntensityMmPerHr ?? 36.0;
+  const infilMmHrDefault = options?.infiltrationRateMmPerHr ?? 5.0;
 
-  const nJunctions = deck.junctions.size;
+  const nRawJunctions = deck.junctions.size;
+  const nStorage = deck.storage.size;
+  const nJunctions = nRawJunctions + nStorage; // all dynamic-head nodes (junctions + storage)
   const nOutfalls = deck.outfalls.size;
   const totalNodes = nJunctions + nOutfalls;
 
@@ -417,6 +789,7 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
   const heads = new Float64Array(totalNodes);
   const depths = new Float64Array(totalNodes);
   const minDepths = new Float64Array(nJunctions);
+  const storageNodes = new Map<number, SwmmStorage>();
 
   let jIdx = 0;
   for (const [id, j] of deck.junctions) {
@@ -433,6 +806,21 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
     jIdx++;
   }
 
+  for (const [id, st] of deck.storage) {
+    nodeIdxMap.set(id, jIdx);
+    nodeIds[jIdx] = id;
+    storageNodes.set(jIdx, st);
+    elevations[jIdx] = st.elevation;
+    maxDepths[jIdx] = st.maxDepth > 0 ? st.maxDepth : 3.0;
+    surDepths[jIdx] = 0.0;
+    const initD = st.initDepth !== undefined && st.initDepth >= 0 ? st.initDepth : 0.1;
+    pondAreas[jIdx] = getStorageSurfaceArea(st, initD, deck);
+    minDepths[jIdx] = 0.01;
+    depths[jIdx] = initD;
+    heads[jIdx] = st.elevation + initD;
+    jIdx++;
+  }
+
   let oIdx = nJunctions;
   for (const [id, o] of deck.outfalls) {
     nodeIdxMap.set(id, oIdx);
@@ -441,9 +829,10 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
     maxDepths[oIdx] = 10.0;
     surDepths[oIdx] = 0.0;
     pondAreas[oIdx] = 10.0;
-    const stage = o.stage ?? (o.type === "FREE" ? 0.0 : 0.5);
-    depths[oIdx] = stage;
-    heads[oIdx] = o.elevation + stage;
+    const head = o.type === "FIXED" || o.type === "TIDAL" ? (o.stage ?? o.elevation) : o.elevation;
+    const stageDepth = Math.max(0.0, head - o.elevation);
+    depths[oIdx] = stageDepth;
+    heads[oIdx] = head;
     oIdx++;
   }
 
@@ -486,7 +875,7 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
     // Initialize conduit flow from initial head gradient or initFlow
     const dH0 = heads[inNodeIdx]! - heads[outNodeIdx]!;
     const d0 = Math.max(0.05 * D, 0.5 * (depths[inNodeIdx]! + depths[outNodeIdx]!));
-    const sec0 = computePreissmannSection(D, d0, waveSpeed);
+    const sec0 = computePreissmannSection(D, d0, waveSpeed, xsec);
     const qManning0 =
       (dH0 >= 0 ? 1.0 : -1.0) *
       (kManning / n) *
@@ -502,11 +891,70 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
     cIdx++;
   }
 
-  // Weirs setup
+  const cXsecs: Array<SwmmCrossSection | undefined> = conduitIds.map((id) => deck.crossSections.get(id));
+  const hasNonCircular = cXsecs.some((x) => x !== undefined && x.shape !== "CIRCULAR");
+
+  // Weirs, Orifices, Pumps setup
   const linkOffsets = getLinkOffsetsMode(deck);
   const { weirList, wInletNode, wOutletNode } = prepareWeirs(deck, nodeIdxMap);
   const nWeirs = weirList.length;
   const wFlows = new Float64Array(nWeirs);
+
+  const orificeList: SwmmOrifice[] = [];
+  const oInletNode: number[] = [];
+  const oOutletNode: number[] = [];
+  for (const [id, o] of deck.orifices) {
+    const inIdx = nodeIdxMap.get(o.inletNode);
+    const outIdx = nodeIdxMap.get(o.outletNode);
+    if (inIdx === undefined || outIdx === undefined) {
+      throw new Error(`Orifice '${id}' references undefined node: inlet '${o.inletNode}', outlet '${o.outletNode}'`);
+    }
+    orificeList.push(o);
+    oInletNode.push(inIdx);
+    oOutletNode.push(outIdx);
+  }
+  const nOrifices = orificeList.length;
+  const oFlows = new Float64Array(nOrifices);
+
+  const pumpList: SwmmPump[] = [];
+  const pInletNode: number[] = [];
+  const pOutletNode: number[] = [];
+  for (const [id, p] of deck.pumps) {
+    const inIdx = nodeIdxMap.get(p.inletNode);
+    const outIdx = nodeIdxMap.get(p.outletNode);
+    if (inIdx === undefined || outIdx === undefined) {
+      throw new Error(`Pump '${id}' references undefined node: inlet '${p.inletNode}', outlet '${p.outletNode}'`);
+    }
+    pumpList.push(p);
+    pInletNode.push(inIdx);
+    pOutletNode.push(outIdx);
+  }
+  const nPumps = pumpList.length;
+  const pFlows = new Float64Array(nPumps);
+
+  const outletList: SwmmOutlet[] = [];
+  const olInletNode: number[] = [];
+  const olOutletNode: number[] = [];
+  for (const [id, ol] of deck.outlets ?? []) {
+    const inIdx = nodeIdxMap.get(ol.inletNode);
+    const outIdx = nodeIdxMap.get(ol.outletNode);
+    if (inIdx === undefined || outIdx === undefined) {
+      throw new Error(`Outlet '${id}' references undefined node: inlet '${ol.inletNode}', outlet '${ol.outletNode}'`);
+    }
+    outletList.push(ol);
+    olInletNode.push(inIdx);
+    olOutletNode.push(outIdx);
+  }
+  const nOutlets = outletList.length;
+  const olFlows = new Float64Array(nOutlets);
+
+  const activeRules = options?.controlRules ?? deck.controls ?? [];
+  const rtcEvents: SwmmInlineRtcEvent[] = [];
+  const linkSettings = new Map<string, number>();
+  for (const r of activeRules) {
+    linkSettings.set(r.linkId.toLowerCase(), 1.0);
+  }
+  const cSettings = new Float64Array(nConduits).fill(1.0);
 
   for (let w = 0; w < nWeirs; w++) {
     const weir = weirList[w]!;
@@ -545,9 +993,17 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
   }
   const nodeRunoffInflow = new Float64Array(totalNodes);
 
+  let initStorageVol = 0.0;
+  for (let j = 0; j < nJunctions; j++) {
+    initStorageVol += pondAreas[j]! * depths[j]!;
+  }
+  let totalInflowVol = 0.0;
+  let totalOutflowVol = 0.0;
+
   for (let step = 0; step <= nSteps; step++) {
     const t = step * dt;
     nodeRunoffInflow.set(nodeExternalInflow);
+    const stepRainMmHr = sampleDeckRainfallMmHr(deck, t, rainMmHrDefault, isUS);
 
     // 1. Update subcatchment ponded depths & nonlinear reservoir runoff:
     //    Q_runoff = W * (1/n) * (d - d_p)^(5/3) * S^(1/2)
@@ -565,8 +1021,67 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
       }
 
       if (step < nSteps) {
+        const infil = deck.infiltration?.get(scId);
+        const infilMmHr = infil
+          ? infil.minRate + (infil.maxRate - infil.minRate) * Math.exp(-infil.decay * (t / 3600.0))
+          : infilMmHrDefault;
+        const impervFrac = Math.max(0.0, Math.min(1.0, sc.impervPct / 100.0));
+        const effInfilMmHr = infilMmHr * (1.0 - impervFrac);
+        const netRainRate = Math.max(0.0, (stepRainMmHr - effInfilMmHr) / (1000.0 * 3600.0)) * (isUS ? 3.28084 : 1.0);
         const dDepth = (netRainRate - qRunoff / areaM2) * dt;
         subDepths[s] = Math.max(0.0, subDepths[s]! + dDepth);
+      }
+    }
+
+    if (step < nSteps) {
+      for (let j = 0; j < nJunctions; j++) {
+        totalInflowVol += nodeRunoffInflow[j]! * dt;
+      }
+    }
+
+    // Evaluate inline RTC rules at time t
+    if (activeRules.length > 0) {
+      for (const rule of activeRules) {
+        const nIdx = nodeIdxMap.get(rule.nodeId.toUpperCase());
+        const measuredDepth = nIdx !== undefined ? (depths[nIdx] ?? 0.0) : 0.0;
+        let triggered = false;
+        switch (rule.operator) {
+          case ">":
+            triggered = measuredDepth > rule.thresholdDepth;
+            break;
+          case ">=":
+            triggered = measuredDepth >= rule.thresholdDepth;
+            break;
+          case "<":
+            triggered = measuredDepth < rule.thresholdDepth;
+            break;
+          case "<=":
+            triggered = measuredDepth <= rule.thresholdDepth;
+            break;
+          case "=":
+            triggered = Math.abs(measuredDepth - rule.thresholdDepth) < 1e-4;
+            break;
+        }
+        if (triggered) {
+          const lKey = rule.linkId.toLowerCase();
+          if (linkSettings.get(lKey) !== rule.actionSetting) {
+            linkSettings.set(lKey, rule.actionSetting);
+            rtcEvents.push({
+              timeSeconds: t,
+              ruleId: rule.id,
+              linkId: rule.linkId,
+              linkType: rule.linkType,
+              appliedSetting: rule.actionSetting,
+              triggeredByNode: rule.nodeId,
+              measuredDepth,
+              thresholdDepth: rule.thresholdDepth,
+            });
+          }
+        }
+      }
+      for (let c = 0; c < nConduits; c++) {
+        const s = linkSettings.get(conduitIds[c]!.toLowerCase());
+        if (s !== undefined) cSettings[c] = s;
       }
     }
 
@@ -604,11 +1119,25 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
 
     if (step === nSteps) break;
 
-    // 2. Sub-step 1D Saint-Venant momentum & nodal continuity with Preissmann slot
-    const nSub = Math.max(1, Math.ceil(dt / 1.0));
+    // 2. Sub-step 1D Saint-Venant momentum & nodal continuity with Courant CFL limit
+    let minLen = 100.0;
+    for (let c = 0; c < nConduits; c++) {
+      if (cLength[c]! < minLen) minLen = cLength[c]!;
+    }
+    const maxWave = Math.max(5.0, waveSpeed * 0.4);
+    const courantDt = Math.max(0.25, (0.7 * minLen) / maxWave);
+    const nSub = Math.max(1, Math.ceil(dt / Math.min(1.0, courantDt)));
     const dtSub = dt / nSub;
 
-    if (nWeirs === 0) {
+    if (
+      nWeirs === 0 &&
+      nOrifices === 0 &&
+      nPumps === 0 &&
+      nOutlets === 0 &&
+      !hasNonCircular &&
+      storageNodes.size === 0 &&
+      activeRules.length === 0
+    ) {
       swmmConduitMomentumStepWasm({
         nConduits,
         nJunctions,
@@ -637,6 +1166,9 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
       });
       for (let c = 0; c < nConduits; c++) {
         peakConduitFlows[conduitIds[c]!] = cPeakFlows[c]!;
+        if (cOutletNode[c]! >= nJunctions) {
+          totalOutflowVol += Math.max(0.0, cFlows[c]!) * dt;
+        }
       }
       continue;
     }
@@ -654,6 +1186,10 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
       nodeOutSum.fill(0.0);
 
       for (let i = 0; i < nJunctions; i++) {
+        const st = storageNodes.get(i);
+        if (st) {
+          pondAreas[i] = getStorageSurfaceArea(st, depths[i]!, deck);
+        }
         nodeNetQ[i] = nodeRunoffInflow[i]!;
         nodeSurfArea[i] = pondAreas[i]!;
         nodeInSum[i] = nodeRunoffInflow[i]!;
@@ -665,6 +1201,7 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
         const inIdx = cInletNode[c]!;
         const outIdx = cOutletNode[c]!;
         const D = cDiam[c]!;
+        const xsec = cXsecs[c];
         const n = cRoughness[c]!;
         const L = cLength[c]!;
 
@@ -672,9 +1209,9 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
         const dOut = Math.max(0.05 * D, depths[outIdx]!);
         const dMid = 0.5 * (dIn + dOut);
 
-        const secIn = computePreissmannSection(D, dIn, waveSpeed);
-        const secOut = computePreissmannSection(D, dOut, waveSpeed);
-        const secMid = computePreissmannSection(D, dMid, waveSpeed);
+        const secIn = computePreissmannSection(D, dIn, waveSpeed, xsec);
+        const secOut = computePreissmannSection(D, dOut, waveSpeed, xsec);
+        const secMid = computePreissmannSection(D, dMid, waveSpeed, xsec);
 
         if (secMid.isSurcharged || dIn >= D || dOut >= D) {
           cSurcharged[c] = 1;
@@ -704,7 +1241,7 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
         const fricDragCoeff =
           (g * n * n * Math.max(0.05, Math.abs(vOld))) / (kManning * kManning * Math.pow(Rh, 4.0 / 3.0));
 
-        const qNew = (qOld + dtSub * (pressureGradTerm - dConvDx)) / (1.0 + dtSub * fricDragCoeff);
+        const qNew = ((qOld + dtSub * (pressureGradTerm - dConvDx)) / (1.0 + dtSub * fricDragCoeff)) * cSettings[c]!;
         cFlows[c] = qNew;
         cDepths[c] = dMid;
 
@@ -725,10 +1262,11 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
       // Weir hydraulic routing with semi-implicit head derivative damping
       for (let w = 0; w < nWeirs; w++) {
         const weir = weirList[w]!;
+        const liveSetting = linkSettings.get(weir.id.toLowerCase()) ?? weir.setting;
         const inIdx = wInletNode[w]!;
         const outIdx = wOutletNode[w]!;
         const evalRes = computeWeirFlow(
-          weir,
+          liveSetting !== undefined ? { ...weir, setting: liveSetting } : weir,
           deck.crossSections.get(weir.id),
           heads[inIdx]!,
           heads[outIdx]!,
@@ -744,6 +1282,67 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
         } else {
           if (outIdx < nJunctions) nodeOutSum[outIdx]! += -evalRes.flow;
           if (inIdx < nJunctions) nodeInSum[inIdx]! += -evalRes.flow;
+        }
+      }
+
+      // Orifice hydraulic routing
+      for (let oi = 0; oi < nOrifices; oi++) {
+        const orf = orificeList[oi]!;
+        const liveSetting = linkSettings.get(orf.id.toLowerCase()) ?? orf.setting;
+        const inIdx = oInletNode[oi]!;
+        const outIdx = oOutletNode[oi]!;
+        const evalRes = computeOrificeFlow(
+          liveSetting !== undefined ? { ...orf, setting: liveSetting } : orf,
+          deck.crossSections.get(orf.id),
+          heads[inIdx]!,
+          heads[outIdx]!,
+          elevations[inIdx]!,
+          g,
+          linkOffsets,
+        );
+        oFlows[oi] = evalRes.flow;
+        nodeDqDh[inIdx] = (nodeDqDh[inIdx] ?? 0) + evalRes.dQdH;
+        nodeDqDh[outIdx] = (nodeDqDh[outIdx] ?? 0) + evalRes.dQdH;
+        if (evalRes.flow >= 0.0) {
+          if (inIdx < nJunctions) nodeOutSum[inIdx]! += evalRes.flow;
+          if (outIdx < nJunctions) nodeInSum[outIdx]! += evalRes.flow;
+        } else {
+          if (outIdx < nJunctions) nodeOutSum[outIdx]! += -evalRes.flow;
+          if (inIdx < nJunctions) nodeInSum[inIdx]! += -evalRes.flow;
+        }
+      }
+
+      // Pump hydraulic routing
+      for (let pi = 0; pi < nPumps; pi++) {
+        const pump = pumpList[pi]!;
+        const liveSetting = linkSettings.get(pump.id.toLowerCase()) ?? pump.setting;
+        const inIdx = pInletNode[pi]!;
+        const outIdx = pOutletNode[pi]!;
+        const evalRes = computePumpFlow(
+          liveSetting !== undefined ? { ...pump, setting: liveSetting } : pump,
+          deck,
+          depths[inIdx]!,
+          heads[inIdx]!,
+          heads[outIdx]!,
+        );
+        pFlows[pi] = evalRes.flow;
+        if (evalRes.flow > 0.0) {
+          if (inIdx < nJunctions) nodeOutSum[inIdx]! += evalRes.flow;
+          if (outIdx < nJunctions) nodeInSum[outIdx]! += evalRes.flow;
+        }
+      }
+
+      // Outlet link routing
+      for (let oli = 0; oli < nOutlets; oli++) {
+        const ol = outletList[oli]!;
+        const inIdx = olInletNode[oli]!;
+        const outIdx = olOutletNode[oli]!;
+        const evalRes = computeOutletFlow(ol, deck, heads[inIdx]!, heads[outIdx]!, elevations[inIdx]!, linkOffsets);
+        olFlows[oli] = evalRes.flow;
+        nodeDqDh[inIdx] = (nodeDqDh[inIdx] ?? 0) + evalRes.dQdH;
+        if (evalRes.flow > 0.0) {
+          if (inIdx < nJunctions) nodeOutSum[inIdx]! += evalRes.flow;
+          if (outIdx < nJunctions) nodeInSum[outIdx]! += evalRes.flow;
         }
       }
 
@@ -785,6 +1384,54 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
         wFlows[w] = qWeir;
         nodeNetQ[inIdx] = (nodeNetQ[inIdx] ?? 0) - qWeir;
         nodeNetQ[outIdx] = (nodeNetQ[outIdx] ?? 0) + qWeir;
+        if (outIdx >= nJunctions && qWeir > 0) totalOutflowVol += qWeir * dtSub;
+      }
+
+      for (let oi = 0; oi < nOrifices; oi++) {
+        const inIdx = oInletNode[oi]!;
+        const outIdx = oOutletNode[oi]!;
+        let qOrf = oFlows[oi]!;
+        if (qOrf >= 0.0 && inIdx < nJunctions) {
+          qOrf *= nodeOutScale[inIdx]!;
+        } else if (qOrf < 0.0 && outIdx < nJunctions) {
+          qOrf *= nodeOutScale[outIdx]!;
+        }
+        oFlows[oi] = qOrf;
+        nodeNetQ[inIdx] = (nodeNetQ[inIdx] ?? 0) - qOrf;
+        nodeNetQ[outIdx] = (nodeNetQ[outIdx] ?? 0) + qOrf;
+        if (outIdx >= nJunctions && qOrf > 0) totalOutflowVol += qOrf * dtSub;
+      }
+
+      for (let pi = 0; pi < nPumps; pi++) {
+        const inIdx = pInletNode[pi]!;
+        const outIdx = pOutletNode[pi]!;
+        let qPump = pFlows[pi]!;
+        if (qPump > 0.0 && inIdx < nJunctions) {
+          qPump *= nodeOutScale[inIdx]!;
+        }
+        pFlows[pi] = qPump;
+        nodeNetQ[inIdx] = (nodeNetQ[inIdx] ?? 0) - qPump;
+        nodeNetQ[outIdx] = (nodeNetQ[outIdx] ?? 0) + qPump;
+        if (outIdx >= nJunctions && qPump > 0) totalOutflowVol += qPump * dtSub;
+      }
+
+      for (let oli = 0; oli < nOutlets; oli++) {
+        const inIdx = olInletNode[oli]!;
+        const outIdx = olOutletNode[oli]!;
+        let qOl = olFlows[oli]!;
+        if (qOl > 0.0 && inIdx < nJunctions) {
+          qOl *= nodeOutScale[inIdx]!;
+        }
+        olFlows[oli] = qOl;
+        nodeNetQ[inIdx] = (nodeNetQ[inIdx] ?? 0) - qOl;
+        nodeNetQ[outIdx] = (nodeNetQ[outIdx] ?? 0) + qOl;
+        if (outIdx >= nJunctions && qOl > 0) totalOutflowVol += qOl * dtSub;
+      }
+
+      for (let c = 0; c < nConduits; c++) {
+        if (cOutletNode[c]! >= nJunctions) {
+          totalOutflowVol += Math.max(0.0, cFlows[c]!) * dtSub;
+        }
       }
 
       // Nodal continuity update at junctions: (A_node + dt * sum|dQ/dH|) * dH = Q_net * dt
@@ -882,17 +1529,64 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
   totalInflow += addedInflow;
   totalOutflow += addedOutflow;
 
+  const orificeResults = new Map<string, OrificeFlowResult>();
+  for (let oi = 0; oi < nOrifices; oi++) {
+    const orf = orificeList[oi]!;
+    const inIdx = oInletNode[oi]!;
+    const outIdx = oOutletNode[oi]!;
+    const evalRes = computeOrificeFlow(
+      orf,
+      deck.crossSections.get(orf.id),
+      heads[inIdx]!,
+      heads[outIdx]!,
+      elevations[inIdx]!,
+      g,
+      linkOffsets,
+    );
+    const flow = evalRes.flow;
+    const status: OrificeFlowResult["status"] =
+      Math.abs(flow) < 1e-6
+        ? "DRY"
+        : evalRes.isSurcharged
+          ? "SURCHARGED"
+          : evalRes.isSubmerged
+            ? "SUBMERGED"
+            : "NORMAL";
+    orificeResults.set(orf.id, { orificeId: orf.id, flowRate: flow, headDiff: evalRes.headDiff, status });
+  }
+
+  const pumpResults = new Map<string, PumpFlowResult>();
+  for (let pi = 0; pi < nPumps; pi++) {
+    const pump = pumpList[pi]!;
+    const inIdx = pInletNode[pi]!;
+    const outIdx = pOutletNode[pi]!;
+    const evalRes = computePumpFlow(pump, deck, depths[inIdx]!, heads[inIdx]!, heads[outIdx]!);
+    pumpResults.set(pump.id, { pumpId: pump.id, flowRate: evalRes.flow, status: evalRes.isOn ? "ON" : "OFF" });
+  }
+
+  let finalStorageVol = 0.0;
+  for (let j = 0; j < nJunctions; j++) {
+    finalStorageVol += pondAreas[j]! * depths[j]!;
+  }
+  const volDenom = initStorageVol + totalInflowVol;
+  const continuityErrorPct =
+    volDenom > 1e-6 ? (Math.abs(volDenom - (finalStorageVol + totalOutflowVol)) / volDenom) * 100.0 : 0.0;
+
   return {
     conduits: conduitResults,
     weirs: weirResults,
+    orifices: orificeResults.size > 0 ? orificeResults : undefined,
+    pumps: pumpResults.size > 0 ? pumpResults : undefined,
     nodes: nodeResults,
     totalInflow,
     totalOutflow,
+    continuityErrorPct,
     isFlooding,
     subcatchmentRunoff: subcatchmentRunoffMap,
     timeSeries,
     peakConduitFlows,
     surchargedConduits,
+    rtcEvents: rtcEvents.length > 0 ? rtcEvents : undefined,
   };
 }
 
@@ -915,8 +1609,8 @@ export function routeNetworkFlow(deck: SwmmDeck): SwmmRoutingResult {
   const conduitResults = new Map<string, ConduitFlowResult>();
   const subcatchmentRunoff = new Map<string, number>();
 
-  // Map nodes to contiguous integer indices: junctions first [0, nJunctions-1], then outfalls [nJunctions, totalNodes-1]
-  const nJunctions = deck.junctions.size;
+  // Map nodes to contiguous integer indices: junctions + storage first [0, nJunctions-1], then outfalls [nJunctions, totalNodes-1]
+  const nJunctions = deck.junctions.size + deck.storage.size;
   const nOutfalls = deck.outfalls.size;
   const totalNodes = nJunctions + nOutfalls;
 
@@ -937,6 +1631,25 @@ export function routeNetworkFlow(deck: SwmmDeck): SwmmRoutingResult {
     const depth = j.initDepth ?? j.maxDepth * 0.2;
     depths[jIdx] = depth;
     const head = j.elevation + depth;
+    heads[jIdx] = head;
+    nodeResults.set(id, {
+      nodeId: id,
+      head,
+      depth,
+      inflow: 0.0,
+      overflow: 0.0,
+    });
+    jIdx++;
+  }
+
+  for (const [id, st] of deck.storage) {
+    nodeIdxMap.set(id, jIdx);
+    junctionIds[jIdx] = id;
+    elevations[jIdx] = st.elevation;
+    initDepths[jIdx] = st.initDepth ?? 0.0;
+    const depth = st.initDepth ?? 0.1;
+    depths[jIdx] = depth;
+    const head = st.elevation + depth;
     heads[jIdx] = head;
     nodeResults.set(id, {
       nodeId: id,

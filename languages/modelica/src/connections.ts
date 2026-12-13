@@ -1492,6 +1492,29 @@ export class ModelicaPortBalancer {
       return undefined;
     };
 
+    const zeroFlowVarIndices = new Set<number>();
+    for (let v = 0; v < dae.varCount; v++) {
+      if (dae.isVarRemoved(v)) continue;
+      const exprId = dae.getVarExpression(v);
+      if (typeof exprId === "number" && exprId >= 0 && getNumericConst(exprId) === 0) {
+        zeroFlowVarIndices.add(v);
+      }
+    }
+    for (let e = 0; e < dae.eqCount; e++) {
+      if (dae.getEqKind(e) !== EqKind.Simple) continue;
+      const lhs = dae.getEqLhs(e);
+      const rhs = dae.getEqRhs(e);
+      if (lhs >= 0 && dae.getExprKind(lhs) === ExprKind.Name && rhs >= 0 && getNumericConst(rhs) === 0) {
+        const vName = dae.interner.resolve(dae.getExprData1(lhs));
+        const vi = vName ? dae.getVarIdxByName(vName) : -1;
+        if (vi >= 0) zeroFlowVarIndices.add(vi);
+      } else if (rhs >= 0 && dae.getExprKind(rhs) === ExprKind.Name && lhs >= 0 && getNumericConst(lhs) === 0) {
+        const vName = dae.interner.resolve(dae.getExprData1(rhs));
+        const vi = vName ? dae.getVarIdxByName(vName) : -1;
+        if (vi >= 0) zeroFlowVarIndices.add(vi);
+      }
+    }
+
     // Synthesize `inStream(v)` per MLS §15.2:
     //   - 1-way (unconnected): `inStream(v) = v`
     //   - 2-way (point-to-point): `inStream(v_1) = v_2` (or recursive propagation across inside-outside boundary)
@@ -1500,12 +1523,42 @@ export class ModelicaPortBalancer {
       if (visited.has(vIdx)) return argId;
       visited.add(vIdx);
       const epRoot = streamUf.find(2 * vIdx);
-      const epGroup = streamEpGroups.get(epRoot);
-      if (!epGroup || epGroup.length <= 1) {
+      const rawEpGroup = streamEpGroups.get(epRoot);
+      if (!rawEpGroup || rawEpGroup.length <= 1) {
         // Unconnected stream: inStream(s.s) = s.s
         return argId;
       }
       if (enclosingBoundaryVars.has(vIdx)) {
+        return argId;
+      }
+      const zeroFilteredEpGroup = rawEpGroup.filter((ep) => {
+        if (ep === 2 * vIdx) return true;
+        const flowIdx = getPortFlowVar(ep >> 1);
+        return flowIdx === -1 || !zeroFlowVarIndices.has(flowIdx);
+      });
+      const baseEpGroup = zeroFilteredEpGroup.length >= 2 ? zeroFilteredEpGroup : rawEpGroup;
+      // Prune peers that can never contribute flow into the connection set based on static
+      // flow bounds: an outside peer with m_flow.min >= 0 can never have outflow (m_flow < 0),
+      // and an inside peer with m_flow.max <= 0 can never have inflow (m_flow > 0).
+      const epGroup = baseEpGroup.filter((ep) => {
+        if (ep === 2 * vIdx) return true;
+        const flowIdx = getPortFlowVar(ep >> 1);
+        if (flowIdx === -1) return true;
+        const isOut = (ep & 1) === 1;
+        const attrs = dae.getVarAttrExprIds(flowIdx);
+        if (!isOut) {
+          const minExpr = attrs?.get("min");
+          const minVal = minExpr !== undefined ? getNumericConst(minExpr) : undefined;
+          if (minVal !== undefined && minVal >= 0) return false;
+        } else {
+          const maxExpr = attrs?.get("max");
+          const maxVal = maxExpr !== undefined ? getNumericConst(maxExpr) : undefined;
+          if (maxVal !== undefined && maxVal <= 0) return false;
+        }
+        return true;
+      });
+      if (epGroup.length <= 1) {
+        // No connected peer can contribute flow into this port: inStream(s) = s
         return argId;
       }
       if (epGroup.length === 2) {
@@ -1610,12 +1663,61 @@ export class ModelicaPortBalancer {
             if (vIdx !== -1) {
               return buildInStreamExpr(vIdx, argId);
             }
+            if (vName && dae.hasArrayElements(vName)) {
+              const elems: number[] = [];
+              for (let ei = 1; ; ei++) {
+                const elemName = `${vName}[${ei}]`;
+                const elemIdx = dae.getVarIdxByName(elemName);
+                if (elemIdx === -1) break;
+                const elemArgId = dae.addExpression(ExprKind.Name, dae.getVarNameId(elemIdx));
+                elems.push(buildInStreamExpr(elemIdx, elemArgId));
+              }
+              if (elems.length > 0) {
+                return dae.addArrayCtorExpr(elems);
+              }
+            }
           }
         } else if (fnName === "actualStream") {
           const argId = dae.getExprLeft(exprId);
           if (dae.getExprKind(argId) === ExprKind.Name) {
             const vName = dae.interner.resolve(dae.getExprData1(argId));
             const vIdx = dae.getVarIdxByName(vName);
+            if (vIdx === -1 && vName && dae.hasArrayElements(vName)) {
+              const elems: number[] = [];
+              for (let ei = 1; ; ei++) {
+                const elemName = `${vName}[${ei}]`;
+                const elemIdx = dae.getVarIdxByName(elemName);
+                if (elemIdx === -1) break;
+                const elemArgId = dae.addExpression(ExprKind.Name, dae.getVarNameId(elemIdx));
+                const epGroup = streamEpGroups.get(streamUf.find(2 * elemIdx));
+                const flowVarIdx = getPortFlowVar(elemIdx);
+                if (
+                  !epGroup ||
+                  epGroup.length <= 1 ||
+                  flowVarIdx === -1 ||
+                  isInnerOrOuterVar(elemName) ||
+                  enclosingBoundaryVars.has(elemIdx)
+                ) {
+                  elems.push(elemArgId);
+                } else {
+                  const thenExpr = buildInStreamExpr(elemIdx, elemArgId);
+                  if (
+                    thenExpr === elemArgId ||
+                    (dae.getExprKind(thenExpr) === ExprKind.Name &&
+                      dae.getExprData1(thenExpr) === dae.getVarNameId(elemIdx))
+                  ) {
+                    elems.push(elemArgId);
+                  } else {
+                    const fExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(flowVarIdx));
+                    const cond = dae.addBinaryExpr(BinOp.Gt, fExpr, zeroExpr);
+                    elems.push(dae.addIfElseExpr(cond, thenExpr, elemArgId));
+                  }
+                }
+              }
+              if (elems.length > 0) {
+                return dae.addArrayCtorExpr(elems);
+              }
+            }
             if (vIdx !== -1) {
               const epGroup = streamEpGroups.get(streamUf.find(2 * vIdx));
               const flowVarIdx = getPortFlowVar(vIdx);
@@ -1635,9 +1737,11 @@ export class ModelicaPortBalancer {
               const maxVal = maxExpr !== undefined ? getNumericConst(maxExpr) : undefined;
 
               let partnerMinVal: number | undefined;
+              let partnerIsOutside = false;
               if (epGroup.length === 2) {
                 const partnerEp = epGroup[0] === 2 * vIdx ? epGroup[1]! : epGroup[0]!;
                 const partnerIdx = partnerEp >> 1;
+                partnerIsOutside = (partnerEp & 1) === 0;
                 const pFlowIdx = getPortFlowVar(partnerIdx);
                 if (pFlowIdx !== -1) {
                   const pAttrs = dae.getVarAttrExprIds(pFlowIdx);
@@ -1646,22 +1750,46 @@ export class ModelicaPortBalancer {
                 }
               }
 
-              const wrapSmooth = Boolean(dae.extensionMetadata?.["isOldFrontend"]);
-              if (minVal !== undefined && minVal >= 0 && partnerMinVal !== undefined && partnerMinVal >= 0) {
+              const wrapSmooth = Boolean(options?.omcCompatibility || dae.extensionMetadata?.["isOldFrontend"]);
+              const wrapUnidirSmooth = Boolean(dae.extensionMetadata?.["isOldFrontend"]);
+              const isOmcNewFrontend = Boolean(options?.omcCompatibility && !dae.extensionMetadata?.["isOldFrontend"]);
+              const paramDerivedMinVars = isOmcNewFrontend
+                ? (dae.extensionMetadata?.["paramDerivedMinVars"] as Set<number> | undefined)
+                : undefined;
+              const paramDerivedMaxVars = isOmcNewFrontend
+                ? (dae.extensionMetadata?.["paramDerivedMaxVars"] as Set<number> | undefined)
+                : undefined;
+              const staticMinVal = paramDerivedMinVars?.has(flowVarIdx) ? undefined : minVal;
+              const staticMaxVal = paramDerivedMaxVars?.has(flowVarIdx) ? undefined : maxVal;
+              if (
+                staticMinVal !== undefined &&
+                staticMinVal >= 0 &&
+                partnerIsOutside &&
+                partnerMinVal !== undefined &&
+                partnerMinVal >= 0
+              ) {
                 const selfExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(vIdx));
-                return wrapSmooth ? dae.addCallExpr("smooth", [dae.addIntLiteral(0), selfExpr]) : selfExpr;
-              } else if (minVal !== undefined && minVal >= 0) {
+                return wrapUnidirSmooth ? dae.addCallExpr("smooth", [dae.addIntLiteral(0), selfExpr]) : selfExpr;
+              } else if (staticMinVal !== undefined && staticMinVal >= 0) {
                 const inStreamExpr = buildInStreamExpr(vIdx, argId);
-                return wrapSmooth ? dae.addCallExpr("smooth", [dae.addIntLiteral(0), inStreamExpr]) : inStreamExpr;
-              } else if (maxVal !== undefined && maxVal <= 0) {
+                return wrapUnidirSmooth
+                  ? dae.addCallExpr("smooth", [dae.addIntLiteral(0), inStreamExpr])
+                  : inStreamExpr;
+              } else if (staticMaxVal !== undefined && staticMaxVal <= 0) {
                 const selfExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(vIdx));
-                return wrapSmooth ? dae.addCallExpr("smooth", [dae.addIntLiteral(0), selfExpr]) : selfExpr;
+                return wrapUnidirSmooth ? dae.addCallExpr("smooth", [dae.addIntLiteral(0), selfExpr]) : selfExpr;
               } else {
+                const thenExpr = buildInStreamExpr(vIdx, argId);
+                const selfExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(vIdx));
+                if (
+                  thenExpr === argId ||
+                  (dae.getExprKind(thenExpr) === ExprKind.Name && dae.getExprData1(thenExpr) === dae.getVarNameId(vIdx))
+                ) {
+                  return wrapSmooth ? dae.addCallExpr("smooth", [dae.addIntLiteral(0), selfExpr]) : selfExpr;
+                }
                 const fExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(flowVarIdx));
                 const cond = dae.addBinaryExpr(BinOp.Gt, fExpr, zeroExpr);
-                const thenExpr = buildInStreamExpr(vIdx, argId);
-                const elseExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(vIdx));
-                const ifExpr = dae.addIfElseExpr(cond, thenExpr, elseExpr);
+                const ifExpr = dae.addIfElseExpr(cond, thenExpr, selfExpr);
                 return wrapSmooth ? dae.addCallExpr("smooth", [dae.addIntLiteral(0), ifExpr]) : ifExpr;
               }
             }
@@ -1791,10 +1919,37 @@ export class ModelicaPortBalancer {
         return exprId;
       }
       if (k === ExprKind.Binary) {
-        const left = rewriteStreamExpr(dae.getExprLeft(exprId));
-        const right = rewriteStreamExpr(dae.getExprRight(exprId));
-        if (left !== dae.getExprLeft(exprId) || right !== dae.getExprRight(exprId)) {
-          return dae.addBinaryExpr(dae.getExprData1(exprId), left, right);
+        const origLeft = dae.getExprLeft(exprId);
+        const origRight = dae.getExprRight(exprId);
+        const left = rewriteStreamExpr(origLeft);
+        const right = rewriteStreamExpr(origRight);
+        if (left !== origLeft || right !== origRight) {
+          const op = dae.getExprData1(exprId);
+          if (op === BinOp.Mul && options?.omcCompatibility && !dae.extensionMetadata?.["isOldFrontend"]) {
+            const unwrapSmooth0 = (eid: number): number | null => {
+              if (
+                eid >= 0 &&
+                dae.getExprKind(eid) === ExprKind.Call &&
+                dae.interner.resolve(dae.getExprData1(eid)) === "smooth" &&
+                dae.getExprRight(eid) === 2
+              ) {
+                const orderId = dae.getExprLeft(eid);
+                if (dae.getExprKind(orderId) === ExprKind.IntLiteral && dae.getExprData1(orderId) === 0) {
+                  return dae.getExprLeft(eid + 1);
+                }
+              }
+              return null;
+            };
+            const sLeft = left !== origLeft ? unwrapSmooth0(left) : null;
+            const sRight = right !== origRight ? unwrapSmooth0(right) : null;
+            if (sLeft !== null && sRight === null) {
+              return dae.addCallExpr("smooth", [dae.addIntLiteral(0), dae.addBinaryExpr(BinOp.Mul, sLeft, right)]);
+            }
+            if (sRight !== null && sLeft === null) {
+              return dae.addCallExpr("smooth", [dae.addIntLiteral(0), dae.addBinaryExpr(BinOp.Mul, left, sRight)]);
+            }
+          }
+          return dae.addBinaryExpr(op, left, right);
         }
         return exprId;
       }
@@ -1889,7 +2044,86 @@ export class ModelicaPortBalancer {
           }
         }
       }
-      if (newRhs !== rhs) dae.setEqRhs(i, newRhs);
+      if (newRhs !== rhs) {
+        dae.setEqRhs(i, newRhs);
+        if ((eqKind === EqKind.Simple || eqKind === EqKind.Array) && newLhs >= 0) {
+          let lhsTemplate: string | null = null;
+          const lhsKind = dae.getExprKind(newLhs);
+          if (lhsKind === ExprKind.Name) {
+            const lhsName = dae.interner.resolve(dae.getExprData1(newLhs));
+            if (lhsName && lhsName.includes(":") && lhsName.includes("[")) {
+              lhsTemplate = lhsName;
+            }
+          } else if (lhsKind === ExprKind.Subscript) {
+            const baseId = dae.getExprData1(newLhs);
+            if (baseId >= 0 && dae.getExprKind(baseId) === ExprKind.Name) {
+              const baseName = dae.interner.resolve(dae.getExprData1(baseId));
+              const subCount = dae.getExprRight(newLhs);
+              const subParts: string[] = [];
+              let hasColon = false;
+              let allSimple = true;
+              for (let si = 0; si < subCount; si++) {
+                const sId = si === 0 ? dae.getExprLeft(newLhs) : dae.getExprLeft(newLhs + si);
+                const sk = sId >= 0 ? dae.getExprKind(sId) : -1;
+                if (sk === ExprKind.IntLiteral) {
+                  subParts.push(String(dae.getExprData1(sId)));
+                } else if (sk === ExprKind.Name && dae.interner.resolve(dae.getExprData1(sId)) === ":") {
+                  subParts.push(":");
+                  hasColon = true;
+                } else {
+                  allSimple = false;
+                  break;
+                }
+              }
+              if (baseName && hasColon && allSimple) {
+                lhsTemplate = `${baseName}[${subParts.join(",")}]`;
+              }
+            }
+          }
+          if (lhsTemplate) {
+            let arrCtorId = -1;
+            let scalarFactor = -1;
+            let scalarOnLeft = false;
+            const rk = dae.getExprKind(newRhs);
+            if (rk === ExprKind.ArrayCtor) {
+              arrCtorId = newRhs;
+            } else if (rk === ExprKind.Binary && dae.getExprData1(newRhs) === BinOp.Mul) {
+              const bl = dae.getExprLeft(newRhs);
+              const br = dae.getExprRight(newRhs);
+              if (dae.getExprKind(br) === ExprKind.ArrayCtor) {
+                arrCtorId = br;
+                scalarFactor = bl;
+                scalarOnLeft = true;
+              } else if (dae.getExprKind(bl) === ExprKind.ArrayCtor) {
+                arrCtorId = bl;
+                scalarFactor = br;
+                scalarOnLeft = false;
+              }
+            }
+            if (arrCtorId >= 0) {
+              const nElems = dae.getExprData1(arrCtorId);
+              if (nElems >= 1 && dae.getVarIdxByName(lhsTemplate.replace(":", "1")) >= 0) {
+                const mkElemRhs = (k: number): number => {
+                  const elemId = k === 0 ? dae.getExprLeft(arrCtorId) : dae.getExprLeft(arrCtorId + k);
+                  if (scalarFactor < 0) return elemId;
+                  return scalarOnLeft
+                    ? dae.addBinaryExpr(BinOp.Mul, scalarFactor, elemId)
+                    : dae.addBinaryExpr(BinOp.Mul, elemId, scalarFactor);
+                };
+                dae.setEqKind(i, EqKind.Simple);
+                dae.setEqLhs(i, dae.addNameExpr(lhsTemplate.replace(":", "1")));
+                dae.setEqRhs(i, mkElemRhs(0));
+                for (let k = 1; k < nElems; k++) {
+                  const kName = lhsTemplate.replace(":", String(k + 1));
+                  if (dae.getVarIdxByName(kName) >= 0) {
+                    dae.addEquation(EqKind.Simple, dae.addNameExpr(kName), mkElemRhs(k));
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
 
       if (eqKind === EqKind.When) {
         const meta = dae.getWhenEquationMeta(i);
@@ -2627,8 +2861,8 @@ export class ModelicaPortBalancer {
         const groupHasOutsideVar = group.some((vIdx) => outsideVarSet.has(vIdx));
         const isGroupOutside = (vIdx: number) => {
           if (minDots === 1 && maxDots > 1 && countDots(dae.getVarName(vIdx)) === 1) return true;
-          if (groupHasOutsideVar) return outsideVarSet.has(vIdx);
-          if (minDots < maxDots) return enclosingBoundaryVars.has(vIdx);
+          if (groupHasOutsideVar) return outsideVarSet.has(vIdx) || isTopLevelConnectorVar(dae.getVarName(vIdx));
+          if (minDots < maxDots) return enclosingBoundaryVars.has(vIdx) || isTopLevelConnectorVar(dae.getVarName(vIdx));
           return isOutsideOrOuter(dae.getVarName(vIdx), vIdx);
         };
         const hasOutside =
@@ -2687,10 +2921,12 @@ export class ModelicaPortBalancer {
               }
             }
             sumExpr = dae.addExpression(ExprKind.Negate, 0, posSum);
-            for (const vIdx of group) {
-              if (dae.getVarFlowPrefix(vIdx) !== "flow") continue;
-              const vExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(vIdx));
-              zeroFlows.push({ kind: EqKind.Simple, lhs: vExpr, rhs: zeroExpr, varName: dae.getVarName(vIdx) });
+            if (!group.some((vIdx) => dae.getVarName(vIdx).startsWith("world."))) {
+              for (const vIdx of group) {
+                if (dae.getVarFlowPrefix(vIdx) !== "flow") continue;
+                const vExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(vIdx));
+                zeroFlows.push({ kind: EqKind.Simple, lhs: vExpr, rhs: zeroExpr, varName: dae.getVarName(vIdx) });
+              }
             }
           } else {
             const insideVars = group.filter((vIdx) => !isGroupOutside(vIdx));
@@ -3023,7 +3259,50 @@ export class ModelicaPortBalancer {
               const fExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(pkVars.f));
               const epsExpr = dae.addRealLiteral(eps_k);
               const posMaxExpr = dae.addCallExpr("$OMC$PositiveMax", [fExpr, epsExpr]);
-              const sExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(pkVars.s));
+              const extRoot = uf.find(pkVars.s);
+              const rawExtGroup = streamGroups.get(extRoot);
+              let sVarIdx = pkVars.s;
+              if (rawExtGroup && rawExtGroup.length >= 2) {
+                const isZeroLit = (eId: number | undefined): boolean => {
+                  if (typeof eId !== "number" || eId < 0) return false;
+                  const ek = dae.getExprKind(eId);
+                  if (ek === ExprKind.RealLiteral) return dae.getExprRealValue(eId) === 0;
+                  if (ek === ExprKind.IntLiteral) return dae.getExprData1(eId) === 0;
+                  return false;
+                };
+                const extGroup = rawExtGroup.filter((sv) => {
+                  if (sv === pkVars.s) return true;
+                  const svName = dae.getVarName(sv);
+                  const dot = svName.lastIndexOf(".");
+                  if (dot < 0) return true;
+                  const peerF = getPortVars(svName.slice(0, dot)).f;
+                  if (peerF === undefined) return true;
+                  if (isZeroLit(dae.getVarExpression(peerF))) return false;
+                  const peerFName = dae.getVarName(peerF);
+                  for (let ei = 0; ei < dae.eqCount; ei++) {
+                    if (dae.getEqKind(ei) !== EqKind.Simple) continue;
+                    const l = dae.getEqLhs(ei);
+                    const r = dae.getEqRhs(ei);
+                    if (
+                      (l >= 0 &&
+                        dae.getExprKind(l) === ExprKind.Name &&
+                        dae.interner.resolve(dae.getExprData1(l)) === peerFName &&
+                        isZeroLit(r)) ||
+                      (r >= 0 &&
+                        dae.getExprKind(r) === ExprKind.Name &&
+                        dae.interner.resolve(dae.getExprData1(r)) === peerFName &&
+                        isZeroLit(l))
+                    ) {
+                      return false;
+                    }
+                  }
+                  return true;
+                });
+                if (extGroup.length === 2) {
+                  sVarIdx = extGroup[0] === pkVars.s ? extGroup[1]! : extGroup[0]!;
+                }
+              }
+              const sExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(sVarIdx));
               const term = dae.addBinaryExpr(BinOp.Mul, posMaxExpr, sExpr);
               terms.push(term);
               weights.push(posMaxExpr);

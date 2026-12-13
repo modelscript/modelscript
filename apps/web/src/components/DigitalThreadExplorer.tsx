@@ -125,6 +125,51 @@ export const DigitalThreadExplorer: React.FC<DigitalThreadExplorerProps> = ({
   const [reviewComment, setReviewComment] = useState("");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
+  // Cross-Language E/E & Harness Correspondence Explorer State
+  const [corrQuery, setCorrQuery] = useState("BMS_CellTemp");
+  const [corrLoading, setCorrLoading] = useState(false);
+  const [corrError, setCorrError] = useState<string | null>(null);
+  const [corrResult, setCorrResult] = useState<{
+    report?: {
+      errorCount?: number;
+      warningCount?: number;
+      axiomsCount?: number;
+      tggSlotsCount?: number;
+      diagnostics?: Array<{ code: string; severity: string; message: string; filePath?: string; line?: number }>;
+    };
+    chains?: Array<{
+      languages: string[];
+      hops: Array<{ language: string; kind: string; name: string; filePath: string; line?: number }>;
+    }>;
+  } | null>(null);
+
+  const handleEvaluateCorrespondence = async () => {
+    setCorrLoading(true);
+    setCorrError(null);
+    try {
+      const sampleFiles = [
+        {
+          path: "bms_app.c",
+          content:
+            "void Bms_UpdateTelemetry(int raw) { uint8_t BMS_CellTemp = raw; Rte_Write_CellTempPort_BMS_CellTemp(BMS_CellTemp); }",
+        },
+        {
+          path: "powertrain.dbc",
+          content: 'BO_ 528 BMS_Status: 8 BMS\n SG_ BMS_CellTemp : 0|12@1- (0.1,-40) [-40|125] "degC" VCU\n',
+        },
+      ];
+      const { data } = await api.post("/threads/correspondence/evaluate", {
+        files: sampleFiles,
+        query: corrQuery.trim() || "BMS_CellTemp",
+      });
+      setCorrResult(data);
+    } catch (err: unknown) {
+      setCorrError(err instanceof Error ? err.message : "Failed to evaluate cross-language correspondences");
+    } finally {
+      setCorrLoading(false);
+    }
+  };
+
   // Real-time collaborative digital thread synchronization via SSE
   useEffect(() => {
     let active = true;
@@ -439,6 +484,81 @@ export const DigitalThreadExplorer: React.FC<DigitalThreadExplorerProps> = ({
           setIsProposeModalOpen(true);
         }}
       />
+
+      {/* ── Cross-Language Correspondence & E/E Diagnostics (EE001–EE007) ── */}
+      <div
+        style={{
+          marginTop: 16,
+          padding: 12,
+          borderRadius: 6,
+          border: "1px solid var(--borderColor-default, #30363d)",
+          background: "var(--bgColor-muted, rgba(110, 118, 129, 0.06))",
+        }}
+      >
+        <div
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}
+        >
+          <strong style={{ fontSize: 13 }}>Cross-Language Correspondence &amp; E/E Diagnostics (EE001–EE007)</strong>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <input
+              type="text"
+              value={corrQuery}
+              onChange={(e) => setCorrQuery(e.target.value)}
+              placeholder="Signal / connector (e.g. BMS_CellTemp)"
+              style={{
+                padding: "4px 8px",
+                fontSize: 12,
+                borderRadius: 4,
+                border: "1px solid var(--ms-border, var(--borderColor-default))",
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => void handleEvaluateCorrespondence()}
+              disabled={corrLoading}
+              style={{ padding: "4px 10px", fontSize: 12, borderRadius: 4, cursor: "pointer" }}
+            >
+              {corrLoading ? "Evaluating..." : "Evaluate / Trace"}
+            </button>
+          </div>
+        </div>
+        {corrError && <div style={{ color: "var(--ms-danger, var(--fgColor-danger))", fontSize: 12 }}>{corrError}</div>}
+        {corrResult?.report && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
+            <div>
+              Axioms: <strong>{corrResult.report.axiomsCount ?? 0}</strong> · TGG Slots:{" "}
+              <strong>{corrResult.report.tggSlotsCount ?? 0}</strong> · Errors:{" "}
+              <strong>{corrResult.report.errorCount ?? 0}</strong> · Warnings:{" "}
+              <strong>{corrResult.report.warningCount ?? 0}</strong>
+            </div>
+            {(corrResult.report.diagnostics ?? []).map((d, idx) => (
+              <div key={`${d.code}-${idx}`} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span>
+                  <code>
+                    [{d.code}/{d.severity.toUpperCase()}]
+                  </code>{" "}
+                  {d.message}
+                </span>
+                {d.filePath && onNavigateToFile && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToFile(d.filePath!)}
+                    style={{ fontSize: 11, cursor: "pointer" }}
+                  >
+                    {d.filePath}:{d.line ?? 1}
+                  </button>
+                )}
+              </div>
+            ))}
+            {(corrResult.chains ?? []).map((ch, idx) => (
+              <div key={idx} style={{ fontSize: 11 }}>
+                <strong>Chain [{ch.languages.join(" -> ")}]:</strong>{" "}
+                {ch.hops.map((h) => `[${h.language}] ${h.kind}:${h.name}`).join(" -> ")}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* ── 3D CAD Preview Dialog ── */}
       {activeCadPreview && (

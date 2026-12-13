@@ -94,6 +94,23 @@ export interface IfcUnitScale {
   angleToRadian: number;
 }
 
+export interface IfcGeoreferencingInfo {
+  crsName?: string | undefined;
+  crsDescription?: string | undefined;
+  geodeticDatum?: string | undefined;
+  verticalDatum?: string | undefined;
+  mapProjection?: string | undefined;
+  mapZone?: string | undefined;
+  mapUnitToMeter: number;
+  eastings: number;
+  northings: number;
+  orthogonalHeight: number;
+  xAxisAbscissa?: number | undefined;
+  xAxisOrdinate?: number | undefined;
+  scale: number;
+  scaleZ?: number | undefined;
+}
+
 export interface IfcHeaderMetadata {
   descriptions: string[];
   implementationLevel?: string | undefined;
@@ -125,7 +142,10 @@ export interface IfcDocumentIndex {
   systemsByElementId: Map<number, number[]>;
   materialsByElementId: Map<number, string[]>;
   classificationsByElementId: Map<number, Array<{ system?: string; itemReference: string; name?: string }>>;
+  typeByElementId?: Map<number, number> | undefined;
+  predefinedTypeByElementId?: Map<number, string> | undefined;
   units: IfcUnitScale;
+  georeferencing?: IfcGeoreferencingInfo | undefined;
 }
 
 export interface IfcSerializedMesh {
@@ -135,6 +155,7 @@ export interface IfcSerializedMesh {
   ifcType: string;
   storeyId?: number | undefined;
   color: [number, number, number];
+  opacity?: number | undefined;
   vertices: number[];
   normals: number[];
   indices: number[];

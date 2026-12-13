@@ -5,6 +5,7 @@ import { Button, Heading, Text } from "@primer/react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import styledImport from "styled-components";
 import { getCsrfHeaders } from "../api/client";
+import { getWebErrorMessages } from "../util/error-i18n";
 
 const styled: typeof styledImport = (styledImport as { default?: typeof styledImport }).default ?? styledImport;
 
@@ -164,26 +165,26 @@ export class ErrorBoundary extends Component<Props, State> {
         return this.props.fallback;
       }
 
+      const { isRtl, t } = getWebErrorMessages();
+
       return (
-        <ErrorContainer>
+        <ErrorContainer dir={isRtl ? "rtl" : undefined}>
           <ErrorCard>
             <IconCircle>
               <AlertIcon size={28} />
             </IconCircle>
 
             <Heading as="h2" style={{ fontSize: "20px", margin: 0 }}>
-              Something unexpected occurred
+              {t.unexpectedHeading}
             </Heading>
 
-            <Text style={{ color: "var(--color-fg-muted)", fontSize: "14px" }}>
-              An error occurred while rendering this section. You can try refreshing or returning to the home page.
-            </Text>
+            <Text style={{ color: "var(--color-fg-muted)", fontSize: "14px" }}>{t.unexpectedBody}</Text>
 
             <div style={{ display: "flex", gap: "12px", marginTop: "8px", flexWrap: "wrap", justifyContent: "center" }}>
               <Button leadingVisual={SyncIcon} onClick={this.handleReset} variant="primary">
-                Try Again
+                {t.tryAgain}
               </Button>
-              <Button onClick={this.handleReload}>Refresh Page</Button>
+              <Button onClick={this.handleReload}>{t.refreshPage}</Button>
               <Button
                 leadingVisual={HomeIcon}
                 onClick={() => {
@@ -191,13 +192,13 @@ export class ErrorBoundary extends Component<Props, State> {
                   window.location.href = "/";
                 }}
               >
-                Go Home
+                {t.goHome}
               </Button>
             </div>
 
             {import.meta.env.DEV && this.state.error && (
               <ErrorDetails>
-                <summary>Technical Details (Dev Mode)</summary>
+                <summary>{t.technicalDetails}</summary>
                 <div>
                   <strong>{this.state.error.name}: </strong>
                   {this.state.error.message}

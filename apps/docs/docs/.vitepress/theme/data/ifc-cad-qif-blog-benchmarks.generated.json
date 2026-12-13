@@ -1,0 +1,233 @@
+{
+  "generatedAt": "2026-12-13T19:46:53.658Z",
+  "ifc": {
+    "filename": "aleppo_great_mosque.ifc",
+    "schema": "IFC4",
+    "entityCount": 5515,
+    "meshCount": 385,
+    "triangleCount": 25568,
+    "storeyCount": 4,
+    "spaceCount": 6,
+    "distributionSystemCount": 6,
+    "portConnectionCount": 32,
+    "domains": {
+      "arch": 147,
+      "struct": 90,
+      "hvac": 21,
+      "plumbing": 27,
+      "elec": 72,
+      "fire": 28
+    },
+    "timingsMs": {
+      "index": 290.37,
+      "tessellate": 94.44,
+      "floorplanSlice": 13.4,
+      "lint": 240.71,
+      "clashDetect": 54.83,
+      "z3Verify": 66,
+      "thermalLower": 0.83,
+      "thermalSim": 101.89
+    },
+    "preFix": {
+      "lintCount": 1,
+      "clashCount": 1,
+      "clashPair": "SteelTieBeam_B102 vs ConservationDuct_D101",
+      "failingWitnesses": [
+        {
+          "category": "egress",
+          "message": "Egress violation: Door #882 ('Haram_SideDoor') clear width 0.760 m < ADA minimum 0.813 m."
+        },
+        {
+          "category": "fire",
+          "message": "Fire separation violation: Element #4702 ('Archive_FirePartition') separating 'ZoneA' and 'ZoneB' has fire rating missing (0.00 hr) < required 1.00 hr."
+        }
+      ],
+      "codePacks": [
+        {
+          "id": "IBC-2024",
+          "title": "International Building Code (IBC 2024)",
+          "passed": false,
+          "failingCount": 2
+        },
+        {
+          "id": "ADA-2010",
+          "title": "ADA 2010 Standards for Accessible Design",
+          "passed": false,
+          "failingCount": 1
+        },
+        {
+          "id": "ASHRAE-90.1-2022",
+          "title": "ASHRAE Standard 90.1-2022 Energy Standard",
+          "passed": true,
+          "failingCount": 0
+        },
+        {
+          "id": "NFPA-101",
+          "title": "NFPA 101 Life Safety Code",
+          "passed": false,
+          "failingCount": 2
+        }
+      ]
+    },
+    "postFix": {
+      "lintCount": 0,
+      "clashCount": 0,
+      "codePacks": [
+        {
+          "id": "IBC-2024",
+          "passed": true,
+          "failingCount": 0
+        },
+        {
+          "id": "ADA-2010",
+          "passed": true,
+          "failingCount": 0
+        },
+        {
+          "id": "ASHRAE-90.1-2022",
+          "passed": true,
+          "failingCount": 0
+        },
+        {
+          "id": "NFPA-101",
+          "passed": true,
+          "failingCount": 0
+        }
+      ]
+    },
+    "egress": {
+      "verifiedSpaces": 6,
+      "maxDistanceM": 43.3,
+      "haramDistanceM": 40.34,
+      "ibcUnsprinkleredLimitM": 61
+    },
+    "thermalDae": {
+      "zoneCount": 6,
+      "equationCount": 6,
+      "variableCount": 7,
+      "totalDesignHeatFluxW": 5440,
+      "outdoorTempC": 40,
+      "archiveStartTempC": 20,
+      "archive12hOutageTempC": 22.6,
+      "archiveRiseC": 2.6
+    }
+  },
+  "scad": {
+    "filename": "minaret_seismic_anchor.scad",
+    "lintCount": 0,
+    "lintMs": 105.36,
+    "stepCompileMs": 554.32,
+    "stepBytes": 3975520,
+    "stepKb": 3882.3,
+    "stepLines": 83116,
+    "partNames": [
+      "minaret_seismic_anchor_plate"
+    ]
+  },
+  "qif": {
+    "filename": "anchor_lot_inspection.qif",
+    "featureCount": 7,
+    "characteristicCount": 3,
+    "actualCount": 33,
+    "timingsMs": {
+      "parse": 5.51,
+      "lint": 0.14,
+      "stepReconcile": 2088.89,
+      "spc": 0.11
+    },
+    "stepReconciliation": {
+      "matchedCount": 7,
+      "unresolvedCount": 0,
+      "coveragePct": 100,
+      "totalStepEntitiesScanned": 83074
+    },
+    "preFix": {
+      "diagnosticCount": 2,
+      "diagnostics": [
+        {
+          "code": "M8107",
+          "rule": "qif-tur-uncertainty-warning",
+          "severity": "warning",
+          "message": "Test Uncertainty Ratio '2.50:1' is below required minimum '4.0:1' for device 'Mitutoyo_Shop_Caliper_300mm' on characteristic 'TieRodBore_BR_TruePosition_MMC'."
+        },
+        {
+          "code": "M8108",
+          "rule": "qif-out-of-tolerance-actual",
+          "severity": "error",
+          "message": "Actual 'ACT_14' has measured value '0.62' against effective tolerance '0.45' but is marked 'PASS' for characteristic 'TieRodBore_BL_TruePosition_MMC'."
+        }
+      ]
+    },
+    "postFix": {
+      "diagnosticCount": 0
+    },
+    "mmcVerification": {
+      "plate009": {
+        "actualDiaMm": 22.18,
+        "measuredPosMm": 0.48,
+        "baseTolMm": 0.4,
+        "bonusTolMm": 0.18,
+        "effectiveTolMm": 0.58,
+        "withinSpec": true
+      },
+      "plate014": {
+        "actualDiaMm": 22.05,
+        "measuredPosMm": 0.62,
+        "baseTolMm": 0.4,
+        "bonusTolMm": 0.05,
+        "effectiveTolMm": 0.45,
+        "withinSpec": false
+      }
+    },
+    "spc": {
+      "overallPassRatePct": 97,
+      "characteristics": [
+        {
+          "id": "C_FLAT_A",
+          "sampleCount": 3,
+          "meanMm": 0.07,
+          "stdDevMm": 0.01,
+          "cp": 4.167,
+          "cpk": 2.333,
+          "pp": 5.103,
+          "ppk": 2.858,
+          "tur": 6.94,
+          "passCount": 3,
+          "failCount": 0
+        },
+        {
+          "id": "C_POS_H1",
+          "sampleCount": 24,
+          "meanMm": 0.2038,
+          "stdDevMm": 0.1127,
+          "cp": 0.711,
+          "cpk": 0.602,
+          "pp": 0.726,
+          "ppk": 0.615,
+          "tur": 13.36,
+          "passCount": 23,
+          "failCount": 1
+        },
+        {
+          "id": "C_POS_H2",
+          "sampleCount": 6,
+          "meanMm": 0.18,
+          "stdDevMm": 0.0261,
+          "cp": 3.057,
+          "cpk": 2.301,
+          "pp": 3.349,
+          "ppk": 2.521,
+          "tur": 2.99,
+          "passCount": 6,
+          "failCount": 0
+        }
+      ]
+    },
+    "projections": {
+      "daeVars": 22,
+      "daeEqs": 22,
+      "sysml2Lines": 95,
+      "modelicaLines": 48
+    }
+  }
+}

@@ -416,6 +416,7 @@ export function runArenaAdaptiveSimulation(
     earlyTerminateOnViolation?: boolean | undefined;
     intervalBarrierCheck?: boolean | undefined;
     maxWallMs?: number | undefined;
+    signal?: AbortSignal | undefined;
     onStepViolation?:
       ((t: number, y: Float64Array, monitor: OnlineSTLMonitor, stepResult: STLStepResult) => void) | undefined;
   },
@@ -774,9 +775,19 @@ export function runArenaAdaptiveSimulation(
     const span = Math.abs(stopTime - startTime);
     return (tEval: number, y: number[]): number[] => {
       rhsEvals++;
-      if ((rhsEvals & 511) === 0) {
+      if ((rhsEvals & 31) === 0) {
         const elapsedMs = Date.now() - wallStartMs;
         const progress = span > 0 ? Math.abs(tEval - startTime) / span : 1;
+        if (
+          options?.maxWallMs &&
+          Number.isFinite(options.maxWallMs) &&
+          options.maxWallMs > 0 &&
+          elapsedMs > options.maxWallMs
+        ) {
+          throw new Error(
+            `${solverTag} wall-time limit after ${elapsedMs}ms (${rhsEvals} evals, progress=${(progress * 100).toFixed(1)}%)`,
+          );
+        }
         for (const [msLimit, minProg] of checkpoints) {
           if (elapsedMs > msLimit && progress < minProg) {
             throw new Error(
@@ -873,7 +884,7 @@ export function runArenaAdaptiveSimulation(
         eventDirections: eventDirs,
       });
     } else if (solver === "radau5" || solver === "radau9") {
-      if (solver === "radau5" && canUseWasmBytecodeLoop()) {
+      if (solver === "radau5" && !options?.signal && !options?.maxWallMs && canUseWasmBytecodeLoop()) {
         return runWasmBytecodeSolver("radau5", 9);
       }
       const order = solver === "radau9" ? 9 : 5;
@@ -883,11 +894,21 @@ export function runArenaAdaptiveSimulation(
         let rhsEvals = 0;
         const wallStartMs = Date.now();
         const span = Math.abs(stopTime - startTime);
+        const radauMaxWallMs =
+          options?.maxWallMs && Number.isFinite(options.maxWallMs) && options.maxWallMs > 0 ? options.maxWallMs : 0;
         radauRhs = (_t: number, y: number[]) => {
           rhsEvals++;
           if ((rhsEvals & 63) === 0) {
+            if (options?.signal?.aborted) {
+              throw new Error("Simulation aborted");
+            }
             const elapsedMs = Date.now() - wallStartMs;
             const progress = span > 0 ? Math.abs(_t - startTime) / span : 1;
+            if (radauMaxWallMs > 0 && elapsedMs > radauMaxWallMs) {
+              throw new Error(
+                `radau${order} wall-time limit after ${elapsedMs}ms (${rhsEvals} evals, progress=${(progress * 100).toFixed(1)}%)`,
+              );
+            }
             if (
               (elapsedMs > 2000 && progress < 0.02) ||
               (elapsedMs > 8000 && progress < 0.75) ||
@@ -1392,6 +1413,7 @@ export async function runArenaCvodeWasm(
   timeId: number,
   options?: {
     signal?: AbortSignal | undefined;
+    maxWallMs?: number | undefined;
     atol?: number | undefined;
     rtol?: number | undefined;
     outputStringIds?: number[] | undefined;
@@ -1445,10 +1467,18 @@ export async function runArenaCvodeWasm(
   for (let i = 0; i < n; i++) y0[i] = valuesByStringId[stateStringIds[i] as number] ?? 0;
 
   let rhsCalls = 0;
+  const wallStartMs = Date.now();
+  const maxWallMs =
+    options?.maxWallMs && Number.isFinite(options.maxWallMs) && options.maxWallMs > 0 ? options.maxWallMs : 0;
   let lastYieldMs = Date.now();
   const rhsFn = (t_eval: number, y: Float64Array, ydot: Float64Array) => {
-    if ((++rhsCalls & 127) === 0 && options?.signal?.aborted) {
-      throw new Error("Simulation aborted");
+    if ((++rhsCalls & 127) === 0) {
+      if (options?.signal?.aborted) {
+        throw new Error("Simulation aborted");
+      }
+      if (maxWallMs > 0 && Date.now() - wallStartMs > maxWallMs) {
+        throw new Error(`cvode wall-time limit (${maxWallMs}ms)`);
+      }
     }
     valuesByStringId[timeId] = t_eval;
     for (let i = 0; i < n; i++) valuesByStringId[stateStringIds[i] as number] = y[i] ?? 0;
@@ -1482,8 +1512,13 @@ export async function runArenaCvodeWasm(
   let eventFn: import("../solvers/sundials-wasm.js").EventFunction | undefined;
   if (nEvents > 0) {
     eventFn = (t_eval: number, y: Float64Array, gout: Float64Array) => {
-      if ((++rhsCalls & 127) === 0 && options?.signal?.aborted) {
-        throw new Error("Simulation aborted");
+      if ((++rhsCalls & 127) === 0) {
+        if (options?.signal?.aborted) {
+          throw new Error("Simulation aborted");
+        }
+        if (maxWallMs > 0 && Date.now() - wallStartMs > maxWallMs) {
+          throw new Error(`cvode wall-time limit (${maxWallMs}ms)`);
+        }
       }
       for (let i = 0; i < n; i++) yEventBuf[i] = y[i] ?? 0;
       for (let i = 0; i < nEvents; i++) {

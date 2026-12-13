@@ -1,0 +1,14 @@
+VERSION ""
+
+NS_ :
+	NS_DESC_
+	CM_
+
+BS_:
+
+BU_: BMS VCU
+
+BO_ 528 BMS_Status: 8 BMS
+ SG_ BMS_CellTemp : 0|12@1- (0.1,-40) [-40|125] "degC" VCU
+ SG_ BMS_PackVoltage : 16|16@1+ (0.1,0) [0|450] "V" VCU
+ SG_ BMS_DebugHeartbeat : 32|8@1+ (1,0) [0|255] "" VCU

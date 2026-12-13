@@ -2338,6 +2338,218 @@ export const ModelicaErrorCode = {
     message: (varName: string, detail: string) =>
       `HJI/Stochastic disturbance barrier indicates '${varName}' can breach safety bounds: ${detail}.`,
   },
+
+  // ── 4160-4169: SOTA Pedantic, Annotations & Physical Modeling ───────────
+  EACH_PREFIX_VIOLATION: {
+    code: 4160,
+    rule: "each-prefix-violation",
+    severity: "warning",
+    message: (componentName: string, modName: string, detail: string) =>
+      `Invalid 'each' modifier on '${modName}' of '${componentName}': ${detail}.`,
+  },
+  FIXED_START_CONFLICT: {
+    code: 4161,
+    rule: "fixed-start-conflict",
+    severity: "warning",
+    message: (varName: string, detail: string) =>
+      `Conflicting 'fixed'/'start' initialization attribute on '${varName}': ${detail}.`,
+  },
+  STATESELECT_CONFLICT: {
+    code: 4162,
+    rule: "stateselect-conflict",
+    severity: "warning",
+    message: (varName: string, detail: string) =>
+      `Conflicting or invalid 'stateSelect' attribute on '${varName}': ${detail}.`,
+  },
+  DEPRECATED_ANNOTATION: {
+    code: 4163,
+    rule: "deprecated-annotation",
+    severity: "warning",
+    message: (annotationName: string, replacement: string) =>
+      `Deprecated annotation '${annotationName}'; use '${replacement}' instead.`,
+  },
+  INVALID_ANNOTATION_SCHEMA: {
+    code: 4164,
+    rule: "invalid-annotation-schema",
+    severity: "warning",
+    message: (annotationName: string, detail: string) =>
+      `Invalid schema or context for annotation '${annotationName}': ${detail}.`,
+  },
+  OVERDETERMINED_CONNECTOR_GRAPH: {
+    code: 4165,
+    rule: "overdetermined-connector-graph",
+    severity: "warning",
+    message: (className: string, detail: string) =>
+      `Over-determined connector graph in '${className}' is missing Connections.* breaking/root operator: ${detail}.`,
+  },
+  EXPANDABLE_CONNECTOR_MISMATCH: {
+    code: 4166,
+    rule: "expandable-connector-mismatch",
+    severity: "warning",
+    message: (signalName: string, detail: string) =>
+      `Expandable connector bus signal '${signalName}' has mismatched type/unit across connections: ${detail}.`,
+  },
+  MISSING_HOMOTOPY_HINT: {
+    code: 4167,
+    rule: "missing-homotopy-hint",
+    severity: "info",
+    message: (exprText: string, suggestion: string) =>
+      `Nonlinear initialization term '${exprText}' lacks homotopy(...); consider '${suggestion}'.`,
+  },
+  EVENT_CHATTERING_IDIOM: {
+    code: 4168,
+    rule: "event-chattering-idiom",
+    severity: "warning",
+    message: (exprText: string, detail: string) => `Potential event-chattering idiom in '${exprText}': ${detail}.`,
+  },
+  FMI_EXPORT_READINESS: {
+    code: 4169,
+    rule: "fmi-export-readiness",
+    severity: "warning",
+    message: (symbolName: string, detail: string) =>
+      `FMI 2.0/3.0 export readiness hazard on '${symbolName}': ${detail}.`,
+  },
+
+  // ── 7810-7826: Advanced Formal Verification & Abstract Interpretation ───
+  FORMAL_FLOAT_PRECISION_HAZARD: {
+    code: 7810,
+    rule: "formal-float-precision-hazard",
+    severity: "warning",
+    message: (exprText: string, detail: string) =>
+      `Floating-point precision/cancellation hazard in '${exprText}': ${detail}.`,
+  },
+  FORMAL_FLOAT_SPECIAL_VALUE: {
+    code: 7811,
+    rule: "formal-float-special-value",
+    severity: "warning",
+    message: (exprText: string, detail: string) =>
+      `IEEE-754 special-value or subnormal hazard (NaN/Inf/subnormal) in '${exprText}': ${detail}.`,
+  },
+  FORMAL_PARAMETER_UNIDENTIFIABLE: {
+    code: 7812,
+    rule: "formal-parameter-unidentifiable",
+    severity: "warning",
+    message: (paramName: string, detail: string) =>
+      `Parameter '${paramName}' is locally structurally unidentifiable or collinear: ${detail}.`,
+  },
+  FORMAL_EXTERNAL_OBJECT_TYPESTATE: {
+    code: 7813,
+    rule: "formal-external-object-typestate",
+    severity: "error",
+    message: (varName: string, detail: string) =>
+      `ExternalObject lifecycle typestate violation on '${varName}': ${detail}.`,
+  },
+  FORMAL_EXTERNAL_TAINT_OVERFLOW: {
+    code: 7814,
+    rule: "formal-external-taint-overflow",
+    severity: "error",
+    message: (targetName: string, detail: string) =>
+      `Untrusted/tainted value reaches external/array boundary '${targetName}': ${detail}.`,
+  },
+  FORMAL_ARRAY_SEGMENT_GAP: {
+    code: 7815,
+    rule: "formal-array-segment-gap",
+    severity: "warning",
+    message: (arrayName: string, detail: string) =>
+      `Symbolic array-segment coverage hazard on '${arrayName}': ${detail}.`,
+  },
+  FORMAL_LOOP_STRIDE_CONGRUENCE: {
+    code: 7816,
+    rule: "formal-loop-stride-congruence",
+    severity: "warning",
+    message: (loopVar: string, detail: string) => `Strided loop congruence hazard on '${loopVar}': ${detail}.`,
+  },
+  FORMAL_TVPI_INVARIANT_VIOLATION: {
+    code: 7817,
+    rule: "formal-tvpi-invariant-violation",
+    severity: "warning",
+    message: (contextName: string, detail: string) =>
+      `TVPI two-variable relational invariant violation in '${contextName}': ${detail}.`,
+  },
+  FORMAL_STOCHASTIC_BARRIER_BREACH: {
+    code: 7818,
+    rule: "formal-stochastic-barrier-breach",
+    severity: "warning",
+    message: (varName: string, detail: string) =>
+      `Stochastic barrier certificate indicates exit-probability breach on '${varName}': ${detail}.`,
+  },
+  FORMAL_PBOX_UNCERTAINTY_VIOLATION: {
+    code: 7819,
+    rule: "formal-pbox-uncertainty-violation",
+    severity: "warning",
+    message: (varName: string, detail: string) =>
+      `Epistemic/aleatory P-box propagation violates bound on '${varName}': ${detail}.`,
+  },
+  FORMAL_NONLINEAR_FLOWPIPE_PZ: {
+    code: 7820,
+    rule: "formal-nonlinear-flowpipe-pz",
+    severity: "warning",
+    message: (varName: string, detail: string) =>
+      `Nonlinear Polynomial-Zonotope / Taylor-Model flowpipe breach on '${varName}': ${detail}.`,
+  },
+  FORMAL_STURM_POLYNOMIAL_SINGULARITY: {
+    code: 7821,
+    rule: "formal-sturm-polynomial-singularity",
+    severity: "error",
+    message: (exprText: string, detail: string) =>
+      `Sturm real-root certification proved polynomial singularity in '${exprText}': ${detail}.`,
+  },
+  FORMAL_GROEBNER_ALGEBRAIC_LOOP: {
+    code: 7822,
+    rule: "formal-groebner-algebraic-loop",
+    severity: "warning",
+    message: (className: string, detail: string) =>
+      `Gröbner basis algebraic-loop analysis in '${className}': ${detail}.`,
+  },
+  FORMAL_NN_SURROGATE_SAFETY: {
+    code: 7823,
+    rule: "formal-nn-surrogate-safety",
+    severity: "error",
+    message: (blockName: string, detail: string) =>
+      `Neural/surrogate controller reachability violation in '${blockName}': ${detail}.`,
+  },
+  FORMAL_LYAPUNOV_LMI_UNSTABLE: {
+    code: 7824,
+    rule: "formal-lyapunov-lmi-unstable",
+    severity: "warning",
+    message: (className: string, detail: string) =>
+      `SDP Lyapunov LMI stability certificate not found for '${className}': ${detail}.`,
+  },
+  FORMAL_PASSIVITY_VIOLATION: {
+    code: 7825,
+    rule: "formal-passivity-violation",
+    severity: "error",
+    message: (modelId: string, detail: string) =>
+      `Macromodel passivity/positive-realness violation in '${modelId}': ${detail}.`,
+  },
+  FORMAL_INIT_INTERPOLANT_REPAIR: {
+    code: 7826,
+    rule: "formal-init-interpolant-repair",
+    severity: "info",
+    message: (className: string, detail: string) =>
+      `Craig interpolant / CEGIS initialization repair hint for '${className}': ${detail}.`,
+  },
+  FORMAL_CPZ_HYBRID_BREACH: {
+    code: 7827,
+    rule: "formal-cpz-hybrid-breach",
+    severity: "warning",
+    message: (varName: string, detail: string) =>
+      `ConstrainedPolynomialZonotope hybrid mode-switching reachability breach on '${varName}': ${detail}.`,
+  },
+  FORMAL_EXTERNAL_OWNERSHIP_SHAPE: {
+    code: 7828,
+    rule: "formal-external-ownership-shape",
+    severity: "error",
+    message: (handleName: string, detail: string) =>
+      `Ownership/shape pointer hazard in external routine for '${handleName}': ${detail}.`,
+  },
+  FORMAL_TGG_CONFLUENCE_CONFLICT: {
+    code: 7829,
+    rule: "formal-tgg-confluence-conflict",
+    severity: "warning",
+    message: (ruleName: string, detail: string) =>
+      `Bidirectional Modelica<->SysML2 TGG sync confluence conflict in '${ruleName}': ${detail}.`,
+  },
 } as const satisfies Record<string, ErrorCodeDef>;
 
 // Derive the union type of all error code keys

@@ -10,6 +10,7 @@ import test, { after, before, describe } from "node:test";
 import { gunzipSync } from "node:zlib";
 import {
   buildCiDossier,
+  checkPolyglotFile,
   Ci,
   CI_DOMAIN_PRESETS,
   createAirgapBundle,
@@ -17,10 +18,13 @@ import {
   discoverPolyglotFiles,
   evaluateCiGateExitCode,
   mergeCiPresetConfig,
+  runCrossFileChecks,
+  runPresetExecutionStages,
   SUPPORTED_POLYGLOT_EXTENSIONS,
   toJunitXml,
   toSarifReport,
   verifyDossierFile,
+  verifyWorkspaceLockfile,
   type CiDomainPresetId,
   type CiFileResult,
 } from "../src/commands/ci.js";
@@ -36,6 +40,7 @@ import {
   type SweepCostEstimate,
 } from "../src/commands/sweep.js";
 import { loadCliEnterpriseModule } from "../src/ee-loader.js";
+import { writeLockfile } from "../src/util/lockfile.js";
 
 function sha256(buf: Buffer | string): string {
   return createHash("sha256").update(buf).digest("hex");
@@ -1021,5 +1026,300 @@ describe("Headless Polyglot CI/CD & Batch Sweep CLI (msx ci, msx sweep)", () => 
       assert.strictEqual(tamperedRegRes.valid, false);
       assert.strictEqual(tamperedRegRes.exitCode, 2);
     }
+  });
+
+  test("verifyWorkspaceLockfile validates modelscript.lock and flags missing packages under --frozen", () => {
+    const ws = path.join(tempRoot, "lock-ws");
+    fs.mkdirSync(path.join(ws, "requirements", "doors"), { recursive: true });
+    fs.writeFileSync(path.join(ws, "requirements", "doors", "reqs.sysml"), "package Reqs {}\n", "utf-8");
+
+    // Missing lockfile under --frozen
+    const missingStatus = verifyWorkspaceLockfile(ws, { frozen: true });
+    assert.strictEqual(missingStatus.lockfilePresent, false);
+    assert.strictEqual(missingStatus.frozen, true);
+
+    writeLockfile(ws, {
+      lockfileVersion: 2,
+      packages: {
+        "@reqs/doors": {
+          version: "1.0.0",
+          resolved: "oslc+https://elm.corp.com/rm/MOD-1",
+          integrity: "sha256:remote",
+          remote: {
+            connector: "oslc",
+            materializePath: "requirements/doors",
+            syncedAt: "2026-12-12T00:00:00.000Z",
+            itemRevisions: {},
+          },
+        },
+        "@ms/uninstalled": {
+          version: "2.0.0",
+          resolved: "https://registry.modelscript.net/@ms/uninstalled-2.0.0.tgz",
+          integrity: "sha256:abc",
+        },
+      },
+    });
+
+    const frozenStatus = verifyWorkspaceLockfile(ws, { frozen: true });
+    assert.strictEqual(frozenStatus.lockfilePresent, true);
+    assert.strictEqual(frozenStatus.packageCount, 2);
+    assert.strictEqual(frozenStatus.verifiedCount, 1);
+    assert.strictEqual(frozenStatus.missingCount, 1);
+    assert.strictEqual(frozenStatus.packages.find((p) => p.name === "@reqs/doors")?.status, "verified");
+    assert.strictEqual(frozenStatus.packages.find((p) => p.name === "@ms/uninstalled")?.status, "missing");
+  });
+
+  test("runCrossFileChecks detects PSS/E .dyr bus mismatches and SysML v2/Modelica @satisfies drift", async () => {
+    const xfDir = path.join(tempRoot, "cross-file");
+    fs.mkdirSync(xfDir, { recursive: true });
+
+    const rawPath = path.join(xfDir, "grid.raw");
+    const dyrPath = path.join(xfDir, "grid.dyr");
+    fs.writeFileSync(
+      rawPath,
+      [
+        "0,   100.00, 33, 0, 1, 60.00",
+        "TEST CASE",
+        "LINE 3",
+        "1,'BUS1',138.0,3,1,1,1,1.0,0.0",
+        "0 / END OF BUS DATA, BEGIN LOAD DATA",
+        "0 / END OF LOAD DATA",
+        "Q",
+      ].join("\n"),
+      "utf-8",
+    );
+    fs.writeFileSync(dyrPath, "99 'GENROU' 1 6.0 0.03 /\n", "utf-8");
+
+    const sysmlPath = path.join(xfDir, "reqs.sysml");
+    const moPath = path.join(xfDir, "plant.mo");
+    fs.writeFileSync(sysmlPath, "package Reqs { requirement def VoltageReq; }\n", "utf-8");
+    fs.writeFileSync(
+      moPath,
+      [
+        "// @satisfies(VoltageReq)",
+        "// @satisfies(NonExistentReq)",
+        "model Plant",
+        "  Real v = 1.0;",
+        "end Plant;",
+      ].join("\n"),
+      "utf-8",
+    );
+
+    const results = [
+      await checkPolyglotFile(rawPath),
+      await checkPolyglotFile(dyrPath),
+      await checkPolyglotFile(sysmlPath),
+      await checkPolyglotFile(moPath),
+    ];
+
+    const added = await runCrossFileChecks(results);
+    assert.strictEqual(added, 2);
+
+    const dyrRes = results.find((r) => r.file === path.resolve(dyrPath))!;
+    assert.ok(dyrRes.diagnostics.some((d) => d.code === "PSSE-DYR-BUS"));
+
+    const moRes = results.find((r) => r.file === path.resolve(moPath))!;
+    assert.ok(moRes.diagnostics.some((d) => d.code === "MBSE-LINK-001" && d.message.includes("NonExistentReq")));
+    assert.ok(!moRes.diagnostics.some((d) => d.message.includes("'VoltageReq'")));
+  });
+
+  test("runPresetExecutionStages runs simulate stage on .raw and experimental preset gate blocks medical without flag", async () => {
+    const stageDir = path.join(tempRoot, "stage-grid");
+    fs.mkdirSync(stageDir, { recursive: true });
+    const rawPath = path.join(stageDir, "case.raw");
+    fs.writeFileSync(
+      rawPath,
+      [
+        "0,   100.00, 33, 0, 1, 60.00",
+        "TEST CASE",
+        "LINE 3",
+        "1,'BUS1',138.0,3,1,1,1,1.0,0.0",
+        "2,'BUS2',138.0,1,1,1,1,1.0,0.0",
+        "0 / END OF BUS DATA, BEGIN LOAD DATA",
+        "2,'1 ',1,1,1,10.0,2.0,0.0,0.0,0.0,0.0,1",
+        "0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA",
+        "0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA",
+        "1,'1 ',50.0,0.0,25.0,-25.0,1.0,0,100.0,0.0,1.0,0.0,0.0,1.0,1,100.0,100.0,0.0,1,1.0",
+        "0 / END OF GENERATOR DATA, BEGIN BRANCH DATA",
+        "1,2,'1 ',0.01,0.1,0.0,150.0,150.0,150.0,0.0,0.0,0.0,0.0,1,1,0.0,1,1.0",
+        "0 / END OF BRANCH DATA",
+        "Q",
+      ].join("\n"),
+      "utf-8",
+    );
+
+    const results = [await checkPolyglotFile(rawPath)];
+    const stageResults = await runPresetExecutionStages(results, ["lint", "simulate"]);
+    assert.strictEqual(stageResults.length, 1);
+    assert.strictEqual(stageResults[0]!.stage, "simulate");
+    assert.strictEqual(stageResults[0]!.status, "pass");
+
+    // Experimental preset gate
+    const origExit = process.exitCode;
+    process.exitCode = 0;
+    try {
+      await Ci.handler({
+        _: ["ci", "gate"],
+        $0: "msx",
+        action: "gate",
+        paths: [stageDir],
+        preset: "medical",
+      });
+      assert.strictEqual(process.exitCode, 3);
+    } finally {
+      process.exitCode = origExit;
+    }
+  });
+
+  test("checkPolyglotFile lints verilog/ifc/step and runPresetExecutionStages executes sysml2 verify + spice simulate", async () => {
+    const alphaDir = path.join(tempRoot, "alpha-linters");
+    fs.mkdirSync(alphaDir, { recursive: true });
+
+    const vPath = path.join(alphaDir, "adder.v");
+    const ifcPath = path.join(alphaDir, "wall.ifc");
+    const stepPath = path.join(alphaDir, "part.step");
+    const sysmlPath = path.join(alphaDir, "arch.sysml");
+    const cirPath = path.join(alphaDir, "divider.cir");
+
+    fs.writeFileSync(
+      vPath,
+      "module adder(input wire a, input wire b, output wire y); assign y = a & b; endmodule\n",
+      "utf-8",
+    );
+    fs.writeFileSync(
+      ifcPath,
+      "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n",
+      "utf-8",
+    );
+    fs.writeFileSync(
+      stepPath,
+      "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('AP214'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n",
+      "utf-8",
+    );
+    fs.writeFileSync(sysmlPath, "package Arch { part def Sensor { attribute mass : Real; } }\n", "utf-8");
+    fs.writeFileSync(cirPath, "* Voltage Divider\nV1 in 0 DC 5\nR1 in out 1k\nR2 out 0 1k\n.end\n", "utf-8");
+
+    const results = [
+      await checkPolyglotFile(vPath),
+      await checkPolyglotFile(ifcPath),
+      await checkPolyglotFile(stepPath),
+      await checkPolyglotFile(sysmlPath),
+      await checkPolyglotFile(cirPath),
+    ];
+
+    assert.strictEqual(results[0]!.language, "verilog");
+    assert.strictEqual(results[1]!.language, "ifc");
+    assert.strictEqual(results[2]!.language, "step");
+
+    const stages = await runPresetExecutionStages(results, ["verify", "simulate"]);
+    const verifyStage = stages.find((s) => s.stage === "verify");
+    const simStage = stages.find((s) => s.stage === "simulate");
+    assert.ok(verifyStage && verifyStage.status !== "skipped");
+    assert.ok(simStage && simStage.status === "pass");
+  });
+
+  test("msx ci gate --publish-index posts lockfile payload with bearer token", async () => {
+    const pubDir = path.join(tempRoot, "publish-index-ws");
+    fs.mkdirSync(pubDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(pubDir, "Plant.mo"),
+      "model Plant\n  Real x;\nequation\n  der(x) = -x;\nend Plant;\n",
+      "utf-8",
+    );
+    writeLockfile(pubDir, {
+      lockfileVersion: 2,
+      packages: {
+        "@ms/modelica-stdlib": {
+          version: "4.0.0",
+          resolved: "https://registry.modelscript.net/@ms/modelica-stdlib-4.0.0.tgz",
+          integrity: "sha256:deadbeef",
+        },
+      },
+    });
+
+    let capturedAuth: string | undefined;
+    let capturedBody: Record<string, unknown> = {};
+    const srv = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        if (req.url === "/api/v1/alm/deps-index" && req.method === "POST") {
+          capturedAuth = req.headers["authorization"];
+          capturedBody = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as Record<string, unknown>;
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: true }));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+    });
+
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const addr = srv.address() as { port: number };
+    const origCwd = process.cwd();
+    const origTok = process.env["MODELSCRIPT_TOKEN"];
+    const origExit = process.exitCode;
+    process.chdir(pubDir);
+    process.env["MODELSCRIPT_TOKEN"] = "tok-test-123";
+    process.exitCode = 0;
+
+    try {
+      await Ci.handler({
+        _: ["ci", "gate"],
+        $0: "msx",
+        action: "gate",
+        paths: ["."],
+        publishIndex: `http://127.0.0.1:${addr.port}`,
+        json: true,
+      });
+      assert.strictEqual(capturedAuth, "Bearer tok-test-123");
+      assert.strictEqual(capturedBody["repo"], "publish-index-ws");
+      assert.ok(typeof capturedBody["dossierSha256"] === "string");
+    } finally {
+      process.chdir(origCwd);
+      if (origTok === undefined) delete process.env["MODELSCRIPT_TOKEN"];
+      else process.env["MODELSCRIPT_TOKEN"] = origTok;
+      process.exitCode = origExit;
+      srv.close();
+    }
+  });
+
+  test("runCrossFileChecks resolves .reqif IDs and detects SysML v2/Modelica parameter drift via PolyglotDriftChecker", async () => {
+    const driftDir = path.join(tempRoot, "mbse-drift");
+    fs.mkdirSync(driftDir, { recursive: true });
+
+    const reqifPath = path.join(driftDir, "reqs.reqif");
+    const sysmlPath = path.join(driftDir, "System.sysml");
+    const moPath = path.join(driftDir, "System.mo");
+
+    fs.writeFileSync(
+      reqifPath,
+      `<?xml version="1.0" encoding="UTF-8"?>\n<REQ-IF><CORE-CONTENT><REQ-IF-CONTENT><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER="REQ-THERMAL-1" LONG-NAME="MaxTemp"/></SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>\n`,
+      "utf-8",
+    );
+    fs.writeFileSync(
+      sysmlPath,
+      "package Sys {\n  // @satisfies(REQ-THERMAL-1)\n  part def Thermal { attribute maxTemp : Real = 100.0; }\n}\n",
+      "utf-8",
+    );
+    fs.writeFileSync(
+      moPath,
+      "// @satisfies(MaxTemp)\nmodel System\n  parameter Real maxTemp = 150.0;\nequation\nend System;\n",
+      "utf-8",
+    );
+
+    const results = [
+      await checkPolyglotFile(reqifPath),
+      await checkPolyglotFile(sysmlPath),
+      await checkPolyglotFile(moPath),
+    ];
+
+    const added = await runCrossFileChecks(results);
+    assert.ok(added >= 1);
+
+    const moRes = results.find((r) => r.file === path.resolve(moPath))!;
+    assert.ok(!moRes.diagnostics.some((d) => d.code === "MBSE-LINK-001"));
+    assert.ok(moRes.diagnostics.some((d) => d.code === "M5104" && d.message.includes("maxTemp")));
   });
 });

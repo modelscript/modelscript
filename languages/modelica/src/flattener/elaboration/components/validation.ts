@@ -4,6 +4,7 @@ import { Causality, DAEBuilder, Variability, type SymbolId } from "@modelscript/
 import { type SyntaxNode } from "../../../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../../../errors.js";
 import {
+  evaluateCSTNumber,
   getSymbolQualifiedName,
   isAsciiDigitsOnly,
   isAsciiIdentifier,
@@ -625,10 +626,24 @@ export function validateComponentBasicAttributes(
     }
 
     // 5. Array dimensions mismatch on start attribute (BuiltinAttribute24, 25, 26)
-    const rawDims: (number | ArrayDimRawEntry)[] | null | undefined =
-      compInst.arrayDimensions ?? flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", elemId);
+    const rawQueryDims = flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", elemId);
+    const rawDims: (number | ArrayDimRawEntry)[] | null | undefined = compInst.arrayDimensions ?? rawQueryDims;
     if (rawDims && rawDims.length > 0) {
-      const compDims = rawDims.map((d) => (typeof d === "number" ? d : (d?.value ?? d?.size ?? 0)));
+      const compDims = rawDims.map((d, idx) => {
+        const dText = (typeof d !== "number" ? d?.text : rawQueryDims?.[idx]?.text)?.trim();
+        if (dText && !/^\d+$/.test(dText)) {
+          const ev = evaluateCSTNumber(
+            dText,
+            undefined,
+            compInst.parentId ?? flattener.currentClassId,
+            flattener.db,
+            dae,
+            prefix,
+          );
+          if (typeof ev === "number" && Number.isFinite(ev) && ev > 0) return ev;
+        }
+        return typeof d === "number" ? d : (d?.value ?? d?.size ?? 0);
+      });
       if (compDims.every((d: number) => d > 0)) {
         for (const arg of allArgs) {
           if (arg.name === "start" && arg.value?.text) {

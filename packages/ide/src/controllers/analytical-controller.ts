@@ -5,7 +5,9 @@ import type { LanguageClient } from "vscode-languageclient/browser";
 import { AcceleratorLatticePanel } from "../accelerator-lattice-panel.js";
 import { AiCopilotPanel } from "../ai-copilot-panel.js";
 import { AnalysisPanel } from "../analysis-panel.js";
+import { BudgetRollupPanel } from "../budget-rollup-panel.js";
 import { CadViewerPanel } from "../cad-viewer-panel.js";
+import { ClaimOverlayPanel } from "../claim-overlay-panel.js";
 import { ClimateRasterPanel } from "../climate-raster-panel.js";
 import { ContractHierarchyPanel } from "../contract-hierarchy-panel.js";
 import { CrystallographyPanel } from "../crystallography-panel.js";
@@ -52,6 +54,18 @@ export function registerAnalyticalCommands(
     vscode.commands.registerCommand("modelscript.openThreadExplorer", () => {
       if (!client) return;
       ThreadExplorerPanel.createOrShow(context.extensionUri, client);
+    }),
+
+    vscode.commands.registerCommand("modelscript.openClaimOverlay", (sourceUri?: string) => {
+      ClaimOverlayPanel.createOrShow(context.extensionUri, sourceUri);
+    }),
+
+    vscode.commands.registerCommand("modelscript.ingestDocument", () => {
+      void ClaimOverlayPanel.ingestActiveDocument(context.extensionUri);
+    }),
+
+    vscode.commands.registerCommand("modelscript.openBudgetRollup", () => {
+      BudgetRollupPanel.createOrShow(context.extensionUri);
     }),
 
     vscode.commands.registerCommand(

@@ -3,13 +3,17 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   analyzeMeshQuality,
+  BidirectionalCadSession,
+  CadCommandBus,
   compileToStep,
   compileToUsd,
+  createSdfKernel,
   createUsdzArchive,
   exportMeshToAsciiStl,
   ManifoldWorker,
   renderMeshOrthographicPng,
   renderMeshOrthographicSvg,
+  type CadCommand,
   type ManifoldSurfaceMesh,
   type OrthographicViewName,
 } from "@modelscript/cad";
@@ -128,6 +132,17 @@ function buildThreeMfArchive(mesh: ManifoldSurfaceMesh, name: string): Uint8Arra
     "_rels/.rels": relsXml,
     "3D/3dmodel.model": modelXml,
   });
+}
+
+const kernelSessions = new Map<string, CadCommandBus>();
+
+async function getOrCreateKernelBus(sessionId: string): Promise<CadCommandBus> {
+  const existing = kernelSessions.get(sessionId);
+  if (existing) return existing;
+  const builder = await createSdfKernel();
+  const bus = new CadCommandBus(new BidirectionalCadSession(builder));
+  kernelSessions.set(sessionId, bus);
+  return bus;
 }
 
 /**
@@ -486,6 +501,92 @@ export function registerCadScadTools(server: McpServer, _ctx: ServerContext): vo
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `cad_scad_verify_dfm error: ${getErrorMessage(err)}` }],
+          isError: true,
+        };
+      }
+    }),
+  );
+
+  // ── Unified Differentiable SDF + Analytic STEP Kernel Command Bus ──────────
+  server.tool(
+    "cad_kernel_exec",
+    "Execute a command on the bidirectional procedural+parametric AssemblyScript SDF & Analytic STEP kernel (load_source, set_param, pick_surface, drag_surface, add_feature, extract_mesh, compile_wgsl, export_step, export_stl, undo, redo).",
+    {
+      sessionId: z.string().optional().describe("Session ID (defaults to 'default')."),
+      command: z
+        .enum([
+          "cad.load_source",
+          "cad.get_source",
+          "cad.set_param",
+          "cad.get_params",
+          "cad.pick_surface",
+          "cad.drag_surface",
+          "cad.add_feature",
+          "cad.optimize_shape",
+          "cad.extract_mesh",
+          "cad.compile_wgsl",
+          "cad.export_step",
+          "cad.export_stl",
+          "cad.undo",
+          "cad.redo",
+        ])
+        .describe("Command ID on the CAD command bus."),
+      payload: z.record(z.string(), z.unknown()).optional().describe("Command payload fields."),
+      outputFile: z
+        .string()
+        .optional()
+        .describe("Optional workspace-relative output path for STEP, STL, or WGSL artifacts."),
+    },
+    withSandbox("cad_kernel_exec", async (args) => {
+      try {
+        const bus = await getOrCreateKernelBus(args.sessionId ?? "default");
+        const cmd = { ...(args.payload ?? {}), id: args.command } as CadCommand;
+        const result = bus.execute(cmd);
+
+        if (args.outputFile) {
+          const absOut = resolveWorkspacePath(args.outputFile);
+          fs.mkdirSync(path.dirname(absOut), { recursive: true });
+          if (result.id === "cad.export_step" && result.step.stepText) {
+            fs.writeFileSync(absOut, result.step.stepText, "utf8");
+          } else if (result.id === "cad.export_stl") {
+            fs.writeFileSync(absOut, result.stl.stlText, "utf8");
+          } else if (result.id === "cad.compile_wgsl") {
+            fs.writeFileSync(absOut, result.bundle.raymarchFragmentWgsl, "utf8");
+          }
+        }
+
+        if (result.id === "cad.extract_mesh") {
+          return jsonToolResult({
+            id: result.id,
+            stats: result.mesh.stats,
+            vertexFloatCount: result.mesh.vertices.length,
+            indexCount: result.mesh.indices.length,
+          });
+        }
+        if (result.id === "cad.export_step") {
+          return jsonToolResult({
+            id: result.id,
+            ok: result.step.ok,
+            track: result.step.track,
+            entityCount: result.step.entityCount,
+            nonAnalyticFeatures: result.step.nonAnalyticFeatures,
+            byteLength: result.step.stepText ? Buffer.byteLength(result.step.stepText, "utf8") : 0,
+            outputFile: args.outputFile,
+          });
+        }
+        if (result.id === "cad.export_stl") {
+          return jsonToolResult({
+            id: result.id,
+            stats: result.stl.stats,
+            byteLength: Buffer.byteLength(result.stl.stlText, "utf8"),
+            outputFile: args.outputFile,
+          });
+        }
+
+        return jsonToolResult(result);
+      } catch (err: unknown) {
+        return {
+          content: [{ type: "text" as const, text: `cad_kernel_exec error: ${getErrorMessage(err)}` }],
           isError: true,
         };
       }

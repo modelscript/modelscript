@@ -17,14 +17,18 @@ import {
   splitSpfArgs,
   validateIfcGuid,
 } from "../src/ifc-utils.js";
+import { lintIfcContent } from "../src/lints/ifc-linter.js";
 import {
   getAllAttributes,
+  getEntityArityRange,
   getEntityDoc,
+  getSchemaEntityDef,
   IFC_ENUMS,
   IFC_PSET_CATALOG,
   IFC_QTO_CATALOG,
   IFC_SCHEMA_ENTITIES,
   isSubtypeOf,
+  normalizeIfcSchemaVersion,
   parseIfcHeader,
   scanIfcEntities,
 } from "../src/schema.js";
@@ -179,5 +183,47 @@ END-ISO-10303-21;`;
     assert.equal(entities.length, 1);
     assert.equal(entities[0]?.id, 1);
     assert.equal(extractParamString(entities[0]?.args[2]), "#888=FAKE()");
+  });
+
+  it("supports versioned IFC2X3 / IFC4 / IFC4X3 schema arities without false IFC3002 errors on IFC2X3", () => {
+    assert.equal(normalizeIfcSchemaVersion("IFC2X3"), "IFC2X3");
+    assert.equal(normalizeIfcSchemaVersion("IFC4"), "IFC4");
+    assert.equal(normalizeIfcSchemaVersion("IFC4X3_ADD2"), "IFC4X3");
+
+    assert.deepEqual(getEntityArityRange("IFCWALL", "IFC2X3"), [8, 8]);
+    assert.deepEqual(getEntityArityRange("IFCWALL", "IFC4"), [8, 9]);
+    assert.deepEqual(getEntityArityRange("IFCDOOR", "IFC2X3"), [10, 10]);
+    assert.deepEqual(getEntityArityRange("IFCDOOR", "IFC4"), [10, 13]);
+    assert.ok(getSchemaEntityDef("IFCWALL", "IFC2X3"));
+    assert.ok(getSchemaEntityDef("IFCMARINEPART", "IFC4X3_ADD2"));
+
+    const ifc2x3Doc = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('revit-2x3.ifc','2026-01-01',('A'),('B'),'C','D','');
+FILE_SCHEMA(('IFC2X3'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0Proj2x300000000000001',$,'P',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#10=IFCSITE('0Site2x300000000000001',$,'Site',$,$,$,$,$,.ELEMENT.,$,$,$,$,$);
+#11=IFCBUILDING('0Bldg2x300000000000001',$,'Bldg',$,$,$,$,$,.ELEMENT.,$,$,$);
+#12=IFCBUILDINGSTOREY('0Stor2x300000000000001',$,'L1',$,$,$,$,$,.ELEMENT.,0.0);
+#13=IFCRELAGGREGATES('0RA12x3000000000000001',$,$,$,#1,(#10));
+#14=IFCRELAGGREGATES('0RA22x3000000000000002',$,$,$,#10,(#11));
+#15=IFCRELAGGREGATES('0RA32x3000000000000003',$,$,$,#11,(#12));
+#20=IFCWALL('0Wall2x300000000000001',$,'LegacyWall',$,$,$,$,'W1');
+#21=IFCDOOR('0Door2x300000000000001',$,'LegacyDoor',$,$,$,$,'D1',2.1,0.9);
+#22=IFCSPACE('0Spac2x300000000000001',$,'LegacySpace',$,$,$,$,'Office',.ELEMENT.,.INTERNAL.);
+#23=IFCRELCONTAINEDINSPATIALSTRUCTURE('0RelC2x300000000000001',$,$,$,(#20,#21),#12);
+ENDSEC;
+END-ISO-10303-21;`;
+    const diags = lintIfcContent(ifc2x3Doc);
+    assert.equal(
+      diags.some((d) => d.code === "IFC3002" || d.code === "IFC1005"),
+      false,
+      `Unexpected IFC3002/IFC1005 on valid IFC2X3 file: ${JSON.stringify(diags)}`,
+    );
   });
 });

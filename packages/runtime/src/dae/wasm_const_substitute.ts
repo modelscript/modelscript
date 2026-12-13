@@ -203,131 +203,144 @@ export function simplifyArenaIfElse(
   onlyConstants = false,
   allowFinalBoolParams = false,
 ): number {
-  if (exprId < 0 || exprId >= arena.exprCount) return exprId;
-  const kind = arena.getExprKind(exprId);
-  switch (kind) {
-    case ExprKind.IfElse: {
-      const condId = arena.getExprData1(exprId);
-      let condVal = evaluateConstantArenaExpression(
-        arena,
-        condId,
-        paramMap,
-        nameToIdx,
-        0,
-        undefined,
-        undefined,
-        onlyConstants,
-      );
-      if (condVal === null && onlyConstants && condId >= 0 && arena.getExprKind(condId) === ExprKind.Name) {
-        const cName = arena.interner.resolve(arena.getExprData1(condId));
-        if (cName) {
-          const allMap = paramMap?._allParamMap;
-          const vIdx = nameToIdx ? nameToIdx.get(cName) : arena.getVarIdxByName(cName);
-          const isZeroGainGuard =
-            vIdx !== undefined &&
-            vIdx >= 0 &&
-            arena.isVarProtected(vIdx) &&
-            arena.isVarFixed(vIdx) &&
-            (cName === "zeroGain" || cName.endsWith(".zeroGain"));
-          if (
-            vIdx !== undefined &&
-            vIdx >= 0 &&
-            arena.getVarType(vIdx) === VarType.Boolean &&
-            arena.getVarVariability(vIdx) === Variability.Parameter &&
-            ((allowFinalBoolParams && arena.isVarFinal(vIdx)) || isZeroGainGuard)
-          ) {
-            if (allMap && allMap.has(cName)) {
-              condVal = Boolean(allMap.get(cName));
-            } else if (arena.isVarFixed(vIdx)) {
-              condVal = arena.getVarStartValue(vIdx) !== 0;
+  const memo = new Map<number, number>();
+  const visit = (eid: number, allowFinal: boolean): number => {
+    if (eid < 0 || eid >= arena.exprCount) return eid;
+    const memoKey = eid * 2 + (allowFinal ? 1 : 0);
+    const cached = memo.get(memoKey);
+    if (cached !== undefined) return cached;
+    let res = eid;
+    const kind = arena.getExprKind(eid);
+    switch (kind) {
+      case ExprKind.IfElse: {
+        const condId = arena.getExprData1(eid);
+        let condVal = evaluateConstantArenaExpression(
+          arena,
+          condId,
+          paramMap,
+          nameToIdx,
+          0,
+          undefined,
+          undefined,
+          onlyConstants,
+        );
+        if (condVal === null && onlyConstants && condId >= 0 && arena.getExprKind(condId) === ExprKind.Name) {
+          const cName = arena.interner.resolve(arena.getExprData1(condId));
+          if (cName) {
+            const allMap = paramMap?._allParamMap;
+            const vIdx = nameToIdx ? nameToIdx.get(cName) : arena.getVarIdxByName(cName);
+            const isZeroGainGuard =
+              vIdx !== undefined &&
+              vIdx >= 0 &&
+              arena.isVarProtected(vIdx) &&
+              arena.isVarFixed(vIdx) &&
+              (cName === "zeroGain" || cName.endsWith(".zeroGain"));
+            if (
+              vIdx !== undefined &&
+              vIdx >= 0 &&
+              arena.getVarType(vIdx) === VarType.Boolean &&
+              arena.getVarVariability(vIdx) === Variability.Parameter &&
+              ((allowFinal && arena.isVarFinal(vIdx)) || isZeroGainGuard)
+            ) {
+              if (allMap && allMap.has(cName)) {
+                condVal = Boolean(allMap.get(cName));
+              } else if (arena.isVarFixed(vIdx)) {
+                condVal = arena.getVarStartValue(vIdx) !== 0;
+              }
             }
           }
         }
+        if (condVal !== null) {
+          const isTrue = typeof condVal === "boolean" ? condVal : condVal !== 0;
+          const branchId = isTrue ? arena.getExprLeft(eid) : arena.getExprRight(eid);
+          res = visit(branchId, allowFinal);
+          break;
+        }
+        const newCond = visit(condId, allowFinal);
+        const leftId = arena.getExprLeft(eid);
+        const rightId = arena.getExprRight(eid);
+        const newLeft = visit(leftId, allowFinal);
+        const newRight = visit(rightId, allowFinal);
+        res =
+          newCond !== condId || newLeft !== leftId || newRight !== rightId
+            ? arena.addIfElseExpr(newCond, newLeft, newRight)
+            : eid;
+        break;
       }
-      if (condVal !== null) {
-        const isTrue = typeof condVal === "boolean" ? condVal : condVal !== 0;
-        const branchId = isTrue ? arena.getExprLeft(exprId) : arena.getExprRight(exprId);
-        return simplifyArenaIfElse(arena, branchId, paramMap, nameToIdx, onlyConstants, allowFinalBoolParams);
+      case ExprKind.Unary: {
+        const op = arena.getExprData1(eid);
+        const leftId = arena.getExprLeft(eid);
+        const newLeft = visit(leftId, allowFinal);
+        res = newLeft !== leftId ? arena.addUnaryExpr(op, newLeft) : eid;
+        break;
       }
-      const newCond = simplifyArenaIfElse(arena, condId, paramMap, nameToIdx, onlyConstants, allowFinalBoolParams);
-      const leftId = arena.getExprLeft(exprId);
-      const rightId = arena.getExprRight(exprId);
-      const newLeft = simplifyArenaIfElse(arena, leftId, paramMap, nameToIdx, onlyConstants, allowFinalBoolParams);
-      const newRight = simplifyArenaIfElse(arena, rightId, paramMap, nameToIdx, onlyConstants, allowFinalBoolParams);
-      if (newCond !== condId || newLeft !== leftId || newRight !== rightId) {
-        return arena.addIfElseExpr(newCond, newLeft, newRight);
+      case ExprKind.Negate: {
+        const leftId = arena.getExprLeft(eid);
+        const newLeft = visit(leftId, allowFinal);
+        res = newLeft !== leftId ? arena.addExpression(ExprKind.Negate, 0, newLeft) : eid;
+        break;
       }
-      return exprId;
-    }
-    case ExprKind.Unary: {
-      const op = arena.getExprData1(exprId);
-      const leftId = arena.getExprLeft(exprId);
-      const newLeft = simplifyArenaIfElse(arena, leftId, paramMap, nameToIdx, onlyConstants, allowFinalBoolParams);
-      return newLeft !== leftId ? arena.addUnaryExpr(op, newLeft) : exprId;
-    }
-    case ExprKind.Negate: {
-      const leftId = arena.getExprLeft(exprId);
-      const newLeft = simplifyArenaIfElse(arena, leftId, paramMap, nameToIdx, onlyConstants, allowFinalBoolParams);
-      return newLeft !== leftId ? arena.addExpression(ExprKind.Negate, 0, newLeft) : exprId;
-    }
-    case ExprKind.Binary: {
-      const op = arena.getExprData1(exprId);
-      const leftId = arena.getExprLeft(exprId);
-      const rightId = arena.getExprRight(exprId);
-      const newLeft = simplifyArenaIfElse(arena, leftId, paramMap, nameToIdx, onlyConstants, allowFinalBoolParams);
-      const newRight = simplifyArenaIfElse(arena, rightId, paramMap, nameToIdx, onlyConstants, allowFinalBoolParams);
-      return newLeft !== leftId || newRight !== rightId ? arena.addBinaryExpr(op, newLeft, newRight) : exprId;
-    }
-    case ExprKind.Call: {
-      const funcNameId = arena.getExprData1(exprId);
-      const fnName = arena.interner.resolve(funcNameId) || "";
-      const isComplexCall =
-        allowFinalBoolParams || fnName === "Complex" || fnName.startsWith("Complex.") || fnName.includes(".Complex");
-      const argCount = arena.getExprRight(exprId);
-      let changed = false;
-      const args: number[] = [];
-      for (let i = 0; i < argCount; i++) {
-        const argId = i === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + i);
-        const newArg = simplifyArenaIfElse(arena, argId, paramMap, nameToIdx, onlyConstants, isComplexCall);
-        if (newArg !== argId) changed = true;
-        args.push(newArg);
+      case ExprKind.Binary: {
+        const op = arena.getExprData1(eid);
+        const leftId = arena.getExprLeft(eid);
+        const rightId = arena.getExprRight(eid);
+        const newLeft = visit(leftId, allowFinal);
+        const newRight = visit(rightId, allowFinal);
+        res = newLeft !== leftId || newRight !== rightId ? arena.addBinaryExpr(op, newLeft, newRight) : eid;
+        break;
       }
-      if (changed) {
-        return arena.addCallExpr(fnName, args);
+      case ExprKind.Call: {
+        const funcNameId = arena.getExprData1(eid);
+        const fnName = arena.interner.resolve(funcNameId) || "";
+        const isComplexCall =
+          allowFinal || fnName === "Complex" || fnName.startsWith("Complex.") || fnName.includes(".Complex");
+        const argCount = arena.getExprRight(eid);
+        let changed = false;
+        const args: number[] = [];
+        for (let i = 0; i < argCount; i++) {
+          const argId = i === 0 ? arena.getExprLeft(eid) : arena.getExprLeft(eid + i);
+          const newArg = visit(argId, isComplexCall);
+          if (newArg !== argId) changed = true;
+          args.push(newArg);
+        }
+        res = changed ? arena.addCallExpr(fnName, args) : eid;
+        break;
       }
-      return exprId;
-    }
-    case ExprKind.Subscript: {
-      const baseId = arena.getExprData1(exprId);
-      const subCount = arena.getExprRight(exprId);
-      const newBase = simplifyArenaIfElse(arena, baseId, paramMap, nameToIdx, onlyConstants);
-      let changed = newBase !== baseId;
-      const subs: number[] = [];
-      for (let i = 0; i < subCount; i++) {
-        const subId = i === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + i);
-        const newSub = simplifyArenaIfElse(arena, subId, paramMap, nameToIdx, onlyConstants);
-        if (newSub !== subId) changed = true;
-        subs.push(newSub);
+      case ExprKind.Subscript: {
+        const baseId = arena.getExprData1(eid);
+        const subCount = arena.getExprRight(eid);
+        const newBase = visit(baseId, false);
+        let changed = newBase !== baseId;
+        const subs: number[] = [];
+        for (let i = 0; i < subCount; i++) {
+          const subId = i === 0 ? arena.getExprLeft(eid) : arena.getExprLeft(eid + i);
+          const newSub = visit(subId, false);
+          if (newSub !== subId) changed = true;
+          subs.push(newSub);
+        }
+        res = changed ? arena.addSubscriptExpr(newBase, subs) : eid;
+        break;
       }
-      return changed ? arena.addSubscriptExpr(newBase, subs) : exprId;
-    }
-    case ExprKind.ArrayCtor: {
-      const count = arena.getExprData1(exprId);
-      const redirect = arena.getExprRight(exprId);
-      const baseId = redirect >= 0 ? redirect : exprId;
-      let changed = false;
-      const elems: number[] = [];
-      for (let i = 0; i < count; i++) {
-        const elemId = i === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(baseId + i);
-        const newElem = simplifyArenaIfElse(arena, elemId, paramMap, nameToIdx, onlyConstants);
-        if (newElem !== elemId) changed = true;
-        elems.push(newElem);
+      case ExprKind.ArrayCtor: {
+        const count = arena.getExprData1(eid);
+        const redirect = arena.getExprRight(eid);
+        const baseId = redirect >= 0 ? redirect : eid;
+        let changed = false;
+        const elems: number[] = [];
+        for (let i = 0; i < count; i++) {
+          const elemId = i === 0 ? arena.getExprLeft(eid) : arena.getExprLeft(baseId + i);
+          const newElem = visit(elemId, false);
+          if (newElem !== elemId) changed = true;
+          elems.push(newElem);
+        }
+        res = changed ? arena.addArrayCtorExpr(elems) : eid;
+        break;
       }
-      return changed ? arena.addArrayCtorExpr(elems) : exprId;
     }
-    default:
-      return exprId;
-  }
+    memo.set(memoKey, res);
+    return res;
+  };
+  return visit(exprId, allowFinalBoolParams);
 }
 
 /**
@@ -581,9 +594,27 @@ function resolveConstantTableArrayExpr(
   subCount: number,
   constMap: ArenaFoldParamLookup,
   nameToIdx?: Map<string, number>,
+  allowNonEvalFinal: boolean = true,
 ): { arrayExprId: number; elemVarType: VarType | undefined } {
   if (arena.extensionMetadata?.["skipConstantTableInlining"]) {
     return { arrayExprId: -1, elemVarType: undefined };
+  }
+  if (constMap.has(baseName)) {
+    const directVal = constMap.get(baseName);
+    if (Array.isArray(directVal) && directVal.length > 0) {
+      let bIdx = nameToIdx ? nameToIdx.get(baseName) : arena.getVarIdxByName(baseName);
+      if (bIdx === undefined || bIdx < 0) {
+        bIdx = nameToIdx
+          ? (nameToIdx.get(`${baseName}[1]`) ?? nameToIdx.get(`${baseName}[1,1]`))
+          : arena.getVarIdxByName(`${baseName}[1]`) >= 0
+            ? arena.getVarIdxByName(`${baseName}[1]`)
+            : arena.getVarIdxByName(`${baseName}[1,1]`);
+      }
+      const vt = bIdx !== undefined && bIdx >= 0 ? arena.getVarType(bIdx) : VarType.Real;
+      if (vt !== VarType.Enumeration) {
+        return { arrayExprId: arrayValueToArenaExpr(arena, directVal, vt), elemVarType: vt };
+      }
+    }
   }
   let elemVarType: VarType | undefined;
   if (nameToIdx && !nameToIdx.has(baseName)) {
@@ -646,7 +677,7 @@ function resolveConstantTableArrayExpr(
       const vb = arena.getVarVariability(vIdx);
       return (
         vb === Variability.Constant ||
-        (vb === Variability.Parameter && (arena.isVarFinal(vIdx) || arena.isVarEvaluate(vIdx)))
+        (vb === Variability.Parameter && ((allowNonEvalFinal && arena.isVarFinal(vIdx)) || arena.isVarEvaluate(vIdx)))
       );
     };
 
@@ -893,8 +924,23 @@ export function substituteArenaConstants(
   exprId: number,
   constMap: ArenaFoldParamLookup,
   nameToIdx?: Map<string, number>,
+  memo: Map<number, number> = new Map<number, number>(),
 ): number {
   if (exprId < 0 || exprId >= arena.exprCount) return exprId;
+  const cached = memo.get(exprId);
+  if (cached !== undefined) return cached;
+  const res = substituteArenaConstantsImpl(arena, exprId, constMap, nameToIdx, memo);
+  memo.set(exprId, res);
+  return res;
+}
+
+function substituteArenaConstantsImpl(
+  arena: DAEBuilder,
+  exprId: number,
+  constMap: ArenaFoldParamLookup,
+  nameToIdx: Map<string, number> | undefined,
+  memo: Map<number, number>,
+): number {
   const kind = arena.getExprKind(exprId);
   switch (kind) {
     case ExprKind.Name: {
@@ -945,6 +991,39 @@ export function substituteArenaConstants(
         }
         return exprId;
       }
+      // Reconstruct 1D scalarized constant/evaluated array when referenced unsubscripted (e.g. `r` from `r[1..N]`)
+      if (
+        (varIdx === undefined || varIdx < 0) &&
+        !varName.includes("[") &&
+        !arena.extensionMetadata?.["skipConstantTableInlining"] &&
+        constMap.has(`${varName}[1]`) &&
+        !constMap.has(`${varName}[1,1]`) &&
+        !(nameToIdx ? nameToIdx.has(`${varName}[1,1]`) : arena.getVarIdxByName(`${varName}[1,1]`) >= 0)
+      ) {
+        const elems: ArenaConstantValue[] = [];
+        let k = 1;
+        let allElemsOk = true;
+        while (constMap.has(`${varName}[${k}]`)) {
+          elems.push(constMap.get(`${varName}[${k}]`)!);
+          k++;
+          if (k > 1024) {
+            allElemsOk = false;
+            break;
+          }
+        }
+        // Ensure every element of the array in the DAE is present in constMap (not partially evaluated)
+        if (allElemsOk && elems.length > 0) {
+          const nextName = `${varName}[${k}]`;
+          const nextInDae = nameToIdx ? nameToIdx.has(nextName) : arena.getVarIdxByName(nextName) >= 0;
+          if (!nextInDae) {
+            const e1 = nameToIdx?.get(`${varName}[1]`) ?? arena.getVarIdxByName(`${varName}[1]`);
+            const elemVarType = e1 >= 0 ? arena.getVarType(e1) : VarType.Real;
+            if (elemVarType !== VarType.Enumeration) {
+              return arrayValueToArenaExpr(arena, elems, elemVarType);
+            }
+          }
+        }
+      }
       // Handle subscript expressions packed into ExprKind.Name (e.g. Digital constant tables)
       if ((varIdx === undefined || varIdx < 0) && varName.includes("[") && varName.endsWith("]")) {
         const parsed = parseBracketedSubscriptName(varName);
@@ -965,14 +1044,22 @@ export function substituteArenaConstants(
             }
             return arena.addSubscriptExpr(sliced.baseExprId, sliced.remainingSubs);
           }
+          if (
+            subExprIds.length === parsed.rawArgs.length &&
+            subExprIds.length > 0 &&
+            subExprIds.every((id) => id >= 0 && arena.getExprKind(id) === ExprKind.IntLiteral) &&
+            parsed.rawArgs.some((arg) => !/^-?\d+$/.test(arg.trim()))
+          ) {
+            return arena.addNameExpr(`${parsed.baseName}[${subExprIds.map((id) => arena.getExprData1(id)).join(",")}]`);
+          }
         }
       }
       return exprId;
     }
     case ExprKind.Binary: {
       const op = arena.getExprData1(exprId);
-      const left = substituteArenaConstants(arena, arena.getExprLeft(exprId), constMap, nameToIdx);
-      const right = substituteArenaConstants(arena, arena.getExprRight(exprId), constMap, nameToIdx);
+      const left = substituteArenaConstants(arena, arena.getExprLeft(exprId), constMap, nameToIdx, memo);
+      const right = substituteArenaConstants(arena, arena.getExprRight(exprId), constMap, nameToIdx, memo);
       const newBinId =
         left !== arena.getExprLeft(exprId) || right !== arena.getExprRight(exprId)
           ? arena.addBinaryExpr(op, left, right)
@@ -1008,6 +1095,14 @@ export function substituteArenaConstants(
         }
 
         // Algebraic simplifications when one operand is constant
+        if (op === BinOp.Or) {
+          if (lKind === ExprKind.BoolLiteral) return arena.getExprData1(left) !== 0 ? left : right;
+          if (rKind === ExprKind.BoolLiteral) return arena.getExprData1(right) !== 0 ? right : left;
+        }
+        if (op === BinOp.And) {
+          if (lKind === ExprKind.BoolLiteral) return arena.getExprData1(left) !== 0 ? right : left;
+          if (rKind === ExprKind.BoolLiteral) return arena.getExprData1(right) !== 0 ? left : right;
+        }
         if (op === BinOp.Mul) {
           if (isLiteralZero(arena, left)) return left;
           if (isLiteralZero(arena, right)) return right;
@@ -1053,19 +1148,40 @@ export function substituteArenaConstants(
               return arena.addBinaryExpr(BinOp.Mul, mkNum(lLit.val * rbLit.val, lLit.isReal || rbLit.isReal), ra);
             }
           }
-        } else if (op === BinOp.Add) {
-          if (isLiteralZero(arena, left)) return right;
-          if (isLiteralZero(arena, right)) return left;
+        } else if (op === BinOp.Add || op === BinOp.ElemAdd) {
+          const isZeroArr = (id: number): boolean => {
+            if (isLiteralZero(arena, id)) return true;
+            if (id < 0 || arena.getExprKind(id) !== ExprKind.ArrayCtor) return false;
+            const cnt = arena.getExprData1(id);
+            if (cnt <= 0) return false;
+            for (let i = 0; i < cnt; i++) {
+              if (!isLiteralZero(arena, arena.getExprLeft(id + i))) return false;
+            }
+            return true;
+          };
+          if (isZeroArr(left)) return right;
+          if (isZeroArr(right)) return left;
           if (
+            op === BinOp.Add &&
             left !== arena.getExprLeft(exprId) &&
             arena.getExprKind(left) === ExprKind.Unary &&
             (arena.getExprData1(left) as UnaryOp) === UnaryOp.Negate
           ) {
             return arena.addBinaryExpr(BinOp.Sub, right, arena.getExprLeft(left));
           }
-        } else if (op === BinOp.Sub) {
-          if (isLiteralZero(arena, right)) return left;
-          if (isLiteralZero(arena, left)) {
+        } else if (op === BinOp.Sub || op === BinOp.ElemSub) {
+          const isZeroArr = (id: number): boolean => {
+            if (isLiteralZero(arena, id)) return true;
+            if (id < 0 || arena.getExprKind(id) !== ExprKind.ArrayCtor) return false;
+            const cnt = arena.getExprData1(id);
+            if (cnt <= 0) return false;
+            for (let i = 0; i < cnt; i++) {
+              if (!isLiteralZero(arena, arena.getExprLeft(id + i))) return false;
+            }
+            return true;
+          };
+          if (isZeroArr(right)) return left;
+          if (isZeroArr(left)) {
             return arena.addUnaryExpr(UnaryOp.Negate, right);
           }
         } else if (op === BinOp.Div) {
@@ -1078,7 +1194,7 @@ export function substituteArenaConstants(
     }
     case ExprKind.Unary: {
       const op = arena.getExprData1(exprId);
-      const left = substituteArenaConstants(arena, arena.getExprLeft(exprId), constMap, nameToIdx);
+      const left = substituteArenaConstants(arena, arena.getExprLeft(exprId), constMap, nameToIdx, memo);
       const newUnId = left !== arena.getExprLeft(exprId) ? arena.addUnaryExpr(op, left) : exprId;
       const lKind = left >= 0 ? arena.getExprKind(left) : -1;
       const folded =
@@ -1097,7 +1213,7 @@ export function substituteArenaConstants(
       return newUnId;
     }
     case ExprKind.Negate: {
-      const left = substituteArenaConstants(arena, arena.getExprLeft(exprId), constMap, nameToIdx);
+      const left = substituteArenaConstants(arena, arena.getExprLeft(exprId), constMap, nameToIdx, memo);
       const newNegId = left !== arena.getExprLeft(exprId) ? arena.addExpression(ExprKind.Negate, 0, left) : exprId;
       const lKind = left >= 0 ? arena.getExprKind(left) : -1;
       const folded =
@@ -1113,7 +1229,7 @@ export function substituteArenaConstants(
       return newNegId;
     }
     case ExprKind.Der: {
-      const data1 = substituteArenaConstants(arena, arena.getExprData1(exprId), constMap, nameToIdx);
+      const data1 = substituteArenaConstants(arena, arena.getExprData1(exprId), constMap, nameToIdx, memo);
       const k = arena.getExprKind(data1);
       if (k === ExprKind.RealLiteral || k === ExprKind.IntLiteral) {
         return arena.addRealLiteral(0.0);
@@ -1147,19 +1263,31 @@ export function substituteArenaConstants(
       return exprId;
     }
     case ExprKind.Pre: {
-      const data1 = substituteArenaConstants(arena, arena.getExprData1(exprId), constMap, nameToIdx);
+      const data1 = substituteArenaConstants(arena, arena.getExprData1(exprId), constMap, nameToIdx, memo);
       if (data1 !== arena.getExprData1(exprId)) {
         return arena.addPreExpr(data1);
       }
       return exprId;
     }
     case ExprKind.IfElse: {
-      const cond = substituteArenaConstants(arena, arena.getExprData1(exprId), constMap, nameToIdx);
-      const left = substituteArenaConstants(arena, arena.getExprLeft(exprId), constMap, nameToIdx);
-      const right = substituteArenaConstants(arena, arena.getExprRight(exprId), constMap, nameToIdx);
+      const cond = substituteArenaConstants(arena, arena.getExprData1(exprId), constMap, nameToIdx, memo);
+      const left = substituteArenaConstants(arena, arena.getExprLeft(exprId), constMap, nameToIdx, memo);
+      const right = substituteArenaConstants(arena, arena.getExprRight(exprId), constMap, nameToIdx, memo);
       const condKind = arena.getExprKind(cond);
       if (condKind === ExprKind.BoolLiteral) {
         return arena.getExprData1(cond) !== 0 ? left : right;
+      }
+      const leftKind = arena.getExprKind(left);
+      if (leftKind === arena.getExprKind(right)) {
+        if (leftKind === ExprKind.RealLiteral && arena.getExprRealValue(left) === arena.getExprRealValue(right)) {
+          return left;
+        }
+        if (
+          (leftKind === ExprKind.IntLiteral || leftKind === ExprKind.BoolLiteral) &&
+          arena.getExprData1(left) === arena.getExprData1(right)
+        ) {
+          return left;
+        }
       }
       if (condKind === ExprKind.IntLiteral) {
         return arena.getExprData1(cond) !== 0 ? left : right;
@@ -1263,7 +1391,7 @@ export function substituteArenaConstants(
             ? inlinedRec
             : preserveClockParam
               ? argExprId
-              : substituteArenaConstants(arena, argExprId, subMap, nameToIdx);
+              : substituteArenaConstants(arena, argExprId, subMap, nameToIdx, subMap === constMap ? memo : undefined);
         args.push(newArg);
         if (newArg !== argExprId) anyChanged = true;
       }
@@ -1305,6 +1433,19 @@ export function substituteArenaConstants(
           fnName.endsWith(".Vectors.normalizeWithAssert"))
       ) {
         return arrayValueToArenaExpr(arena, folded, VarType.Real);
+      }
+      if (
+        (fnName === "Modelica.ComplexMath.fromPolar" || fnName === "ComplexMath.fromPolar" || fnName === "fromPolar") &&
+        folded &&
+        typeof folded === "object" &&
+        !Array.isArray(folded) &&
+        "re" in folded &&
+        "im" in folded
+      ) {
+        const c = folded as { re: number; im: number };
+        if (typeof c.re === "number" && Number.isFinite(c.re) && typeof c.im === "number" && Number.isFinite(c.im)) {
+          return arena.addCallExpr("Complex", [arena.addRealLiteral(c.re), arena.addRealLiteral(c.im)]);
+        }
       }
       if (fnName === "cross" && args.length === 2) {
         const isZeroVec3 = (aid: number): boolean => {
@@ -1375,7 +1516,7 @@ export function substituteArenaConstants(
       const elements: number[] = [];
       for (let i = 0; i < count; i++) {
         const elemId = i === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + i);
-        const newElem = substituteArenaConstants(arena, elemId, constMap, nameToIdx);
+        const newElem = substituteArenaConstants(arena, elemId, constMap, nameToIdx, memo);
         elements.push(newElem);
         if (newElem !== elemId) anyChanged = true;
       }
@@ -1388,9 +1529,9 @@ export function substituteArenaConstants(
       const origStart = arena.getExprData1(exprId);
       const origStep = arena.getExprLeft(exprId);
       const origStop = arena.getExprRight(exprId);
-      const start = substituteArenaConstants(arena, origStart, constMap, nameToIdx);
-      const step = origStep >= 0 ? substituteArenaConstants(arena, origStep, constMap, nameToIdx) : -1;
-      const stop = substituteArenaConstants(arena, origStop, constMap, nameToIdx);
+      const start = substituteArenaConstants(arena, origStart, constMap, nameToIdx, memo);
+      const step = origStep >= 0 ? substituteArenaConstants(arena, origStep, constMap, nameToIdx, memo) : -1;
+      const stop = substituteArenaConstants(arena, origStop, constMap, nameToIdx, memo);
       if (start !== origStart || (origStep >= 0 && step !== origStep) || stop !== origStop) {
         return arena.addRange(start, stop, step);
       }
@@ -1399,25 +1540,62 @@ export function substituteArenaConstants(
     case ExprKind.Subscript: {
       const baseExprId = arena.getExprData1(exprId);
       const subCount = arena.getExprRight(exprId);
-      let newBase = substituteArenaConstants(arena, baseExprId, constMap, nameToIdx);
-      let anyChanged = newBase !== baseExprId;
-      let effectiveSubs: number[] = [];
+      const effectiveSubs: number[] = [];
+      let anySubChanged = false;
       for (let i = 0; i < subCount; i++) {
         const subId = i === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + i);
-        const newSub = substituteArenaConstants(arena, subId, constMap, nameToIdx);
+        const newSub = substituteArenaConstants(arena, subId, constMap, nameToIdx, memo);
         effectiveSubs.push(newSub);
-        if (newSub !== subId) anyChanged = true;
+        if (newSub !== subId) anySubChanged = true;
       }
+      const hasColonOrRangeSub = effectiveSubs.some(
+        (sid) =>
+          sid >= 0 &&
+          (arena.getExprKind(sid) === ExprKind.Colon ||
+            arena.getExprKind(sid) === ExprKind.Range ||
+            (arena.getExprKind(sid) === ExprKind.Name && arena.interner.resolve(arena.getExprData1(sid)) === ":")),
+      );
+      let preserveSliceParamBase = false;
+      if (hasColonOrRangeSub && baseExprId >= 0 && arena.getExprKind(baseExprId) === ExprKind.Name) {
+        const rawBaseName = arena.interner.resolve(arena.getExprData1(baseExprId));
+        if (rawBaseName) {
+          const checkParamNonEval = (candName: string): boolean => {
+            const pIdx = nameToIdx ? nameToIdx.get(candName) : arena.getVarIdxByName(candName);
+            return (
+              pIdx !== undefined &&
+              pIdx >= 0 &&
+              arena.getVarVariability(pIdx) === Variability.Parameter &&
+              !arena.isVarEvaluate(pIdx)
+            );
+          };
+          preserveSliceParamBase =
+            checkParamNonEval(rawBaseName) ||
+            checkParamNonEval(`${rawBaseName}[1,1]`) ||
+            checkParamNonEval(`${rawBaseName}[1]`);
+        }
+      }
+      let newBase = preserveSliceParamBase
+        ? baseExprId
+        : substituteArenaConstants(arena, baseExprId, constMap, nameToIdx, memo);
+      let anyChanged = newBase !== baseExprId || anySubChanged;
+      let subsList = effectiveSubs;
       let elemVarType: VarType | undefined;
-      if (arena.getExprKind(newBase) === ExprKind.Name) {
+      if (!preserveSliceParamBase && arena.getExprKind(newBase) === ExprKind.Name) {
         const baseName = arena.interner.resolve(arena.getExprData1(newBase));
         if (baseName) {
-          const resolved = resolveConstantTableArrayExpr(arena, baseName, subCount, constMap, nameToIdx);
+          const resolved = resolveConstantTableArrayExpr(
+            arena,
+            baseName,
+            subCount,
+            constMap,
+            nameToIdx,
+            !hasColonOrRangeSub,
+          );
           elemVarType = resolved.elemVarType;
           if (resolved.arrayExprId >= 0) {
-            const fixedSubs = resolveDbTableEnumSubscripts(arena, baseName, effectiveSubs);
-            if (fixedSubs !== effectiveSubs) {
-              effectiveSubs = fixedSubs;
+            const fixedSubs = resolveDbTableEnumSubscripts(arena, baseName, subsList);
+            if (fixedSubs !== subsList) {
+              subsList = fixedSubs;
               anyChanged = true;
             }
             newBase = resolved.arrayExprId;
@@ -1426,17 +1604,25 @@ export function substituteArenaConstants(
         }
       }
       if (arena.getExprKind(newBase) === ExprKind.ArrayCtor) {
-        const sliced = sliceArrayCtorConstSubs(arena, newBase, effectiveSubs, constMap, nameToIdx);
+        if (subsList.length === 1 && arena.getExprData1(newBase) === 1) {
+          const singleElem = arena.getExprLeft(newBase);
+          const sub0 = subsList[0];
+          const subKind = sub0 !== undefined && sub0 >= 0 ? arena.getExprKind(sub0) : -1;
+          if (subKind === ExprKind.Name) {
+            return singleElem;
+          }
+        }
+        const sliced = sliceArrayCtorConstSubs(arena, newBase, subsList, constMap, nameToIdx);
         if (sliced.remainingSubs.length === 0) {
           return sliced.baseExprId;
         }
-        if (sliced.baseExprId !== newBase || sliced.remainingSubs.length !== effectiveSubs.length) {
+        if (sliced.baseExprId !== newBase || sliced.remainingSubs.length !== subsList.length) {
           newBase = sliced.baseExprId;
-          effectiveSubs = sliced.remainingSubs;
+          subsList = sliced.remainingSubs;
           anyChanged = true;
         }
       }
-      const subExprId = anyChanged ? arena.addSubscriptExpr(newBase, effectiveSubs) : exprId;
+      const subExprId = anyChanged ? arena.addSubscriptExpr(newBase, subsList) : exprId;
       const folded = evaluateConstantArenaExpression(
         arena,
         subExprId,

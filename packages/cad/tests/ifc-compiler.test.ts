@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { computeMeshVolume } from "../src/csg-bsp.js";
 import {
+  compileIfcToInstancedScene,
   compileIfcToMeshes,
   evaluateIfcProfile,
   type IfcEntityRecordLike,
@@ -550,5 +551,209 @@ describe("IFC 3D Geometry Compiler & 2D Floorplan Slicer", () => {
     assertValidMesh(brep);
     approxEqual(brep.aabb.max[0], 2.0);
     approxEqual(brep.aabb.max[1], 2.0);
+  });
+
+  it("resolves IFCSTYLEDITEM RGB/opacity, IFCMATERIALDEFINITIONREPRESENTATION, and IFC4X3 linear placements + sectioned solids", () => {
+    const spf = `
+      #1=IFCCARTESIANPOINT((0.,0.,0.));
+      #2=IFCDIRECTION((0.,0.,1.));
+      #3=IFCDIRECTION((1.,0.,0.));
+      #4=IFCAXIS2PLACEMENT3D(#1,#2,#3);
+      #5=IFCLOCALPLACEMENT($,#4);
+      #6=IFCCARTESIANPOINT((0.,0.));
+      #7=IFCAXIS2PLACEMENT2D(#6,$);
+      #8=IFCRECTANGLEPROFILEDEF(.AREA.,'GlassProf',#7,2.0,0.05);
+      #9=IFCEXTRUDEDAREASOLID(#8,#4,#2,2.4);
+      #10=IFCCOLOURRGB('BlueTint',0.1,0.5,0.9);
+      #11=IFCSURFACESTYLERENDERING(#10,0.7,$,$,$,$,$,$,.NOTDEFINED.);
+      #12=IFCSURFACESTYLE('GlassStyle',.BOTH.,(#11));
+      #13=IFCPRESENTATIONSTYLEASSIGNMENT((#12));
+      #14=IFCSTYLEDITEM(#9,(#13),$);
+      #15=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#9));
+      #16=IFCPRODUCTDEFINITIONSHAPE($,$,(#15));
+      #17=IFCWALL('Glass1',$,'CurtainGlass',$,$,#5,#16,'G1',.STANDARD.);
+
+      #20=IFCRECTANGLEPROFILEDEF(.AREA.,'MatProf',#7,1.0,1.0);
+      #21=IFCEXTRUDEDAREASOLID(#20,#4,#2,1.0);
+      #22=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#21));
+      #23=IFCPRODUCTDEFINITIONSHAPE($,$,(#22));
+      #24=IFCWALL('MatWall1',$,'StyledByMatWall',$,$,#5,#23,'M1',.STANDARD.);
+      #25=IFCMATERIAL('RedBrick',$,'Masonry');
+      #26=IFCCOLOURRGB('BrickRGB',0.8,0.2,0.15);
+      #27=IFCSURFACESTYLERENDERING(#26,0.0,$,$,$,$,$,$,.NOTDEFINED.);
+      #28=IFCSURFACESTYLE('BrickStyle',.BOTH.,(#27));
+      #29=IFCSTYLEDITEM($,(#28),$);
+      #30=IFCSTYLEDREPRESENTATION($,'Style','Material',(#29));
+      #31=IFCMATERIALDEFINITIONREPRESENTATION('BrickMatRep',$,(#30),#25);
+      #32=IFCRELASSOCIATESMATERIAL('RelMat1',$,$,$,(#24),#25);
+
+      #40=IFCCARTESIANPOINT((0.,0.));
+      #41=IFCALIGNMENTHORIZONTALSEGMENT($,$,#40,0.0,0.0,0.0,20.0,$,.LINE.);
+      #42=IFCALIGNMENTSEGMENT('SegH',$,$,$,$,$,$,#41);
+      #43=IFCALIGNMENTHORIZONTAL('H',$,$,$,$,$,$);
+      #44=IFCALIGNMENTVERTICAL('V',$,$,$,$,$,$);
+      #45=IFCALIGNMENT('A1',$,'RoadAxis',$,$,$,$,$,$);
+      #46=IFCRELAGGREGATES('RA_A',$,$,$,#45,(#43,#44));
+      #47=IFCRELAGGREGATES('RA_H',$,$,$,#43,(#42));
+      #48=IFCCOMPOSITECURVE((#42),.F.);
+      #49=IFCGRADIENTCURVE((),.F.,#48,.T.);
+      #50=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(5.0),0.0,1.5,0.0,#49);
+      #51=IFCAXIS2PLACEMENTLINEAR(#50,$,$);
+      #52=IFCLINEARPLACEMENT($,#51,$);
+      #53=IFCRECTANGLEPROFILEDEF(.AREA.,'PillarProf',#7,0.4,0.4);
+      #54=IFCEXTRUDEDAREASOLID(#53,#4,#2,2.0);
+      #55=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#54));
+      #56=IFCPRODUCTDEFINITIONSHAPE($,$,(#55));
+      #57=IFCCOLUMN('LinCol1',$,'LinearSignPost',$,$,#52,#56,'LP1',.COLUMN.);
+
+      #60=IFCPROFILEDEF($);
+      #61=IFCAXIS2PLACEMENTLINEAR(#50,$,$);
+      #62=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(0.0),0.0,0.0,0.0,#49);
+      #63=IFCAXIS2PLACEMENTLINEAR(#62,$,$);
+      #64=IFCRECTANGLEPROFILEDEF(.AREA.,'DeckProf',#7,6.0,0.5);
+      #65=IFCSECTIONEDSOLIDHORIZONTAL(#49,(#64,#64),(#63,#61),.T.);
+      #66=IFCSHAPEREPRESENTATION($,'Body','SectionedSolidHorizontal',(#65));
+      #67=IFCPRODUCTDEFINITIONSHAPE($,$,(#66));
+      #68=IFCSLAB('Deck1',$,'BridgeDeckSectioned',$,$,#5,#67,'D1',.FLOOR.);
+    `;
+    const idx = buildTestIfcIndex(spf, 1, 1);
+    const meshes = compileIfcToMeshes(idx);
+    const byName = new Map(meshes.map((m) => [m.name, m]));
+
+    const glass = byName.get("CurtainGlass")!;
+    assert.ok(glass);
+    approxEqual(glass.color[0], 0.1, 1e-4);
+    approxEqual(glass.color[1], 0.5, 1e-4);
+    approxEqual(glass.color[2], 0.9, 1e-4);
+    approxEqual(glass.opacity ?? 1, 0.3, 1e-4);
+
+    const matWall = byName.get("StyledByMatWall")!;
+    assert.ok(matWall);
+    approxEqual(matWall.color[0], 0.8, 1e-4);
+    approxEqual(matWall.color[1], 0.2, 1e-4);
+    approxEqual(matWall.color[2], 0.15, 1e-4);
+    approxEqual(matWall.opacity ?? 0, 1.0, 1e-4);
+
+    const linCol = byName.get("LinearSignPost")!;
+    assert.ok(linCol);
+    assertValidMesh(linCol);
+    approxEqual(linCol.aabb.min[0], 4.8, 1e-2);
+    approxEqual(linCol.aabb.max[0], 5.2, 1e-2);
+    approxEqual(linCol.aabb.min[2], 1.5, 1e-2);
+
+    const deck = byName.get("BridgeDeckSectioned")!;
+    assert.ok(deck);
+    assertValidMesh(deck);
+    approxEqual(deck.aabb.min[0], 0.0, 1e-2);
+    approxEqual(deck.aabb.max[0], 5.0, 1e-2);
+  });
+
+  it("tessellates CSG primitives, B-spline & trimmed curves, structural profiles, fixed-ref sweep, autoRtc, and instanced scenes", () => {
+    const spf = `
+      #1=IFCCARTESIANPOINT((0.,0.,0.));
+      #2=IFCDIRECTION((0.,0.,1.));
+      #3=IFCDIRECTION((1.,0.,0.));
+      #4=IFCAXIS2PLACEMENT3D(#1,#2,#3);
+      #5=IFCLOCALPLACEMENT($,#4);
+      #6=IFCCARTESIANPOINT((0.,0.));
+      #7=IFCAXIS2PLACEMENT2D(#6,$);
+
+      #10=IFCBLOCK(#4,2.0,3.0,4.0);
+      #11=IFCCSGSOLID(#10);
+      #12=IFCSHAPEREPRESENTATION($,'Body','CSG',(#11));
+      #13=IFCPRODUCTDEFINITIONSHAPE($,$,(#12));
+      #14=IFCBUILDINGELEMENTPROXY('CsgBlk',$,'CsgBlock',$,$,#5,#13,$,$);
+
+      #15=IFCSPHERE(#4,1.5);
+      #16=IFCSHAPEREPRESENTATION($,'Body','CSG',(#15));
+      #17=IFCPRODUCTDEFINITIONSHAPE($,$,(#16));
+      #18=IFCBUILDINGELEMENTPROXY('CsgSph',$,'CsgSphere',$,$,#5,#17,$,$);
+
+      #19=IFCRIGHTCIRCULARCYLINDER(#4,3.0,0.5);
+      #20=IFCSHAPEREPRESENTATION($,'Body','CSG',(#19));
+      #21=IFCPRODUCTDEFINITIONSHAPE($,$,(#20));
+      #22=IFCBUILDINGELEMENTPROXY('CsgCyl',$,'CsgCylinder',$,$,#5,#21,$,$);
+
+      #23=IFCRIGHTCIRCULARCONE(#4,2.5,0.8);
+      #24=IFCSHAPEREPRESENTATION($,'Body','CSG',(#23));
+      #25=IFCPRODUCTDEFINITIONSHAPE($,$,(#24));
+      #26=IFCBUILDINGELEMENTPROXY('CsgCone',$,'CsgCone',$,$,#5,#25,$,$);
+
+      #27=IFCRECTANGULARPYRAMID(#4,1.2,0.8,2.0);
+      #28=IFCSHAPEREPRESENTATION($,'Body','CSG',(#27));
+      #29=IFCPRODUCTDEFINITIONSHAPE($,$,(#28));
+      #30=IFCBUILDINGELEMENTPROXY('CsgPyr',$,'CsgPyramid',$,$,#5,#29,$,$);
+
+      #31=IFCELLIPSEPROFILEDEF(.AREA.,'EllProf',#7,1.0,0.5);
+      #32=IFCTRAPEZIUMPROFILEDEF(.AREA.,'TrapProf',#7,1.2,0.6,0.8,0.1);
+      #33=IFCCSHAPEPROFILEDEF(.AREA.,'CProf',#7,0.2,0.1,0.01,0.03);
+      #34=IFCZSHAPEPROFILEDEF(.AREA.,'ZProf',#7,0.2,0.1,0.01,0.015);
+      #35=IFCASYMMETRICISHAPEPROFILEDEF(.AREA.,'AsymIProf',#7,0.2,0.4,0.01,0.02,$,0.12,0.015);
+
+      #40=IFCCIRCLE(#7,1.0);
+      #41=IFCTRIMMEDCURVE(#40,(IFCPARAMETERVALUE(0.0)),(IFCPARAMETERVALUE(3.14159265358979)),.T.,.PARAMETER.);
+      #42=IFCCARTESIANPOINT((0.,0.,0.));
+      #43=IFCCARTESIANPOINT((1.,1.,0.));
+      #44=IFCCARTESIANPOINT((2.,0.,1.));
+      #45=IFCCARTESIANPOINT((3.,0.,1.));
+      #46=IFCBSPLINECURVEWITHKNOTS(3,(#42,#43,#44,#45),.UNSPECIFIED.,.F.,.F.,(4,4),(0.0,1.0),.UNSPECIFIED.);
+      #47=IFCRECTANGLEPROFILEDEF(.AREA.,'SweepRect',#7,0.4,0.2);
+      #48=IFCFIXEDREFERENCESWEPTAREASOLID(#47,#4,#46,0.0,1.0,#3);
+      #49=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#48));
+      #50=IFCPRODUCTDEFINITIONSHAPE($,$,(#49));
+      #51=IFCBEAM('SwBeam',$,'FixedRefBeam',$,$,#5,#50,'B1',.BEAM.);
+
+      #60=IFCRECTANGLEPROFILEDEF(.AREA.,'WinProf',#7,1.0,0.2);
+      #61=IFCEXTRUDEDAREASOLID(#60,#4,#2,1.2);
+      #62=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#61));
+      #63=IFCREPRESENTATIONMAP(#4,#62);
+      #64=IFCCARTESIANPOINT((500010.,500000.,0.));
+      #65=IFCAXIS2PLACEMENT3D(#64,#2,#3);
+      #66=IFCMAPPEDITEM(#63,#4);
+      #67=IFCSHAPEREPRESENTATION($,'Body','MappedRepresentation',(#66));
+      #68=IFCPRODUCTDEFINITIONSHAPE($,$,(#67));
+      #69=IFCLOCALPLACEMENT($,#65);
+      #70=IFCWINDOW('W1',$,'MappedWin1',$,$,#69,#68,'W1');
+      #71=IFCCARTESIANPOINT((500014.,500000.,0.));
+      #72=IFCAXIS2PLACEMENT3D(#71,#2,#3);
+      #73=IFCLOCALPLACEMENT($,#72);
+      #74=IFCWINDOW('W2',$,'MappedWin2',$,$,#73,#68,'W2');
+      #75=IFCCARTESIANPOINT((500018.,500000.,0.));
+      #76=IFCAXIS2PLACEMENT3D(#75,#2,#3);
+      #77=IFCLOCALPLACEMENT($,#76);
+      #78=IFCWINDOW('W3',$,'MappedWin3',$,$,#77,#68,'W3');
+    `;
+    const idx = buildTestIfcIndex(spf, 1, 1);
+
+    // Check profile definitions
+    for (const profId of [31, 32, 33, 34, 35, 41]) {
+      if (profId === 41) continue;
+      const prof = evaluateIfcProfile(profId, idx);
+      assert.ok(prof && prof.outer.length >= 4, `Profile #${profId} should evaluate`);
+    }
+
+    // Without high-coordinate windows, check primitive + swept bounds in local coords
+    const noRtc = compileIfcToMeshes(idx, { autoRtc: false });
+    const byName = new Map(noRtc.map((m) => [m.name, m]));
+    approxEqual(byName.get("CsgBlock")!.aabb.max[2], 4.0, 1e-4);
+    approxEqual(byName.get("CsgSphere")!.aabb.max[0], 1.5, 1e-2);
+    approxEqual(byName.get("CsgCylinder")!.aabb.max[2], 3.0, 1e-4);
+    approxEqual(byName.get("CsgCone")!.aabb.max[2], 2.5, 1e-4);
+    approxEqual(byName.get("CsgPyramid")!.aabb.max[2], 2.0, 1e-4);
+    const beam = byName.get("FixedRefBeam")!;
+    assertValidMesh(beam);
+    approxEqual(beam.aabb.max[0], 3.2, 0.3);
+
+    // With autoRtc + instanced scene
+    const scene = compileIfcToInstancedScene(idx);
+    assert.ok(scene.rtcOrigin[0] > 100_000, "autoRtc should compute non-zero RTC X origin for >10km model");
+    assert.equal(scene.instancedBatches.length, 1);
+    assert.equal(scene.instancedBatches[0]!.instances.length, 3);
+    assert.ok(scene.instancedBatches[0]!.vertices instanceof Float32Array);
+    assert.ok(scene.instancedBatches[0]!.indices instanceof Uint32Array);
+    assert.ok(
+      Math.abs(scene.instancedBatches[0]!.instances[0]!.matrix[12]!) < 300_000,
+      "Instanced matrix translation should be RTC-shifted",
+    );
   });
 });

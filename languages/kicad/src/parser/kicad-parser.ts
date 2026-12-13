@@ -1489,10 +1489,15 @@ function extractKiCadSchematicFromRoot(root: SExprList | undefined, diagnostics:
     let simLibrary: string | undefined;
     let simName: string | undefined;
     let simType: string | undefined;
+    const properties: Record<string, string> = {};
 
     for (const prop of childLists(sym, "property")) {
-      const k = (atomAt(prop, 0) ?? "").toLowerCase();
+      const rawKey = atomAt(prop, 0) ?? "";
+      const k = rawKey.toLowerCase();
       const v = atomAt(prop, 1) ?? "";
+      if (rawKey) {
+        properties[rawKey] = v;
+      }
       if (k === "reference") refDes = v;
       else if (k === "value") value = v;
       else if (k === "footprint") footprint = v;
@@ -1554,6 +1559,7 @@ function extractKiCadSchematicFromRoot(root: SExprList | undefined, diagnostics:
       span: sym.span,
     };
     if (footprint !== undefined) inst.footprint = footprint;
+    if (Object.keys(properties).length > 0) inst.properties = properties;
     if (simDevice !== undefined) inst.simDevice = simDevice;
     if (simParams !== undefined) inst.simParams = simParams;
     if (simPins !== undefined) inst.simPins = simPins;

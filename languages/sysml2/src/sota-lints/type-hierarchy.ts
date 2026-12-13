@@ -203,8 +203,12 @@ export function checkSpecializationResolutionAndConformance(
       }
     }
 
-    // S3013: SUBSETTING_MULTIPLICITY_WIDENING
-    if (selfMult && (clause.ruleName === "OwnedRedefinition" || clause.ruleName === "OwnedSubsetting")) {
+    // S3013: SUBSETTING_MULTIPLICITY_WIDENING (exempt KermlConnectorUsage whose multiplicity counts connected ends)
+    if (
+      self.ruleName !== "KermlConnectorUsage" &&
+      selfMult &&
+      (clause.ruleName === "OwnedRedefinition" || clause.ruleName === "OwnedSubsetting")
+    ) {
       const baseMult = parseExplicitMultiplicity(db, baseFeat);
       const baseIsEnd = isTruthyMeta(baseFeat, "isEnd") || hasHeaderKeyword(db, baseFeat, "end");
       if (baseMult && selfIsEnd === baseIsEnd) {
@@ -534,6 +538,10 @@ export function checkInheritedMemberShadowing(db: QueryDB, self: SymbolEntry): L
     }
     const hit = inheritedByName.get(child.name);
     if (hit && !hasExplicitRedefinition(db, child)) {
+      // Association/connection `end` features implicitly redefine positional inherited ends in SysML v2.
+      if (isTruthyMeta(child, "isEnd") || hasHeaderKeyword(db, child, "end")) {
+        continue;
+      }
       const relLoc = makeSysmlRelatedLocation(
         db,
         `Inherited feature '${hit.member.name}' declared in '${hit.baseDef.name || "<superclassifier>"}'.`,

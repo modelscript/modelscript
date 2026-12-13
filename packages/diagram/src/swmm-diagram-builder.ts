@@ -74,6 +74,7 @@ export interface SwmmRenderOptions {
   theme?: "dark" | "light" | undefined;
   width?: number | undefined;
   height?: number | undefined;
+  thematicMode?: "static" | "capacity" | "velocity" | "depth" | "flooding" | undefined;
 }
 
 export interface SwmmProfileOptions {

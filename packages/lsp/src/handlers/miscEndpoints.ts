@@ -3,8 +3,10 @@
 import { computeSemanticDiff, type SemanticEdit } from "@modelscript/dsl";
 import { createModelicaQueryEngine, createModelicaWorkspaceIndex } from "@modelscript/modelica/factory";
 import {
+  computeCorrespondenceImpact,
   DOMAIN_INDEX_TO_NAME,
   globalLibraryRegistry,
+  traceCorrespondenceSymbol,
   type DiagramComponentSpec,
   type LibrarySymbolStub,
   type ModelscriptLibraryManifest,
@@ -18,6 +20,10 @@ import { LspContext, type ModelScriptLspSettings } from "../lsp-context.js";
 import { ThreadExplorerProvider } from "../providers/threadExplorerProvider.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { getTraceabilityMatrix } from "../requirements.js";
+import {
+  evaluateFilesWithLanguageIndexers,
+  isCorrespondenceWorkspaceFile,
+} from "../services/correspondence-workspace.js";
 import type { ComputeWritebackEditParams } from "../services/writeback-service.js";
 import {
   getCompositeName,
@@ -2108,6 +2114,62 @@ export function registerMiscEndpoints(context: LspContext) {
         slot,
         reconciledValue: consensusVal,
         strategy,
+      };
+    },
+  );
+
+  context.connection.onRequest(
+    "modelscript/getCorrespondenceReport",
+    async (params?: { query?: string | undefined; impact?: string | undefined; variant?: string | undefined }) => {
+      const norm = (p: string): string => p.replace(/^file:\/\//, "").replace(/\\/g, "/");
+      const fileMap = new Map<string, string>();
+      const seenNorm = new Set<string>();
+      const candidateDirs = new Set<string>();
+
+      for (const d of context.documentManager.documents.all()) {
+        if (!isCorrespondenceWorkspaceFile(d.uri)) continue;
+        const docPath = d.uri.replace(/^file:\/\//, "");
+        fileMap.set(docPath, d.getText());
+        seenNorm.add(norm(d.uri));
+        if (docPath.includes("/")) {
+          candidateDirs.add(path.dirname(docPath));
+        }
+      }
+
+      if (typeof process !== "undefined" && process.versions?.node && candidateDirs.size > 0) {
+        try {
+          const fs = await import("node:fs");
+          for (const dir of candidateDirs) {
+            if (!fs.existsSync(dir)) continue;
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (!entry.isFile() || !isCorrespondenceWorkspaceFile(entry.name)) continue;
+              const fullPath = path.join(dir, entry.name);
+              if (!fileMap.has(fullPath) && !seenNorm.has(norm(fullPath))) {
+                try {
+                  fileMap.set(fullPath, fs.readFileSync(fullPath, "utf-8"));
+                  seenNorm.add(norm(fullPath));
+                } catch {
+                  // Skip unreadable sibling file
+                }
+              }
+            }
+          }
+        } catch {
+          // Best-effort sibling discovery
+        }
+      }
+
+      const files = Array.from(fileMap.entries(), ([filePath, content]) => ({ path: filePath, content }));
+      const report = await evaluateFilesWithLanguageIndexers(files, { variant: params?.variant });
+      const queryStr = typeof params?.query === "string" && params.query.trim() ? params.query.trim() : undefined;
+      const impactStr = typeof params?.impact === "string" && params.impact.trim() ? params.impact.trim() : undefined;
+      const chains = queryStr ? traceCorrespondenceSymbol(report, queryStr) : [];
+      const impactResult = impactStr ? computeCorrespondenceImpact(report, impactStr) : undefined;
+      return {
+        fileCount: files.length,
+        ...report,
+        chains,
+        ...(impactResult ? { impact: impactResult } : {}),
       };
     },
   );

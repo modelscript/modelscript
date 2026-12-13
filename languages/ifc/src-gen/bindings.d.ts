@@ -1513,32 +1513,40 @@ export declare enum SyntaxKind {
 }
 
 export declare enum FieldId {
-  HeaderEntity = 1,
-  headerEntity = 1,
-  Keyword = 2,
-  keyword = 2,
-  Parameters = 3,
-  parameters = 3,
-  Anchor = 4,
-  anchor = 4,
-  AnchorName = 5,
-  anchorName = 5,
-  Item = 6,
-  item = 6,
-  Reference = 7,
-  reference = 7,
-  Id = 8,
-  id = 8,
-  Resource = 9,
-  resource = 9,
-  ScopeName = 10,
-  scopeName = 10,
-  Entity = 11,
-  entity = 11,
-  Record = 12,
-  record = 12,
-  Target = 13,
-  target = 13,
+  Header = 1,
+  header = 1,
+  Trailer = 2,
+  trailer = 2,
+  IsoTag = 3,
+  isoTag = 3,
+  HeaderKeyword = 4,
+  headerKeyword = 4,
+  HeaderEntity = 5,
+  headerEntity = 5,
+  Keyword = 6,
+  keyword = 6,
+  Parameters = 7,
+  parameters = 7,
+  Anchor = 8,
+  anchor = 8,
+  AnchorName = 9,
+  anchorName = 9,
+  Item = 10,
+  item = 10,
+  Reference = 11,
+  reference = 11,
+  Id = 12,
+  id = 12,
+  Resource = 13,
+  resource = 13,
+  ScopeName = 14,
+  scopeName = 14,
+  Entity = 15,
+  entity = 15,
+  Record = 16,
+  record = 16,
+  Target = 17,
+  target = 17,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1677,11 +1685,19 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is IfcFileNode;
+    header(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    headerList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    trailer(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    trailerList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const HeaderSection: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is HeaderSectionNode;
+    isoTag(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isoTagList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    headerKeyword(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    headerKeywordList(node: SyntaxNode | null | undefined): SyntaxNode[];
     headerEntity(node: SyntaxNode | null | undefined): SyntaxNode | null;
     headerEntityList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };

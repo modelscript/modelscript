@@ -1,4 +1,15 @@
 {
+  "a2l": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "abc": {
     "keywords": [],
     "types": [],
@@ -2714,6 +2725,17 @@
       "\\*/"
     ]
   },
+  "kbl": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "kicad": {
     "keywords": [],
     "types": [],
@@ -2823,6 +2845,17 @@
     ]
   },
   "lilypond": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "lin-ldf": {
     "keywords": [],
     "types": [],
     "lineComments": [
@@ -5475,6 +5508,17 @@
       "\\*/"
     ]
   },
+  "vec": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "verilog-a": {
     "keywords": [
       "analog",
@@ -5676,6 +5720,17 @@
     "blockComment": [
       "<!--",
       "-->"
+    ]
+  },
+  "wireviz": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
     ]
   },
   "zemax": {

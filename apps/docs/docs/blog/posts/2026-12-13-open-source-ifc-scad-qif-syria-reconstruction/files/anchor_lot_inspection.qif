@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<QIFDocument versionQIF="3.0.0" qpId="20261213-0001-4000-8000-000000000001">
+  <Header>
+    <Author><Name>Aleppo Old City Conservation QA Lab</Name></Author>
+    <Application><Name>ModelScript QIF 3.0 Engine</Name></Application>
+    <FileUnits>
+      <PrimaryUnits>
+        <LinearUnit><UnitName>mm</UnitName></LinearUnit>
+      </PrimaryUnits>
+    </FileUnits>
+  </Header>
+
+  <DatumDefinitions>
+    <DatumDefinition id="DAT_A" qpId="20261213-0001-4000-8000-000000000010">
+      <DatumLabel>A</DatumLabel>
+      <FeatureNominalIds><Id>F_DATUM_A</Id></FeatureNominalIds>
+    </DatumDefinition>
+    <DatumDefinition id="DAT_B" qpId="20261213-0001-4000-8000-000000000011">
+      <DatumLabel>B</DatumLabel>
+      <FeatureNominalIds><Id>F_DATUM_B</Id></FeatureNominalIds>
+    </DatumDefinition>
+    <DatumDefinition id="DAT_C" qpId="20261213-0001-4000-8000-000000000012">
+      <DatumLabel>C</DatumLabel>
+      <FeatureNominalIds><Id>F_DATUM_C</Id></FeatureNominalIds>
+    </DatumDefinition>
+  </DatumDefinitions>
+
+  <!-- StepEntityIds match compileScadStepFromSources(minaret_seismic_anchor.scad) -->
+  <FeatureNominals>
+    <PlaneFeatureNominal id="F_DATUM_A" qpId="20261213-0001-4000-8000-000000000020">
+      <Name>AnchorWeb_BeddingFace_A</Name>
+      <Location>120 175 0</Location>
+      <Normal>0 0 -1</Normal>
+      <StepEntityId>#8375</StepEntityId>
+      <ProbingPoints>6</ProbingPoints>
+    </PlaneFeatureNominal>
+    <PlaneFeatureNominal id="F_DATUM_B" qpId="20261213-0001-4000-8000-000000000021">
+      <Name>MasonryBearing_EndPlate_B</Name>
+      <Location>-18 175 8</Location>
+      <Normal>-1 0 0</Normal>
+      <StepEntityId>#3347</StepEntityId>
+      <ProbingPoints>6</ProbingPoints>
+    </PlaneFeatureNominal>
+    <PlaneFeatureNominal id="F_DATUM_C" qpId="20261213-0001-4000-8000-000000000022">
+      <Name>AnchorBottom_Edge_C</Name>
+      <Location>120 0 8</Location>
+      <Normal>0 -1 0</Normal>
+      <StepEntityId>#32682</StepEntityId>
+      <ProbingPoints>4</ProbingPoints>
+    </PlaneFeatureNominal>
+    <CylinderFeatureNominal id="F_BOLT_H1" qpId="20261213-0001-4000-8000-000000000023">
+      <Name>M20_TieRodBore_BL</Name>
+      <Diameter>22.0</Diameter>
+      <Location>70 70 8</Location>
+      <AxisVector>0 0 1</AxisVector>
+      <StepEntityId>#23423</StepEntityId>
+      <ProbingPoints>8</ProbingPoints>
+    </CylinderFeatureNominal>
+    <CylinderFeatureNominal id="F_BOLT_H2" qpId="20261213-0001-4000-8000-000000000024">
+      <Name>M20_TieRodBore_BR</Name>
+      <Diameter>22.0</Diameter>
+      <Location>170 70 8</Location>
+      <AxisVector>0 0 1</AxisVector>
+      <StepEntityId>#33489</StepEntityId>
+      <ProbingPoints>8</ProbingPoints>
+    </CylinderFeatureNominal>
+    <CylinderFeatureNominal id="F_BOLT_H3" qpId="20261213-0001-4000-8000-000000000025">
+      <Name>M20_TieRodBore_TL</Name>
+      <Diameter>22.0</Diameter>
+      <Location>70 280 8</Location>
+      <AxisVector>0 0 1</AxisVector>
+      <StepEntityId>#35236</StepEntityId>
+      <ProbingPoints>8</ProbingPoints>
+    </CylinderFeatureNominal>
+    <CylinderFeatureNominal id="F_BOLT_H4" qpId="20261213-0001-4000-8000-000000000026">
+      <Name>M20_TieRodBore_TR</Name>
+      <Diameter>22.0</Diameter>
+      <Location>170 280 8</Location>
+      <AxisVector>0 0 1</AxisVector>
+      <StepEntityId>#35609</StepEntityId>
+      <ProbingPoints>8</ProbingPoints>
+    </CylinderFeatureNominal>
+  </FeatureNominals>
+
+  <CharacteristicNominals>
+    <FlatnessCharacteristicNominal id="C_FLAT_A" qpId="20261213-0001-4000-8000-000000000030" balloonNumber="1">
+      <Name>BeddingFace_Flatness</Name>
+      <ToleranceValue>0.25</ToleranceValue>
+      <FeatureNominalIds><Id>F_DATUM_A</Id></FeatureNominalIds>
+      <MeasurementDeviceId>CMM_PORTABLE</MeasurementDeviceId>
+    </FlatnessCharacteristicNominal>
+    <PositionCharacteristicNominal id="C_POS_H1" qpId="20261213-0001-4000-8000-000000000031" balloonNumber="2">
+      <Name>TieRodBore_BL_TruePosition_MMC</Name>
+      <ToleranceValue>0.40</ToleranceValue>
+      <DiametricalZone>true</DiametricalZone>
+      <MaterialCondition>MMC</MaterialCondition>
+      <DatumReferenceFrame>
+        <DatumReference precedence="1"><DatumLabel>A</DatumLabel></DatumReference>
+        <DatumReference precedence="2"><DatumLabel>B</DatumLabel></DatumReference>
+        <DatumReference precedence="3"><DatumLabel>C</DatumLabel></DatumReference>
+      </DatumReferenceFrame>
+      <FeatureNominalIds><Id>F_BOLT_H1</Id></FeatureNominalIds>
+      <MeasurementDeviceId>CMM_PORTABLE</MeasurementDeviceId>
+    </PositionCharacteristicNominal>
+    <!-- Audited with shop caliper (U = 0.080 mm -> TUR = 2.50 < 4:1, triggers M8107) -->
+    <PositionCharacteristicNominal id="C_POS_H2" qpId="20261213-0001-4000-8000-000000000032" balloonNumber="3">
+      <Name>TieRodBore_BR_TruePosition_MMC</Name>
+      <ToleranceValue>0.40</ToleranceValue>
+      <DiametricalZone>true</DiametricalZone>
+      <MaterialCondition>MMC</MaterialCondition>
+      <DatumReferenceFrame>
+        <DatumReference precedence="1"><DatumLabel>A</DatumLabel></DatumReference>
+        <DatumReference precedence="2"><DatumLabel>B</DatumLabel></DatumReference>
+        <DatumReference precedence="3"><DatumLabel>C</DatumLabel></DatumReference>
+      </DatumReferenceFrame>
+      <FeatureNominalIds><Id>F_BOLT_H2</Id></FeatureNominalIds>
+      <MeasurementDeviceId>CALIPER_SHOP</MeasurementDeviceId>
+    </PositionCharacteristicNominal>
+  </CharacteristicNominals>
+
+  <MeasurementResources>
+    <MeasurementDevice id="CMM_PORTABLE" deviceType="LaserTracker">
+      <Name>Faro_Arm_Quantum_S</Name>
+      <CalibrationUncertainty>0.018</CalibrationUncertainty>
+    </MeasurementDevice>
+    <MeasurementDevice id="CALIPER_SHOP" deviceType="Caliper">
+      <Name>Mitutoyo_Shop_Caliper_300mm</Name>
+      <CalibrationUncertainty>0.080</CalibrationUncertainty>
+    </MeasurementDevice>
+  </MeasurementResources>
+
+  <Rules minTurRatio="4.0">
+    <FeatureRule featureType="Plane" minPoints="4"/>
+    <FeatureRule featureType="Cylinder" minPoints="6"/>
+  </Rules>
+
+  <Plan>
+    <PlanStep id="STEP_1" stepNumber="1" featureId="F_DATUM_A" characteristicId="C_FLAT_A" deviceId="CMM_PORTABLE" probingPointCount="6"/>
+    <PlanStep id="STEP_2" stepNumber="2" featureId="F_BOLT_H1" characteristicId="C_POS_H1" deviceId="CMM_PORTABLE" probingPointCount="8"/>
+    <PlanStep id="STEP_3" stepNumber="3" featureId="F_BOLT_H2" characteristicId="C_POS_H2" deviceId="CALIPER_SHOP" probingPointCount="8"/>
+  </Plan>
+
+  <!-- 30-plate fabrication lot (Lot ALP-2026-ANCHOR-01) -->
+  <Results>
+    <GeometricCharacteristicActual id="ACT_F1" characteristicNominalId="C_FLAT_A" partSerialNumber="ALP-ANC-001"><MeasuredValue>0.06</MeasuredValue><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_F2" characteristicNominalId="C_FLAT_A" partSerialNumber="ALP-ANC-015"><MeasuredValue>0.08</MeasuredValue><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_F3" characteristicNominalId="C_FLAT_A" partSerialNumber="ALP-ANC-030"><MeasuredValue>0.07</MeasuredValue><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_01" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-001"><MeasuredValue>0.14</MeasuredValue><ActualFeatureSize>22.08</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_02" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-002"><MeasuredValue>0.18</MeasuredValue><ActualFeatureSize>22.06</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_03" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-003"><MeasuredValue>0.12</MeasuredValue><ActualFeatureSize>22.10</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_04" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-004"><MeasuredValue>0.21</MeasuredValue><ActualFeatureSize>22.05</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_05" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-005"><MeasuredValue>0.16</MeasuredValue><ActualFeatureSize>22.09</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_06" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-006"><MeasuredValue>0.19</MeasuredValue><ActualFeatureSize>22.07</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_07" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-007"><MeasuredValue>0.15</MeasuredValue><ActualFeatureSize>22.11</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_08" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-008"><MeasuredValue>0.22</MeasuredValue><ActualFeatureSize>22.04</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <!-- Plate 009: exceeds base 0.40 mm zone (0.48 mm), PASSES legally via +0.18 mm MMC bonus (eff = 0.58 mm) -->
+    <GeometricCharacteristicActual id="ACT_09" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-009"><MeasuredValue>0.48</MeasuredValue><ActualFeatureSize>22.18</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_10" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-010"><MeasuredValue>0.17</MeasuredValue><ActualFeatureSize>22.08</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_11" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-011"><MeasuredValue>0.13</MeasuredValue><ActualFeatureSize>22.07</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_12" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-012"><MeasuredValue>0.20</MeasuredValue><ActualFeatureSize>22.09</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_13" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-013"><MeasuredValue>0.18</MeasuredValue><ActualFeatureSize>22.06</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <!-- Plate 014: 0.62 mm > 0.45 mm effective MMC tolerance, erroneously marked PASS -> triggers M8108 -->
+    <GeometricCharacteristicActual id="ACT_14" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-014"><MeasuredValue>0.62</MeasuredValue><ActualFeatureSize>22.05</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_15" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-015"><MeasuredValue>0.16</MeasuredValue><ActualFeatureSize>22.10</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_16" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-016"><MeasuredValue>0.19</MeasuredValue><ActualFeatureSize>22.08</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_17" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-017"><MeasuredValue>0.14</MeasuredValue><ActualFeatureSize>22.07</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_18" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-018"><MeasuredValue>0.23</MeasuredValue><ActualFeatureSize>22.09</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_19" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-019"><MeasuredValue>0.15</MeasuredValue><ActualFeatureSize>22.06</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_20" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-020"><MeasuredValue>0.17</MeasuredValue><ActualFeatureSize>22.11</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_21" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-021"><MeasuredValue>0.21</MeasuredValue><ActualFeatureSize>22.08</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_22" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-022"><MeasuredValue>0.18</MeasuredValue><ActualFeatureSize>22.07</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_23" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-023"><MeasuredValue>0.12</MeasuredValue><ActualFeatureSize>22.10</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_24" characteristicNominalId="C_POS_H1" partSerialNumber="ALP-ANC-024"><MeasuredValue>0.19</MeasuredValue><ActualFeatureSize>22.05</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_25" characteristicNominalId="C_POS_H2" partSerialNumber="ALP-ANC-025"><MeasuredValue>0.16</MeasuredValue><ActualFeatureSize>22.09</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_26" characteristicNominalId="C_POS_H2" partSerialNumber="ALP-ANC-026"><MeasuredValue>0.20</MeasuredValue><ActualFeatureSize>22.07</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_27" characteristicNominalId="C_POS_H2" partSerialNumber="ALP-ANC-027"><MeasuredValue>0.15</MeasuredValue><ActualFeatureSize>22.08</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_28" characteristicNominalId="C_POS_H2" partSerialNumber="ALP-ANC-028"><MeasuredValue>0.18</MeasuredValue><ActualFeatureSize>22.06</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_29" characteristicNominalId="C_POS_H2" partSerialNumber="ALP-ANC-029"><MeasuredValue>0.22</MeasuredValue><ActualFeatureSize>22.10</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+    <GeometricCharacteristicActual id="ACT_30" characteristicNominalId="C_POS_H2" partSerialNumber="ALP-ANC-030"><MeasuredValue>0.17</MeasuredValue><ActualFeatureSize>22.07</ActualFeatureSize><Status>PASS</Status></GeometricCharacteristicActual>
+  </Results>
+</QIFDocument>

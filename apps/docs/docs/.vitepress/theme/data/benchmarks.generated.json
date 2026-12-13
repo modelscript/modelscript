@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
   "provenance": {
-    "gitSha": "a4f627aad",
-    "recordedAt": "2026-12-07T00:33:22.077Z",
+    "gitSha": "8fc3d01eb",
+    "recordedAt": "2026-12-13T22:18:18.635Z",
     "os": "linux 6.12.118+deb13-amd64",
     "arch": "x64",
     "cpuModel": "Intel(R) Core(TM) Ultra 9 285H",
@@ -11,13 +11,13 @@
     "flattenerBackend": "hybrid"
   },
   "aggregate": {
-    "totalLanguages": 252,
+    "totalLanguages": 257,
     "betaCount": 0,
     "alphaCount": 25,
-    "preAlphaCount": 227,
+    "preAlphaCount": 232,
     "languagesWithAdapters": 93,
-    "totalCases": 367,
-    "passedCases": 367,
+    "totalCases": 372,
+    "passedCases": 372,
     "overallPassRate": 100
   },
   "catalogById": {
@@ -4770,6 +4770,618 @@
       "summary": {
         "totalCases": 2,
         "passedCases": 2,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "a2l",
+      "name": "ASAM MCD-2 MC (A2L)",
+      "pkgName": "@modelscript/a2l",
+      "tier": "pre-alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=a2l",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": false,
+        "hasParserTests": true,
+        "hasLinter": false,
+        "hasLinterTests": false,
+        "testedErrorCodesCount": 0,
+        "hasBenchmark": false,
+        "hasToleranceCheck": false,
+        "hasDomainLowering": false,
+        "hasDomainLoweringTests": false,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": false,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 1,
+        "testCaseCount": 1,
+        "auditedTier": "pre-alpha",
+        "currentDeclaredTier": "pre-alpha",
+        "gaps": [
+          "Missing parser grammar or parser tests",
+          "Missing domain lowering or tests (simulation)",
+          "Missing reference benchmark suite",
+          "Missing numerical tolerance / residual / convergence assertions",
+          "Missing negative linter / diagnostic tests",
+          "Missing Language Server Protocol (LSP) or tests",
+          "Test file count (1) below Alpha threshold (>=10 required)",
+          "Source depth (654 LOC) below Alpha threshold (>=10,000 LOC required)",
+          "Test depth (1 files, 1 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "n/a",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 2,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "n/a",
+          "declaredRuleCount": 0,
+          "testedRuleCount": 0,
+          "negativeCasesPassed": 0,
+          "negativeCasesTotal": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "targetIr": "domain-solver",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.003,
+          "p95Ms": 0.014,
+          "throughputMbPerSec": 29.88,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "a2l-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.003,
+          "details": "Native TypeScript parser verified"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "lin-ldf",
+      "name": "LIN Description File",
+      "pkgName": "@modelscript/lin-ldf",
+      "tier": "pre-alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=lin-ldf",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": false,
+        "hasParserTests": true,
+        "hasLinter": false,
+        "hasLinterTests": false,
+        "testedErrorCodesCount": 0,
+        "hasBenchmark": false,
+        "hasToleranceCheck": false,
+        "hasDomainLowering": false,
+        "hasDomainLoweringTests": false,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": false,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 1,
+        "testCaseCount": 1,
+        "auditedTier": "pre-alpha",
+        "currentDeclaredTier": "pre-alpha",
+        "gaps": [
+          "Missing parser grammar or parser tests",
+          "Missing domain lowering or tests (simulation)",
+          "Missing reference benchmark suite",
+          "Missing numerical tolerance / residual / convergence assertions",
+          "Missing negative linter / diagnostic tests",
+          "Missing Language Server Protocol (LSP) or tests",
+          "Test file count (1) below Alpha threshold (>=10 required)",
+          "Source depth (727 LOC) below Alpha threshold (>=10,000 LOC required)",
+          "Test depth (1 files, 1 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "n/a",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 2,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "n/a",
+          "declaredRuleCount": 0,
+          "testedRuleCount": 0,
+          "negativeCasesPassed": 0,
+          "negativeCasesTotal": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "targetIr": "domain-solver",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.004,
+          "p95Ms": 0.02,
+          "throughputMbPerSec": 20.74,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "lin-ldf-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.004,
+          "details": "Native TypeScript parser verified"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "kbl",
+      "name": "KBL (VDA 4964)",
+      "pkgName": "@modelscript/kbl",
+      "tier": "pre-alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=kbl",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": false,
+        "hasParserTests": true,
+        "hasLinter": false,
+        "hasLinterTests": false,
+        "testedErrorCodesCount": 0,
+        "hasBenchmark": false,
+        "hasToleranceCheck": false,
+        "hasDomainLowering": false,
+        "hasDomainLoweringTests": false,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": false,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 1,
+        "testCaseCount": 1,
+        "auditedTier": "pre-alpha",
+        "currentDeclaredTier": "pre-alpha",
+        "gaps": [
+          "Missing parser grammar or parser tests",
+          "Missing domain lowering or tests (simulation)",
+          "Missing reference benchmark suite",
+          "Missing numerical tolerance / residual / convergence assertions",
+          "Missing negative linter / diagnostic tests",
+          "Missing Language Server Protocol (LSP) or tests",
+          "Test file count (1) below Alpha threshold (>=10 required)",
+          "Source depth (567 LOC) below Alpha threshold (>=10,000 LOC required)",
+          "Test depth (1 files, 1 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "n/a",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 0,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "n/a",
+          "declaredRuleCount": 0,
+          "testedRuleCount": 0,
+          "negativeCasesPassed": 0,
+          "negativeCasesTotal": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "targetIr": "domain-solver",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lint": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "kbl-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0,
+          "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "vec",
+      "name": "VEC (VDA 4968)",
+      "pkgName": "@modelscript/vec",
+      "tier": "pre-alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=vec",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": false,
+        "hasParserTests": true,
+        "hasLinter": false,
+        "hasLinterTests": false,
+        "testedErrorCodesCount": 0,
+        "hasBenchmark": false,
+        "hasToleranceCheck": false,
+        "hasDomainLowering": false,
+        "hasDomainLoweringTests": false,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": false,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 1,
+        "testCaseCount": 1,
+        "auditedTier": "pre-alpha",
+        "currentDeclaredTier": "pre-alpha",
+        "gaps": [
+          "Missing parser grammar or parser tests",
+          "Missing domain lowering or tests (simulation)",
+          "Missing reference benchmark suite",
+          "Missing numerical tolerance / residual / convergence assertions",
+          "Missing negative linter / diagnostic tests",
+          "Missing Language Server Protocol (LSP) or tests",
+          "Test file count (1) below Alpha threshold (>=10 required)",
+          "Source depth (691 LOC) below Alpha threshold (>=10,000 LOC required)",
+          "Test depth (1 files, 1 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "n/a",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 0,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "n/a",
+          "declaredRuleCount": 0,
+          "testedRuleCount": 0,
+          "negativeCasesPassed": 0,
+          "negativeCasesTotal": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "targetIr": "domain-solver",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lint": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "vec-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0,
+          "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "wireviz",
+      "name": "WireViz",
+      "pkgName": "@modelscript/wireviz",
+      "tier": "pre-alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=wireviz",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": false,
+        "hasParserTests": true,
+        "hasLinter": false,
+        "hasLinterTests": false,
+        "testedErrorCodesCount": 0,
+        "hasBenchmark": false,
+        "hasToleranceCheck": false,
+        "hasDomainLowering": false,
+        "hasDomainLoweringTests": false,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": false,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 1,
+        "testCaseCount": 2,
+        "auditedTier": "pre-alpha",
+        "currentDeclaredTier": "pre-alpha",
+        "gaps": [
+          "Missing parser grammar or parser tests",
+          "Missing domain lowering or tests (simulation)",
+          "Missing reference benchmark suite",
+          "Missing numerical tolerance / residual / convergence assertions",
+          "Missing negative linter / diagnostic tests",
+          "Missing Language Server Protocol (LSP) or tests",
+          "Test file count (1) below Alpha threshold (>=10 required)",
+          "Source depth (824 LOC) below Alpha threshold (>=10,000 LOC required)",
+          "Test depth (1 files, 2 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "n/a",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 0,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "n/a",
+          "declaredRuleCount": 0,
+          "testedRuleCount": 0,
+          "negativeCasesPassed": 0,
+          "negativeCasesTotal": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "targetIr": "domain-solver",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lint": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "wireviz-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0,
+          "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
         "passRate": 100
       }
     },

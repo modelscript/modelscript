@@ -28,7 +28,7 @@ export const enMessages = {
   "hero.phrase.5": "STEP assembly",
   "hero.phrase.6": "power grid case",
   "hero.subtitle":
-    "Write, simulate, and formally prove physical models across {{languages}} engineering formats — in a single browser tab or air-gapped CI runner, with zero vendor lock-in.",
+    "Web-native neuro-symbolic engineering intelligence: compile, simulate, formally verify, and link {{languages}} formats and unstructured data in one computable digital thread — locally in your IDE and CLI with zero middleware, or scaled to API middleware.",
   "hero.ctaPrimary": "Open Live Sandbox",
   "hero.ctaSecondary": "Launch Full Editor",
   "hero.ctaDocs": "Explore Docs",
@@ -39,7 +39,7 @@ export const enMessages = {
   "hero.statFormats": "Engineering formats",
   "hero.statLints": "Static lint rules",
   "hero.statOracles": "Formal theory oracles",
-  "hero.statWasm": "Client-side WebAssembly",
+  "hero.statWasm": "Web-native local execution",
 
   // Blog Index & Post Chrome
   "blog.headline": "ModelScript Research & Engineering Blog",
@@ -112,9 +112,9 @@ export const enMessages = {
   "ves.openFullEditor": "Open in Full Editor",
 
   // Docs Mega Menu
-  "docsMenu.col1.label": "Guides, Physical AI & Air-Gap",
+  "docsMenu.col1.label": "Guides, Digital Thread & AI",
   "docsMenu.col1.intro.name": "Introduction",
-  "docsMenu.col1.intro.tag": "Clean-room compiler, digital thread & Physical AI stack",
+  "docsMenu.col1.intro.tag": "Neuro-symbolic compiler, formal verifier & digital thread",
   "docsMenu.col1.start.name": "Getting Started",
   "docsMenu.col1.start.tag": "Build, simulate, and verify your first multi-domain model",
   "docsMenu.col1.rlvr.name": "RLVR, Datasets & SLMs",
@@ -122,7 +122,7 @@ export const enMessages = {
   "docsMenu.col1.agents.name": "AI Agents & MCP Workflows",
   "docsMenu.col1.agents.tag": "Configure Claude, Cursor & closed-loop synthesis pipelines",
   "docsMenu.col1.stdlibs.name": "Clean-Room Standard Libraries",
-  "docsMenu.col1.stdlibs.tag": "{{count}} zero-I/O WASM libraries with open standards provenance",
+  "docsMenu.col1.stdlibs.tag": "{{count}} local, zero-middleware libraries with open standards provenance",
   "docsMenu.col1.airgap.name": "Air-Gapped Enterprise Appliance",
   "docsMenu.col1.airgap.tag": "Zero-egress K8s/Docker, Ed25519 licensing & sovereign AI",
   "docsMenu.col2.label": "Polyglot Languages ({{count}} Formats)",
@@ -164,15 +164,15 @@ export const enMessages = {
   "docsMenu.mobileAll": "Documentation Home →",
 
   // Platform Mega Menu
-  "platformMenu.col1.label": "Workbenches & Appliances",
-  "platformMenu.col1.editor.name": "ModelScript Editor",
-  "platformMenu.col1.editor.tag": "Zero-install drafting, schematics & live simulator",
-  "platformMenu.col1.studio.name": "ModelScript Studio",
-  "platformMenu.col1.studio.tag": "VS Code workbench with schematics, 3D CAD & plots",
-  "platformMenu.col1.vscode.name": "VS Code Extension",
-  "platformMenu.col1.vscode.tag": "Polyglot LSP, diagnostics & simulation debugger",
-  "platformMenu.col1.airgap.name": "Air-Gapped Appliance",
-  "platformMenu.col1.airgap.tag": "Zero-egress Docker & K8s for ITAR, CEII & NERC CIP",
+  "platformMenu.col1.label": "Surfaces: IDE, CLI & API",
+  "platformMenu.col1.editor.name": "ModelScript Editor (Web IDE)",
+  "platformMenu.col1.editor.tag": "Web-native drafting, schematics & live simulator",
+  "platformMenu.col1.studio.name": "ModelScript Studio (Web IDE)",
+  "platformMenu.col1.studio.tag": "Full browser IDE with schematics, 3D CAD & claim overlay",
+  "platformMenu.col1.vscode.name": "VS Code Extension (Local IDE)",
+  "platformMenu.col1.vscode.tag": "Polyglot LSP, claim lints & simulation debugger",
+  "platformMenu.col1.airgap.name": "Enterprise & Self-Hosted",
+  "platformMenu.col1.airgap.tag": "Optional API middleware, SSO & compliance controls",
   "platformMenu.col2.label": "Compiler, Stdlibs & Proofs",
   "platformMenu.col2.arch.name": "Compiler Architecture",
   "platformMenu.col2.arch.tag": "WASM GLR parser, Salsa query DAG & linear DAE arena",
@@ -268,10 +268,10 @@ export const enMessages = {
   "cta.waitlistSubmit": "Request early access",
 
   // Home Surfaces & Capabilities
-  "surf.eyebrow": "Run it anywhere",
-  "surf.title": "One engine, every surface",
+  "surf.eyebrow": "Zero middleware required",
+  "surf.title": "One engine: IDE, CLI, and API",
   "surf.lead":
-    "The same WebAssembly compiler core runs in the browser, in the CLI, in your editor, and in air-gapped appliances.",
+    "Web-native and local-first in your IDE and CLI—with optional API middleware for shared knowledge graphs, cross-language digital threads, and team-scale orchestration.",
   "caps.eyebrow": "Under the hood",
   "caps.title": "Compiler-grade engineering, documented in the open",
   "caps.lead":
@@ -283,10 +283,10 @@ export const enMessages = {
   "caps.pdfManual": "PDF reference manual (39 MB)",
 
   // Home Physical AI
-  "pai.eyebrow": "Physical AI",
-  "pai.title": "One toolchain and verifier for digital engineering and trustworthy Physical AI",
+  "pai.eyebrow": "Neuro-Symbolic Engineering Intelligence",
+  "pai.title": "Neuro-symbolic compilation, simulation, formal verification & digital thread",
   "pai.lead":
-    "Software AI scaled on open code repositories and fast unit-test compilers. ModelScript brings that deterministic training loop to multi-domain hardware—serving both open university research labs and air-gapped corporate or government enclaves.",
+    "Purely neural AI hallucinates physics and units; purely symbolic tools stay siloed. ModelScript fuses both—connecting unstructured data, cross-language links, 251 engineering formats, and 26 formal theory oracles across your IDE, CLI, and API.",
   "pai.demoBtn": "Launch Live 6-DOF Robot Demo",
   "pai.commons.pill": "ModelScript Commons · Entering Preview",
   "pai.commons.title": "For Public, University & Open AI Labs",
@@ -356,6 +356,8 @@ export const enMessages = {
   "sb.runsLocalWasm": "Runs locally in WebAssembly",
   "sb.title": "Paste Any Engineering Model. Lint & Verify in Your Browser.",
   "sb.robotDemo": "6-DOF Robot Physical AI",
+  "sb.pdfThreadDemo": "PDF Digital Thread",
+  "sb.graph": "Graph",
   "sb.engFormats": "engineering formats",
   "sb.browseAll": "Browse all",
   "sb.openInEditor": "Open in Editor",
@@ -392,6 +394,24 @@ export const enMessages = {
     'Drop your work or academic email — we send invite codes to modelscript.net continuously (<a href="/privacy">Privacy Policy</a>).',
   "sbs.tryLine1": "Try me live",
   "sbs.tryLine2": "right here",
+
+  // 404 Not Found Page
+  "nf.title": "This page doesn’t exist",
+  "nf.nothingAt": "Nothing is published at",
+  "nf.lead": "It may have moved during a docs reorganization. Try searching, or start from one of these sections.",
+  "nf.search": "Search the docs",
+  "nf.backHome": "Back to home",
+  "nf.popularSections": "Popular sections",
+  "nf.gettingStarted": "Getting Started",
+  "nf.gettingStartedDetail": "Install and run your first model",
+  "nf.cliReference": "CLI Reference",
+  "nf.cliReferenceDetail": "Every msx command and option",
+  "nf.languages": "Languages",
+  "nf.languagesDetail": "All supported formats and dialects",
+  "nf.industries": "Industries",
+  "nf.industriesDetail": "Workflows by engineering domain",
+  "nf.brokenLink": "Followed a broken link?",
+  "nf.reportGithub": "Report it on GitHub",
 } as const;
 
 export type I18nKey = keyof typeof enMessages;

@@ -30,7 +30,7 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
   "hero.phrase.5": "تجميع STEP",
   "hero.phrase.6": "شبكة طاقة كهربائية",
   "hero.subtitle":
-    "اكتب وحاكِ وأثبت النماذج الفيزيائية رسمياً عبر {{languages}} صيغة هندسية — في متصفحك مباشرة أو في بيئة CI معزولة عن الشبكة، دون أي احتكار برمجي.",
+    "ذكاء هندسي عصبي-رمزي أصيل للويب: ترجم وحاكِ وتحقق رسمياً واربط {{languages}} صيغة هندسية وبيانات غير مهيكلة في خيط رقمي حوسبي واحد — محلياً في IDE وCLI دون برمجيات وسيطة، أو على نطاق API.",
   "hero.ctaPrimary": "جرّب المحاكي التفاعلي",
   "hero.ctaSecondary": "افتح المحرر الكامل",
   "hero.ctaDocs": "تصفح التوثيق",
@@ -41,7 +41,7 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
   "hero.statFormats": "صيغة هندسية",
   "hero.statLints": "قاعدة تدقيق سكوني",
   "hero.statOracles": "مُحكّم تحقق رسمي",
-  "hero.statWasm": "تنفيذ WebAssembly محلي",
+  "hero.statWasm": "تنفيذ محلي أصيل للويب",
 
   // Blog Index & Post Chrome
   "blog.headline": "مدونة ModelScript للأبحاث والهندسة",
@@ -113,9 +113,9 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
   "ves.openFullEditor": "فتح في المحرر الكامل",
 
   // Docs Mega Menu
-  "docsMenu.col1.label": "الأدلة والذكاء الفيزيائي والعزل",
+  "docsMenu.col1.label": "الأدلة والخيط الرقمي والذكاء",
   "docsMenu.col1.intro.name": "مقدمة",
-  "docsMenu.col1.intro.tag": "مترجم نظيف المصدر وخيط رقمي وذكاء فيزيائي",
+  "docsMenu.col1.intro.tag": "ذكاء هندسي عصبي-رمزي وتحقق رسمي وخيط رقمي",
   "docsMenu.col1.start.name": "دليل البداية",
   "docsMenu.col1.start.tag": "ابنِ وحاكِ وتحقق من أول نموذج متعدد المجالات",
   "docsMenu.col1.rlvr.name": "RLVR والبيانات وSLM",
@@ -123,7 +123,7 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
   "docsMenu.col1.agents.name": "وكلاء الذكاء وMCP",
   "docsMenu.col1.agents.tag": "إعداد Claude وCursor وخطوط التركيب المغلقة",
   "docsMenu.col1.stdlibs.name": "المكتبات القياسية النظيفة",
-  "docsMenu.col1.stdlibs.tag": "{{count}} مكتبة WASM معزولة بمعايير مفتوحة",
+  "docsMenu.col1.stdlibs.tag": "{{count}} مكتبة محلية دون برمجيات وسيطة وبمعايير مفتوحة",
   "docsMenu.col1.airgap.name": "منظومة المؤسسات المعزولة",
   "docsMenu.col1.airgap.tag": "Docker/K8s بلا اتصال مع تراخيص Ed25519",
   "docsMenu.col2.label": "اللغات متعددة الصيغ ({{count}} صيغة)",
@@ -165,15 +165,15 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
   "docsMenu.mobileAll": "الرئيسية للتوثيق ←",
 
   // Platform Mega Menu
-  "platformMenu.col1.label": "بيئات العمل والمنظومات",
-  "platformMenu.col1.editor.name": "محرر مودل سكريبت",
-  "platformMenu.col1.editor.tag": "نمذجة ومخططات ومحاكاة فورية بدون تثبيت",
-  "platformMenu.col1.studio.name": "استوديو مودل سكريبت",
-  "platformMenu.col1.studio.tag": "بيئة VS Code مع مخططات وCAD ثلاثي الأبعاد",
-  "platformMenu.col1.vscode.name": "إضافة VS Code",
-  "platformMenu.col1.vscode.tag": "خادم لغة متعدد الصيغ ومصحح محاكاة",
-  "platformMenu.col1.airgap.name": "المنظومة المعزولة",
-  "platformMenu.col1.airgap.tag": "Docker وK8s دون اتصال لبيئات ITAR وCEII",
+  "platformMenu.col1.label": "الواجهات: IDE وCLI وAPI",
+  "platformMenu.col1.editor.name": "محرر مودل سكريبت (IDE الويب)",
+  "platformMenu.col1.editor.tag": "نمذجة ومخططات ومحاكاة فورية أصيلة للويب",
+  "platformMenu.col1.studio.name": "استوديو مودل سكريبت (IDE الويب)",
+  "platformMenu.col1.studio.tag": "بيئة تطوير متكاملة مع مخططات وCAD وتراكب الادعاءات",
+  "platformMenu.col1.vscode.name": "إضافة VS Code (IDE محلي)",
+  "platformMenu.col1.vscode.tag": "خادم لغة متعدد الصيغ ومدقق الادعاءات ومصحح المحاكاة",
+  "platformMenu.col1.airgap.name": "نسخة المؤسسات والاستضافة الذاتية",
+  "platformMenu.col1.airgap.tag": "برمجيات API وسيطة اختيارية وSSO وضوابط الامتثال",
   "platformMenu.col2.label": "المترجم والمكتبات والبراهين",
   "platformMenu.col2.arch.name": "معمارية المترجم",
   "platformMenu.col2.arch.tag": "محلل WASM GLR واستعلامات Salsa وساحة DAE",
@@ -267,10 +267,10 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
   "cta.waitlistSubmit": "طلب وصول مبكر",
 
   // Home Surfaces & Capabilities
-  "surf.eyebrow": "شغّله في أي مكان",
-  "surf.title": "محرك واحد، على كل منصة",
+  "surf.eyebrow": "بدون برمجيات وسيطة",
+  "surf.title": "محرك واحد: IDE وCLI وAPI",
   "surf.lead":
-    "نفس نواة مترجم WebAssembly تعمل في المتصفح، وفي سطر الأوامر، وفي محررك، وفي المنظومات المعزولة عن الشبكة.",
+    "يعمل محلياً بأسلوب أصيل للويب في بيئة التطوير (IDE) وسطر الأوامر (CLI) — مع برمجيات API وسيطة اختيارية لرسوم المعرفة المشتركة والخيط الرقمي عبر اللغات.",
   "caps.eyebrow": "تحت الغطاء",
   "caps.title": "هندسة بمستوى المترجمات، موثقة علناً",
   "caps.lead": "كل خوارزمية موثقة في دليل المعمارية والخوارزميات، لتتمكن من قراءة كيفية ترجمة نماذجك وحلها بدقة.",
@@ -281,10 +281,10 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
   "caps.pdfManual": "الدليل المرجعي PDF (39 MB)",
 
   // Home Physical AI
-  "pai.eyebrow": "الذكاء الاصطناعي الفيزيائي",
-  "pai.title": "سلسلة أدوات ومُحكّم واحد للهندسة الرقمية والذكاء الاصطناعي الفيزيائي الموثوق",
+  "pai.eyebrow": "الذكاء الهندسي العصبي-الرمزي",
+  "pai.title": "ترجمة ومحاكاة وتحقق رسمي وخيط رقمي عصبي-رمزي",
   "pai.lead":
-    "توسّع ذكاء البرمجيات اعتماداً على المستودعات المفتوحة ومترجمات الاختبار السريعة. يجلب مودل سكريبت حلقة التدريب الحتمية هذه إلى العتاد متعدد المجالات — لمختبرات الجامعات والبيئات المؤسسية المعزولة على حد سواء.",
+    "الذكاء العصبي وحده يتوهّم في الفيزياء والوحدات، والأدوات الرمزية وحدها تبقى معزولة. يجمع مودل سكريبت بينهما — رابطاً البيانات غير المهيكلة والروابط عبر اللغات و251 صيغة هندسية و26 محكّماً رسمياً عبر IDE وCLI وAPI.",
   "pai.demoBtn": "تشغيل عرض الروبوت 6-DOF مباشرة",
   "pai.commons.pill": "مشاع مودل سكريبت · في المعاينة",
   "pai.commons.title": "للمختبرات العامة والجامعات والذكاء المفتوح",
@@ -354,6 +354,8 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
   "sb.runsLocalWasm": "يعمل محلياً عبر WebAssembly",
   "sb.title": "ألصق أي نموذج هندسي. دقّق وتحقق في متصفحك.",
   "sb.robotDemo": "روبوت 6-DOF بالذكاء الفيزيائي",
+  "sb.pdfThreadDemo": "خيط رقمي من PDF",
+  "sb.graph": "الرسم البياني",
   "sb.engFormats": "صيغة هندسية",
   "sb.browseAll": "تصفح الكل",
   "sb.openInEditor": "افتح في المحرر",
@@ -390,4 +392,22 @@ export const arMessages: Partial<Record<I18nKey, string>> = {
     'أدخل بريدك الأكاديمي أو المهني — نرسل رموز الدعوة إلى modelscript.net باستمرار (<a href="/privacy">سياسة الخصوصية</a>).',
   "sbs.tryLine1": "جرّبني مباشرة",
   "sbs.tryLine2": "هنا",
+
+  // 404 Not Found Page
+  "nf.title": "هذه الصفحة غير موجودة",
+  "nf.nothingAt": "لا يوجد محتوى منشور في",
+  "nf.lead": "ربما نُقلت هذه الصفحة أثناء إعادة تنظيم التوثيق. جرّب البحث، أو ابدأ من أحد هذه الأقسام.",
+  "nf.search": "ابحث في التوثيق",
+  "nf.backHome": "العودة إلى الرئيسية",
+  "nf.popularSections": "الأقسام الشائعة",
+  "nf.gettingStarted": "البدء السريع",
+  "nf.gettingStartedDetail": "ثبّت المنصة وشغّل نموذجك الأول",
+  "nf.cliReference": "مرجع سطر الأوامر",
+  "nf.cliReferenceDetail": "جميع أوامر وخيارات msx",
+  "nf.languages": "اللغات",
+  "nf.languagesDetail": "جميع الصيغ واللهجات المدعومة",
+  "nf.industries": "القطاعات",
+  "nf.industriesDetail": "مسارات العمل حسب المجال الهندسي",
+  "nf.brokenLink": "هل اتبعت رابطاً معطلاً؟",
+  "nf.reportGithub": "أبلغ عنه على GitHub",
 };

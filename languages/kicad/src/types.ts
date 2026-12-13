@@ -247,6 +247,7 @@ export interface KiCadSymbolInstance {
   refDes: string;
   value: string;
   footprint?: string;
+  properties?: Record<string, string>;
   simDevice?: string;
   simParams?: string;
   simPins?: string;

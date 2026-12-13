@@ -6,10 +6,54 @@
 
 import type { DslIndexFileContext } from "@modelscript/dsl";
 import { parseKiCadDocument } from "./parser/kicad-parser.js";
+import { extractSchematicNetlist } from "./schematic-netlist.js";
+import type { KiCadSymbolInstance } from "./types.js";
 
 function deriveNameFromUri(uri: string): string {
   const filename = uri.split("/").pop() ?? "board.kicad_pcb";
   return filename.replace(/\.(kicad_pcb|kicad_sch|kicad_sym|kicad_mod)$/i, "");
+}
+
+function normalizeSafetyLevel(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const up = trimmed.toUpperCase();
+  const asilMatch = /^ASIL[-_\s]*([ABCD])$/.exec(up);
+  if (asilMatch) return `ASIL-${asilMatch[1]}`;
+  if (up === "QM") return "QM";
+  const dalMatch = /^DAL[-_\s]*([ABCD])$/.exec(up);
+  if (dalMatch) return `DAL-${dalMatch[1]}`;
+  const silMatch = /^SIL[-_\s]*([1-4])$/.exec(up);
+  if (silMatch) return `SIL-${silMatch[1]}`;
+  return trimmed;
+}
+
+function readSymbolSafetyLevel(sym: KiCadSymbolInstance): string | undefined {
+  const props = sym.properties;
+  if (!props) return undefined;
+  const direct = props["ASIL"] ?? props["asil"] ?? props["SafetyLevel"] ?? props["safetyLevel"];
+  if (direct !== undefined) return normalizeSafetyLevel(direct);
+  for (const [k, v] of Object.entries(props)) {
+    const lk = k.toLowerCase();
+    if (lk === "asil" || lk === "safetylevel" || lk === "safety_level") {
+      return normalizeSafetyLevel(v);
+    }
+  }
+  return undefined;
+}
+
+function parseFuseRatingA(value: string): number | undefined {
+  const withUnit = /([0-9]+(?:\.[0-9]+)?)\s*(mA|kA|A)\b/i.exec(value);
+  const plain = !withUnit ? /^\s*([0-9]+(?:\.[0-9]+)?)\s*$/.exec(value) : null;
+  const m = withUnit ?? plain;
+  if (!m) return undefined;
+  const num = Number.parseFloat(m[1]!);
+  if (!Number.isFinite(num)) return undefined;
+  const unit = (m[2] ?? "A").toLowerCase();
+  if (unit === "ma") return num / 1000;
+  if (unit === "ka") return num * 1000;
+  return num;
 }
 
 export function canIndexKiCadFile(uri: string, text = ""): boolean {
@@ -83,16 +127,97 @@ export function indexKiCadFile(ctx: DslIndexFileContext): void {
       { ruleName: "kicad_sch", namePath: title },
     );
 
+    const netlistResult = extractSchematicNetlist(doc);
+    const emittedPins = new Set<string>();
+
     for (const sym of doc.symbols) {
+      if (
+        sym.refDes.startsWith("#PWR") ||
+        sym.refDes.startsWith("#FLG") ||
+        (!sym.refDes && doc.libSymbols[sym.libId]?.isPower)
+      ) {
+        continue;
+      }
+
       const name = sym.refDes || sym.libId;
-      ctx.addSymbol(
+      const safetyLevel = readSymbolSafetyLevel(sym);
+      const pinPrefix = `${name}.`;
+      const resolvedPins: Array<[string, string]> = [];
+      const symNetSet = new Set<string>();
+
+      for (const [pinKey, netName] of netlistResult.pinNetMap) {
+        if (pinKey.startsWith(pinPrefix)) {
+          const pinNo = pinKey.slice(pinPrefix.length);
+          resolvedPins.push([pinNo, netName]);
+          if (netName) symNetSet.add(netName);
+        }
+      }
+
+      const symNets = Array.from(symNetSet);
+      const isFuse = /^F\d+/i.test(sym.refDes) || /fuse/i.test(sym.libId);
+      const ratingA = isFuse ? parseFuseRatingA(sym.value) : undefined;
+
+      const symSymbolId = ctx.addSymbol(
         name,
         "Component",
         rootId,
         sym.span?.startOffset ?? 0,
         sym.span?.endOffset ?? 0,
-        { language: "kicad", libId: sym.libId, value: sym.value, footprint: sym.footprint },
+        {
+          language: "kicad",
+          libId: sym.libId,
+          value: sym.value,
+          footprint: sym.footprint,
+          nets: symNets,
+          ...(safetyLevel ? { safetyLevel } : {}),
+          ...(ratingA !== undefined ? { ratingA, role: "protection_limiter", sharedResources: [name] } : {}),
+        },
         { ruleName: "kicad_symbol", namePath: `${title}.${name}` },
+      );
+
+      for (const [pinNo, netName] of resolvedPins) {
+        const pinFullName = `${name}.${pinNo}`;
+        if (emittedPins.has(pinFullName)) continue;
+        emittedPins.add(pinFullName);
+        ctx.addSymbol(
+          pinFullName,
+          "Pin",
+          symSymbolId,
+          sym.span?.startOffset ?? 0,
+          sym.span?.endOffset ?? 0,
+          {
+            language: "kicad",
+            connector: name,
+            pin: pinNo,
+            net: netName,
+            isPort: true,
+            role: "connector_pin",
+            ...(safetyLevel ? { safetyLevel } : {}),
+          },
+          { ruleName: "Pin", namePath: `${title}.${name}.${pinNo}` },
+        );
+      }
+    }
+
+    for (const lbl of doc.labels) {
+      if (lbl.kind !== "hierarchical_label" && lbl.kind !== "global_label") continue;
+      if (!lbl.name) continue;
+      ctx.addSymbol(
+        lbl.name,
+        "Port",
+        rootId,
+        0,
+        0,
+        {
+          language: "kicad",
+          labelKind: lbl.kind,
+          net: lbl.name,
+          nets: [lbl.name],
+          isPort: true,
+          role: "hierarchical_port",
+          linkTargets: [lbl.name],
+        },
+        { ruleName: "HierarchicalLabel", namePath: `${title}.label.${lbl.name}` },
       );
     }
     return;

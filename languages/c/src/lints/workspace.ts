@@ -137,7 +137,16 @@ export function lintCWorkspace(
   const options: CWorkspaceLintOptions =
     (typeof rootUriOrOptions === "object" && rootUriOrOptions !== null ? rootUriOrOptions : maybeOptions) ?? {};
 
-  const docs = collectWorkspaceDocuments(workspace);
+  const allDocs = collectWorkspaceDocuments(workspace);
+  const docs = new Map<string, string>();
+  for (const [uri, text] of allDocs.entries()) {
+    const clean = uri.split(/[?#]/)[0]!.replace(/\\/g, "/");
+    const base = clean.slice(clean.lastIndexOf("/") + 1);
+    const dotIdx = base.indexOf(".");
+    if (dotIdx === -1 || /\.(?:c|h|i|cc|cpp|cxx|hh|hpp|hxx)$/i.test(base)) {
+      docs.set(uri, text);
+    }
+  }
   const diagnostics: CWorkspaceLintDiagnostic[] = [];
   const entries = Array.from(docs.entries());
   if (entries.length === 0) return diagnostics;

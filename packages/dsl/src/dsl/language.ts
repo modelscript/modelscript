@@ -285,6 +285,48 @@ export interface FoldingRuleConfig<RuleName extends string = string> {
  * Modeled after Tree-sitter's Grammar API.
  */
 /**
+ * Standard BFO 2020 / IOF Core / Physical Domain IRI constants for declarative
+ * `defineLanguage({ ontology: ... })` blocks without requiring an `@modelscript/ontology` dependency.
+ */
+export const BFO_IRIS = {
+  Entity: "bfo:Entity",
+  Continuant: "bfo:Continuant",
+  Occurrent: "bfo:Occurrent",
+  MaterialEntity: "bfo:MaterialEntity",
+  Site: "bfo:Site",
+  Quality: "bfo:Quality",
+  Function: "bfo:Function",
+  Process: "bfo:Process",
+  ProcessBoundary: "bfo:ProcessBoundary",
+  TemporalRegion: "bfo:TemporalRegion",
+  GenericallyDependentContinuant: "bfo:GenericallyDependentContinuant",
+} as const;
+
+export const IOF_IRIS = {
+  MaterialArtifact: "iof:MaterialArtifact",
+  EngineeredSystem: "iof:EngineeredSystem",
+  Component: "iof:Component",
+  Assembly: "iof:Assembly",
+  SystemInterface: "iof:SystemInterface",
+  Port: "iof:Port",
+  Pin: "iof:Pin",
+  Flange: "iof:Flange",
+  Terminal: "iof:Terminal",
+  DesignSpecification: "iof:DesignSpecification",
+  RequirementSpecification: "iof:RequirementSpecification",
+} as const;
+
+export const PHYSICAL_DOMAIN_IRIS = {
+  ElectricalPort: "iof:ElectricalPort",
+  ThermalPort: "iof:ThermalPort",
+  MechanicalRotationalPort: "iof:MechanicalRotationalPort",
+  MechanicalTranslationalPort: "iof:MechanicalTranslationalPort",
+  HydraulicPort: "iof:HydraulicPort",
+  PneumaticPort: "iof:PneumaticPort",
+  SignalPort: "iof:SignalPort",
+} as const;
+
+/**
  * Declarative BFO/IOF ontology mapping block for `defineLanguage({ ontology: ... })`.
  */
 export interface DeclarativeOntologyMapping {
@@ -294,6 +336,9 @@ export interface DeclarativeOntologyMapping {
     | undefined;
   readonly processes?: readonly string[] | undefined;
   readonly requirements?: readonly string[] | undefined;
+  readonly qualities?: readonly string[] | undefined;
+  readonly continuants?: readonly string[] | undefined;
+  readonly individuals?: readonly string[] | undefined;
 }
 
 /**

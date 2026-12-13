@@ -1,0 +1,16 @@
+{
+  "features": ["BaseTrim", "ColdClimate", "HeatedSeats"],
+  "constraints": ["BaseTrim || ColdClimate"],
+  "branches": [
+    {
+      "name": "Aux_Cabin_Branch",
+      "fuseRef": "F1",
+      "maxCurrentA": 15,
+      "loads": [
+        { "name": "BMS_Controller", "currentA": 3.5, "optionExpr": "true" },
+        { "name": "PTC_Preheater", "currentA": 8.0, "optionExpr": "ColdClimate" },
+        { "name": "Seat_Heaters", "currentA": 6.0, "optionExpr": "HeatedSeats" }
+      ]
+    }
+  ]
+}

@@ -309,6 +309,9 @@ export interface DslOntologyMappingLike {
     | undefined;
   readonly processes?: readonly string[] | undefined;
   readonly requirements?: readonly string[] | undefined;
+  readonly qualities?: readonly string[] | undefined;
+  readonly continuants?: readonly string[] | undefined;
+  readonly individuals?: readonly string[] | undefined;
 }
 
 /**
@@ -320,6 +323,9 @@ export function createAdapterFromDslOntology(
 ): SemanticProjectionAdapter {
   const processSet = new Set((mapping.processes ?? []).map((p) => p.toLowerCase()));
   const reqSet = new Set((mapping.requirements ?? []).map((r) => r.toLowerCase()));
+  const qualitySet = new Set((mapping.qualities ?? []).map((q) => q.toLowerCase()));
+  const continuantSet = new Set((mapping.continuants ?? []).map((c) => c.toLowerCase()));
+  const individualSet = new Set((mapping.individuals ?? []).map((i) => i.toLowerCase()));
 
   return {
     langId,
@@ -327,6 +333,7 @@ export function createAdapterFromDslOntology(
       const kind = lc(entry.kind);
       const rule = lc(entry.ruleName);
       const isDef = kind === "class" || kind === "def" || rule.includes("definition") || rule.includes("declaration");
+      const forceIndividual = individualSet.has(kind) || individualSet.has(rule);
 
       if (mapping.ports) {
         const portSpec = mapping.ports[entry.kind] ?? mapping.ports[entry.ruleName];
@@ -334,27 +341,49 @@ export function createAdapterFromDslOntology(
           return {
             superClassIri: portSpec.portClass ?? IOF.Port,
             physicalDomainPortIri: portSpec.physicalDomain,
-            isIndividual: !isDef,
+            isIndividual: forceIndividual || !isDef,
           };
         }
       }
 
       if (processSet.has(kind) || processSet.has(rule)) {
-        return { superClassIri: BFO.Process, isIndividual: false };
+        return { superClassIri: BFO.Process, isIndividual: forceIndividual };
       }
 
       if (reqSet.has(kind) || reqSet.has(rule)) {
-        return { superClassIri: IOF.RequirementSpecification, isIndividual: !isDef };
+        return { superClassIri: IOF.RequirementSpecification, isIndividual: forceIndividual || !isDef };
+      }
+
+      if (qualitySet.has(kind) || qualitySet.has(rule)) {
+        return { superClassIri: BFO.Quality, isIndividual: forceIndividual || !isDef };
+      }
+
+      if (continuantSet.has(kind) || continuantSet.has(rule)) {
+        return { superClassIri: BFO.GenericallyDependentContinuant, isIndividual: forceIndividual || !isDef };
       }
 
       if (mapping.classes) {
         const clsIri = mapping.classes[entry.kind] ?? mapping.classes[entry.ruleName];
         if (clsIri) {
-          return { superClassIri: clsIri, isIndividual: !isDef };
+          return { superClassIri: clsIri, isIndividual: forceIndividual || !isDef };
         }
       }
 
       return undefined;
     },
   };
+}
+
+/**
+ * Registers a `@modelscript/dsl` `LanguageDefinition`'s declarative `ontology` block
+ * directly into `SemanticAxiomProjector`.
+ */
+export function registerLanguageOntology(langDef: {
+  readonly name: string;
+  readonly ontology?: DslOntologyMappingLike | undefined;
+}): SemanticProjectionAdapter | null {
+  if (!langDef.ontology) return null;
+  const adapter = createAdapterFromDslOntology(langDef.name, langDef.ontology);
+  SemanticAxiomProjector.registerAdapter(adapter);
+  return adapter;
 }

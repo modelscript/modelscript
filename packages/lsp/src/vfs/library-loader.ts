@@ -28,7 +28,7 @@ import {
   type SymbolIndex,
 } from "@modelscript/runtime";
 import type { FederatedQueryCacheStore } from "@modelscript/runtime/wasm_cache_store.js";
-import { strFromU8, unzipSync } from "fflate";
+import { gunzipSync, strFromU8, unzipSync } from "fflate";
 import { iconCache } from "../handlers/treeHandler.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import {
@@ -58,6 +58,7 @@ export interface LoaderSharedContextLike {
 
 export interface LoaderWorkspaceIndexLike {
   register?(uri: string, loader: () => SyntaxNode | null, parentFQN?: string): void;
+  registerPrecompiledEntries?(uri: string, entries: unknown[]): number;
   getFileIndex?(uri: string): unknown;
   ensureIndexed?(uri: string): unknown;
   hydrate?(
@@ -1232,6 +1233,76 @@ export const SYSML_VERSION_KEY = "SysML-v2-Release-2026-03";
 const inflightMslLoads = new Map<string, Promise<void>>();
 const unavailableOfflineMslVersions = new Set<string>();
 
+async function tryHydrateMslSymbolIndex(serverDistBase: string, version: string, ctx: LoaderContext): Promise<boolean> {
+  if (version !== "4.1.0") return false;
+  const regFn = ctx.globalWorkspaceIndex?.registerPrecompiledEntries;
+  if (typeof regFn !== "function" || !serverDistBase) return false;
+  const cleanBase = serverDistBase.replace(/\/+$/, "");
+  const assetName = "msl-4.1.0-symbol-index.json.gz";
+  const url = `${cleanBase}/${assetName}`;
+  let gzBytes: Uint8Array | null = null;
+  try {
+    if (
+      cleanBase.startsWith("file://") ||
+      (!cleanBase.startsWith("http://") && !cleanBase.startsWith("https://") && !cleanBase.startsWith("vscode-file://"))
+    ) {
+      const filePath = cleanBase.startsWith("file://") ? cleanBase.replace(/^file:\/\//, "") : cleanBase;
+      const fsMod = "node" + ":fs";
+      const nodeFs = (await import(/* @vite-ignore */ fsMod)) as typeof import("node:fs");
+      const fullPath = `${filePath}/${assetName}`;
+      if (nodeFs.existsSync(fullPath)) {
+        gzBytes = nodeFs.readFileSync(fullPath);
+      }
+    } else if (typeof fetch === "function") {
+      const resp = await fetchWithTimeout(url, 15_000);
+      if (resp.ok) {
+        gzBytes = new Uint8Array(await resp.arrayBuffer());
+      }
+    }
+    if (!gzBytes || gzBytes.length < 2) return false;
+    const jsonStr = strFromU8(gunzipSync(gzBytes));
+    const decoded = JSON.parse(jsonStr) as {
+      files?: string[];
+      entries?: Array<
+        [number, number | null, string, string, string, number, number, number, Record<string, unknown> | undefined]
+      >;
+    };
+    if (!Array.isArray(decoded.files) || !Array.isArray(decoded.entries) || decoded.entries.length === 0) {
+      return false;
+    }
+    const byUri = new Map<string, unknown[]>();
+    for (const row of decoded.entries) {
+      const resourceId = row[7] >= 0 ? decoded.files[row[7]] : undefined;
+      const entry = {
+        id: row[0],
+        parentId: row[1],
+        kind: row[2],
+        name: row[3],
+        ruleName: row[4],
+        startOffset: row[5],
+        endOffset: row[6],
+        resourceId,
+        ...(row[8] ? { metadata: row[8] } : {}),
+      };
+      const key = resourceId ?? "__global__";
+      let list = byUri.get(key);
+      if (!list) {
+        list = [];
+        byUri.set(key, list);
+      }
+      list.push(entry);
+    }
+    for (const [u, list] of byUri) {
+      regFn.call(ctx.globalWorkspaceIndex, u, list);
+    }
+    ctx.logger.log(`[loadMSL] Hydrated precompiled MSL 4.1.0 symbol index (${decoded.entries.length} entries)`);
+    return true;
+  } catch (err) {
+    ctx.logger.warn(`[loadMSL] Precompiled MSL symbol index hydration skipped: ${err}`);
+    return false;
+  }
+}
+
 export async function loadMSL(
   serverDistBase: string,
   ctx: LoaderContext,
@@ -1268,8 +1339,9 @@ export async function loadMSL(
         message: `Loading Modelica Standard Library v${version}...`,
       });
 
-      // Start loading (and Cache-API caching) prebaked MSL icons immediately in parallel
+      // Start loading (and Cache-API caching) prebaked MSL icons + precompiled symbol index in parallel
       const prebakedIconsPromise = loadPrebakedMslIcons(iconCache, serverDistBase).catch(() => 0);
+      const mslSymbolIndexPromise = tryHydrateMslSymbolIndex(serverDistBase, version, ctx).catch(() => false);
 
       // Fast path: local cache -> bundled archive -> modelscript.org Cloudflare CDN
       const zipData = await fetchStdlibArchive(serverDistBase, zipFilename, cacheKey, ctx, {
@@ -1354,58 +1426,61 @@ export async function loadMSL(
         }
       }
 
-      moFiles.sort((a, b) => {
-        const aIsPkg = a.uri.endsWith("/package.mo") ? 0 : 1;
-        const bIsPkg = b.uri.endsWith("/package.mo") ? 0 : 1;
-        if (aIsPkg !== bIsPkg) return aIsPkg - bIsPkg;
-        return a.parentFQN.length - b.parentFQN.length;
-      });
+      const hydratedSymbolIndex = await mslSymbolIndexPromise;
+      if (!hydratedSymbolIndex) {
+        moFiles.sort((a, b) => {
+          const aIsPkg = a.uri.endsWith("/package.mo") ? 0 : 1;
+          const bIsPkg = b.uri.endsWith("/package.mo") ? 0 : 1;
+          if (aIsPkg !== bIsPkg) return aIsPkg - bIsPkg;
+          return a.parentFQN.length - b.parentFQN.length;
+        });
 
-      for (const file of moFiles) {
-        ctx.globalWorkspaceIndex?.register?.(
-          file.uri,
-          () => {
-            let tree: Tree | null = null;
-            try {
-              let text = ctx.sharedFs.read(file.fullPath);
-              if (text) {
-                if (text.length > SAFE_PACKAGE_SIZE_LIMIT) {
-                  text = getSafePackageSource(text, file.fullPath, ctx);
+        for (const file of moFiles) {
+          ctx.globalWorkspaceIndex?.register?.(
+            file.uri,
+            () => {
+              let tree: Tree | null = null;
+              try {
+                let text = ctx.sharedFs.read(file.fullPath);
+                if (text) {
+                  if (text.length > SAFE_PACKAGE_SIZE_LIMIT) {
+                    text = getSafePackageSource(text, file.fullPath, ctx);
+                  }
+                  tree = ctx.sharedContext?.parse(".mo", text) ?? null;
                 }
-                tree = ctx.sharedContext?.parse(".mo", text) ?? null;
+              } catch (err: unknown) {
+                ctx.logger.error(`[loader] Error parsing ${file.fullPath}:`, err);
               }
-            } catch (err: unknown) {
-              ctx.logger.error(`[loader] Error parsing ${file.fullPath}:`, err);
-            }
-            return tree?.rootNode ?? null;
-          },
-          file.parentFQN,
-        );
-      }
-
-      // Eagerly index root packages so "Modelica" and "Complex" exist in byName immediately.
-      // Icons.mo is intentionally left lazy (already registered above + handled by workspace-hooks
-      // and prebaked msl-icons.json.gz) because synchronously parsing it blocks startup by ~1.3s.
-      if (modelicaPkgUri) {
-        try {
-          ctx.logger.log(`[loadMSL] Ensuring indexed: ${modelicaPkgUri}`);
-          ctx.globalWorkspaceIndex?.ensureIndexed?.(modelicaPkgUri);
-          ctx.logger.log(
-            `[loadMSL] After ensureIndexed(${modelicaPkgUri}), symbols=${ctx.globalWorkspaceIndex?.getIndex?.()?.symbols?.size}`,
+              return tree?.rootNode ?? null;
+            },
+            file.parentFQN,
           );
-        } catch (err: unknown) {
-          ctx.logger.error(`[loadMSL] Failed to ensureIndexed ${modelicaPkgUri}:`, err);
         }
-      }
-      if (complexUri) {
-        try {
-          ctx.logger.log(`[loadMSL] Ensuring indexed: ${complexUri}`);
-          ctx.globalWorkspaceIndex?.ensureIndexed?.(complexUri);
-          ctx.logger.log(
-            `[loadMSL] After ensureIndexed(${complexUri}), symbols=${ctx.globalWorkspaceIndex?.getIndex?.()?.symbols?.size}`,
-          );
-        } catch (err: unknown) {
-          ctx.logger.error(`[loadMSL] Failed to ensureIndexed ${complexUri}:`, err);
+
+        // Eagerly index root packages so "Modelica" and "Complex" exist in byName immediately.
+        // Icons.mo is intentionally left lazy (already registered above + handled by workspace-hooks
+        // and prebaked msl-icons.json.gz) because synchronously parsing it blocks startup by ~1.3s.
+        if (modelicaPkgUri) {
+          try {
+            ctx.logger.log(`[loadMSL] Ensuring indexed: ${modelicaPkgUri}`);
+            ctx.globalWorkspaceIndex?.ensureIndexed?.(modelicaPkgUri);
+            ctx.logger.log(
+              `[loadMSL] After ensureIndexed(${modelicaPkgUri}), symbols=${ctx.globalWorkspaceIndex?.getIndex?.()?.symbols?.size}`,
+            );
+          } catch (err: unknown) {
+            ctx.logger.error(`[loadMSL] Failed to ensureIndexed ${modelicaPkgUri}:`, err);
+          }
+        }
+        if (complexUri) {
+          try {
+            ctx.logger.log(`[loadMSL] Ensuring indexed: ${complexUri}`);
+            ctx.globalWorkspaceIndex?.ensureIndexed?.(complexUri);
+            ctx.logger.log(
+              `[loadMSL] After ensureIndexed(${complexUri}), symbols=${ctx.globalWorkspaceIndex?.getIndex?.()?.symbols?.size}`,
+            );
+          } catch (err: unknown) {
+            ctx.logger.error(`[loadMSL] Failed to ensureIndexed ${complexUri}:`, err);
+          }
         }
       }
 

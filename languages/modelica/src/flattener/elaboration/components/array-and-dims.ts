@@ -570,12 +570,38 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
           if (varIdx < 0 && !arg && !hasLocalDimDecl) {
             varIdx = dae.getVarIdxByName(dimName);
           }
+          if (
+            (hasLocalDimDecl || varIdx >= 0) &&
+            prefixedDim &&
+            flattener.options.omcCompatibility &&
+            flattener.options.arrayMode !== "preserve"
+          ) {
+            const extMeta = (dae.extensionMetadata ??= {});
+            let evalSet = extMeta["evaluateParamNames"] as Set<string> | undefined;
+            if (!evalSet) {
+              evalSet = new Set<string>();
+              extMeta["evaluateParamNames"] = evalSet;
+            }
+            evalSet.add(varIdx >= 0 ? dae.getVarName(varIdx) : prefixedDim);
+          }
           let evalVal: unknown = null;
           if (varIdx >= 0) {
             const exprId = dae.getVarExpression(varIdx);
             if (exprId !== undefined) {
               if (exprId >= 0 && dae.getExprKind(exprId) === ExprKind.Name) {
-                const refName = dae.interner.resolve(dae.getExprData1(exprId));
+                let refName = dae.interner.resolve(dae.getExprData1(exprId));
+                const seenRefs = new Set<string>();
+                while (refName && !seenRefs.has(refName)) {
+                  seenRefs.add(refName);
+                  const refIdx = dae.lookupVariable(refName);
+                  if (refIdx < 0) break;
+                  const refExpr = dae.getVarExpression(refIdx);
+                  if (refExpr !== undefined && refExpr >= 0 && dae.getExprKind(refExpr) === ExprKind.Name) {
+                    refName = dae.interner.resolve(dae.getExprData1(refExpr));
+                  } else {
+                    break;
+                  }
+                }
                 if (refName && refName.includes(".") && dae.lookupVariable(refName) < 0) {
                   const sibInfo = resolveSiblingFieldInDb(
                     flattener,
@@ -586,6 +612,18 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
                     const sibNum = Number(sibInfo.bindingText);
                     if (!isNaN(sibNum) && sibNum >= 0) {
                       evalVal = sibNum;
+                    } else {
+                      const sibVal = evaluateCSTNumber(
+                        sibInfo.bindingText,
+                        undefined,
+                        sibInfo.ownerScopeId,
+                        flattener.db,
+                        dae,
+                        sibInfo.ownerPrefix,
+                      );
+                      if (typeof sibVal === "number" && sibVal >= 0) {
+                        evalVal = sibVal;
+                      }
                     }
                   }
                 }

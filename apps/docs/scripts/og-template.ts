@@ -4,8 +4,9 @@
 // and blog social preview cards.
 
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { renderOgMotif, selectOgMotif, type OgMotifId } from "./og-motifs.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -215,13 +216,25 @@ function getImageDataUri(imgPath: string): string | null {
 export type ResvgConstructor = new (svg: string, opts?: Record<string, unknown>) => { render(): { asPng(): Buffer } };
 
 export async function loadResvg(): Promise<ResvgConstructor | null> {
+  const resvgPkg = "@resvg/resvg-js";
   try {
-    const resvgPkg = "@resvg/resvg-js";
     const mod = (await import(resvgPkg)) as { Resvg?: ResvgConstructor };
-    return mod.Resvg ?? null;
+    if (mod.Resvg) return mod.Resvg;
   } catch {
-    return null;
+    // Fall back to resolving from sibling @modelscript/api workspace package under strict pnpm isolation.
   }
+  try {
+    const apiPkgPath = path.resolve(here, "../../api/package.json");
+    if (fs.existsSync(apiPkgPath)) {
+      const apiRequire = createRequire(apiPkgPath);
+      const resolved = apiRequire.resolve(resvgPkg);
+      const mod = (await import(pathToFileURL(resolved).href)) as { Resvg?: ResvgConstructor };
+      return mod.Resvg ?? null;
+    }
+  } catch {
+    // Ignore and return null below.
+  }
+  return null;
 }
 
 export function renderSvgToPng(ResvgCtor: ResvgConstructor, svg: string): Buffer {

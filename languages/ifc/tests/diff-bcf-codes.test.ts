@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { diffIfcModels, diffIfcModelsSync, exportFindingsToBcf } from "../src/diff-bcf.js";
 import { indexIfcDocument } from "../src/indexing.js";
+import { readZipArchive } from "../src/interop/zip-utils.js";
 import { detectIfcClashes } from "../src/lints/clash-clearance.js";
 import { compileIfcDocument } from "../src/tessellator.js";
 import {
@@ -15,7 +16,7 @@ import {
   computeEgressTravelPaths,
   verifyIfcCodePack,
 } from "../src/verification/code-packs.js";
-import { verifyIfcBuildingCodesSync } from "../src/verification/code-verifier.js";
+import { verifyIfcBuildingCodes, verifyIfcBuildingCodesSync } from "../src/verification/code-verifier.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const examplesDir = path.resolve(__dirname, "../examples");
@@ -452,7 +453,7 @@ describe("Track P: Building-Code Packs, 2D Egress Dijkstra, Semantic Diff & BCF 
       "#1958=IFCRELCONTAINEDINSPATIALSTRUCTURE('0RelContainNewBeam0001',#1002,$,$,(#1950),#1024);",
       "ENDSEC;",
     ].join("\n");
-    mutated = mutated.replace("ENDSEC;", addedBeamSnippet);
+    mutated = mutated.replace("ENDSEC;\nEND-ISO-10303-21;", `${addedBeamSnippet}\nEND-ISO-10303-21;`);
 
     const diffReport = diffIfcModelsSync(simpleBuildingIfc, mutated);
 
@@ -568,5 +569,40 @@ describe("Track P: Building-Code Packs, 2D Egress Dijkstra, Semantic Diff & BCF 
       clashVpContents.some((vp) => vp.includes("0DuctClash000000000001")),
       "Expected a Clash viewpoint selecting ClashingSupplyDuct GlobalId",
     );
+  });
+
+  it("exportFindingsToBcf supports BCF 3.0 with DEFLATE ZIP compression, extensions.xml, and PNG snapshots", async () => {
+    const index = indexIfcDocument(noncompliantIfc);
+    const meshes = compileIfcDocument(index, { applyVoids: true });
+    const clashes = detectIfcClashes(meshes, { index });
+    const witnesses = await verifyIfcBuildingCodes(index);
+
+    const bcf3 = exportFindingsToBcf(clashes, witnesses, {
+      index,
+      meshes,
+      version: "3.0",
+    });
+
+    const unzipped = readZipArchive(bcf3.bcfZip);
+    assert.equal(unzipped.size, bcf3.files.size);
+
+    const decoder = new TextDecoder();
+    const versionXml = decoder.decode(unzipped.get("bcf.version"));
+    assert.ok(versionXml.includes('VersionId="3.0"'));
+
+    const extensionsXml = decoder.decode(unzipped.get("extensions.xml"));
+    assert.ok(extensionsXml.includes("<Extensions") && extensionsXml.includes("<TopicTypes>"));
+
+    const snapshotFiles = Array.from(unzipped.keys()).filter((k) => k.endsWith("/snapshot.png"));
+    assert.equal(snapshotFiles.length, bcf3.topicCount);
+    for (const snapKey of snapshotFiles) {
+      const png = unzipped.get(snapKey)!;
+      assert.ok(png.length > 64, "Expected non-empty PNG snapshot");
+      assert.deepEqual(Array.from(png.subarray(0, 4)), [0x89, 0x50, 0x4e, 0x47], "Expected valid PNG magic header");
+      const guid = snapKey.split("/")[0]!;
+      const markupXml = decoder.decode(unzipped.get(`${guid}/markup.bcf`));
+      assert.ok(markupXml.includes("<Snapshot>snapshot.png</Snapshot>"));
+      assert.ok(markupXml.includes("<ViewPoint "));
+    }
   });
 });

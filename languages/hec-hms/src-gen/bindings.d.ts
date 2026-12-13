@@ -1465,17 +1465,18 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 10,
-  IniSectionHeader = 11,
-  IniKeyValue = 12,
-  IniRecord = 13,
-  IniScalar = 14,
-  IniString = 15,
-  START = 16,
-  _START = 16,
-  IniIdentifier = 20,
-  IniNumber = 21,
-  IniComment = 23,
+  Document = 11,
+  IniSectionHeader = 12,
+  IniKeyValue = 13,
+  IniRecord = 14,
+  IniScalar = 15,
+  IniString = 16,
+  START = 17,
+  _START = 17,
+  IniIdentifier = 21,
+  IniNumber = 22,
+  IniSymbol = 24,
+  IniComment = 25,
   EOF = 1023,
 }
 
@@ -1527,6 +1528,10 @@ export interface IniNumberNode extends SyntaxNode {
   readonly typeId: SyntaxKind.IniNumber;
 }
 export declare function isIniNumber(node: SyntaxNode | null | undefined): node is IniNumberNode;
+export interface IniSymbolNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IniSymbol;
+}
+export declare function isIniSymbol(node: SyntaxNode | null | undefined): node is IniSymbolNode;
 export interface IniCommentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.IniComment;
 }
@@ -1581,6 +1586,11 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is IniNumberNode;
+  };
+  export const IniSymbol: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IniSymbolNode;
   };
   export const IniComment: {
     readonly typeId: number;

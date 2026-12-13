@@ -10,6 +10,7 @@ import {
 import { indexIfcDocument } from "./indexing.js";
 import { isSubtypeOf } from "./schema.js";
 import type { IfcDocumentIndex, IfcEntityRecord, IfcParamValue } from "./types.js";
+import { parseIfcCst } from "./wasm-parser.js";
 
 const IFC_GUID_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
 
@@ -242,60 +243,25 @@ function applyTextPatches(text: string, patches: TextPatch[]): string {
 
 function findDataSectionEndOffset(text: string): { offset: number; needsLeadingEol: boolean } {
   const len = text.length;
-  let i = 0;
-  let inString = false;
-  let seenData = false;
-
-  const isIdentChar = (c: number): boolean =>
-    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95;
-
-  while (i < len) {
-    const ch = text.charCodeAt(i);
-    if (!inString && ch === 47 /* / */ && i + 1 < len && text.charCodeAt(i + 1) === 42 /* * */) {
-      i += 2;
-      while (i < len) {
-        if (text.charCodeAt(i) === 42 && i + 1 < len && text.charCodeAt(i + 1) === 47) {
-          i += 2;
-          break;
+  const tree = parseIfcCst(text);
+  const root = tree?.rootNode;
+  if (root) {
+    const dataSections = root.descendantsOfType("DataSection");
+    const lastData = dataSections[dataSections.length - 1];
+    if (lastData) {
+      const endSec = lastData.lastChild;
+      if (endSec && !endSec.isMissing && text.slice(endSec.startIndex, endSec.endIndex).toUpperCase() === "ENDSEC;") {
+        let lineStart = endSec.startIndex;
+        while (lineStart > 0 && (text.charCodeAt(lineStart - 1) === 32 || text.charCodeAt(lineStart - 1) === 9)) {
+          lineStart--;
         }
-        i++;
+        const atLineStart = lineStart === 0 || text.charCodeAt(lineStart - 1) === 10;
+        return {
+          offset: atLineStart ? lineStart : endSec.startIndex,
+          needsLeadingEol: !atLineStart,
+        };
       }
-      continue;
     }
-    if (ch === 39 /* ' */) {
-      if (inString && i + 1 < len && text.charCodeAt(i + 1) === 39) {
-        i += 2;
-        continue;
-      }
-      inString = !inString;
-      i++;
-      continue;
-    }
-    if (!inString && isIdentChar(ch)) {
-      const start = i;
-      while (i < len && isIdentChar(text.charCodeAt(i))) i++;
-      const kw = text.slice(start, i).toUpperCase();
-      let j = i;
-      while (j < len && text.charCodeAt(j) <= 32) j++;
-      if (j < len && text.charCodeAt(j) === 59 /* ; */) {
-        if (kw === "DATA") {
-          seenData = true;
-        } else if (seenData && kw === "ENDSEC") {
-          // Walk backwards to the start of the ENDSEC line if only spaces/tabs precede it
-          let lineStart = start;
-          while (lineStart > 0 && (text.charCodeAt(lineStart - 1) === 32 || text.charCodeAt(lineStart - 1) === 9)) {
-            lineStart--;
-          }
-          const atLineStart = lineStart === 0 || text.charCodeAt(lineStart - 1) === 10;
-          return {
-            offset: atLineStart ? lineStart : start,
-            needsLeadingEol: !atLineStart,
-          };
-        }
-      }
-      continue;
-    }
-    i++;
   }
 
   const needsLeadingEol = len > 0 && text.charCodeAt(len - 1) !== 10;

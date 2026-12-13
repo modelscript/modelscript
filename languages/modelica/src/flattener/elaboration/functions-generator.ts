@@ -19,6 +19,7 @@ import { getShortClassSpecifierNode, isScopeEncapsulated } from "../../queries.j
 import type { ModelicaFlattener } from "../class-flattener.js";
 import {
   type CstNodeLike,
+  evaluateCSTNumber,
   extractFunctionCallArgExprNodesCst,
   isAsciiDigitsOnly,
   isAsciiIdentifier,
@@ -447,6 +448,22 @@ export function generateRecordConstructorFor(
   const rt = flattener as FlattenerWithFnRuntime;
   const daeFn = dae as FlattenedFunctionDae;
   const db: QueryDB = flattener.db;
+  if (
+    dae.classKind === "function" &&
+    daeFn.enclosingScopeId &&
+    !daeFn.specializedPrefix &&
+    sym.parentId &&
+    sym.parentId !== daeFn.enclosingScopeId &&
+    flattener.isClassPartial?.(sym.parentId) &&
+    sym.name
+  ) {
+    const encRec =
+      db.query<NameResolverFn | null>("resolveName", daeFn.enclosingScopeId)?.(sym.name) ??
+      db.query<NameResolverFn | null>("resolveSimpleName", daeFn.enclosingScopeId)?.(sym.name);
+    if (encRec && encRec.id !== sym.id && flattener.isRecordSym(encRec)) {
+      sym = encRec;
+    }
+  }
   const qualName = getSymbolQualifiedName(db, sym.id);
   let effParentId = sym.parentId;
   while (effParentId !== null && db.symbol(effParentId)?.kind === "Extends") {
@@ -705,7 +722,14 @@ export function generateRecordConstructorFor(
           if (d.kind === "expression") {
             let exprId = -1;
             let evalDim: number | null = null;
-            if (d.cstBytes) {
+            const fnEncScope = flattener.currentFunctionEnclosingScope ?? flattener.currentClassId;
+            if (fnEncScope != null && d.text && isDottedIdentifierChain(stripLeadingDot(d.text.trim()))) {
+              const cVal = evaluateCSTNumber(d.text.trim(), undefined, fnEncScope, db, fn, "");
+              if (typeof cVal === "number" && Number.isFinite(cVal) && cVal >= 0) {
+                evalDim = Math.round(cVal);
+              }
+            }
+            if (evalDim === null && d.cstBytes) {
               const cstNode = db.cstNodeRange(d.cstBytes[0], d.cstBytes[1], comp) as SyntaxNode | null;
               if (cstNode) {
                 const loweredDimId = flattener.lowerExpr(cstNode, fn, "");
@@ -2136,7 +2160,11 @@ export function flattenFunction(
         (flattener.currentRootDae as FlattenedFunctionDae | null | undefined) ?? parentFnDae;
       while (rootDae?.parentDae) rootDae = rootDae.parentDae;
       cleanupFrom(rootDae);
-      flattener.failedFunctionIds.add(fnSymId);
+      const fnParentSym = fnParentId != null ? db.symbol(fnParentId) : null;
+      const isInPartialPkg = Boolean(fnParentSym && flattener.isClassPartial?.(fnParentSym.id));
+      if (!isInPartialPkg) {
+        flattener.failedFunctionIds.add(fnSymId);
+      }
       const hasInterfaceError = fn.diagnostics.some(
         (d) =>
           d.severity === "error" &&

@@ -13,7 +13,9 @@
  * writer with IEEE 802.3 CRC-32 checksums.
  */
 
+import { encodeRgbaToPng, renderMeshOrthographicPng } from "@modelscript/cad/png-rasterizer";
 import { indexIfcDocument } from "./indexing.js";
+import { buildZipArchive } from "./interop/zip-utils.js";
 import { detectIfcClashes } from "./lints/clash-clearance.js";
 import { compileIfcDocument } from "./tessellator.js";
 import type {
@@ -720,7 +722,7 @@ export function diffIfcModelsSync(
 }
 
 // ---------------------------------------------------------------------------
-// buildingSMART BCF 2.1 XML & Pure-TS ZIP Writer (IEEE CRC-32)
+// buildingSMART BCF 2.1 / 3.0 XML & ZIP Writer (DEFLATE / STORE + PNG Snapshots)
 // ---------------------------------------------------------------------------
 
 export interface ExportBcfOptions {
@@ -729,137 +731,18 @@ export interface ExportBcfOptions {
   meshes?: readonly IfcSerializedMesh[] | undefined;
   author?: string | undefined;
   includePassedWitnesses?: boolean | undefined;
+  /** BCF XML specification version (`"2.1"` default for backward compatibility, or `"3.0"`). */
+  version?: "2.1" | "3.0" | undefined;
+  /** PKZIP compression method (defaults to `"deflate"` for BCF 3.0, `"store"` for BCF 2.1). */
+  compression?: "deflate" | "store" | undefined;
+  /** Whether to render `<guid>/snapshot.png` orthographic thumbnails (defaults to `true` for BCF 3.0). */
+  includeSnapshots?: boolean | undefined;
 }
 
 export interface ExportBcfResult {
   files: Map<string, Uint8Array>;
   bcfZip: Uint8Array;
   topicCount: number;
-}
-
-const CRC32_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) {
-      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    crc = CRC32_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-/**
- * Packages a `Map<string, Uint8Array>` into a valid PKZIP archive (`STORE`,
- * compression method 0) with IEEE 802.3 CRC-32 checksums and zero external deps.
- */
-function buildZipArchive(files: Map<string, Uint8Array>): Uint8Array {
-  const encoder = new TextEncoder();
-  const sortedNames = Array.from(files.keys()).sort();
-
-  interface CentralEntry {
-    nameBytes: Uint8Array;
-    crc: number;
-    size: number;
-    offset: number;
-  }
-
-  const localChunks: Uint8Array[] = [];
-  const centralEntries: CentralEntry[] = [];
-  let offset = 0;
-
-  // Fixed MS-DOS timestamp (2026-12-06 00:00:00)
-  const dosTime = 0x0000;
-  const dosDate = ((2026 - 1980) << 9) | (12 << 5) | 6;
-
-  for (const name of sortedNames) {
-    const data = files.get(name)!;
-    const nameBytes = encoder.encode(name);
-    const crc = crc32(data);
-    const size = data.length;
-
-    const header = new Uint8Array(30 + nameBytes.length);
-    const view = new DataView(header.buffer);
-    view.setUint32(0, 0x04034b50, true); // Local file header signature
-    view.setUint16(4, 20, true); // Version needed to extract (2.0)
-    view.setUint16(6, 0x0800, true); // UTF-8 filename flag
-    view.setUint16(8, 0, true); // Compression method 0 (STORE)
-    view.setUint16(10, dosTime, true);
-    view.setUint16(12, dosDate, true);
-    view.setUint32(14, crc, true);
-    view.setUint32(18, size, true);
-    view.setUint32(22, size, true);
-    view.setUint16(26, nameBytes.length, true);
-    view.setUint16(28, 0, true); // Extra field length
-    header.set(nameBytes, 30);
-
-    centralEntries.push({ nameBytes, crc, size, offset });
-    localChunks.push(header, data);
-    offset += header.length + data.length;
-  }
-
-  const cdStart = offset;
-  const centralChunks: Uint8Array[] = [];
-  let cdSize = 0;
-
-  for (const entry of centralEntries) {
-    const rec = new Uint8Array(46 + entry.nameBytes.length);
-    const view = new DataView(rec.buffer);
-    view.setUint32(0, 0x02014b50, true); // Central directory header signature
-    view.setUint16(4, 20, true); // Version made by
-    view.setUint16(6, 20, true); // Version needed to extract
-    view.setUint16(8, 0x0800, true); // UTF-8 flag
-    view.setUint16(10, 0, true); // STORE
-    view.setUint16(12, dosTime, true);
-    view.setUint16(14, dosDate, true);
-    view.setUint32(16, entry.crc, true);
-    view.setUint32(20, entry.size, true);
-    view.setUint32(24, entry.size, true);
-    view.setUint16(28, entry.nameBytes.length, true);
-    view.setUint16(30, 0, true); // Extra field length
-    view.setUint16(32, 0, true); // File comment length
-    view.setUint16(34, 0, true); // Disk number start
-    view.setUint16(36, 0, true); // Internal file attributes
-    view.setUint32(38, 0, true); // External file attributes
-    view.setUint32(42, entry.offset, true);
-    rec.set(entry.nameBytes, 46);
-
-    centralChunks.push(rec);
-    cdSize += rec.length;
-  }
-
-  const eocd = new Uint8Array(22);
-  const eocdView = new DataView(eocd.buffer);
-  eocdView.setUint32(0, 0x06054b50, true); // End of central directory signature
-  eocdView.setUint16(4, 0, true);
-  eocdView.setUint16(6, 0, true);
-  eocdView.setUint16(8, centralEntries.length, true);
-  eocdView.setUint16(10, centralEntries.length, true);
-  eocdView.setUint32(12, cdSize, true);
-  eocdView.setUint32(16, cdStart, true);
-  eocdView.setUint16(20, 0, true);
-
-  const totalSize = offset + cdSize + eocd.length;
-  const archive = new Uint8Array(totalSize);
-  let cursor = 0;
-  for (const chunk of localChunks) {
-    archive.set(chunk, cursor);
-    cursor += chunk.length;
-  }
-  for (const chunk of centralChunks) {
-    archive.set(chunk, cursor);
-    cursor += chunk.length;
-  }
-  archive.set(eocd, cursor);
-  return archive;
 }
 
 function escapeXml(value: string): string {
@@ -952,12 +835,46 @@ function computePerspectiveCameraForAabb(aabb: IfcAabb): CameraSpec {
   };
 }
 
-function buildBcfVersionXml(): string {
+function buildBcfVersionXml(version: "2.1" | "3.0"): string {
+  if (version === "3.0") {
+    return [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<Version VersionId="3.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/buildingSMART/BCF-XML/release_3_0/Schemas/version.xsd">`,
+      `</Version>`,
+      ``,
+    ].join("\n");
+  }
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<Version VersionId="2.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/buildingSMART/BCF-XML/release_2_1/Schemas/version.xsd">`,
     `  <DetailedVersion>2.1</DetailedVersion>`,
     `</Version>`,
+    ``,
+  ].join("\n");
+}
+
+function buildBcf3ExtensionsXml(topics: readonly BcfTopicInput[]): string {
+  const topicTypes = Array.from(new Set(["Clash", "Clearance", ...topics.map((t) => t.topicType)]));
+  const priorities = Array.from(new Set(["High", "Normal", "Low", ...topics.map((t) => t.priority)]));
+  const labels = Array.from(new Set(topics.flatMap((t) => t.labels)));
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<Extensions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/buildingSMART/BCF-XML/release_3_0/Schemas/extensions.xsd">`,
+    `  <TopicTypes>`,
+    ...topicTypes.map((tt) => `    <TopicType>${escapeXml(tt)}</TopicType>`),
+    `  </TopicTypes>`,
+    `  <TopicStatuses>`,
+    `    <TopicStatus>Open</TopicStatus>`,
+    `    <TopicStatus>In Progress</TopicStatus>`,
+    `    <TopicStatus>Closed</TopicStatus>`,
+    `  </TopicStatuses>`,
+    `  <Priorities>`,
+    ...priorities.map((p) => `    <Priority>${escapeXml(p)}</Priority>`),
+    `  </Priorities>`,
+    `  <TopicLabels>`,
+    ...labels.map((l) => `    <TopicLabel>${escapeXml(l)}</TopicLabel>`),
+    `  </TopicLabels>`,
+    `</Extensions>`,
     ``,
   ].join("\n");
 }
@@ -977,14 +894,48 @@ interface BcfTopicInput {
   projectName: string;
   author: string;
   timestamp: string;
+  hasSnapshot?: boolean | undefined;
 }
 
-function buildMarkupBcfXml(t: BcfTopicInput): string {
+function buildMarkupBcfXml(t: BcfTopicInput, version: "2.1" | "3.0"): string {
   const labelsXml =
     t.labels.length > 0
       ? `    <Labels>\n${t.labels.map((l) => `      <Label>${escapeXml(l)}</Label>`).join("\n")}\n    </Labels>`
       : "";
   const ifcProjectAttr = t.projectGuid ? ` IfcProject="${escapeXml(t.projectGuid)}"` : "";
+  const snapshotLine = t.hasSnapshot ? `      <Snapshot>snapshot.png</Snapshot>` : "";
+
+  if (version === "3.0") {
+    return [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<Markup xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/buildingSMART/BCF-XML/release_3_0/Schemas/markup.xsd">`,
+      `  <Header>`,
+      `    <Files>`,
+      `      <File${ifcProjectAttr} IsExternal="true">`,
+      `        <Filename>${escapeXml(t.projectName)}</Filename>`,
+      `        <Date>${escapeXml(t.timestamp)}</Date>`,
+      `      </File>`,
+      `    </Files>`,
+      `  </Header>`,
+      `  <Topic Guid="${escapeXml(t.topicGuid)}" TopicType="${escapeXml(t.topicType)}" TopicStatus="Open">`,
+      `    <Title>${escapeXml(t.title)}</Title>`,
+      `    <Priority>${escapeXml(t.priority)}</Priority>`,
+      `    <Index>${t.index}</Index>`,
+      ...(labelsXml ? [labelsXml] : []),
+      `    <CreationDate>${escapeXml(t.timestamp)}</CreationDate>`,
+      `    <CreationAuthor>${escapeXml(t.author)}</CreationAuthor>`,
+      `    <Description>${escapeXml(t.description)}</Description>`,
+      `    <Viewpoints>`,
+      `      <ViewPoint Guid="${escapeXml(t.viewpointGuid)}">`,
+      `        <Viewpoint>viewpoint.bcfv</Viewpoint>`,
+      ...(snapshotLine ? [snapshotLine] : []),
+      `      </ViewPoint>`,
+      `    </Viewpoints>`,
+      `  </Topic>`,
+      `</Markup>`,
+      ``,
+    ].join("\n");
+  }
 
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
@@ -1006,19 +957,24 @@ function buildMarkupBcfXml(t: BcfTopicInput): string {
     `  </Topic>`,
     `  <Viewpoints Guid="${escapeXml(t.viewpointGuid)}">`,
     `    <Viewpoint>viewpoint.bcfv</Viewpoint>`,
+    ...(t.hasSnapshot ? [`    <Snapshot>snapshot.png</Snapshot>`] : []),
     `  </Viewpoints>`,
     `</Markup>`,
     ``,
   ].join("\n");
 }
 
-function buildViewpointBcfvXml(t: BcfTopicInput): string {
+function buildViewpointBcfvXml(t: BcfTopicInput, version: "2.1" | "3.0"): string {
   const cam = computePerspectiveCameraForAabb(t.aabb);
   const compLines = t.ifcGuids.map((g) => `        <Component IfcGuid="${escapeXml(g)}" />`);
+  const schemaLoc =
+    version === "3.0"
+      ? "https://raw.githubusercontent.com/buildingSMART/BCF-XML/release_3_0/Schemas/visinfo.xsd"
+      : "https://raw.githubusercontent.com/buildingSMART/BCF-XML/release_2_1/Schemas/visinfo.xsd";
 
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<VisualizationInfo Guid="${escapeXml(t.viewpointGuid)}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/buildingSMART/BCF-XML/release_2_1/Schemas/visinfo.xsd">`,
+    `<VisualizationInfo Guid="${escapeXml(t.viewpointGuid)}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="${schemaLoc}">`,
     `  <Components>`,
     `    <Selection>`,
     ...compLines,
@@ -1045,6 +1001,62 @@ function buildViewpointBcfvXml(t: BcfTopicInput): string {
     `</VisualizationInfo>`,
     ``,
   ].join("\n");
+}
+
+function renderTopicSnapshotPng(
+  targetMeshes: readonly IfcSerializedMesh[],
+  fallbackMeshes: readonly IfcSerializedMesh[],
+): Uint8Array {
+  const sourceMeshes = targetMeshes.length > 0 ? targetMeshes : fallbackMeshes;
+  let totalVerts = 0;
+  let totalIdx = 0;
+  for (const m of sourceMeshes) {
+    totalVerts += m.vertices.length;
+    totalIdx += m.indices.length;
+  }
+
+  if (totalVerts === 0 || totalIdx === 0) {
+    const w = 200;
+    const h = 150;
+    const rgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 15;
+      rgba[i + 1] = 23;
+      rgba[i + 2] = 42;
+      rgba[i + 3] = 255;
+    }
+    return encodeRgbaToPng(rgba, w, h);
+  }
+
+  const vertices = new Float32Array(totalVerts);
+  const normals = new Float32Array(totalVerts);
+  const indices = new Uint32Array(totalIdx);
+  const faceTagIndices = new Uint32Array(Math.floor(totalIdx / 3));
+  let vCursor = 0;
+  let nCursor = 0;
+  let iCursor = 0;
+  let vertBase = 0;
+  for (const m of sourceMeshes) {
+    for (let i = 0; i < m.vertices.length; i++) {
+      vertices[vCursor++] = m.vertices[i]!;
+      normals[nCursor++] = m.normals[i] ?? 0;
+    }
+    for (let i = 0; i < m.indices.length; i++) {
+      indices[iCursor++] = m.indices[i]! + vertBase;
+    }
+    vertBase += Math.floor(m.vertices.length / 3);
+  }
+
+  return renderMeshOrthographicPng(
+    { vertices, normals, indices, faceTagIndices, tags: [] },
+    {
+      views: ["iso"],
+      width: 200,
+      height: 150,
+      showDimensions: true,
+      baseColor: "#ef4444",
+    },
+  ).pngBytes;
 }
 
 function lookupEntityGuid(index: IfcDocumentIndex | undefined, entityId: number): string | undefined {
@@ -1079,9 +1091,13 @@ export function exportFindingsToBcf(
   witnesses: readonly IfcVerificationWitness[],
   options?: ExportBcfOptions,
 ): ExportBcfResult {
+  const version: "2.1" | "3.0" = options?.version ?? "2.1";
+  const compression: "deflate" | "store" = options?.compression ?? (version === "3.0" ? "deflate" : "store");
+  const includeSnapshots = options?.includeSnapshots ?? version === "3.0";
+
   const encoder = new TextEncoder();
   const files = new Map<string, Uint8Array>();
-  files.set("bcf.version", encoder.encode(buildBcfVersionXml()));
+  files.set("bcf.version", encoder.encode(buildBcfVersionXml(version)));
 
   const index = options?.index;
   const projectEnt = index?.entitiesByType.get("IFCPROJECT")?.[0];
@@ -1171,12 +1187,23 @@ export function exportFindingsToBcf(
     });
   }
 
-  for (const t of topics) {
-    files.set(`${t.topicGuid}/markup.bcf`, encoder.encode(buildMarkupBcfXml(t)));
-    files.set(`${t.topicGuid}/viewpoint.bcfv`, encoder.encode(buildViewpointBcfvXml(t)));
+  if (version === "3.0") {
+    files.set("extensions.xml", encoder.encode(buildBcf3ExtensionsXml(topics)));
   }
 
-  const bcfZip = buildZipArchive(files);
+  for (const t of topics) {
+    let topicMeshes: IfcSerializedMesh[] = [];
+    if (includeSnapshots) {
+      topicMeshes = t.ifcGuids.map((g) => meshByGuid.get(g)).filter((m): m is IfcSerializedMesh => m !== undefined);
+      const png = renderTopicSnapshotPng(topicMeshes, resolvedMeshes);
+      files.set(`${t.topicGuid}/snapshot.png`, png);
+      t.hasSnapshot = true;
+    }
+    files.set(`${t.topicGuid}/markup.bcf`, encoder.encode(buildMarkupBcfXml(t, version)));
+    files.set(`${t.topicGuid}/viewpoint.bcfv`, encoder.encode(buildViewpointBcfvXml(t, version)));
+  }
+
+  const bcfZip = buildZipArchive(files, compression);
   return {
     files,
     bcfZip,

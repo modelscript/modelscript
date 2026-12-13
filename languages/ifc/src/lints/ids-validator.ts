@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { IfcErrorCode, formatIfcErrorCode } from "../errors.js";
-import type { IfcDiagnostic, IfcDocumentIndex, IfcEntityRecord, IfcParamValue } from "../types.js";
+import type { IfcDiagnostic, IfcDocumentIndex, IfcEntityRecord, IfcParamValue, IfcUnitScale } from "../types.js";
 
 // ============================================================================
 // buildingSMART IDS Data Model
@@ -496,6 +496,39 @@ export function parseIdsXml(idsXml: string): IdsSpecification[] {
 // IDS Constraint & Facet Evaluation
 // ============================================================================
 
+export function measureUnitScale(measureType: string | undefined, units: IfcUnitScale): number {
+  if (!measureType) return 1;
+  const upper = measureType.toUpperCase();
+  if (
+    upper === "LENGTH" ||
+    upper === "IFCLENGTHMEASURE" ||
+    upper === "IFCPOSITIVELENGTHMEASURE" ||
+    upper === "IFCNONNEGATIVELENGTHMEASURE"
+  ) {
+    return units.lengthToMeter || 1;
+  }
+  if (upper === "AREA" || upper === "IFCAREAMEASURE") {
+    return units.areaToSqMeter || 1;
+  }
+  if (upper === "VOLUME" || upper === "IFCVOLUMEMEASURE") {
+    return units.volumeToCubicMeter || 1;
+  }
+  if (upper === "IFCPLANEANGLEMEASURE" || upper === "IFCPOSITIVEPLANEANGLEMEASURE") {
+    return units.angleToRadian || 1;
+  }
+  return 1;
+}
+
+function normalizePropertyValueForIds(
+  value: string | number | boolean | null | undefined,
+  measureType: string | undefined,
+  units: IfcUnitScale,
+): string | number | boolean | null | undefined {
+  if (typeof value !== "number") return value;
+  const factor = measureUnitScale(measureType, units);
+  return factor === 1 ? value : value * factor;
+}
+
 function matchesConstraint(
   constraint: IdsValueConstraint,
   actual: string | number | boolean | null | undefined,
@@ -573,25 +606,32 @@ function paramToScalar(val: IfcParamValue | undefined): string | number | boolea
   return undefined;
 }
 
-function getPredefinedType(ent: IfcEntityRecord): string | undefined {
+function getPredefinedType(ent: IfcEntityRecord, index?: IfcDocumentIndex): string | undefined {
   const t = ent.type.toUpperCase();
-  if (t === "IFCDOOR" || t === "IFCWINDOW") return paramToScalar(ent.args[10]) as string | undefined;
-  if (t === "IFCSPACE") return paramToScalar(ent.args[9]) as string | undefined;
-  if (t === "IFCDISTRIBUTIONPORT") return paramToScalar(ent.args[8]) as string | undefined;
-  if (t === "IFCDISTRIBUTIONSYSTEM") return paramToScalar(ent.args[6]) as string | undefined;
-  // Standard IfcElement subtypes (IfcWall, IfcSlab, IfcBeam, IfcColumn, IfcDuctSegment, etc.)
-  const candidate = ent.args[8];
-  if (candidate && candidate.kind === "enum") return candidate.value;
-  return undefined;
+  let own: string | undefined;
+  if (t === "IFCDOOR" || t === "IFCWINDOW") own = paramToScalar(ent.args[10]) as string | undefined;
+  else if (t === "IFCSPACE") own = paramToScalar(ent.args[9]) as string | undefined;
+  else if (t === "IFCDISTRIBUTIONPORT") own = paramToScalar(ent.args[8]) as string | undefined;
+  else if (t === "IFCDISTRIBUTIONSYSTEM") own = paramToScalar(ent.args[6]) as string | undefined;
+  else {
+    const candidate = ent.args[8];
+    if (candidate && candidate.kind === "enum") own = candidate.value;
+  }
+  if (own && own !== "NOTDEFINED") return own;
+  return index?.predefinedTypeByElementId?.get(ent.id) ?? own;
 }
 
-function getEntityAttribute(ent: IfcEntityRecord, attrName: string): string | number | boolean | null | undefined {
+function getEntityAttribute(
+  ent: IfcEntityRecord,
+  attrName: string,
+  index?: IfcDocumentIndex,
+): string | number | boolean | null | undefined {
   const key = attrName.toLowerCase();
   if (key === "globalid") return paramToScalar(ent.args[0]);
   if (key === "name") return paramToScalar(ent.args[2]);
   if (key === "description") return paramToScalar(ent.args[3]);
   if (key === "objecttype") return paramToScalar(ent.args[4]);
-  if (key === "predefinedtype") return getPredefinedType(ent);
+  if (key === "predefinedtype") return getPredefinedType(ent, index);
   if (key === "longname") return paramToScalar(ent.args[7]);
   if (key === "tag") return paramToScalar(ent.args[7]);
   if (key === "overallheight") return paramToScalar(ent.args[8]);
@@ -677,7 +717,7 @@ function evaluateFacetForEntity(
         return { matched: false, presentButValueInvalid: false, reason: `Entity type '${ent.type}' did not match` };
       }
       if (facet.predefinedType) {
-        const pt = getPredefinedType(ent);
+        const pt = getPredefinedType(ent, index);
         if (!matchesConstraint(facet.predefinedType, pt, true)) {
           return {
             matched: false,
@@ -693,7 +733,7 @@ function evaluateFacetForEntity(
       let foundAttr = false;
       for (const candidateName of KNOWN_ATTRIBUTE_NAMES) {
         if (!matchesConstraint(facet.name, candidateName, true)) continue;
-        const val = getEntityAttribute(ent, candidateName);
+        const val = getEntityAttribute(ent, candidateName, index);
         if (val === undefined || val === null) continue;
         foundAttr = true;
         if (!facet.value || matchesConstraint(facet.value, val, false)) {
@@ -723,7 +763,8 @@ function evaluateFacetForEntity(
           if (facet.dataType && !prop.valueType) {
             continue;
           }
-          if (!facet.value || matchesConstraint(facet.value, prop.value, false)) {
+          const scaledPropVal = normalizePropertyValueForIds(prop.value, facet.dataType ?? prop.valueType, index.units);
+          if (!facet.value || matchesConstraint(facet.value, scaledPropVal, false)) {
             return { matched: true, presentButValueInvalid: false, reason: "" };
           }
         }
@@ -734,11 +775,12 @@ function evaluateFacetForEntity(
         for (const qty of Object.values(qs.quantities)) {
           if (!matchesConstraint(facet.baseName, qty.name, false)) continue;
           foundProperty = true;
+          const inferredMeasure = quantityKindToIfcMeasure(qty.kind);
           if (facet.dataType) {
-            const inferredMeasure = quantityKindToIfcMeasure(qty.kind);
             if (inferredMeasure !== facet.dataType.toUpperCase()) continue;
           }
-          if (!facet.value || matchesConstraint(facet.value, qty.value, false)) {
+          const scaledQtyVal = normalizePropertyValueForIds(qty.value, facet.dataType ?? inferredMeasure, index.units);
+          if (!facet.value || matchesConstraint(facet.value, scaledQtyVal, false)) {
             return { matched: true, presentButValueInvalid: false, reason: "" };
           }
         }
@@ -801,7 +843,7 @@ function evaluateFacetForEntity(
           const nameOk = matchesConstraint(facet.entity.name, pEnt.type, true);
           const ptOk =
             !facet.entity.predefinedType ||
-            matchesConstraint(facet.entity.predefinedType, getPredefinedType(pEnt), true);
+            matchesConstraint(facet.entity.predefinedType, getPredefinedType(pEnt, index), true);
           if (nameOk && ptOk) {
             return { matched: true, presentButValueInvalid: false, reason: "" };
           }
@@ -847,21 +889,88 @@ export function validateIfcAgainstIds(
   index: IfcDocumentIndex,
   idsXmlOrSpecs: string | IdsSpecification[],
 ): IfcDiagnostic[] {
+  return evaluateIdsSpecifications(index, idsXmlOrSpecs).diagnostics;
+}
+
+export interface IdsSpecificationAudit {
+  name: string;
+  identifier?: string | undefined;
+  ifcVersion: string[];
+  applicableCount: number;
+  passedEntities: number;
+  failedEntities: number;
+  requirementChecks: number;
+  failedChecks: number;
+  passRate: number;
+  status: "passed" | "failed" | "not-applicable";
+  diagnostics: IfcDiagnostic[];
+}
+
+export interface IdsAuditReport {
+  schema: string;
+  totalSpecifications: number;
+  passedSpecifications: number;
+  failedSpecifications: number;
+  totalChecks: number;
+  failedChecks: number;
+  passRate: number;
+  specifications: IdsSpecificationAudit[];
+  diagnostics: IfcDiagnostic[];
+  html: string;
+}
+
+function escapeIdsHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function renderIdsAuditHtml(report: Omit<IdsAuditReport, "html">): string {
+  const rows = report.specifications
+    .map(
+      (s) =>
+        `<tr><td>${escapeIdsHtml(s.name)}</td><td>${escapeIdsHtml(s.status)}</td><td>${s.applicableCount}</td><td>${s.passedEntities}/${s.applicableCount}</td><td>${(s.passRate * 100).toFixed(1)}%</td><td>${s.failedChecks}</td></tr>`,
+    )
+    .join("");
+  const diagRows = report.diagnostics
+    .slice(0, 100)
+    .map(
+      (d) =>
+        `<tr><td>${escapeIdsHtml(d.code)}</td><td>#${d.entityId ?? "-"}</td><td>${d.line}</td><td>${escapeIdsHtml(d.message)}</td></tr>`,
+    )
+    .join("");
+  return [
+    "<!doctype html>",
+    '<html lang="en"><head><meta charset="utf-8"><title>IDS Audit Report</title>',
+    "<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;line-height:1.45}h1,h2{color:#f8fafc}table{border-collapse:collapse;width:100%;margin:12px 0 24px}th,td{border:1px solid #334155;padding:8px 10px;text-align:left;font-size:13px}th{background:#1e293b}code{color:#93c5fd}.kpi{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0}.card{background:#1e293b;border:1px solid #334155;border-radius:6px;padding:10px 14px}</style>",
+    "</head><body>",
+    `<h1>IDS 1.0 Audit Report (${escapeIdsHtml(report.schema)})</h1>`,
+    `<div class="kpi"><div class="card">Specs Passed: <strong>${report.passedSpecifications}/${report.totalSpecifications}</strong></div><div class="card">Overall Pass Rate: <strong>${(report.passRate * 100).toFixed(1)}%</strong></div><div class="card">Total Checks: <strong>${report.totalChecks}</strong></div><div class="card">Failures: <strong>${report.failedChecks}</strong></div></div>`,
+    "<h2>Specifications</h2>",
+    `<table><thead><tr><th>Specification</th><th>Status</th><th>Applicable</th><th>Passed Entities</th><th>Pass Rate</th><th>Failed Checks</th></tr></thead><tbody>${rows}</tbody></table>`,
+    report.diagnostics.length > 0
+      ? `<h2>Diagnostics (${report.diagnostics.length})</h2><table><thead><tr><th>Code</th><th>Entity</th><th>Line</th><th>Message</th></tr></thead><tbody>${diagRows}</tbody></table>`
+      : "<p>All IDS checks passed with zero diagnostics.</p>",
+    "</body></html>",
+  ].join("");
+}
+
+function evaluateIdsSpecifications(
+  index: IfcDocumentIndex,
+  idsXmlOrSpecs: string | IdsSpecification[],
+): Omit<IdsAuditReport, "html"> {
   const specs = typeof idsXmlOrSpecs === "string" ? parseIdsXml(idsXmlOrSpecs) : idsXmlOrSpecs;
-  const diagnostics: IfcDiagnostic[] = [];
   const parentLinks = buildParentLinkMap(index);
+  const specAudits: IdsSpecificationAudit[] = [];
+  const allDiagnostics: IfcDiagnostic[] = [];
 
   for (const spec of specs) {
     if (!schemaMatchesSpec(index.schema, spec.ifcVersion)) continue;
 
-    // 1. Find all applicable entities matching every applicability facet
     const applicable: IfcEntityRecord[] = [];
     if (spec.applicability.facets.length > 0) {
       for (const ent of index.entities) {
         let matchesAll = true;
         for (const facet of spec.applicability.facets) {
-          const res = evaluateFacetForEntity(ent, facet, index, parentLinks);
-          if (!res.matched) {
+          if (!evaluateFacetForEntity(ent, facet, index, parentLinks).matched) {
             matchesAll = false;
             break;
           }
@@ -870,9 +979,11 @@ export function validateIfcAgainstIds(
       }
     }
 
-    // 2. Check applicability cardinality (minOccurs / maxOccurs)
+    const specDiags: IfcDiagnostic[] = [];
+    let cardinalityFailed = false;
     if (applicable.length < spec.applicability.minOccurs) {
-      diagnostics.push({
+      cardinalityFailed = true;
+      specDiags.push({
         code: formatIfcErrorCode(IfcErrorCode.IDS_REQUIREMENT_FAILED.code),
         numericCode: IfcErrorCode.IDS_REQUIREMENT_FAILED.code,
         rule: IfcErrorCode.IDS_REQUIREMENT_FAILED.rule,
@@ -886,7 +997,8 @@ export function validateIfcAgainstIds(
       });
     }
     if (spec.applicability.maxOccurs !== "unbounded" && applicable.length > spec.applicability.maxOccurs) {
-      diagnostics.push({
+      cardinalityFailed = true;
+      specDiags.push({
         code: formatIfcErrorCode(IfcErrorCode.IDS_REQUIREMENT_FAILED.code),
         numericCode: IfcErrorCode.IDS_REQUIREMENT_FAILED.code,
         rule: IfcErrorCode.IDS_REQUIREMENT_FAILED.rule,
@@ -900,10 +1012,16 @@ export function validateIfcAgainstIds(
       });
     }
 
-    // 3. Validate requirements for each applicable entity
+    let passedEntities = 0;
+    let failedEntities = 0;
+    let requirementChecks = 0;
+    let failedChecks = 0;
+
     for (const ent of applicable) {
       const globalId = ent.args[0]?.kind === "string" ? ent.args[0].value : undefined;
+      let entFailed = false;
       for (const req of spec.requirements) {
+        requirementChecks++;
         const cardinality = req.cardinality ?? "required";
         const res = evaluateFacetForEntity(ent, req, index, parentLinks);
         let failed = false;
@@ -919,7 +1037,9 @@ export function validateIfcAgainstIds(
         }
 
         if (failed) {
-          diagnostics.push({
+          failedChecks++;
+          entFailed = true;
+          specDiags.push({
             code: formatIfcErrorCode(IfcErrorCode.IDS_REQUIREMENT_FAILED.code),
             numericCode: IfcErrorCode.IDS_REQUIREMENT_FAILED.code,
             rule: IfcErrorCode.IDS_REQUIREMENT_FAILED.rule,
@@ -932,8 +1052,60 @@ export function validateIfcAgainstIds(
           });
         }
       }
+      if (entFailed) failedEntities++;
+      else passedEntities++;
     }
+
+    const totalForRate = requirementChecks + (cardinalityFailed ? 1 : 0);
+    const failedForRate = failedChecks + (cardinalityFailed ? 1 : 0);
+    const passRate =
+      totalForRate > 0 ? Math.max(0, (totalForRate - failedForRate) / totalForRate) : cardinalityFailed ? 0 : 1;
+    const status: IdsSpecificationAudit["status"] =
+      specDiags.length > 0 ? "failed" : applicable.length === 0 ? "not-applicable" : "passed";
+
+    specAudits.push({
+      name: spec.name,
+      ...(spec.identifier !== undefined ? { identifier: spec.identifier } : {}),
+      ifcVersion: spec.ifcVersion,
+      applicableCount: applicable.length,
+      passedEntities,
+      failedEntities,
+      requirementChecks,
+      failedChecks: failedForRate,
+      passRate,
+      status,
+      diagnostics: specDiags,
+    });
+    allDiagnostics.push(...specDiags);
   }
 
-  return diagnostics;
+  const passedSpecifications = specAudits.filter((s) => s.status !== "failed").length;
+  const failedSpecifications = specAudits.filter((s) => s.status === "failed").length;
+  const totalChecks = specAudits.reduce((sum, s) => sum + s.requirementChecks, 0);
+  const failedChecks = specAudits.reduce((sum, s) => sum + s.failedChecks, 0);
+  const overallPassRate =
+    totalChecks > 0 ? Math.max(0, (totalChecks - failedChecks) / totalChecks) : failedSpecifications === 0 ? 1 : 0;
+
+  return {
+    schema: index.schema,
+    totalSpecifications: specAudits.length,
+    passedSpecifications,
+    failedSpecifications,
+    totalChecks,
+    failedChecks,
+    passRate: overallPassRate,
+    specifications: specAudits,
+    diagnostics: allDiagnostics,
+  };
+}
+
+/**
+ * Produces a structured JSON + HTML IDS 1.0 audit report with per-specification pass rates.
+ */
+export function generateIdsAuditReport(
+  index: IfcDocumentIndex,
+  idsXmlOrSpecs: string | IdsSpecification[],
+): IdsAuditReport {
+  const base = evaluateIdsSpecifications(index, idsXmlOrSpecs);
+  return { ...base, html: renderIdsAuditHtml(base) };
 }

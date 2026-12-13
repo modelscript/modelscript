@@ -2660,7 +2660,7 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
           const canAbortToCall =
             outputs.length === 1 && !outCustomType && fn.getVarShape(outputs[0]!.varIdx).length === 0;
           const abortIfScalarFallback = () => {
-            if (canAbortToCall) {
+            if (canAbortToCall || abortOnUnresolvedFnRefDepth > 0) {
               throw new SymbolicInlineAbort();
             }
           };
@@ -2888,7 +2888,7 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
           try {
             execStmts(0, fn.stmtCount, fnEnv, null);
           } catch (err) {
-            if (err instanceof SymbolicInlineAbort) {
+            if (err instanceof SymbolicInlineAbort && canAbortToCall) {
               inlinedOk = false;
             } else {
               throw err;
@@ -3093,6 +3093,15 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
   // Step 2: Emit scalarized equations for EqKind.Array and any equation containing arrays/records/functions
   const emitPairwise = (lhsV: StructuredVal, rhsV: StructuredVal, outKind: EqKind, flags: number): void => {
     if (lhsV.kind === "scalar" && rhsV.kind === "scalar") {
+      if (lhsV.exprId < 0 || rhsV.exprId < 0) return;
+      if (
+        (arena.getExprKind(lhsV.exprId) === ExprKind.Name &&
+          arena.interner.resolve(arena.getExprData1(lhsV.exprId)) === "_") ||
+        (arena.getExprKind(rhsV.exprId) === ExprKind.Name &&
+          arena.interner.resolve(arena.getExprData1(rhsV.exprId)) === "_")
+      ) {
+        return;
+      }
       let rhsExpr = rhsV.exprId;
       if (isRealExpr(lhsV.exprId) && arena.getExprKind(rhsExpr) === ExprKind.IntLiteral) {
         rhsExpr = arena.addRealLiteral(arena.getExprData1(rhsExpr));

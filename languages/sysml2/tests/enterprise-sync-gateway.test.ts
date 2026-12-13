@@ -2,7 +2,12 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { SysML2EnterpriseSyncGateway, type MmsConfig, type TwcConfig } from "../src/enterprise-sync-gateway.js";
+import {
+  SysML2EnterpriseSyncGateway,
+  type MmsConfig,
+  type OmgApiConfig,
+  type TwcConfig,
+} from "../src/enterprise-sync-gateway.js";
 import { getSysmlParser } from "../src/factory.js";
 import { OMG_SYSML2_CONTEXT, type SysmlxDocument } from "../src/sysmlx-interchange.js";
 
@@ -342,5 +347,82 @@ describe("SysML v2 Enterprise Sync Gateway: Teamwork Cloud & OpenMBEE MMS (Phase
       /Merge conflict detected/,
       "Push must throw when conflict detected and force is false",
     );
+  });
+
+  // 4. OMG Systems Modeling API & Services (REST API v2)
+  it("pulls and pushes commits via OMG Systems Modeling API v2 (/projects, /branches, /commits)", async () => {
+    let postedCommit: any = null;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+
+      if (method === "GET" && url.endsWith("/projects/proj-1/branches/main")) {
+        return new Response(
+          JSON.stringify({
+            "@id": "main",
+            name: "main",
+            head: { "@id": "commit-100" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (method === "GET" && url.endsWith("/projects/proj-1/commits/commit-100/elements")) {
+        return new Response(
+          JSON.stringify([
+            {
+              "@id": "urn:uuid:omg-pkg-1",
+              "@type": "Package",
+              declaredName: "GuidanceSystem",
+              ownedElement: [{ "@id": "urn:uuid:omg-part-1" }],
+            },
+            {
+              "@id": "urn:uuid:omg-part-1",
+              "@type": "PartDefinition",
+              declaredName: "IMU",
+              owningNamespace: { "@id": "urn:uuid:omg-pkg-1" },
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/ld+json" } },
+        );
+      }
+
+      if (method === "POST" && url.includes("/projects/proj-1/commits")) {
+        postedCommit = JSON.parse(String(init?.body));
+        return new Response(JSON.stringify({ "@id": "commit-101" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      throw new Error(`Unexpected OMG API call: ${method} ${url}`);
+    };
+
+    const config: OmgApiConfig = {
+      baseUrl: "https://sysml2-api.example.org",
+      projectId: "proj-1",
+      branchId: "main",
+      authToken: "omg-token",
+      fetchFn: mockFetch,
+    };
+
+    const pulled = await SysML2EnterpriseSyncGateway.pullFromOmgApi(config);
+    assert.strictEqual(pulled.target, "omg-api");
+    assert.strictEqual(pulled.remoteRevision, "commit-100");
+    assert.ok(pulled.sysmlSource.includes("package GuidanceSystem"));
+    assert.ok(pulled.sysmlSource.includes("part def IMU;"));
+
+    const pushed = await SysML2EnterpriseSyncGateway.pushToOmgApi(
+      config,
+      `package GuidanceSystem { part def IMU; part def StarTracker; }`,
+      { commitMessage: "Add StarTracker" },
+    );
+    assert.strictEqual(pushed.success, true);
+    assert.strictEqual(pushed.target, "omg-api");
+    assert.strictEqual(pushed.newRevision, "commit-101");
+    assert.strictEqual(postedCommit["@type"], "Commit");
+    assert.strictEqual(postedCommit.description, "Add StarTracker");
+    assert.ok(Array.isArray(postedCommit.change) && postedCommit.change.length > 0);
   });
 });

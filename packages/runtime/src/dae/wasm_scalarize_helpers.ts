@@ -458,9 +458,14 @@ export function getArrayElements(dae: DAEBuilder, exprId: number): number[] | nu
       const lElems = getArrayElements(dae, left);
       const rElems = getArrayElements(dae, right);
       if (lElems && rElems && lElems.length === rElems.length) {
+        if (op === BinOp.Mul) return null;
         return lElems.map((l, idx) => dae.addBinaryExpr(op, l, rElems[idx]!));
       }
-      if (lElems && !rElems) {
+      if (
+        lElems &&
+        !rElems &&
+        ((op !== BinOp.Mul && op !== BinOp.ElemMul) || dae.getExprKind(right) !== ExprKind.Call)
+      ) {
         return lElems.map((l) => dae.addBinaryExpr(op, l, right));
       }
       if (
@@ -470,7 +475,7 @@ export function getArrayElements(dae: DAEBuilder, exprId: number): number[] | nu
         op !== BinOp.ElemDiv &&
         op !== BinOp.Pow &&
         op !== BinOp.ElemPow &&
-        (op !== BinOp.Mul || dae.getExprKind(left) !== ExprKind.Call)
+        ((op !== BinOp.Mul && op !== BinOp.ElemMul) || dae.getExprKind(left) !== ExprKind.Call)
       ) {
         return rElems.map((r) => dae.addBinaryExpr(op, left, r));
       }
@@ -527,8 +532,7 @@ export function isComplexExpression(
       if (isComplexRecordCall(dae, exprId)) return true;
       const fnName = dae.interner.resolve(dae.getExprData1(exprId)) || "";
       if ((fnName === "Modelica.ComplexMath.sum" || fnName === "ComplexMath.sum") && dae.getExprRight(exprId) >= 1) {
-        const elems = getArrayElements(dae, dae.getExprLeft(exprId));
-        return Boolean(elems && elems.some((el) => isComplexExpression(dae, el, recordIndex, depth + 1)));
+        return true;
       }
       const rf = getRecordFields(dae, exprId, true, recordIndex);
       return Boolean(rf && rf.length === 2 && rf[0] === "re" && rf[1] === "im");

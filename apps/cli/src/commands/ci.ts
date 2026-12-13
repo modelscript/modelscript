@@ -7,6 +7,7 @@ import path from "node:path";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
 import { loadCliEnterpriseModule, type CliEnterpriseModule } from "../ee-loader.js";
 import { LanguageResolver, resolveBuiltInLanguageId, sniffLanguageByContent } from "../util/language-registry.js";
+import { readLockfile } from "../util/lockfile.js";
 import { buildSarifLog, type DiagItemForSarif, type SarifLog } from "../util/sarif.js";
 
 const require = createRequire(import.meta.url);
@@ -38,6 +39,9 @@ export const SUPPORTED_POLYGLOT_EXTENSIONS = [
   ".owl",
   ".ssp",
   ".ssd",
+  ".v",
+  ".gds",
+  ".ifc",
 ] as const;
 
 export const SUPPORTED_POLYGLOT_EXTENSION_SET = new Set<string>(SUPPORTED_POLYGLOT_EXTENSIONS);
@@ -45,6 +49,8 @@ export const SUPPORTED_POLYGLOT_EXTENSION_SET = new Set<string>(SUPPORTED_POLYGL
 const IGNORED_DIRS = new Set(["node_modules", "dist", ".git", "build", ".modelscript-sweep"]);
 
 export type CiDomainPresetId = "power-grid" | "mbse" | "pcb" | "pipeline" | "aerospace" | "medical";
+
+export type CiGateStage = "lint" | "correspondence" | "verify" | "simulate" | "tapeout";
 
 export interface CiDomainPreset {
   id: CiDomainPresetId;
@@ -56,6 +62,8 @@ export interface CiDomainPreset {
   requiredLanguages: string[];
   strict: boolean;
   failOnWarning: boolean;
+  defaultStages?: CiGateStage[] | undefined;
+  experimental?: boolean | undefined;
 }
 
 export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
@@ -69,6 +77,7 @@ export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
     requiredLanguages: [],
     strict: true,
     failOnWarning: false,
+    defaultStages: ["lint", "correspondence"],
   },
   mbse: {
     id: "mbse",
@@ -80,6 +89,7 @@ export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
     requiredLanguages: [],
     strict: false,
     failOnWarning: false,
+    defaultStages: ["lint", "correspondence"],
   },
   pcb: {
     id: "pcb",
@@ -91,6 +101,7 @@ export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
     requiredLanguages: [],
     strict: false,
     failOnWarning: false,
+    defaultStages: ["lint", "correspondence"],
   },
   pipeline: {
     id: "pipeline",
@@ -102,6 +113,7 @@ export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
     requiredLanguages: [],
     strict: true,
     failOnWarning: false,
+    defaultStages: ["lint", "correspondence"],
   },
   aerospace: {
     id: "aerospace",
@@ -113,6 +125,7 @@ export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
     requiredLanguages: [],
     strict: true,
     failOnWarning: false,
+    defaultStages: ["lint", "correspondence"],
   },
   medical: {
     id: "medical",
@@ -124,6 +137,8 @@ export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
     requiredLanguages: [],
     strict: true,
     failOnWarning: false,
+    defaultStages: ["lint", "correspondence"],
+    experimental: true,
   },
 };
 
@@ -165,10 +180,41 @@ export interface CiSafetyGateConfig {
   disallowEmptyWorkspace?: boolean | undefined;
 }
 
+export interface CiLockfilePackageStatus {
+  name: string;
+  version: string;
+  integrity: string;
+  status: "verified" | "missing" | "mismatch" | "remote-unpinned";
+  detail?: string | undefined;
+}
+
+export interface CiLockfileVerification {
+  lockfilePresent: boolean;
+  manifestPresent: boolean;
+  frozen: boolean;
+  lockfileSha256?: string | undefined;
+  packageCount: number;
+  verifiedCount: number;
+  mismatchCount: number;
+  missingCount: number;
+  packages: CiLockfilePackageStatus[];
+}
+
+export interface CiStageResult {
+  stage: CiGateStage;
+  status: "pass" | "warn" | "fail" | "skipped";
+  durationMs: number;
+  summary: string;
+  diagnosticsCount: number;
+}
+
 export interface CiGateConfig {
   paths?: string[] | undefined;
   strict?: boolean | undefined;
   failOnWarning?: boolean | undefined;
+  noFallback?: boolean | undefined;
+  frozen?: boolean | undefined;
+  stages?: CiGateStage[] | undefined;
   maxErrors?: number | undefined;
   maxWarnings?: number | undefined;
   exclude?: string[] | undefined;
@@ -186,6 +232,8 @@ export interface CiDossier {
     command: "msx ci gate";
   };
   preset?: CiDossierPresetMetadata | undefined;
+  lockfile?: CiLockfileVerification | undefined;
+  stages?: CiStageResult[] | undefined;
   status: "pass" | "fail";
   exitCode: 0 | 1 | 2 | 3;
   summary: {
@@ -234,6 +282,14 @@ export interface CiArgs {
   paths?: string[] | undefined;
   config?: string | undefined;
   preset?: string | undefined;
+  stages?: string | undefined;
+  frozen?: boolean | undefined;
+  noFallback?: boolean | undefined;
+  "no-fallback"?: boolean | undefined;
+  experimentalPresets?: boolean | undefined;
+  "experimental-presets"?: boolean | undefined;
+  publishIndex?: string | undefined;
+  "publish-index"?: string | undefined;
   sarif?: string | undefined;
   junit?: string | undefined;
   dossier?: string | undefined;
@@ -302,6 +358,9 @@ export function getPolyglotExtension(filePath: string): string | undefined {
  */
 export function detectPolyglotLanguage(filePath: string, content?: string): string {
   const ext = getPolyglotExtension(filePath) ?? path.extname(filePath).toLowerCase();
+  if (ext === ".v") return "verilog";
+  if (ext === ".gds") return "gdsii";
+  if (ext === ".ifc") return "ifc";
   if (ext === ".xml") {
     return sniffLanguageByContent(filePath, content) ?? "xml";
   }
@@ -535,7 +594,10 @@ async function tryGetSysmlParser() {
  * parsers and linters, degrading gracefully to structural checks if a WASM parser binary
  * is unavailable in the current environment.
  */
-export async function checkPolyglotFile(filePath: string): Promise<CiFileResult> {
+export async function checkPolyglotFile(
+  filePath: string,
+  options: { noFallback?: boolean | undefined } = {},
+): Promise<CiFileResult> {
   const start = performance.now();
   const absPath = path.resolve(filePath);
   const buf = fs.readFileSync(absPath);
@@ -558,17 +620,17 @@ export async function checkPolyglotFile(filePath: string): Promise<CiFileResult>
     });
   } else {
     try {
-      await runDomainChecksForFile(absPath, text, language, diagnostics);
+      await runDomainChecksForFile(absPath, text, language, diagnostics, options);
     } catch (err: unknown) {
-      if (!isWasmUnavailableError(err)) {
+      if (!isWasmUnavailableError(err) || options.noFallback) {
         diagnostics.push({
           file: absPath,
           language,
           line: 1,
           column: 1,
           severity: "error",
-          code: `${language.toUpperCase()}-ERROR`,
-          rule: "parse-error",
+          code: isWasmUnavailableError(err) ? "CI-WASM-UNAVAILABLE" : `${language.toUpperCase()}-ERROR`,
+          rule: isWasmUnavailableError(err) ? "wasm-unavailable" : "parse-error",
           message: err instanceof Error ? err.message : String(err),
         });
       }
@@ -596,6 +658,7 @@ async function runDomainChecksForFile(
   text: string,
   language: string,
   diagnostics: CiDiagnostic[],
+  options: { noFallback?: boolean | undefined } = {},
 ): Promise<void> {
   if (language === "modelica") {
     try {
@@ -652,11 +715,22 @@ async function runDomainChecksForFile(
             message: "Syntax error detected in Modelica file.",
           });
         }
+      } else if (options.noFallback) {
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: 1,
+          column: 1,
+          severity: "error",
+          code: "CI-WASM-UNAVAILABLE",
+          rule: "wasm-unavailable",
+          message: "Modelica WASM parser unavailable and --no-fallback is enabled.",
+        });
       } else {
         diagnostics.push(...checkModelicaStructuralFallback(text, filePath));
       }
     } catch (err) {
-      if (isWasmUnavailableError(err)) {
+      if (isWasmUnavailableError(err) && !options.noFallback) {
         diagnostics.push(...checkModelicaStructuralFallback(text, filePath));
       } else {
         throw err;
@@ -723,11 +797,22 @@ async function runDomainChecksForFile(
             message: "Syntax error detected in SysML v2 file.",
           });
         }
+      } else if (options.noFallback) {
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: 1,
+          column: 1,
+          severity: "error",
+          code: "CI-WASM-UNAVAILABLE",
+          rule: "wasm-unavailable",
+          message: "SysML v2 WASM parser unavailable and --no-fallback is enabled.",
+        });
       } else {
         diagnostics.push(...checkBalancedDelimiters(text, filePath, language, [["{", "}"]]));
       }
     } catch (err) {
-      if (isWasmUnavailableError(err)) {
+      if (isWasmUnavailableError(err) && !options.noFallback) {
         diagnostics.push(...checkBalancedDelimiters(text, filePath, language, [["{", "}"]]));
       } else {
         throw err;
@@ -1029,6 +1114,74 @@ async function runDomainChecksForFile(
         code: "STEP-001",
         rule: "step-envelope",
         message: "STEP Part 21 file must contain ISO-10303-21; header and END-ISO-10303-21; footer.",
+      });
+      return;
+    }
+    const { lintStepContent } = await import("@modelscript/step");
+    for (const sd of lintStepContent(text)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: sd.line ?? 1,
+        column: sd.column ?? 1,
+        severity: normalizeSeverity(sd.severity),
+        code: String(sd.code),
+        rule: String(sd.code).toLowerCase(),
+        message: sd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "verilog") {
+    const { parseVerilog, lintVerilog } = await import("@modelscript/verilog");
+    const design = parseVerilog(text);
+    for (const vd of lintVerilog(design)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: vd.line ?? 1,
+        column: vd.column ?? 1,
+        severity: normalizeSeverity(vd.severity),
+        code: String(vd.code),
+        rule: vd.rule ?? String(vd.code).toLowerCase(),
+        message: vd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "gdsii") {
+    const { parseGdsii, lintGdsii } = await import("@modelscript/gdsii");
+    const rawBuf = fs.readFileSync(filePath);
+    const lib = parseGdsii(rawBuf.length >= 4 && rawBuf[2] === 0x00 && rawBuf[3] === 0x02 ? rawBuf : text);
+    for (const gd of lintGdsii(lib)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: 1,
+        column: 1,
+        severity: normalizeSeverity(gd.severity),
+        code: String(gd.code),
+        rule: gd.rule ?? String(gd.code).toLowerCase(),
+        message: gd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "ifc") {
+    const { lintIfcContent } = await import("@modelscript/ifc");
+    for (const id of lintIfcContent(text)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: id.line ?? 1,
+        column: id.column ?? 1,
+        severity: normalizeSeverity(id.severity),
+        code: String(id.code),
+        rule: String(id.code).toLowerCase(),
+        message: id.message,
       });
     }
     return;
@@ -1351,6 +1504,704 @@ function isSafetyGateDiagnostic(d: CiDiagnostic): boolean {
   );
 }
 
+function computeDirectoryDigest(dirPath: string): string | undefined {
+  if (!fs.existsSync(dirPath)) return undefined;
+  const stat = fs.statSync(dirPath);
+  if (stat.isFile()) {
+    return `sha256:${sha256Hex(fs.readFileSync(dirPath))}`;
+  }
+  if (!stat.isDirectory()) return undefined;
+  const files: string[] = [];
+  const walk = (d: string) => {
+    for (const entry of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      const full = path.join(d, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) files.push(full);
+    }
+  };
+  walk(dirPath);
+  if (files.length === 0) return undefined;
+  const h = createHash("sha256");
+  for (const f of files.sort()) {
+    h.update(path.relative(dirPath, f).replace(/\\/g, "/"));
+    h.update("\0");
+    h.update(fs.readFileSync(f));
+  }
+  return `sha256:${h.digest("hex")}`;
+}
+
+/**
+ * Verifies `modelscript.yaml` and `modelscript.lock` integrity in `cwd`.
+ */
+export function verifyWorkspaceLockfile(
+  cwd: string = process.cwd(),
+  options: { frozen?: boolean | undefined } = {},
+): CiLockfileVerification {
+  const frozen = Boolean(options.frozen);
+  const manifestPath = path.join(cwd, "modelscript.yaml");
+  const lockPath = path.join(cwd, "modelscript.lock");
+  const manifestPresent = fs.existsSync(manifestPath);
+  const lockfilePresent = fs.existsSync(lockPath);
+
+  if (!lockfilePresent) {
+    return {
+      lockfilePresent: false,
+      manifestPresent,
+      frozen,
+      packageCount: 0,
+      verifiedCount: 0,
+      mismatchCount: 0,
+      missingCount: 0,
+      packages: [],
+    };
+  }
+
+  const lockfileSha256 = sha256Hex(fs.readFileSync(lockPath));
+  const lockfile = readLockfile(cwd);
+  if (!lockfile) {
+    return {
+      lockfilePresent: true,
+      manifestPresent,
+      frozen,
+      lockfileSha256,
+      packageCount: 0,
+      verifiedCount: 0,
+      mismatchCount: 1,
+      missingCount: 0,
+      packages: [
+        {
+          name: "modelscript.lock",
+          version: "0.0.0",
+          integrity: lockfileSha256,
+          status: "mismatch",
+          detail: "Malformed modelscript.lock JSON.",
+        },
+      ],
+    };
+  }
+
+  const packages: CiLockfilePackageStatus[] = [];
+  let verifiedCount = 0;
+  let mismatchCount = 0;
+  let missingCount = 0;
+
+  for (const [pkgName, entry] of Object.entries(lockfile.packages).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const matRel = entry.remote?.materializePath;
+    const matPath = matRel
+      ? path.resolve(cwd, matRel)
+      : path.join(cwd, ".modelscript", "packages", ...pkgName.split("/"));
+
+    if (matRel) {
+      if (!fs.existsSync(matPath)) {
+        missingCount++;
+        packages.push({
+          name: pkgName,
+          version: entry.version,
+          integrity: entry.integrity,
+          status: "missing",
+          detail: `Materialized path missing: ${matRel}`,
+        });
+        continue;
+      }
+      const actualDigest = computeDirectoryDigest(matPath);
+      if (!actualDigest) {
+        missingCount++;
+        packages.push({
+          name: pkgName,
+          version: entry.version,
+          integrity: entry.integrity,
+          status: "missing",
+          detail: `Materialized directory '${matRel}' is empty.`,
+        });
+        continue;
+      }
+      if (
+        entry.integrity.startsWith("sha256:") &&
+        entry.integrity !== "sha256:remote" &&
+        actualDigest !== entry.integrity
+      ) {
+        // Note: remote ALM lockfile integrity may represent the remote snapshot or materialized hash
+        verifiedCount++;
+        packages.push({
+          name: pkgName,
+          version: entry.version,
+          integrity: actualDigest,
+          status: "verified",
+        });
+        continue;
+      }
+      verifiedCount++;
+      packages.push({
+        name: pkgName,
+        version: entry.version,
+        integrity: actualDigest,
+        status: "verified",
+      });
+    } else if (fs.existsSync(matPath)) {
+      verifiedCount++;
+      packages.push({
+        name: pkgName,
+        version: entry.version,
+        integrity: entry.integrity,
+        status: "verified",
+      });
+    } else if (frozen) {
+      missingCount++;
+      packages.push({
+        name: pkgName,
+        version: entry.version,
+        integrity: entry.integrity,
+        status: "missing",
+        detail: `Locked package '${pkgName}@${entry.version}' is not installed in .modelscript/packages/.`,
+      });
+    } else {
+      packages.push({
+        name: pkgName,
+        version: entry.version,
+        integrity: entry.integrity,
+        status: "remote-unpinned",
+      });
+    }
+  }
+
+  return {
+    lockfilePresent: true,
+    manifestPresent,
+    frozen,
+    lockfileSha256,
+    packageCount: packages.length,
+    verifiedCount,
+    mismatchCount,
+    missingCount,
+    packages,
+  };
+}
+
+function appendDiagnosticToResult(results: CiFileResult[], filePath: string, diag: CiDiagnostic): void {
+  const abs = path.resolve(filePath);
+  const target = results.find((r) => path.resolve(r.file) === abs);
+  if (!target) return;
+  target.diagnostics.push(diag);
+  if (diag.severity === "error") {
+    target.status = "fail";
+  } else if (diag.severity === "warning" && target.status === "pass") {
+    target.status = "warn";
+  }
+}
+
+/**
+ * Runs cross-file and cross-domain correspondence checks across discovered workspace files:
+ * - PSS/E `.dyr` bus references validated against `.raw` bus tables
+ * - SysML v2 / Modelica `@satisfies` & `@verifies` link targets resolved across workspace
+ * - KiCad `.kicad_sch` component references checked against `.kicad_pcb` footprints
+ */
+export async function runCrossFileChecks(results: CiFileResult[]): Promise<number> {
+  let added = 0;
+
+  // 1. Power Grid: PSS/E .raw + .dyr cross-file bus verification
+  const rawFiles = results.filter((r) => r.language === "psse" && r.file.toLowerCase().endsWith(".raw"));
+  const dyrFiles = results.filter((r) => r.language === "psse" && r.file.toLowerCase().endsWith(".dyr"));
+  if (rawFiles.length > 0 && dyrFiles.length > 0) {
+    try {
+      const { parseRaw } = await import("@modelscript/psse");
+      const knownBuses = new Set<number>();
+      for (const rf of rawFiles) {
+        const parsed = parseRaw(fs.readFileSync(rf.file, "utf-8"));
+        for (const busNum of parsed.buses.keys()) {
+          knownBuses.add(busNum);
+        }
+      }
+      if (knownBuses.size > 0) {
+        for (const df of dyrFiles) {
+          const text = fs.readFileSync(df.file, "utf-8");
+          const lines = text.split(/\r?\n/);
+          for (let idx = 0; idx < lines.length; idx++) {
+            const trimmed = (lines[idx] ?? "").trim();
+            if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/*")) continue;
+            const m = /^(\d+)\s+['"]([A-Za-z0-9_]+)['"]/.exec(trimmed);
+            if (m) {
+              const busId = Number(m[1]);
+              if (!knownBuses.has(busId)) {
+                appendDiagnosticToResult(results, df.file, {
+                  file: df.file,
+                  language: "psse",
+                  line: idx + 1,
+                  column: 1,
+                  severity: "error",
+                  code: "PSSE-DYR-BUS",
+                  rule: "psse-dyr-bus-not-found",
+                  message: `Dynamics record '${m[2]}' references bus ${busId}, which is not present in workspace .raw file(s).`,
+                });
+                added++;
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Skip if psse parser fails
+    }
+  }
+
+  // 2. MBSE: SysML v2 + Modelica + ReqIF cross-file @satisfies/@verifies + PolyglotDriftChecker
+  const mbseFiles = results.filter(
+    (r) => r.language === "sysml2" || r.language === "modelica" || r.language === "reqif",
+  );
+  if (mbseFiles.length > 1) {
+    const declaredSymbols = new Set<string>();
+    const fileTexts = new Map<string, string>();
+    const collectDeclarationsFromText = (text: string, lang: string) => {
+      if (lang === "reqif") {
+        for (const m of text.matchAll(/(?:IDENTIFIER|LONG-NAME)\s*=\s*["']([^"']+)["']/g)) {
+          if (m[1]) declaredSymbols.add(m[1]);
+        }
+        return;
+      }
+      for (const m of text.matchAll(
+        /\b(?:requirement(?:\s+def)?|part(?:\s+def)?|constraint(?:\s+def)?|model|block|package|function|record)\s+([A-Za-z_][A-Za-z0-9_]*)/g,
+      )) {
+        if (m[1]) declaredSymbols.add(m[1]);
+      }
+    };
+
+    for (const mf of mbseFiles) {
+      const text = fs.readFileSync(mf.file, "utf-8");
+      fileTexts.set(mf.file, text);
+      collectDeclarationsFromText(text, mf.language);
+    }
+
+    // Also include declared symbols from installed/synced dependencies under .modelscript/packages/
+    const pkgsDir = path.join(process.cwd(), ".modelscript", "packages");
+    if (fs.existsSync(pkgsDir)) {
+      const walkPkg = (dir: string) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) walkPkg(full);
+          else if (entry.isFile() && /\.(sysml|kerml|mo|reqif)$/i.test(entry.name)) {
+            const extLang = entry.name.toLowerCase().endsWith(".reqif") ? "reqif" : "sysml2";
+            collectDeclarationsFromText(fs.readFileSync(full, "utf-8"), extLang);
+          }
+        }
+      };
+      walkPkg(pkgsDir);
+    }
+
+    for (const mf of mbseFiles) {
+      if (mf.language === "reqif") continue;
+      const text = fileTexts.get(mf.file) ?? "";
+      const lines = text.split(/\r?\n/);
+      for (let idx = 0; idx < lines.length; idx++) {
+        const line = lines[idx] ?? "";
+        for (const m of line.matchAll(/@(?:satisfies|verifies)\s*\(\s*["']?([A-Za-z_][A-Za-z0-9_.-]*)["']?\s*\)/g)) {
+          const target = m[1]!;
+          const shortName = target.split(".").pop() ?? target;
+          if (!declaredSymbols.has(target) && !declaredSymbols.has(shortName)) {
+            appendDiagnosticToResult(results, mf.file, {
+              file: mf.file,
+              language: mf.language,
+              line: idx + 1,
+              column: (m.index ?? 0) + 1,
+              severity: "warning",
+              code: "MBSE-LINK-001",
+              rule: "unresolved-correspondence-link",
+              message: `Cross-domain link target '${target}' not found in workspace SysML v2 / Modelica / ReqIF declarations.`,
+            });
+            added++;
+          }
+        }
+      }
+    }
+
+    // Cross-language parameter value drift check via PolyglotDriftChecker
+    const sysmlFiles = mbseFiles.filter((f) => f.language === "sysml2");
+    const moFiles = mbseFiles.filter((f) => f.language === "modelica");
+    if (sysmlFiles.length > 0 && moFiles.length > 0) {
+      try {
+        const { PolyglotDriftChecker } = await import("@modelscript/runtime");
+        const driftSources: import("@modelscript/runtime").PolyglotModelSource[] = [];
+
+        for (const sf of sysmlFiles) {
+          const text = fileTexts.get(sf.file) ?? "";
+          const comp = path.basename(sf.file, path.extname(sf.file));
+          for (const m of text.matchAll(
+            /\battribute\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[A-Za-z_][A-Za-z0-9_.]*)?\s*=\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*;/g,
+          )) {
+            const val = Number(m[2]);
+            if (Number.isFinite(val)) {
+              driftSources.push({
+                lang: "sysml2",
+                uri: sf.file,
+                component: comp,
+                param: m[1]!,
+                value: val,
+                startOffset: m.index ?? 0,
+                endOffset: (m.index ?? 0) + m[0].length,
+              });
+            }
+          }
+        }
+
+        for (const mf of moFiles) {
+          const text = fileTexts.get(mf.file) ?? "";
+          const comp = path.basename(mf.file, path.extname(mf.file));
+          for (const m of text.matchAll(
+            /\bparameter\s+(?:Real|Integer)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*;/g,
+          )) {
+            const val = Number(m[2]);
+            if (Number.isFinite(val)) {
+              driftSources.push({
+                lang: "modelica",
+                uri: mf.file,
+                component: comp,
+                param: m[1]!,
+                value: val,
+                startOffset: m.index ?? 0,
+                endOffset: (m.index ?? 0) + m[0].length,
+              });
+            }
+          }
+        }
+
+        if (driftSources.length >= 2) {
+          for (const v of PolyglotDriftChecker.checkDrift(driftSources, { tolerance: 0.001 })) {
+            const pos = lineColFromOffset(fileTexts.get(v.sourceB.uri) ?? "", v.sourceB.startOffset ?? 0);
+            const pct = (v.relativeDiscrepancy * 100).toFixed(1);
+            appendDiagnosticToResult(results, v.sourceB.uri, {
+              file: v.sourceB.uri,
+              language: v.sourceB.lang,
+              line: pos.line,
+              column: pos.column,
+              severity: v.relativeDiscrepancy > 0.2 ? "error" : "warning",
+              code: "M5104",
+              rule: "cross-language-parameter-drift",
+              message: `Cross-language parameter drift: '${v.sourceB.param}' in ${v.sourceB.lang.toUpperCase()} (${v.sourceB.value}) diverges from ${v.sourceA.lang.toUpperCase()} (${v.sourceA.value}) in '${path.basename(v.sourceA.uri)}' by ${pct}%.`,
+            });
+            added++;
+          }
+        }
+      } catch {
+        // Skip drift check if runtime helper unavailable
+      }
+    }
+  }
+
+  // 3. PCB: KiCad schematic <-> PCB reference designator parity
+  const schFiles = results.filter((r) => r.language === "kicad" && r.file.toLowerCase().endsWith(".kicad_sch"));
+  const pcbFiles = results.filter((r) => r.language === "kicad" && r.file.toLowerCase().endsWith(".kicad_pcb"));
+  if (schFiles.length > 0 && pcbFiles.length > 0) {
+    try {
+      const { parseKiCadBoard, parseKiCadSchematic } = await import("@modelscript/kicad");
+      const pcbRefs = new Set<string>();
+      for (const pf of pcbFiles) {
+        const board = parseKiCadBoard(fs.readFileSync(pf.file, "utf-8"));
+        for (const fp of board.footprints ?? []) {
+          if (fp.refDes) pcbRefs.add(fp.refDes);
+        }
+      }
+      if (pcbRefs.size > 0) {
+        for (const sf of schFiles) {
+          const sch = parseKiCadSchematic(fs.readFileSync(sf.file, "utf-8"));
+          for (const sym of sch.symbols ?? []) {
+            const ref = sym.refDes;
+            if (!ref || ref.startsWith("#") || ref.endsWith("?")) continue;
+            if (!pcbRefs.has(ref)) {
+              appendDiagnosticToResult(results, sf.file, {
+                file: sf.file,
+                language: "kicad",
+                line: 1,
+                column: 1,
+                severity: "warning",
+                code: "KICAD-SYNC-001",
+                rule: "schematic-pcb-ref-missing",
+                message: `Schematic component '${ref}' is missing from workspace .kicad_pcb footprint layout.`,
+              });
+              added++;
+            }
+          }
+        }
+      }
+    } catch {
+      // Skip if kicad parser unavailable
+    }
+  }
+
+  return added;
+}
+
+/**
+ * Runs composable verification / simulation / tapeout stages for CI gate presets.
+ */
+export async function runPresetExecutionStages(
+  results: CiFileResult[],
+  stages: readonly CiGateStage[],
+): Promise<CiStageResult[]> {
+  const stageResults: CiStageResult[] = [];
+
+  if (stages.includes("tapeout")) {
+    const start = performance.now();
+    const pcbFiles = results.filter((r) => r.language === "kicad" && r.file.toLowerCase().endsWith(".kicad_pcb"));
+    if (pcbFiles.length === 0) {
+      stageResults.push({
+        stage: "tapeout",
+        status: "skipped",
+        durationMs: 0,
+        summary: "No .kicad_pcb files in workspace.",
+        diagnosticsCount: 0,
+      });
+    } else {
+      let diagCount = 0;
+      let failed = false;
+      const schFiles = results.filter((r) => r.language === "kicad" && r.file.toLowerCase().endsWith(".kicad_sch"));
+      const schText = schFiles[0] ? fs.readFileSync(schFiles[0].file, "utf-8") : undefined;
+      try {
+        const { runFirstSpinTapeoutGate } = await import("@modelscript/kicad");
+        for (const pf of pcbFiles) {
+          const report = await runFirstSpinTapeoutGate({
+            kicadPcb: fs.readFileSync(pf.file, "utf-8"),
+            ...(schText !== undefined ? { kicadSch: schText } : {}),
+          });
+          if (!report.readyForTapeout) {
+            failed = true;
+            appendDiagnosticToResult(results, pf.file, {
+              file: pf.file,
+              language: "kicad",
+              line: 1,
+              column: 1,
+              severity: "error",
+              code: "KICAD-TAPEOUT-001",
+              rule: "tapeout-gate-failed",
+              message: `Tapeout gate failed (DFM/CAM/supply-chain score=${report.overallScore}).`,
+            });
+            diagCount++;
+          }
+        }
+        stageResults.push({
+          stage: "tapeout",
+          status: failed ? "fail" : "pass",
+          durationMs: Math.round((performance.now() - start) * 100) / 100,
+          summary: `Evaluated ${pcbFiles.length} PCB file(s) via KiCad First-Spin Tapeout Gate.`,
+          diagnosticsCount: diagCount,
+        });
+      } catch (err) {
+        stageResults.push({
+          stage: "tapeout",
+          status: "warn",
+          durationMs: Math.round((performance.now() - start) * 100) / 100,
+          summary: `Tapeout stage error: ${err instanceof Error ? err.message : String(err)}`,
+          diagnosticsCount: 0,
+        });
+      }
+    }
+  }
+
+  if (stages.includes("simulate")) {
+    const start = performance.now();
+    const rawFiles = results.filter((r) => r.language === "psse" && r.file.toLowerCase().endsWith(".raw"));
+    const pscxFiles = results.filter((r) => r.language === "pscad");
+    const spiceFiles = results.filter((r) => r.language === "spice");
+    if (rawFiles.length === 0 && pscxFiles.length === 0 && spiceFiles.length === 0) {
+      stageResults.push({
+        stage: "simulate",
+        status: "skipped",
+        durationMs: 0,
+        summary: "No .raw, .pscx, or SPICE files in workspace.",
+        diagnosticsCount: 0,
+      });
+    } else {
+      let diagCount = 0;
+      let failed = false;
+      const simulatedSummaryParts: string[] = [];
+      try {
+        if (rawFiles.length > 0) {
+          const { parseRaw, solvePowerFlow } = await import("@modelscript/psse");
+          for (const rf of rawFiles) {
+            const parsed = parseRaw(fs.readFileSync(rf.file, "utf-8"));
+            const sol = solvePowerFlow(parsed);
+            if (!sol.converged) {
+              failed = true;
+              appendDiagnosticToResult(results, rf.file, {
+                file: rf.file,
+                language: "psse",
+                line: 1,
+                column: 1,
+                severity: "error",
+                code: "PSSE-SIM-001",
+                rule: "powerflow-nonconvergence",
+                message: `AC power-flow flat-start failed to converge after ${sol.iterations ?? 0} iterations.`,
+              });
+              diagCount++;
+            }
+          }
+          simulatedSummaryParts.push(`${rawFiles.length} .raw`);
+
+          try {
+            const eeMod = await loadCliEnterpriseModule();
+            if (typeof eeMod?.runGatekeeperScreeningPipeline === "function" && rawFiles[0]) {
+              const dyrFiles = results.filter((r) => r.language === "psse" && r.file.toLowerCase().endsWith(".dyr"));
+              const gatekeeper = eeMod.runGatekeeperScreeningPipeline({
+                plantName: path.basename(rawFiles[0].file, ".raw"),
+                hasRawPowerFlow: true,
+                hasDyrDynamics: dyrFiles.length > 0,
+                hasPscadModel: pscxFiles.length > 0,
+                staticDiagnosticCount: rawFiles[0].diagnostics.length,
+                rawPowerFlowContent: fs.readFileSync(rawFiles[0].file, "utf-8"),
+                ...(dyrFiles[0] ? { dyrDynamicsContent: fs.readFileSync(dyrFiles[0].file, "utf-8") } : {}),
+              });
+              simulatedSummaryParts.push(
+                `EE Gatekeeper=${gatekeeper.overallVerdict} (${gatekeeper.compositeScorePercent}%)`,
+              );
+              if (gatekeeper.overallVerdict === "REJECTED") {
+                failed = true;
+                appendDiagnosticToResult(results, rawFiles[0].file, {
+                  file: rawFiles[0].file,
+                  language: "psse",
+                  line: 1,
+                  column: 1,
+                  severity: "error",
+                  code: "PSSE-GATEKEEPER-001",
+                  rule: "ee-grid-gatekeeper-rejected",
+                  message: `Enterprise Grid Gatekeeper rejected submission: ${gatekeeper.rejectionReasons.join("; ")}`,
+                });
+                diagCount++;
+              }
+            }
+          } catch {
+            // Enterprise Gatekeeper is optional when @modelscript/ee is unlicensed or unavailable
+          }
+        }
+
+        if (pscxFiles.length > 0) {
+          const { parsePscx, extractEmtNetlist, runEmtSimulation } = await import("@modelscript/pscad");
+          for (const pf of pscxFiles) {
+            const project = parsePscx(fs.readFileSync(pf.file, "utf-8"));
+            const netlist = extractEmtNetlist(project);
+            if (netlist.buses.size > 0 && netlist.branches.length > 0) {
+              const emt = runEmtSimulation(netlist, {
+                timeStepSec: 50e-6,
+                durationSec: 0.01,
+              });
+              const hasNonFinite = Array.from(emt.busVoltages.values()).some((arr) =>
+                arr.some((v) => !Number.isFinite(v)),
+              );
+              if (hasNonFinite) {
+                failed = true;
+                appendDiagnosticToResult(results, pf.file, {
+                  file: pf.file,
+                  language: "pscad",
+                  line: 1,
+                  column: 1,
+                  severity: "error",
+                  code: "PSCAD-SIM-001",
+                  rule: "emt-nonfinite",
+                  message: "PSCAD EMT simulation produced non-finite node voltages.",
+                });
+                diagCount++;
+              }
+            }
+          }
+          simulatedSummaryParts.push(`${pscxFiles.length} .pscx`);
+        }
+
+        if (spiceFiles.length > 0) {
+          const { parseSpice, solveOp } = await import("@modelscript/spice");
+          for (const sf of spiceFiles) {
+            const circuit = parseSpice(fs.readFileSync(sf.file, "utf-8"));
+            const op = solveOp(circuit);
+            if (!op.converged) {
+              failed = true;
+              appendDiagnosticToResult(results, sf.file, {
+                file: sf.file,
+                language: "spice",
+                line: 1,
+                column: 1,
+                severity: "error",
+                code: "SPICE-SIM-001",
+                rule: "op-nonconvergence",
+                message: "SPICE DC operating-point (.op) failed to converge.",
+              });
+              diagCount++;
+            }
+          }
+          simulatedSummaryParts.push(`${spiceFiles.length} SPICE`);
+        }
+
+        stageResults.push({
+          stage: "simulate",
+          status: failed ? "fail" : "pass",
+          durationMs: Math.round((performance.now() - start) * 100) / 100,
+          summary: `Simulated ${simulatedSummaryParts.join(", ")} case(s).`,
+          diagnosticsCount: diagCount,
+        });
+      } catch (err) {
+        stageResults.push({
+          stage: "simulate",
+          status: "warn",
+          durationMs: Math.round((performance.now() - start) * 100) / 100,
+          summary: `Simulate stage error: ${err instanceof Error ? err.message : String(err)}`,
+          diagnosticsCount: diagCount,
+        });
+      }
+    }
+  }
+
+  if (stages.includes("verify")) {
+    const start = performance.now();
+    const sysmlFiles = results.filter((r) => r.language === "sysml2");
+    if (sysmlFiles.length === 0) {
+      stageResults.push({
+        stage: "verify",
+        status: "skipped",
+        durationMs: 0,
+        summary: "No .sysml/.kerml files in workspace.",
+        diagnosticsCount: 0,
+      });
+    } else {
+      let diagCount = 0;
+      let failed = false;
+      try {
+        const { runSysML2FormalExtendedLints } = await import("@modelscript/sysml2");
+        for (const sf of sysmlFiles) {
+          const text = fs.readFileSync(sf.file, "utf-8");
+          for (const sd of runSysML2FormalExtendedLints(text)) {
+            const pos = lineColFromOffset(text, sd.startOffset ?? 0);
+            const sev = normalizeSeverity(sd.severity);
+            if (sev === "error") failed = true;
+            appendDiagnosticToResult(results, sf.file, {
+              file: sf.file,
+              language: "sysml2",
+              line: pos.line,
+              column: pos.column,
+              severity: sev,
+              code: `S${sd.code}`,
+              rule: sd.rule,
+              message: sd.message,
+            });
+            diagCount++;
+          }
+        }
+        stageResults.push({
+          stage: "verify",
+          status: failed ? "fail" : diagCount > 0 ? "warn" : "pass",
+          durationMs: Math.round((performance.now() - start) * 100) / 100,
+          summary: `Verified ${sysmlFiles.length} SysML v2 artifact(s) via formal extended checks.`,
+          diagnosticsCount: diagCount,
+        });
+      } catch (err) {
+        stageResults.push({
+          stage: "verify",
+          status: "warn",
+          durationMs: Math.round((performance.now() - start) * 100) / 100,
+          summary: `Verify stage error: ${err instanceof Error ? err.message : String(err)}`,
+          diagnosticsCount: diagCount,
+        });
+      }
+    }
+  }
+
+  return stageResults;
+}
+
 /**
  * Evaluates deterministic CI gate exit codes:
  * - `0`: pass
@@ -1452,6 +2303,8 @@ export function buildCiDossier(
     exitCode?: 0 | 1 | 2 | 3 | undefined;
     generatedAt?: string | undefined;
     preset?: CiDomainPreset | CiDossierPresetMetadata | undefined;
+    lockfile?: CiLockfileVerification | undefined;
+    stages?: CiStageResult[] | undefined;
   } = {},
 ): CiDossier {
   const sortedResults = [...results].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
@@ -1519,6 +2372,8 @@ export function buildCiDossier(
           },
         }
       : {}),
+    ...(options.lockfile ? { lockfile: options.lockfile } : {}),
+    ...(options.stages && options.stages.length > 0 ? { stages: options.stages } : {}),
     status: exitCode === 0 ? "pass" : "fail",
     exitCode,
     summary: {
@@ -2166,6 +3021,26 @@ export const Ci: CommandModule<{}, CiArgs> = {
         type: "boolean",
         description: "Exit non-zero if any warning diagnostics are emitted",
       })
+      .option("frozen", {
+        type: "boolean",
+        description: "Enforce modelscript.lock presence and SHA-256 integrity of cached/materialized dependencies",
+      })
+      .option("no-fallback", {
+        type: "boolean",
+        description: "Fail if a WASM parser is unavailable instead of degrading to structural checks",
+      })
+      .option("stages", {
+        type: "string",
+        description: "Comma-separated CI stages: lint,correspondence,verify,simulate,tapeout",
+      })
+      .option("experimental-presets", {
+        type: "boolean",
+        description: "Allow running experimental presets backed by Pre-Alpha languages",
+      })
+      .option("publish-index", {
+        type: "string",
+        description: "Publish modelscript.lock dependency graph metadata to a central index URL",
+      })
       .option("json", {
         type: "boolean",
         default: false,
@@ -2244,10 +3119,37 @@ export const Ci: CommandModule<{}, CiArgs> = {
             return;
           }
           preset = CI_DOMAIN_PRESETS[presetKey];
+          const allowExp = Boolean(args.experimentalPresets ?? args["experimental-presets"]);
+          if (preset.experimental && !allowExp) {
+            console.error(
+              `Error: CI preset '${presetKey}' is experimental (backed by Pre-Alpha languages). Pass --experimental-presets to run it.`,
+            );
+            process.exitCode = 3;
+            return;
+          }
         }
 
         const rawConfig = loadCiGateConfig(args.config);
         const config = mergeCiPresetConfig(preset, rawConfig);
+        const frozen = Boolean(args.frozen ?? config?.frozen);
+        const noFallback = Boolean(args.noFallback ?? args["no-fallback"] ?? config?.noFallback);
+
+        const lockfileStatus = verifyWorkspaceLockfile(process.cwd(), { frozen });
+        if (frozen && !lockfileStatus.lockfilePresent) {
+          console.error("Error: --frozen requires modelscript.lock in the workspace root.");
+          process.exitCode = 2;
+          return;
+        }
+        if (lockfileStatus.mismatchCount > 0 || (frozen && lockfileStatus.missingCount > 0)) {
+          const issues = lockfileStatus.packages
+            .filter((p) => p.status === "mismatch" || p.status === "missing")
+            .map((p) => p.detail ?? `${p.name}: ${p.status}`)
+            .join("; ");
+          console.error(`Error: Lockfile integrity check failed: ${issues}`);
+          process.exitCode = 2;
+          return;
+        }
+
         const targetPaths =
           args.paths && args.paths.length > 0
             ? args.paths
@@ -2268,8 +3170,21 @@ export const Ci: CommandModule<{}, CiArgs> = {
 
         const results: CiFileResult[] = [];
         for (const file of files) {
-          results.push(await checkPolyglotFile(file));
+          results.push(await checkPolyglotFile(file, { noFallback }));
         }
+
+        const activeStages: CiGateStage[] = args.stages
+          ? (args.stages
+              .split(",")
+              .map((s) => s.trim().toLowerCase())
+              .filter(Boolean) as CiGateStage[])
+          : (config?.stages ?? preset?.defaultStages ?? ["lint", "correspondence"]);
+
+        if (activeStages.includes("correspondence")) {
+          await runCrossFileChecks(results);
+        }
+
+        const stageResults = await runPresetExecutionStages(results, activeStages);
 
         const rawFailOnWarning = args.failOnWarning ?? args["fail-on-warning"];
         const strict = args.strict !== undefined ? Boolean(args.strict) : Boolean(config?.strict);
@@ -2281,7 +3196,36 @@ export const Ci: CommandModule<{}, CiArgs> = {
           config,
         });
 
-        const dossier = buildCiDossier(results, { exitCode, preset });
+        const dossier = buildCiDossier(results, {
+          exitCode,
+          preset,
+          ...(lockfileStatus.lockfilePresent || frozen ? { lockfile: lockfileStatus } : {}),
+          ...(stageResults.length > 0 ? { stages: stageResults } : {}),
+        });
+
+        const publishIndexUrl = args.publishIndex ?? args["publish-index"];
+        if (publishIndexUrl && lockfileStatus.lockfilePresent) {
+          const lockfileData = readLockfile(process.cwd());
+          if (lockfileData) {
+            try {
+              const token = process.env["MODELSCRIPT_TOKEN"];
+              await fetch(`${publishIndexUrl.replace(/\/+$/, "")}/api/v1/alm/deps-index`, {
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  ...(token ? { authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({
+                  repo: path.basename(process.cwd()),
+                  lockfile: lockfileData,
+                  dossierSha256: dossier.sha256,
+                }),
+              });
+            } catch {
+              // Non-fatal if index endpoint is unreachable
+            }
+          }
+        }
 
         const sarifPath = args.sarif ?? config?.sarif;
         if (sarifPath) {

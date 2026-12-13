@@ -77,6 +77,81 @@ async function writeCompressedCatalogAssets(fs: typeof import("fs")) {
       console.log(`Generated dist/${outName} (${(gz.length / 1024).toFixed(1)} KB)`);
     }
   }
+
+  // 3. MSL 4.1.0 compact precompiled symbol index (avoids parsing ~86 transitive .mo files on cold open)
+  const mslSnapOut = path.join(distDir, "msl-4.1.0-symbol-index.json.gz");
+  const mslRoot = path.join(repoRoot, "data/libraries/Modelica/4.1.0/extracted/Modelica");
+  const forceMslSnap = process.argv.includes("--force-msl-snapshot");
+  if ((!fs.existsSync(mslSnapOut) || forceMslSnap) && fs.existsSync(mslRoot)) {
+    const [{ createModelicaWorkspaceIndex }, { createWasmParser }] = await Promise.all([
+      import("@modelscript/modelica"),
+      import("@modelscript/modelica/parser"),
+    ]);
+    const tablesPath = path.join(repoRoot, "languages/modelica/dist/parser.tables.bin");
+    if (fs.existsSync(tablesPath)) {
+      const { parser } = await createWasmParser(tablesPath);
+      const ws = createModelicaWorkspaceIndex() as {
+        register: (uri: string, loader: () => unknown, parentFQN?: string) => void;
+        getIndex: (opts?: { eager?: boolean }) => { symbols: Map<number, any> };
+      };
+      const walkMo = (dir: string, pkgPrefix: string): void => {
+        for (const entry of fs.readdirSync(dir)) {
+          const full = path.join(dir, entry);
+          const st = fs.statSync(full);
+          if (st.isDirectory()) {
+            walkMo(full, pkgPrefix ? `${pkgPrefix}.${entry}` : entry);
+          } else if (entry.endsWith(".mo")) {
+            const parts = pkgPrefix.split(".");
+            if (entry === "package.mo") parts.pop();
+            const parentFQN = parts.join(".");
+            const uri = "modelica:/lib/Modelica 4.1.0/" + full.slice(mslRoot.length + 1).replace(/\\/g, "/");
+            const text = fs.readFileSync(full, "utf-8");
+            const tree = parser.parse(text);
+            ws.register(uri, () => tree?.rootNode ?? null, parentFQN);
+          }
+        }
+      };
+      walkMo(mslRoot, "Modelica");
+      const idx = ws.getIndex({ eager: true });
+      const fileIdxMap = new Map<string, number>();
+      const fileList: string[] = [];
+      const compactEntries: unknown[] = [];
+      for (const e of idx.symbols.values()) {
+        let fIdx = -1;
+        if (e.resourceId) {
+          fIdx = fileIdxMap.get(e.resourceId) ?? -1;
+          if (fIdx === -1) {
+            fIdx = fileList.length;
+            fileList.push(e.resourceId);
+            fileIdxMap.set(e.resourceId, fIdx);
+          }
+        }
+        const meta = e.metadata ? { ...e.metadata } : undefined;
+        if (meta) {
+          delete meta.description;
+          delete meta.documentation;
+        }
+        compactEntries.push([
+          e.id,
+          e.parentId ?? null,
+          e.kind,
+          e.name,
+          e.ruleName,
+          e.startOffset,
+          e.endOffset,
+          fIdx,
+          meta && Object.keys(meta).length > 0 ? meta : undefined,
+        ]);
+      }
+      const gz = zlib.gzipSync(Buffer.from(JSON.stringify({ files: fileList, entries: compactEntries }), "utf-8"), {
+        level: 9,
+      });
+      fs.writeFileSync(mslSnapOut, gz);
+      console.log(
+        `Generated dist/msl-4.1.0-symbol-index.json.gz (${compactEntries.length} entries, ${(gz.length / 1024).toFixed(1)} KB)`,
+      );
+    }
+  }
 }
 
 async function run() {

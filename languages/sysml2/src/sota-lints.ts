@@ -29,6 +29,20 @@ import {
   checkUnusedImportAndPrivateMember,
 } from "./sota-lints/hygiene-metadata.js";
 import {
+  checkActionControlNodes,
+  checkActionPayloadAndAssignment,
+  checkFeatureChainingValidity,
+  checkFeatureModifierLegality,
+  checkFlowDirectionAndMultiplicity,
+  checkIncoseGtwrExtended,
+  checkIsqDimensionlessLiteral,
+  checkMetadataTargetMetaclass,
+  checkVerificationVerdictAndActors,
+  kermlNormativeExtendedLints,
+  runKermlNormativeExtendedChecks,
+  runKermlNormativeExtendedOnSource,
+} from "./sota-lints/kerml-normative-extended.js";
+import {
   checkBodyContextLegality,
   checkConstructorArguments,
   checkElementFilterEvaluability,
@@ -55,6 +69,8 @@ import {
 } from "./sota-lints/type-hierarchy.js";
 
 export {
+  checkActionControlNodes,
+  checkActionPayloadAndAssignment,
   checkBodyContextLegality,
   checkCalcAndFeatureAbstractInterpretation,
   checkConstructorArguments,
@@ -63,13 +79,19 @@ export {
   checkDisjointClassifierSpecialization,
   checkElementFilterEvaluability,
   checkEvaluatedMultiplicityBounds,
+  checkFeatureChainingValidity,
+  checkFeatureModifierLegality,
   checkFeatureValueOverriding,
+  checkFlowDirectionAndMultiplicity,
   checkFlowItemTypeConformance,
+  checkIncoseGtwrExtended,
   checkIndividualAndPortionRules,
   checkInheritedMemberShadowing,
   checkInvalidCastOrTypeTest,
   checkInvocationAndTriggers,
+  checkIsqDimensionlessLiteral,
   checkMetadataAnnotationValidity,
+  checkMetadataTargetMetaclass,
   checkMultiplicityNaturalBounds,
   checkOpaqueInterfaceCompatibility,
   checkParallelStateAndSingletonMembers,
@@ -83,9 +105,13 @@ export {
   checkUnusedImportAndPrivateMember,
   checkUsageDefinitionKindMatch,
   checkVariationAndModifierRules,
+  checkVerificationVerdictAndActors,
   checkVisibilityAndImports,
   extractSpatialBoundingBox,
+  kermlNormativeExtendedLints,
   narrowDiagnosticRange,
+  runKermlNormativeExtendedChecks,
+  runKermlNormativeExtendedOnSource,
   runNormativeValidationChecks,
   type SysML2LintFn,
 };
@@ -216,6 +242,7 @@ export const sotaDefinitionLints = {
   structuralBalanceAndRollup: checkStructuralBalanceAndRollupGated,
   cyberPhysicalNyquist: checkCyberPhysicalNyquistGated,
   spatialEnvelopes: checkSpatialEnvelopesGated,
+  ...kermlNormativeExtendedLints,
 };
 
 export const sotaUsageLints = {
@@ -239,6 +266,7 @@ export const sotaUsageLints = {
   structuralBalanceAndRollup: checkStructuralBalanceAndRollupGated,
   cyberPhysicalNyquist: checkCyberPhysicalNyquistGated,
   spatialEnvelopes: checkSpatialEnvelopesGated,
+  ...kermlNormativeExtendedLints,
 };
 
 export const sotaImportLints = {
@@ -328,6 +356,14 @@ export const SYSML2_LINT_TIERS: Readonly<Record<Sysml2LintTier, readonly string[
     "constructorArguments",
     "elementFilterEvaluability",
     "bodyContextLegality",
+    "featureChainingValidity",
+    "featureModifierLegality",
+    "actionControlNodes",
+    "actionPayloadAndAssignment",
+    "flowDirectionAndMultiplicity",
+    "verificationVerdictAndActors",
+    "metadataTargetMetaclass",
+    "isqDimensionlessLiteral",
   ],
   hygiene: [
     "definitionNaming",
@@ -343,6 +379,7 @@ export const SYSML2_LINT_TIERS: Readonly<Record<Sysml2LintTier, readonly string[
     "unverifiedRequirement",
     "unsatisfiedCriticalRequirement",
     "requirementDecompositionAndVacuity",
+    "incoseGtwrExtended",
   ],
   formal: [
     "contractRefinement",
@@ -429,6 +466,7 @@ export function runAllSotaLintsForSymbol(db: QueryDB, self: SymbolEntry): LintRe
     checkStructuralBalanceAndRollupGated,
     checkCyberPhysicalNyquistGated,
     checkSpatialEnvelopesGated,
+    ...Object.values(kermlNormativeExtendedLints),
   ];
   const results: LintResult[] = [];
   for (const fn of fns) {

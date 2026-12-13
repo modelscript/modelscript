@@ -4,6 +4,9 @@ import { inBrowser } from "vitepress";
 import { computed, ref } from "vue";
 import { arMessages } from "./ar.js";
 import { enMessages, type I18nKey } from "./en.js";
+import { isArabicRoutePath } from "./route-locale.js";
+
+export { isArabicRoutePath };
 
 export type SupportedLocale = "en" | "ar";
 
@@ -47,6 +50,11 @@ export function detectBrowserLocale(): SupportedLocale {
   return "en";
 }
 
+export function resolveLocaleForPath(routePath?: string): SupportedLocale {
+  if (isArabicRoutePath(routePath)) return "ar";
+  return detectBrowserLocale();
+}
+
 export function applyDocumentDirection(loc: SupportedLocale): void {
   if (!inBrowser || typeof document === "undefined") return;
   const meta = SUPPORTED_LOCALES[loc];
@@ -55,10 +63,24 @@ export function applyDocumentDirection(loc: SupportedLocale): void {
   document.documentElement.classList.toggle("ms-rtl", meta.dir === "rtl");
 }
 
-export function initI18n(): void {
-  if (initialized) return;
+export function syncLocaleWithRoute(routePath?: string): SupportedLocale {
+  const next = resolveLocaleForPath(routePath);
+  if (currentLocale.value !== next) {
+    currentLocale.value = next;
+  }
+  applyDocumentDirection(next);
+  return next;
+}
+
+export function initI18n(routePath?: string): void {
+  if (initialized) {
+    if (routePath !== undefined) {
+      syncLocaleWithRoute(routePath);
+    }
+    return;
+  }
   initialized = true;
-  const detected = detectBrowserLocale();
+  const detected = resolveLocaleForPath(routePath);
   currentLocale.value = detected;
   applyDocumentDirection(detected);
 }

@@ -1,10 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createWasmParser } from "@modelscript/dsl/bindings";
-import { executeSparqlQuery, SparqlTimeoutError, type GenericSyntaxNode } from "@modelscript/sparql";
+import {
+  DEFAULT_CLAIM_JSONLD_CONTEXT,
+  parseClaimStoreJsonLd,
+  projectClaimStoreToOwl2Axioms,
+  serializeClaimStoreJsonLd,
+  type ClaimStoreDocument,
+} from "@modelscript/ontology";
+import {
+  executeSparqlQuery,
+  SparqlTimeoutError,
+  type GenericSyntaxNode,
+  type SparqlQuad,
+  type SparqlTerm,
+  type SparqlTripleSource,
+} from "@modelscript/sparql";
 import express, { Router as createRouter, type Request, type Response, type Router } from "express";
 import { DataFactory, Writer } from "n3";
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
 
 import { SqliteRdfSourceCache } from "../database-rdf.js";
 import type { LibraryDatabase } from "../database.js";
@@ -66,6 +82,106 @@ function getSparqlParser(): Promise<{ parse(text: string): { rootNode: GenericSy
  * `/api/v1/libraries/:scope/:name/:version/sparql`) backed by `SqliteRdfSource` and our native
  * `@modelscript/sparql` WebAssembly GLR parser + algebra engine.
  */
+function expandClaimCurie(iri: string, ctx: Record<string, string>): string {
+  const colonIdx = iri.indexOf(":");
+  if (colonIdx > 0 && !iri.includes("://")) {
+    const prefix = iri.slice(0, colonIdx);
+    const local = iri.slice(colonIdx + 1);
+    const base = ctx[prefix] ?? DEFAULT_CLAIM_JSONLD_CONTEXT[prefix];
+    if (base) return `${base}${local}`;
+  }
+  return iri;
+}
+
+function claimStoreToSparqlQuads(store: ClaimStoreDocument): SparqlQuad[] {
+  const ctx = store["@context"] ?? DEFAULT_CLAIM_JSONLD_CONTEXT;
+  const axioms = projectClaimStoreToOwl2Axioms(store);
+  const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+  const quads: SparqlQuad[] = [];
+
+  for (const ax of axioms) {
+    if (ax.type === "ClassAssertion") {
+      quads.push({
+        subject: { termType: "NamedNode", value: expandClaimCurie(ax.individualIri, ctx) },
+        predicate: { termType: "NamedNode", value: RDF_TYPE },
+        object: { termType: "NamedNode", value: expandClaimCurie(ax.classIri, ctx) },
+      });
+    } else if (ax.type === "ObjectPropertyAssertion") {
+      quads.push({
+        subject: { termType: "NamedNode", value: expandClaimCurie(ax.subjectIri, ctx) },
+        predicate: { termType: "NamedNode", value: expandClaimCurie(ax.propertyIri, ctx) },
+        object: { termType: "NamedNode", value: expandClaimCurie(ax.objectIri, ctx) },
+      });
+    } else if (ax.type === "DataPropertyAssertion") {
+      quads.push({
+        subject: { termType: "NamedNode", value: expandClaimCurie(ax.subjectIri, ctx) },
+        predicate: { termType: "NamedNode", value: expandClaimCurie(ax.propertyIri, ctx) },
+        object: { termType: "Literal", value: ax.value },
+      });
+    }
+  }
+  return quads;
+}
+
+interface IndexedClaimQuads {
+  all: SparqlQuad[];
+  bySubject: Map<string, SparqlQuad[]>;
+  byPredicate: Map<string, SparqlQuad[]>;
+  byObject: Map<string, SparqlQuad[]>;
+}
+
+const claimQuadIndexCache = new WeakMap<ClaimStoreDocument, IndexedClaimQuads>();
+
+function getIndexedClaimQuads(store: ClaimStoreDocument): IndexedClaimQuads {
+  const cached = claimQuadIndexCache.get(store);
+  if (cached) return cached;
+  const all = claimStoreToSparqlQuads(store);
+  const bySubject = new Map<string, SparqlQuad[]>();
+  const byPredicate = new Map<string, SparqlQuad[]>();
+  const byObject = new Map<string, SparqlQuad[]>();
+  for (const q of all) {
+    const sList = bySubject.get(q.subject.value) ?? [];
+    sList.push(q);
+    bySubject.set(q.subject.value, sList);
+    const pList = byPredicate.get(q.predicate.value) ?? [];
+    pList.push(q);
+    byPredicate.set(q.predicate.value, pList);
+    const oList = byObject.get(q.object.value) ?? [];
+    oList.push(q);
+    byObject.set(q.object.value, oList);
+  }
+  const idx: IndexedClaimQuads = { all, bySubject, byPredicate, byObject };
+  claimQuadIndexCache.set(store, idx);
+  return idx;
+}
+
+function wrapSparqlSourceWithClaims(base: SparqlTripleSource, store: ClaimStoreDocument): SparqlTripleSource {
+  const idx = getIndexedClaimQuads(store);
+  if (idx.all.length === 0) return base;
+  return {
+    match(
+      subject?: Exclude<SparqlTerm, { termType: "Variable" }> | null,
+      predicate?: { termType: "NamedNode"; value: string } | null,
+      object?: Exclude<SparqlTerm, { termType: "Variable" }> | null,
+    ): Iterable<SparqlQuad> {
+      const candidates = subject
+        ? (idx.bySubject.get(subject.value) ?? [])
+        : object
+          ? (idx.byObject.get(object.value) ?? [])
+          : predicate
+            ? (idx.byPredicate.get(predicate.value) ?? [])
+            : idx.all;
+      const matchedClaims = candidates.filter((q) => {
+        if (subject && q.subject.value !== subject.value) return false;
+        if (predicate && q.predicate.value !== predicate.value) return false;
+        if (object && q.object.value !== object.value) return false;
+        return true;
+      });
+      return [...base.match(subject, predicate, object), ...matchedClaims];
+    },
+  };
+}
+
 export function sparqlRouter(database: LibraryDatabase): Router {
   const router = createRouter();
   router.use(defaultApiLimiter);
@@ -155,10 +271,15 @@ export function sparqlRouter(database: LibraryDatabase): Router {
       }
 
       const source = rdfSourceCache.get(name, version);
+      const workspaceKey = typeof req.query["workspace"] === "string" ? req.query["workspace"] : "default";
+      const claimStore = loadPersistedClaimStore(workspaceKey);
+      const sparqlSource = claimStore
+        ? wrapSparqlSourceWithClaims(source.asSparqlSource(), claimStore)
+        : source.asSparqlSource();
 
       try {
         const parser = await getSparqlParser();
-        const result = executeSparqlQuery(parser, query, source.asSparqlSource(), {
+        const result = executeSparqlQuery(parser, query, sparqlSource, {
           disallowService: true,
           maxBindings: 5000,
           maxExecutionMs: 5000,
@@ -208,6 +329,74 @@ export function sparqlRouter(database: LibraryDatabase): Router {
       }
     },
   );
+
+  const syncedClaimStores = new Map<string, ClaimStoreDocument>();
+  const claimsPersistDir = path.resolve(process.cwd(), "data", "claims");
+  const safeWorkspaceFile = (workspaceKey: string) =>
+    path.join(claimsPersistDir, `${workspaceKey.replace(/[^a-zA-Z0-9_-]/g, "_") || "default"}.jsonld`);
+
+  const loadPersistedClaimStore = (workspaceKey: string): ClaimStoreDocument | undefined => {
+    const cached = syncedClaimStores.get(workspaceKey);
+    if (cached) return cached;
+    const fp = safeWorkspaceFile(workspaceKey);
+    if (fs.existsSync(fp)) {
+      try {
+        const parsed = parseClaimStoreJsonLd(fs.readFileSync(fp, "utf-8"));
+        syncedClaimStores.set(workspaceKey, parsed);
+        return parsed;
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  };
+
+  router.post(
+    "/claims",
+    optionalAuth,
+    defaultApiLimiter,
+    express.json({ limit: "2mb" }),
+    (req: Request, res: Response) => {
+      try {
+        const workspaceKey = typeof req.query["workspace"] === "string" ? req.query["workspace"] : "default";
+        const store = parseClaimStoreJsonLd(JSON.stringify(req.body));
+        const axioms = projectClaimStoreToOwl2Axioms(store);
+        syncedClaimStores.set(workspaceKey, store);
+        try {
+          fs.mkdirSync(claimsPersistDir, { recursive: true });
+          fs.writeFileSync(safeWorkspaceFile(workspaceKey), serializeClaimStoreJsonLd(store), "utf-8");
+        } catch {
+          // Non-fatal if filesystem is read-only
+        }
+        const conflictCount = store.claims.filter((c) => c.verification.status === "conflict").length;
+        res.status(200).json({
+          workspace: workspaceKey,
+          syncedClaims: store.claims.length,
+          conflictCount,
+          owl2AxiomCount: axioms.length,
+          updatedAt: store.updatedAt,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Invalid BFO/IOF claim store payload";
+        res.status(400).json({ error: message });
+      }
+    },
+  );
+
+  router.get("/claims", optionalAuth, defaultApiLimiter, (req: Request, res: Response) => {
+    const workspaceKey = typeof req.query["workspace"] === "string" ? req.query["workspace"] : "default";
+    const store = loadPersistedClaimStore(workspaceKey);
+    if (!store) {
+      res.status(200).json({ workspace: workspaceKey, claims: [], owl2AxiomCount: 0 });
+      return;
+    }
+    res.status(200).json({
+      workspace: workspaceKey,
+      claims: store.claims,
+      owl2AxiomCount: projectClaimStoreToOwl2Axioms(store).length,
+      updatedAt: store.updatedAt,
+    });
+  });
 
   return router;
 }

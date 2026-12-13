@@ -99,7 +99,9 @@ const scriptName = binName === "msx" ? "msx" : "modelscript";
 try {
   await yargs(rawArgs)
     .scriptName(scriptName)
-    .usage(`CLI for ModelScript ${pkgVersion}`)
+    .usage(
+      `ModelScript (msx ${pkgVersion}) — Web-native neuro-symbolic engineering intelligence\n\nCore workflows: compile · lint · verify · simulate · ingest · thread · align · render · fmu · dataset · rlvr-serve\nRun '${scriptName} <command> --help' for options.`,
+    )
     .option("daemon", {
       description: "Execute command using background compiler daemon for instant speed",
       type: "boolean",
@@ -218,6 +220,14 @@ try {
         "Compile and extract CSG topologies to 3D meshes",
         () => import("./commands/csg.js"),
         "BuildCSG",
+      ),
+    )
+    .command(
+      lazy(
+        "cad <action> <file>",
+        "Evaluate, mesh, compile WGSL, export STEP/STL, or 3D-drag parametric CAD scripts",
+        () => import("./commands/cad.js"),
+        "CadKernelCommand",
       ),
     )
     .command(lazy("mc <name> <paths..>", "Run Monte Carlo simulation", () => import("./commands/mc.js"), "MC"))
@@ -423,6 +433,30 @@ try {
         "Fuzzy align and correlate brownfield engineering assets (STEP CAD, Modelica, SysML v2, ReqIF)",
         () => import("./commands/align.js"),
         "Align",
+      ),
+    )
+    .command(
+      lazy(
+        "ingest <source> [targets..]",
+        "Extract BFO/IOF claim triples from unstructured specs and verify against formal models",
+        () => import("./commands/ingest.js"),
+        "Ingest",
+      ),
+    )
+    .command(
+      lazy(
+        "thread",
+        "Audit the local BFO/IOF digital thread (.modelscript/claims.jsonld) for conflicts and stale sources",
+        () => import("./commands/thread.js"),
+        "Thread",
+      ),
+    )
+    .command(
+      lazy(
+        "vendor-job <spec>",
+        "Execute an external vendor-tool job and ingest output metrics into the BFO/IOF claim store",
+        () => import("./commands/vendor-job.js"),
+        "VendorJob",
       ),
     )
     .command(

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createWasmParser } from "@modelscript/dsl";
+import { UnifiedWorkspace } from "@modelscript/runtime";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
 import {
   runModelicaFastStaticLints,
@@ -14,6 +17,8 @@ import {
   verifyModelicaHybridWhenZeno,
   verifyModelicaSbgArrayEquations,
 } from "../src/analysis/static-formal-checks.js";
+
+const require = createRequire(import.meta.url);
 
 test("M7801: CFA detects unassigned output, unreachable branch, and div-by-zero in algorithm/function", () => {
   const src = `
@@ -188,4 +193,119 @@ test("Clean Modelica model passes Tier 1 fast static lints (< 15 ms) and Tier 2 
 
   const formalDiags = runModelicaFormalLints(cleanSrc);
   assert.equal(formalDiags.length, 0, `Expected 0 formal diagnostics, got: ${JSON.stringify(formalDiags)}`);
+});
+
+test("Modelica CST-backed M7802/M7806/M7807/M7808 with WASM parser: SBG strides, StarSet/HybridVerifier, Spacer CHC loops, HJI affine ODE", async () => {
+  const moWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const { parser } = await createWasmParser(moWasmPath);
+  UnifiedWorkspace.registerGlobalParser(
+    ".mo",
+    parser as unknown as Parameters<typeof UnifiedWorkspace.registerGlobalParser>[1],
+  );
+  try {
+    // M7802: Disjoint strided slices (1:2:9 and 2:2:10) should cover [1:10] cleanly with 0 diagnostics
+    const stridedOkSrc = `
+      model StridedOk
+        parameter Integer N = 10;
+        Real T[N];
+      equation
+        for i in 1:2:9 loop
+          T[i] = 300.0;
+        end for;
+        for i in 2:2:10 loop
+          T[i] = 310.0;
+        end for;
+      end StridedOk;
+    `;
+    assert.equal(verifyModelicaSbgArrayEquations(stridedOkSrc).length, 0);
+
+    // M7802: Shifted index T[i + 1] over 1:6 exceeds [1:6] and leaves [1:1] uncovered
+    const shiftedErrSrc = `
+      model ShiftedErr
+        Real T[6];
+      equation
+        for i in 1:6 loop
+          T[i + 1] = 300.0;
+        end for;
+      end ShiftedErr;
+    `;
+    const sbgDiags = verifyModelicaSbgArrayEquations(shiftedErrSrc);
+    assert.ok(sbgDiags.some((d) => d.code === 7802 && d.message.includes("exceeds declared dimension")));
+    assert.ok(sbgDiags.some((d) => d.code === 7802 && d.message.includes("missing equation coverage")));
+
+    // M7806: Safe rebound vs Zeno chattering with expression reset -abs(0.5)
+    const safeHybridSrc = `
+      model SafeRebound
+        Real h(start = 1.0);
+      equation
+        der(h) = -1.0;
+        when h <= 0.0 then
+          reinit(h, 1.0);
+        end when;
+      end SafeRebound;
+    `;
+    assert.equal(verifyModelicaHybridWhenZeno(safeHybridSrc).length, 0);
+
+    const zenoExprSrc = `
+      model ZenoExpr
+        Real h(start = 1.0);
+      equation
+        der(h) = -1.0;
+        when h <= 0.0 then
+          reinit(h, -abs(0.5));
+        end when;
+      end ZenoExpr;
+    `;
+    assert.ok(verifyModelicaHybridWhenZeno(zenoExprSrc).some((d) => d.code === 7806 && d.message.includes("Zeno")));
+
+    // M7807: SpacerEngine catches diverging counter `while i < 10 loop i := i - 1;` and certifies converging `i := i + 1`
+    const divergingWhileSrc = `
+      function DivergingWhile
+        output Integer y;
+      protected
+        Integer i;
+      algorithm
+        i := 0;
+        y := 0;
+        while i < 10 loop
+          i := i - 1;
+          y := y + 1;
+        end while;
+      end DivergingWhile;
+    `;
+    const divDiags = verifyModelicaChcWhileLoops(divergingWhileSrc);
+    assert.ok(
+      divDiags.some((d) => d.code === 7807 && d.message.includes("non-progressing")),
+      `Expected Spacer CHC non-progressing loop diagnostic, got: ${JSON.stringify(divDiags)}`,
+    );
+
+    const convergingWhileSrc = `
+      function ConvergingWhile
+        output Integer y;
+      protected
+        Integer i;
+      algorithm
+        i := 0;
+        y := 0;
+        while i < 10 loop
+          i := i + 1;
+          y := y + 1;
+        end while;
+      end ConvergingWhile;
+    `;
+    assert.equal(verifyModelicaChcWhileLoops(convergingWhileSrc).length, 0);
+
+    // M7808: Reordered affine ODE `der(x) = 3.0 * d - 1.0 * x` with CST-extracted bounds
+    const hjiReorderedSrc = `
+      model ReorderedPlant
+        input Real d(min = -2.0, max = 2.0);
+        Real x(min = -1.0, max = 1.0);
+      equation
+        der(x) = 3.0 * d - 1.0 * x;
+      end ReorderedPlant;
+    `;
+    assert.ok(verifyModelicaHjiDisturbanceBarrier(hjiReorderedSrc, 1.0).some((d) => d.code === 7808));
+  } finally {
+    UnifiedWorkspace.unregisterGlobalParserInstance(parser);
+  }
 });

@@ -13,12 +13,16 @@ function getBasePrefix(): string {
   return raw;
 }
 
+function getBuildId(): string {
+  return typeof __DOCS_EDITOR_BUILD_ID__ === "string" ? __DOCS_EDITOR_BUILD_ID__.trim() : "";
+}
+
 function getBuildQuery(): string {
-  const id = typeof __DOCS_EDITOR_BUILD_ID__ === "string" ? __DOCS_EDITOR_BUILD_ID__.trim() : "";
+  const id = getBuildId();
   return id ? `?v=${encodeURIComponent(id)}` : "";
 }
 
-function prewarmLspWorker(basePrefix: string): void {
+function prewarmLspWorker(basePrefix: string, buildQuery: string): void {
   if (lspWorkerPrewarmed || typeof window === "undefined" || typeof Worker === "undefined") return;
   lspWorkerPrewarmed = true;
   try {
@@ -31,7 +35,7 @@ function prewarmLspWorker(basePrefix: string): void {
       };
     };
     if (slot.__MODELSCRIPT_PREWARMED_LSP_WORKER__) return;
-    const workerPath = `${basePrefix}/lsp/server/dist/esm/browserServerMain.js`;
+    const workerPath = `${basePrefix}/lsp/server/dist/esm/browserServerMain.js${buildQuery}`;
     const workerUrl = new URL(workerPath, window.location.origin);
     if (workerUrl.origin !== window.location.origin) return;
     const worker = new Worker(workerUrl, { name: "modelscript-lsp", type: "module" });
@@ -76,9 +80,13 @@ export function loadDocsEditorModule(): Promise<typeof DocsEditorMountModule> {
     return Promise.reject(new Error("Docs editor can only be loaded in the browser"));
   }
   const basePrefix = getBasePrefix();
+  const buildId = getBuildId();
   const buildQuery = getBuildQuery();
+  if (buildId) {
+    (globalThis as { __MODELSCRIPT_LSP_BUILD_ID__?: string }).__MODELSCRIPT_LSP_BUILD_ID__ = buildId;
+  }
   ensureEditorCssLoaded(basePrefix, buildQuery);
-  prewarmLspWorker(basePrefix);
+  prewarmLspWorker(basePrefix, buildQuery);
   if (!cachedModulePromise) {
     const entryUrl = `${basePrefix}/assets/docs-editor/docs-editor-mount.js${buildQuery}`;
     cachedModulePromise = (import(/* @vite-ignore */ entryUrl) as Promise<typeof DocsEditorMountModule>).catch(

@@ -303,7 +303,9 @@ export const definitionLints = {
         child.ruleName === "OwnedSubsetting" ||
         child.ruleName === "SatisfyRequirementUsage" ||
         child.ruleName === "VerifyRequirementUsage" ||
-        child.ruleName === "IncludeUseCaseUsage"
+        child.ruleName === "IncludeUseCaseUsage" ||
+        child.name === child.ruleName ||
+        child.name === "<anonymous>"
       ) {
         continue;
       }
@@ -1427,6 +1429,13 @@ export const flowLints = {
 /** Helper to check that a calculation with a non-empty body has a return parameter or result expression (Code S4012). */
 export const checkCalculationReturn = (db: QueryDB, self: SymbolEntry): LintResult | null => {
   if (metaStr(self, "isAbstract") === "true") return null;
+  // A CalculationUsage typed by a CalculationDefinition inherits its return parameter from the definition.
+  if (
+    self.ruleName === "CalculationUsage" &&
+    (metaStr(self, "typeSpecifier") !== "" || db.childrenOf(self.id).some((c) => c.ruleName === "OwnedFeatureTyping"))
+  ) {
+    return null;
+  }
   const text = db.cstText(self.startOffset, self.endOffset, self) || "";
   const openBrace = text.indexOf("{");
   const closeBrace = text.lastIndexOf("}");
@@ -1766,7 +1775,7 @@ export const actionCommonLints = {
           }),
         );
       }
-      if (!dtRes.isExhaustive) {
+      if (!dtRes.isExhaustive && dtRes.summary !== "Empty decision table: no branches specified.") {
         results.push(
           warning(
             SysML2ErrorCode.DECISION_TABLE_NON_EXHAUSTIVE.message(
@@ -2008,7 +2017,7 @@ export const aliasLints = {
 export const enumValueLints = {
   ...usageLints,
   duplicateEnumValue: (db: QueryDB, self: SymbolEntry) => {
-    if (!self.name || self.parentId == null) return null;
+    if (!self.name || self.name === self.ruleName || self.name === "<anonymous>" || self.parentId == null) return null;
     const siblings = db
       .childrenOf(self.parentId)
       .filter((c) => c.ruleName === "EnumeratedValue" && c.name === self.name);

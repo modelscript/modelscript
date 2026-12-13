@@ -64,6 +64,7 @@
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",
+    "test:bench": "npx tsx tests/swmm-benchmark-runner.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

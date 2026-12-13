@@ -142,6 +142,7 @@ export interface ModArgData {
 export interface ParentModData {
   isEach?: boolean | undefined;
   isFinal?: boolean | undefined;
+  isEvaluate?: boolean | undefined;
   isRedeclare?: boolean | undefined;
   isRedeclaration?: boolean | undefined;
   isProtected?: boolean | undefined;

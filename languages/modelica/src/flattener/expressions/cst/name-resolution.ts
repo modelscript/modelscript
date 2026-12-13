@@ -254,7 +254,7 @@ export function resolveScopedName(
             resolvedName = target;
             break;
           }
-          if (vIdx < 0 && dae.hasArrayElements(target)) {
+          if (vIdx < 0 && (dae.hasArrayElements(target) || initialPrefixSet.has(target))) {
             resolvedName = target;
             break;
           }
@@ -398,13 +398,18 @@ export function getDaeDimSize(
   }
   if (partIdent && partIdent !== fullIdent) candidates.push(partIdent);
 
+  let foundInDae = false;
   for (const cand of candidates) {
     const namedShape = getNamedArrayShape(dae, cand);
-    if (namedShape && dimIdx >= 0 && dimIdx < namedShape.length && namedShape[dimIdx]! > 0) {
-      return namedShape[dimIdx]!;
+    if (namedShape) {
+      foundInDae = true;
+      if (dimIdx >= 0 && dimIdx < namedShape.length && namedShape[dimIdx]! > 0) {
+        return namedShape[dimIdx]!;
+      }
     }
     const directVarIdx = dae.lookupVariable(cand);
     if (directVarIdx >= 0) {
+      foundInDae = true;
       const varShape = dae.getVarShape(directVarIdx);
       if (varShape && dimIdx >= 0 && dimIdx < varShape.length && varShape[dimIdx]! > 0) {
         return varShape[dimIdx]!;
@@ -412,6 +417,7 @@ export function getDaeDimSize(
     }
     const fastIndices = dae.getArrayElementIndices(cand);
     if (fastIndices.length > 0) {
+      foundInDae = true;
       let fastMax = 0;
       for (const vIdx of fastIndices) {
         if (dae.isVarRemoved(vIdx)) continue;
@@ -429,6 +435,9 @@ export function getDaeDimSize(
       if (fastMax > 0) return fastMax;
       if (dimIdx === 0) return fastIndices.length;
     }
+  }
+  if (foundInDae) {
+    return 0;
   }
   if (db) {
     if (partIdent.startsWith(".")) partIdent = partIdent.slice(1);

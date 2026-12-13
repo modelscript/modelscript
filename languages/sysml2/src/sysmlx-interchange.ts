@@ -185,21 +185,40 @@ export class SysML2ModelInterchange {
         attrs["type"] = attrs["type"].slice(1).trim();
       }
 
-      // Extract port specifics (direction, conjugation)
-      if (entry.ruleName === "PortUsage" || entry.ruleName === "PortDefinition") {
-        const text = entryText;
-        if (text.includes("~")) attrs["isConjugated"] = true;
-        if (text.includes("inout ")) attrs["direction"] = "inout";
-        else if (text.includes("in ")) attrs["direction"] = "in";
-        else if (text.includes("out ")) attrs["direction"] = "out";
+      // Extract port & parameter direction (in / out / inout / ~)
+      if (
+        entry.ruleName === "PortUsage" ||
+        entry.ruleName === "PortDefinition" ||
+        entry.ruleName === "AttributeUsage" ||
+        entry.ruleName === "ItemUsage" ||
+        entry.ruleName === "PartUsage" ||
+        entry.ruleName === "ReferenceUsage"
+      ) {
+        if (entry.ruleName === "PortUsage" || entry.ruleName === "PortDefinition") {
+          if (entryText.includes("~")) attrs["isConjugated"] = true;
+        }
+        const firstLeafText = entryLeaves[0]?.text;
+        const secondLeafText = entryLeaves[1]?.text;
+        if (firstLeafText === "inout" || secondLeafText === "inout") attrs["direction"] = "inout";
+        else if (firstLeafText === "in" || secondLeafText === "in") attrs["direction"] = "in";
+        else if (firstLeafText === "out" || secondLeafText === "out") attrs["direction"] = "out";
       }
 
-      // Extract connection endpoints
-      if (entry.ruleName === "ConnectionUsage" || entry.ruleName === "BindingConnectorAsUsage") {
+      // Extract connection / interface / allocation / flow endpoints
+      if (
+        entry.ruleName === "ConnectionUsage" ||
+        entry.ruleName === "BindingConnectorAsUsage" ||
+        entry.ruleName === "InterfaceUsage" ||
+        entry.ruleName === "AllocationUsage" ||
+        entry.ruleName === "FlowUsage" ||
+        entry.ruleName === "SuccessionFlowUsage"
+      ) {
         if (entryLeaves.length > 0) {
-          const connIdx = entryLeaves.findIndex((l) => l.text === "connect");
-          if (connIdx !== -1) {
-            const srcChain = readDottedChainFromLeaves(entryLeaves, connIdx + 1);
+          const kwIdx = entryLeaves.findIndex(
+            (l) => l.text === "connect" || l.text === "allocate" || l.text === "from",
+          );
+          if (kwIdx !== -1) {
+            const srcChain = readDottedChainFromLeaves(entryLeaves, kwIdx + 1);
             if (srcChain && entryLeaves[srcChain.nextIdx]?.text === "to") {
               const tgtChain = readDottedChainFromLeaves(entryLeaves, srcChain.nextIdx + 1);
               if (tgtChain) {
@@ -218,8 +237,29 @@ export class SysML2ModelInterchange {
         }
       }
 
-      // Extract constraint expression body
-      if (entry.ruleName === "AssertConstraintUsage" || entry.ruleName === "ConstraintUsage") {
+      // Extract constraint expression body (assert / require / assume)
+      if (
+        entry.ruleName === "AssertConstraintUsage" ||
+        entry.ruleName === "ConstraintUsage" ||
+        entry.ruleName === "RequirementConstraintUsage"
+      ) {
+        if (
+          entryLeaves.some((l) => l.text === "require") ||
+          (entry.startOffset != null && hasImmediateLeadingKeyword(sourceLeaves, entry.startOffset, "require"))
+        ) {
+          attrs["constraintKind"] = "require";
+        } else if (
+          entryLeaves.some((l) => l.text === "assume") ||
+          (entry.startOffset != null && hasImmediateLeadingKeyword(sourceLeaves, entry.startOffset, "assume"))
+        ) {
+          attrs["constraintKind"] = "assume";
+        } else if (
+          entryLeaves.some((l) => l.text === "assert") ||
+          (entry.startOffset != null && hasImmediateLeadingKeyword(sourceLeaves, entry.startOffset, "assert"))
+        ) {
+          attrs["constraintKind"] = "assert";
+        }
+
         const openIdx = entryLeaves.findIndex((l) => l.text === "{");
         if (openIdx !== -1) {
           const closeIdx = findMatchingBraceLeaf(entryLeaves, openIdx);
@@ -234,8 +274,114 @@ export class SysML2ModelInterchange {
         }
       }
 
-      // Extract attribute default value
-      if (entry.ruleName === "AttributeUsage" || entry.ruleName === "AttributeDefinition") {
+      // Extract transition source, trigger (accept), guard (if), effect (do), target (then)
+      if (entry.ruleName === "TransitionUsage") {
+        const srcText = entry.startOffset != null ? sysmlSource : entryText;
+        const firstIdx = entryLeaves.findIndex((l) => l.text === "first");
+        const thenIdx = entryLeaves.findIndex((l) => l.text === "then");
+        const acceptIdx = entryLeaves.findIndex((l) => l.text === "accept");
+        const ifIdx = entryLeaves.findIndex((l) => l.text === "if");
+        const doIdx = entryLeaves.findIndex((l) => l.text === "do");
+
+        if (firstIdx !== -1) {
+          const srcChain = readDottedChainFromLeaves(entryLeaves, firstIdx + 1);
+          if (srcChain) attrs["source"] = srcChain.text;
+        }
+        if (!attrs["source"] && entry.startOffset != null) {
+          const wideLeaves = sliceLeavesInRange(
+            sourceLeaves,
+            Math.max(0, entry.startOffset - 80),
+            entry.endOffset ?? sysmlSource.length,
+          );
+          const wideFirstIdx = wideLeaves.findIndex((l) => l.text === "first");
+          if (wideFirstIdx !== -1) {
+            const srcChain = readDottedChainFromLeaves(wideLeaves, wideFirstIdx + 1);
+            if (srcChain) attrs["source"] = srcChain.text;
+          }
+        }
+        if (!attrs["source"] && entryLeaves.length > 0) {
+          let k = 0;
+          if (entryLeaves[k]?.text === "transition") {
+            k++;
+            if (
+              entryLeaves[k] &&
+              entryLeaves[k]!.text !== "accept" &&
+              entryLeaves[k]!.text !== "if" &&
+              entryLeaves[k]!.text !== "do" &&
+              entryLeaves[k]!.text !== "then"
+            ) {
+              k++;
+            }
+          }
+          if (
+            entryLeaves[k] &&
+            entryLeaves[k]!.text !== "accept" &&
+            entryLeaves[k]!.text !== "if" &&
+            entryLeaves[k]!.text !== "do" &&
+            entryLeaves[k]!.text !== "then"
+          ) {
+            const srcChain = readDottedChainFromLeaves(entryLeaves, k);
+            if (srcChain) attrs["source"] = srcChain.text;
+          }
+        }
+        if (!attrs["source"]) {
+          const ref = children.find((c) => c.kind === "Reference" && c.name && !c.name.startsWith("Owned"));
+          if (ref?.name) attrs["source"] = ref.name;
+        }
+        if (thenIdx !== -1) {
+          const tgtChain = readDottedChainFromLeaves(entryLeaves, thenIdx + 1);
+          if (tgtChain) attrs["target"] = tgtChain.text;
+        }
+        if (acceptIdx !== -1) {
+          const endIdx = [ifIdx, doIdx, thenIdx].find((i) => i > acceptIdx) ?? -1;
+          if (endIdx > acceptIdx + 1) {
+            const trig = sliceBetweenLeaves(srcText, entryLeaves[acceptIdx]!, entryLeaves[endIdx]!);
+            if (trig) attrs["trigger"] = trig;
+          }
+        }
+        if (ifIdx !== -1) {
+          const endIdx = [doIdx, thenIdx].find((i) => i > ifIdx) ?? -1;
+          if (endIdx > ifIdx + 1) {
+            const guard = sliceBetweenLeaves(srcText, entryLeaves[ifIdx]!, entryLeaves[endIdx]!);
+            if (guard) attrs["guard"] = guard;
+          }
+        }
+        if (doIdx !== -1 && thenIdx > doIdx + 1) {
+          const effect = sliceBetweenLeaves(srcText, entryLeaves[doIdx]!, entryLeaves[thenIdx]!);
+          if (effect) attrs["effect"] = effect;
+        }
+      }
+
+      // Extract return expression on CalculationDefinition / CalculationUsage
+      if (entry.ruleName === "CalculationDefinition" || entry.ruleName === "CalculationUsage") {
+        const retIdx = entryLeaves.findIndex((l) => l.text === "return");
+        if (retIdx !== -1) {
+          const eqIdx = entryLeaves.findIndex((l, idx) => idx > retIdx && l.text === "=");
+          const semiIdx = entryLeaves.findIndex((l, idx) => idx > retIdx && l.text === ";");
+          if (eqIdx !== -1 && semiIdx > eqIdx + 1) {
+            const retExpr = sliceBetweenLeaves(
+              entry.startOffset != null ? sysmlSource : entryText,
+              entryLeaves[eqIdx]!,
+              entryLeaves[semiIdx]!,
+            );
+            if (retExpr) attrs["returnExpression"] = retExpr;
+          }
+        }
+      }
+
+      // Extract attribute / return default value
+      if (
+        entry.ruleName === "AttributeUsage" ||
+        entry.ruleName === "AttributeDefinition" ||
+        entry.ruleName === "DefaultReferenceUsage" ||
+        entry.ruleName === "ReferenceUsage"
+      ) {
+        if (
+          entryLeaves[0]?.text === "return" ||
+          (entry.startOffset != null && hasImmediateLeadingKeyword(sourceLeaves, entry.startOffset, "return"))
+        ) {
+          attrs["isReturn"] = true;
+        }
         const eqIdx = entryLeaves.findIndex((l) => l.text === "=");
         if (eqIdx !== -1) {
           const semiIdx = entryLeaves.findIndex((l, idx) => idx > eqIdx && l.text === ";");
@@ -250,9 +396,14 @@ export class SysML2ModelInterchange {
         }
       }
 
-      // Extract requirement satisfaction target
-      if (entry.ruleName === "SatisfyRequirementUsage") {
-        const satIdx = entryLeaves.findIndex((l) => l.text === "satisfy");
+      // Extract requirement satisfaction / verification target
+      if (
+        entry.ruleName === "SatisfyRequirementUsage" ||
+        entry.ruleName === "RequirementVerificationUsage" ||
+        entry.ruleName === "VerifyRequirementUsage"
+      ) {
+        const kw = entry.ruleName === "SatisfyRequirementUsage" ? "satisfy" : "verify";
+        const satIdx = entryLeaves.findIndex((l) => l.text === kw);
         if (satIdx !== -1) {
           let k = satIdx + 1;
           if (entryLeaves[k]?.text === "requirement") k++;
@@ -285,7 +436,7 @@ export class SysML2ModelInterchange {
 
       elements.push(elem);
 
-      // Create explicit relationship nodes for specializations
+      // Create explicit relationship nodes for specializations, feature typing, subsetting, redefinition, and connections
       for (const sup of superclasses) {
         relationships.push({
           "@id": `urn:uuid:${randomUUID()}`,
@@ -293,6 +444,46 @@ export class SysML2ModelInterchange {
           relationshipType: "specialization",
           source: [{ "@id": elementId }],
           target: [{ "@id": `urn:sysml2:type:${sup}` }],
+        });
+      }
+
+      if (typeof attrs["type"] === "string" && attrs["type"]) {
+        relationships.push({
+          "@id": `urn:uuid:${randomUUID()}`,
+          "@type": "FeatureTyping",
+          relationshipType: "featureTyping",
+          source: [{ "@id": elementId }],
+          target: [{ "@id": `urn:sysml2:type:${attrs["type"]}` }],
+        });
+      }
+
+      for (const child of children) {
+        if ((child.ruleName === "OwnedSubsetting" || child.ruleName === "Subsetting") && child.name) {
+          relationships.push({
+            "@id": `urn:uuid:${randomUUID()}`,
+            "@type": "Subsetting",
+            relationshipType: "subsetting",
+            source: [{ "@id": elementId }],
+            target: [{ "@id": `urn:sysml2:feature:${child.name}` }],
+          });
+        } else if ((child.ruleName === "OwnedRedefinition" || child.ruleName === "Redefinition") && child.name) {
+          relationships.push({
+            "@id": `urn:uuid:${randomUUID()}`,
+            "@type": "Redefinition",
+            relationshipType: "redefinition",
+            source: [{ "@id": elementId }],
+            target: [{ "@id": `urn:sysml2:feature:${child.name}` }],
+          });
+        }
+      }
+
+      if (typeof attrs["source"] === "string" && typeof attrs["target"] === "string") {
+        relationships.push({
+          "@id": `urn:uuid:${randomUUID()}`,
+          "@type": metaclass,
+          relationshipType: "connector",
+          source: [{ "@id": `urn:sysml2:feature:${attrs["source"]}` }],
+          target: [{ "@id": `urn:sysml2:feature:${attrs["target"]}` }],
         });
       }
     }
@@ -371,8 +562,9 @@ export class SysML2ModelInterchange {
     const superClause = elem.superclasses && elem.superclasses.length > 0 ? ` :> ${elem.superclasses.join(", ")}` : "";
 
     // 1. Packages
-    if (type === "Package") {
-      let res = `${indent}package ${name} {\n`;
+    if (type === "Package" || type === "LibraryPackage") {
+      const pkgKeyword = type === "LibraryPackage" ? "library package" : "package";
+      let res = `${indent}${pkgKeyword} ${name} {\n`;
       const children = this.getChildren(elem, map);
       for (const child of children) {
         res += this.renderElement(child, map, level + 1, indentStep);
@@ -381,8 +573,8 @@ export class SysML2ModelInterchange {
       return res;
     }
 
-    // 2. Definitions (Part, Port, Item, Requirement, Action, State, Constraint, Calculation)
-    if (type.endsWith("Definition") || type === "Part" || type === "Item") {
+    // 2. Definitions (SysML v2 *Definition and KerML DataType/Class/Behavior/Function/etc.)
+    if (type.endsWith("Definition") || type in this.DEFINITION_KEYWORDS) {
       const keyword = this.getDefinitionKeyword(type);
       const children = this.getChildren(elem, map);
 
@@ -408,14 +600,15 @@ export class SysML2ModelInterchange {
 
     // 4. Attribute Usages
     if (type === "AttributeUsage" || type === "Attribute") {
+      const dir = elem.attributes?.["direction"] ? `${elem.attributes["direction"]} ` : "";
       const attrType = elem.attributes?.["type"] ? ` : ${elem.attributes["type"]}` : "";
       const defVal =
-        elem.attributes?.["defaultValue"] !== undefined
+        elem.attributes?.["defaultValue"] != null
           ? ` = ${elem.attributes["defaultValue"]}`
-          : elem.attributes?.["value"] !== undefined
+          : elem.attributes?.["value"] != null
             ? ` = ${elem.attributes["value"]}`
             : "";
-      return `${indent}attribute ${name}${attrType}${defVal};\n`;
+      return `${indent}${dir}attribute ${name}${attrType}${defVal};\n`;
     }
 
     // 5. Part Usages
@@ -450,10 +643,26 @@ export class SysML2ModelInterchange {
     }
 
     // 8. Constraint Usages
-    if (type === "ConstraintUsage" || type === "AssertConstraintUsage") {
+    if (type === "ConstraintUsage" || type === "AssertConstraintUsage" || type === "RequirementConstraintUsage") {
       const expr = elem.attributes?.["expression"] || "";
+      const cKind = elem.attributes?.["constraintKind"];
+      const prefix =
+        cKind === "require" ? "require constraint" : cKind === "assume" ? "assume constraint" : "assert constraint";
       if (expr) {
-        return `${indent}assert constraint ${name ? `${name} ` : ""}{ ${expr} }\n`;
+        return `${indent}${prefix} ${name ? `${name} ` : ""}{ ${expr} }\n`;
+      }
+    }
+
+    // 8b. Transition Usages
+    if (type === "TransitionUsage") {
+      const src = elem.attributes?.["source"];
+      const tgt = elem.attributes?.["target"];
+      if (src && tgt) {
+        const trig = elem.attributes?.["trigger"] ? ` accept ${elem.attributes["trigger"]}` : "";
+        const guard = elem.attributes?.["guard"] ? ` if ${elem.attributes["guard"]}` : "";
+        const effect = elem.attributes?.["effect"] ? ` do ${elem.attributes["effect"]}` : "";
+        const label = name && name !== src ? `${name} ` : "";
+        return `${indent}transition ${label}first ${src}${trig}${guard}${effect} then ${tgt};\n`;
       }
     }
 
@@ -465,14 +674,66 @@ export class SysML2ModelInterchange {
       }
       return "";
     }
+    if (type === "RequirementVerificationUsage" || type === "VerifyRequirementUsage") {
+      const tgt = elem.attributes?.["target"] || name;
+      if (tgt) {
+        return `${indent}verify ${tgt};\n`;
+      }
+      return "";
+    }
 
-    // 10. Succession / Flows
+    // 10. Allocations, Interfaces, Flows, Succession
+    if (type === "AllocationUsage") {
+      const src = elem.attributes?.["source"];
+      const tgt = elem.attributes?.["target"];
+      if (src && tgt) {
+        return `${indent}allocate ${src} to ${tgt};\n`;
+      }
+    }
+    if (type === "InterfaceUsage") {
+      const src = elem.attributes?.["source"];
+      const tgt = elem.attributes?.["target"];
+      const ifaceType = elem.attributes?.["type"] ? ` : ${elem.attributes["type"]}` : "";
+      if (src && tgt) {
+        return `${indent}interface ${name ? `${name}${ifaceType} ` : ""}connect ${src} to ${tgt};\n`;
+      }
+    }
+    if (type === "FlowUsage" || type === "SuccessionFlowUsage") {
+      const src = elem.attributes?.["source"];
+      const tgt = elem.attributes?.["target"];
+      const flowKw = type === "SuccessionFlowUsage" ? "succession flow" : "flow";
+      if (src && tgt) {
+        return `${indent}${flowKw} ${name ? `${name} ` : ""}from ${src} to ${tgt};\n`;
+      }
+    }
     if (type === "SuccessionAsUsage" || type === "Succession") {
       const src = elem.attributes?.["source"];
       const tgt = elem.attributes?.["target"];
       if (src && tgt) {
         return `${indent}first ${src} then ${tgt};\n`;
       }
+    }
+
+    // 11. Generic structured usages (Action, State, Requirement, Calculation, Case, View, Return, etc.)
+    if (type === "ReferenceUsage" && elem.attributes?.["isReturn"]) {
+      const retType = elem.attributes?.["type"] ? ` : ${elem.attributes["type"]}` : "";
+      const defVal = elem.attributes?.["defaultValue"] != null ? ` = ${elem.attributes["defaultValue"]}` : "";
+      return `${indent}return${name ? ` ${name}` : ""}${retType}${defVal};\n`;
+    }
+    const usageKeyword = this.getUsageKeyword(type);
+    if (usageKeyword) {
+      const usageType = elem.attributes?.["type"] ? ` : ${elem.attributes["type"]}` : "";
+      const mult = elem.attributes?.["multiplicity"] ? `[${elem.attributes["multiplicity"]}]` : "";
+      const children = this.getChildren(elem, map);
+      if (children.length === 0) {
+        return `${indent}${usageKeyword}${name ? ` ${name}` : ""}${mult}${usageType}${superClause};\n`;
+      }
+      let res = `${indent}${usageKeyword}${name ? ` ${name}` : ""}${mult}${usageType}${superClause} {\n`;
+      for (const child of children) {
+        res += this.renderElement(child, map, level + 1, indentStep);
+      }
+      res += `${indent}}\n`;
+      return res;
     }
 
     // Default fallback
@@ -498,63 +759,179 @@ export class SysML2ModelInterchange {
     return res;
   }
 
+  private static readonly RULE_TO_METACLASS: Readonly<Record<string, string>> = {
+    Package: "Package",
+    LibraryPackage: "LibraryPackage",
+    PartDefinition: "PartDefinition",
+    PartUsage: "PartUsage",
+    PortDefinition: "PortDefinition",
+    PortUsage: "PortUsage",
+    ItemDefinition: "ItemDefinition",
+    ItemUsage: "ItemUsage",
+    AttributeDefinition: "AttributeDefinition",
+    AttributeUsage: "AttributeUsage",
+    ActionDefinition: "ActionDefinition",
+    ActionUsage: "ActionUsage",
+    PerformActionUsage: "PerformActionUsage",
+    IfActionUsage: "IfActionUsage",
+    WhileLoopActionUsage: "WhileLoopActionUsage",
+    ForLoopActionUsage: "ForLoopActionUsage",
+    AssignmentActionUsage: "AssignmentActionUsage",
+    SendActionUsage: "SendActionUsage",
+    AcceptActionUsage: "AcceptActionUsage",
+    StateDefinition: "StateDefinition",
+    StateUsage: "StateUsage",
+    ExhibitStateUsage: "ExhibitStateUsage",
+    ConstraintDefinition: "ConstraintDefinition",
+    ConstraintUsage: "ConstraintUsage",
+    AssertConstraintUsage: "ConstraintUsage",
+    RequirementConstraintUsage: "RequirementConstraintUsage",
+    RequirementDefinition: "RequirementDefinition",
+    RequirementUsage: "RequirementUsage",
+    CalculationDefinition: "CalculationDefinition",
+    CalculationUsage: "CalculationUsage",
+    ConnectionUsage: "ConnectionUsage",
+    BindingConnectorAsUsage: "ConnectionUsage",
+    AllocationDefinition: "AllocationDefinition",
+    AllocationUsage: "AllocationUsage",
+    InterfaceDefinition: "InterfaceDefinition",
+    InterfaceUsage: "InterfaceUsage",
+    FlowDefinition: "FlowDefinition",
+    FlowUsage: "FlowUsage",
+    SuccessionFlowUsage: "SuccessionFlowUsage",
+    EnumerationDefinition: "EnumerationDefinition",
+    EnumerationUsage: "EnumerationUsage",
+    CaseDefinition: "CaseDefinition",
+    CaseUsage: "CaseUsage",
+    AnalysisCaseDefinition: "AnalysisCaseDefinition",
+    AnalysisCaseUsage: "AnalysisCaseUsage",
+    VerificationCaseDefinition: "VerificationCaseDefinition",
+    VerificationCaseUsage: "VerificationCaseUsage",
+    UseCaseDefinition: "UseCaseDefinition",
+    UseCaseUsage: "UseCaseUsage",
+    ViewDefinition: "ViewDefinition",
+    ViewUsage: "ViewUsage",
+    ViewpointDefinition: "ViewpointDefinition",
+    ViewpointUsage: "ViewpointUsage",
+    RenderingDefinition: "RenderingDefinition",
+    RenderingUsage: "RenderingUsage",
+    ConcernDefinition: "ConcernDefinition",
+    ConcernUsage: "ConcernUsage",
+    MetadataDefinition: "MetadataDefinition",
+    MetadataUsage: "MetadataUsage",
+    OccurrenceDefinition: "OccurrenceDefinition",
+    OccurrenceUsage: "OccurrenceUsage",
+    DefaultReferenceUsage: "ReferenceUsage",
+    ReferenceUsage: "ReferenceUsage",
+    ActorUsage: "ActorUsage",
+    SubjectUsage: "SubjectUsage",
+    SatisfyRequirementUsage: "SatisfyRequirementUsage",
+    RequirementVerificationUsage: "RequirementVerificationUsage",
+    VerifyRequirementUsage: "VerifyRequirementUsage",
+    TransitionUsage: "TransitionUsage",
+    DataType: "DataType",
+    Class: "Class",
+    Structure: "Structure",
+    Behavior: "Behavior",
+    Function: "Function",
+    Predicate: "Predicate",
+    Association: "Association",
+    AssociationStructure: "AssociationStructure",
+    Classifier: "Classifier",
+    Feature: "Feature",
+  };
+
+  private static readonly DEFINITION_KEYWORDS: Readonly<Record<string, string>> = {
+    PartDefinition: "part def",
+    Part: "part def",
+    PortDefinition: "port def",
+    Port: "port def",
+    ItemDefinition: "item def",
+    Item: "item def",
+    AttributeDefinition: "attribute def",
+    Attribute: "attribute def",
+    RequirementDefinition: "requirement def",
+    Requirement: "requirement def",
+    ActionDefinition: "action def",
+    Action: "action def",
+    StateDefinition: "state def",
+    State: "state def",
+    ConstraintDefinition: "constraint def",
+    Constraint: "constraint def",
+    CalculationDefinition: "calc def",
+    Calculation: "calc def",
+    AllocationDefinition: "allocation def",
+    InterfaceDefinition: "interface def",
+    FlowDefinition: "flow def",
+    EnumerationDefinition: "enum def",
+    CaseDefinition: "case def",
+    AnalysisCaseDefinition: "analysis def",
+    VerificationCaseDefinition: "verification def",
+    UseCaseDefinition: "use case def",
+    ViewDefinition: "view def",
+    ViewpointDefinition: "viewpoint def",
+    RenderingDefinition: "rendering def",
+    ConcernDefinition: "concern def",
+    MetadataDefinition: "metadata def",
+    OccurrenceDefinition: "occurrence def",
+    DataType: "datatype",
+    Class: "class",
+    Structure: "struct",
+    Behavior: "behavior",
+    Function: "function",
+    Predicate: "predicate",
+    Association: "assoc",
+    AssociationStructure: "assoc struct",
+    Classifier: "classifier",
+  };
+
+  private static readonly USAGE_KEYWORDS: Readonly<Record<string, string>> = {
+    ActionUsage: "action",
+    PerformActionUsage: "perform action",
+    IfActionUsage: "if",
+    WhileLoopActionUsage: "while",
+    ForLoopActionUsage: "for",
+    AssignmentActionUsage: "assign",
+    SendActionUsage: "send",
+    AcceptActionUsage: "accept",
+    StateUsage: "state",
+    ExhibitStateUsage: "exhibit state",
+    RequirementUsage: "requirement",
+    CalculationUsage: "calc",
+    AllocationUsage: "allocation",
+    InterfaceUsage: "interface",
+    FlowUsage: "flow",
+    SuccessionFlowUsage: "succession flow",
+    EnumerationUsage: "enum",
+    CaseUsage: "case",
+    AnalysisCaseUsage: "analysis",
+    VerificationCaseUsage: "verification",
+    UseCaseUsage: "use case",
+    ViewUsage: "view",
+    ViewpointUsage: "viewpoint",
+    RenderingUsage: "rendering",
+    ConcernUsage: "concern",
+    MetadataUsage: "metadata",
+    OccurrenceUsage: "occurrence",
+    ReferenceUsage: "ref",
+    ActorUsage: "actor",
+    SubjectUsage: "subject",
+  };
+
   private static mapRuleToMetaclass(ruleName: string, kind?: string): string {
-    if (ruleName === "Package" || kind === "Package") return "Package";
-    if (ruleName === "PartDefinition") return "PartDefinition";
-    if (ruleName === "PartUsage") return "PartUsage";
-    if (ruleName === "PortDefinition") return "PortDefinition";
-    if (ruleName === "PortUsage") return "PortUsage";
-    if (ruleName === "ItemDefinition") return "ItemDefinition";
-    if (ruleName === "ItemUsage") return "ItemUsage";
-    if (ruleName === "AttributeDefinition") return "AttributeDefinition";
-    if (ruleName === "AttributeUsage") return "AttributeUsage";
-    if (ruleName === "ActionDefinition") return "ActionDefinition";
-    if (ruleName === "ActionUsage" || ruleName === "PerformActionUsage") return "ActionUsage";
-    if (ruleName === "StateDefinition") return "StateDefinition";
-    if (ruleName === "StateUsage") return "StateUsage";
-    if (ruleName === "ConstraintDefinition") return "ConstraintDefinition";
-    if (ruleName === "ConstraintUsage" || ruleName === "AssertConstraintUsage") return "ConstraintUsage";
-    if (ruleName === "RequirementDefinition") return "RequirementDefinition";
-    if (ruleName === "RequirementUsage") return "RequirementUsage";
-    if (ruleName === "CalculationDefinition") return "CalculationDefinition";
-    if (ruleName === "ConnectionUsage" || ruleName === "BindingConnectorAsUsage") return "ConnectionUsage";
-    if (ruleName === "SatisfyRequirementUsage") return "SatisfyRequirementUsage";
-    if (ruleName === "TransitionUsage") return "TransitionUsage";
+    if (ruleName in this.RULE_TO_METACLASS) {
+      return this.RULE_TO_METACLASS[ruleName]!;
+    }
+    if (kind === "Package") return "Package";
     return ruleName || "Element";
   }
 
   private static getDefinitionKeyword(metaclass: string): string {
-    switch (metaclass) {
-      case "PartDefinition":
-      case "Part":
-        return "part def";
-      case "PortDefinition":
-      case "Port":
-        return "port def";
-      case "ItemDefinition":
-      case "Item":
-        return "item def";
-      case "AttributeDefinition":
-      case "Attribute":
-        return "attribute def";
-      case "RequirementDefinition":
-      case "Requirement":
-        return "requirement def";
-      case "ActionDefinition":
-      case "Action":
-        return "action def";
-      case "StateDefinition":
-      case "State":
-        return "state def";
-      case "ConstraintDefinition":
-      case "Constraint":
-        return "constraint def";
-      case "CalculationDefinition":
-      case "Calculation":
-        return "calc def";
-      default:
-        return "def";
-    }
+    return this.DEFINITION_KEYWORDS[metaclass] ?? "def";
+  }
+
+  private static getUsageKeyword(metaclass: string): string | undefined {
+    return this.USAGE_KEYWORDS[metaclass];
   }
 
   private static computeQualifiedName(db: QueryDB, entry: SymbolEntry): string {

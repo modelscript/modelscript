@@ -13,6 +13,7 @@ import {
   seq,
   token,
 } from "@modelscript/dsl";
+import { canIndexCDocument, indexCDocument } from "./indexing.js";
 import { cPolyglotConfig } from "./tgg/index.js";
 
 /**
@@ -44,6 +45,10 @@ export const cLanguage = language({
   name: "c",
   fileExtensions: [".c", ".h"],
   maturity: "beta",
+  indexing: {
+    canIndex: canIndexCDocument,
+    indexFile: indexCDocument,
+  },
   lsp: {
     fileExtensions: [".c", ".h"],
     icons: {
@@ -53,6 +58,11 @@ export const cLanguage = language({
   },
 
   polyglot: cPolyglotConfig,
+
+  ontology: {
+    processes: ["FunctionDefinition", "Function"],
+    continuants: ["StructSpecifier", "Struct", "VariableDeclarator", "Variable"],
+  },
 
   symbols: {
     FunctionDefinition: { name: "name", kind: "Function", scope: true, icon: "symbol-function" },

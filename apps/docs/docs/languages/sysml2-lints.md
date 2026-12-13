@@ -1,12 +1,12 @@
 ---
 title: "SysML v2 Lints & Formal Verification Reference"
-description: "Complete guide to ModelScript's 3-tier SysML v2 & KerML verification pipeline: single-pass (< 1 ms) WASM CompilerLints, incremental Salsa SOTA & reasoner lints (S1xxx–S6xxx), and on-demand IC3/PDR, ISO 26262 FTA, UQ, GD&T, 2-Safety, and DAE flowpipe certification (S7001–S7006)."
+description: "Complete guide to ModelScript's 3-tier SysML v2 & KerML verification pipeline: single-pass (< 1 ms) WASM CompilerLints, incremental Salsa SOTA & reasoner lints (S1xxx–S6xxx, S7007–S7009), and on-demand IC3/PDR, ISO 26262/BDD FTA, CTMC, UQ, GD&T, 2-Safety, neural/hybrid reachability, GR(1), and DAE flowpipe certification (S7001–S7027)."
 outline: [2, 3]
 ---
 
 # SysML v2 Lints & Formal Verification
 
-`@modelscript/sysml2` pairs native WebAssembly GLR parsing with a **3-tier static analysis and formal verification pipeline** spanning {{metrics.sysml2LintRules}} diagnostic rules (`S1001`–`S7006`). Routine syntax, metamodel, type, dimensional, and fast mathematical checks run continuously as you type, while heavyweight safety certification engines run on demand from the CLI, ModelScript Editor, VS Code, or Model Context Protocol (MCP) agents.
+`@modelscript/sysml2` pairs native WebAssembly GLR parsing with a **3-tier static analysis and formal verification pipeline** spanning {{metrics.sysml2LintRules}} diagnostic rules (`S1001`–`S7027`). Routine syntax, metamodel, type, dimensional, and fast mathematical checks run continuously as you type, while heavyweight safety certification engines run on demand from the CLI, ModelScript Editor, VS Code, or Model Context Protocol (MCP) agents.
 
 ---
 
@@ -24,11 +24,11 @@ flowchart LR
   T3 --> OUT
 ```
 
-| Tier                                                        | Execution Mode                                        | Target Latency | Diagnostic Codes                           | Underlying Engines                                                                                                                                                                                                                    |
-| :---------------------------------------------------------- | :---------------------------------------------------- | :------------- | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Tier 1 — Native In-WASM `CompilerLint`s**                 | Live in LSP & on-demand                               | `< 1 ms`       | `S1003`–`S1005`, `S4014`, `S4016`, `S4020` | AssemblyScript rules compiled directly into `sysml2/dist/parser.wasm` scanning the zero-copy `CodeGraph` CST arena                                                                                                                    |
-| **Tier 2 — Incremental Salsa SOTA & Fast Formal Reasoners** | Live in LSP & `msx lint`                              | `< 10 ms`      | `S2xxx`–`S5xxx`, `S6001`–`S6042`           | Memoized Salsa `QueryEngine`, `RealSimplexSolver`, `CraigInterpolator`, `DpllTSolver`, Petri-net CFA, Pantelides structural index check, 3D AABB clash detector, and TGG correspondence validator                                     |
-| **Tier 3 — On-Demand Deep Certification Engines**           | `msx lint --formal`, ModelScript Editor, VS Code, MCP | `10–500 ms`    | `S7001`–`S7006`                            | `PdrEngine` (`IC3Engine`), `SafetyTheoryOracle` (ISO 26262 MOCUS/ASIL), `UqTheoryOracle` (analytical CDF), `ToleranceStackOracle` (GD&T), `RelationalVerifier` (2-safety/Lipschitz), `HybridFlowpipeSolver` & `SosBarrierSynthesizer` |
+| Tier                                                        | Execution Mode                                        | Target Latency | Diagnostic Codes                                  | Underlying Engines                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| :---------------------------------------------------------- | :---------------------------------------------------- | :------------- | :------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tier 1 — Native In-WASM `CompilerLint`s**                 | Live in LSP & on-demand                               | `< 1 ms`       | `S1003`–`S1005`, `S4014`, `S4016`, `S4020`        | AssemblyScript rules compiled directly into `sysml2/dist/parser.wasm` scanning the zero-copy `CodeGraph` CST arena                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **Tier 2 — Incremental Salsa SOTA & Fast Formal Reasoners** | Live in LSP & `msx lint`                              | `< 10 ms`      | `S2xxx`–`S5xxx`, `S6001`–`S6042`, `S7007`–`S7009` | Memoized Salsa `QueryEngine`, `RealSimplexSolver`, `CraigInterpolator`, `DpllTSolver`, `ArenaEGraphRewriter`, `Hc4Contractor`, Tarjan SCC, Petri-net CFA, Pantelides structural index check, 3D AABB clash detector, KerML 1.0 / SysML v2.0 normative & INCOSE GtWR validators, and TGG correspondence validator                                                                                                                                                                                                        |
+| **Tier 3 — On-Demand Deep Certification Engines**           | `msx lint --formal`, ModelScript Editor, VS Code, MCP | `10–500 ms`    | `S7001`–`S7006`, `S7010`–`S7027`                  | `PdrEngine` (`IC3Engine`), `SafetyTheoryOracle` (ISO 26262 MOCUS/ASIL), `UqTheoryOracle`, `ToleranceStackOracle`, `RelationalVerifier`, `HybridFlowpipeSolver` & `SosBarrierSynthesizer`, `SpacerEngine`, `DdeFlowpipeSolver`, `HjiLevelSetSolver`, `StarSet`, `FloatErrorDomain`, `Identifiability`, `TaintDomain`, `TypestateDomain`, `TvpiDomain`, `KnownBitsDomain`, `BddFaultTreeEngine`, `CtmcPmc`, `Lgg09/StarSet`, `GR(1)`, `SCM/FactorGraph`, `CraigInterpolator/CEGIS`, `OntologyTheoryOracle`, and `CPA/TGG` |
 
 ---
 
@@ -36,13 +36,13 @@ flowchart LR
 
 ### 1. Command-Line Interface (`msx lint`)
 
-Run Tier 1 + Tier 2 checks (including cross-language TGG correspondence when companion `.mo` files are included) with `msx lint`, and opt into Tier 3 certification engines (`S7001`–`S7006`) with `--formal`:
+Run Tier 1 + Tier 2 checks (including cross-language TGG correspondence when companion `.mo` files are included) with `msx lint`, and opt into Tier 3 certification engines (`S7001`–`S7006`, `S7010`–`S7027`) with `--formal`:
 
 ```bash
 # Run Tier 1 + Tier 2 lints on a SysML v2 package or directory
 msx lint ./architecture/FlightControl.sysml
 
-# Run Tier 1 + Tier 2 + Tier 3 deep formal certification (S7001–S7006)
+# Run Tier 1 + Tier 2 + Tier 3 deep formal certification (S7001–S7027)
 msx lint --formal ./architecture/FlightControl.sysml
 
 # Validate cross-language @thread correspondence & parameter drift across SysML v2 + Modelica
@@ -56,8 +56,8 @@ msx lint --formal ./architecture --format sarif --out reports/sysml-formal.sarif
 
 In the ModelScript Editor toolbar for `.sysml` and `.kerml` models, use the split **Verify Formal** button and mode selector dropdown:
 
-- **Live SOTA & Reasoner Lints (`S1xxx`–`S6xxx`):** Runs automatically on keystroke debounce via the browser WebWorker LSP.
-- **Verify Formal (`S7001`–`S7006`):** Triggers `modelscript/runFormalLints` (`includeFormal: true`), streaming counterexample traces, Minimal Cut Sets, and flowpipe breach witnesses directly into the editor gutter and Problems drawer.
+- **Live SOTA & Reasoner Lints (`S1xxx`–`S6xxx`, `S7007`–`S7009`):** Runs automatically on keystroke debounce via the browser WebWorker LSP.
+- **Verify Formal (`S7001`–`S7027`):** Triggers `modelscript/runFormalLints` (`includeFormal: true`), streaming counterexample traces, Minimal Cut Sets, and flowpipe breach witnesses directly into the editor gutter and Problems drawer.
 - **WASM Compiler Lints (`S1003`–`S1005`, `S4014`, `S4016`, `S4020`):** Runs arena-native `facade.getDiagnostics(rootPtr)` directly inside `parser.wasm`.
 
 ### 3. VS Code Extension (`@modelscript/ide-client`)
@@ -92,7 +92,7 @@ AI engineering agents connected to `@modelscript/mcp` can invoke `sysml2_verify_
 }
 ```
 
-The tool returns `{ passed, formalDiagnostics, standardDiagnostics, counts }`, where each entry in `formalDiagnostics` includes `code` (`"S7001"`–`"S7006"`), `rule`, `severity`, `engine` (`"IC3/PDR"`, `"SafetyTheoryOracle"`, `"UqTheoryOracle"`, `"ToleranceStackOracle"`, `"RelationalVerifier"`, or `"Flowpipe/SOS"`), `message`, and structured `witness` payloads.
+The tool returns `{ passed, formalDiagnostics, standardDiagnostics, counts }`, where each entry in `formalDiagnostics` includes `code` (`"S7001"`–`"S7027"`), `rule`, `severity`, `engine` (`"IC3/PDR"`, `"SafetyTheoryOracle"`, `"UqTheoryOracle"`, `"ToleranceStackOracle"`, `"RelationalVerifier"`, `"Flowpipe/SOS"`, `"FloatErrorDomain"`, `"Identifiability"`, `"TaintDomain"`, `"TypestateDomain"`, `"TvpiDomain"`, `"KnownBitsDomain"`, `"BddFaultTreeEngine"`, `"CtmcPmc"`, `"Lgg09/StarSet"`, `"GR(1)"`, `"SCM/FactorGraph"`, `"CraigInterpolator/CEGIS"`, `"OntologyTheoryOracle"`, or `"CPA/TGG"`), `message`, and structured `witness` payloads.
 
 ---
 
@@ -276,6 +276,20 @@ package BrakeCertificationExample {
 | `S5022` | `requirement-not-applicable`         | Tier 2 | `warning` | Requirement `assume` precondition evaluates to `false` for the bound subject.                                                          |
 | `S5023` | `standard-table-lookup-missing`      | Tier 2 | `warning` | Standard table or empirical lookup calculator could not be evaluated for the given inputs.                                             |
 
+#### `S5101`–`S5109` — KerML 1.0 / SysML v2.0 Normative & INCOSE GtWR Extended Lints
+
+| Code    | Rule                                   |  Tier  | Severity  | Description                                                                                                                                                                  |
+| :------ | :------------------------------------- | :----: | :-------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `S5101` | `feature-chaining-invalid`             | Tier 2 | `error`   | Feature chaining (`a.b.c`) fails segment resolution or introduces a cyclic `chains` / feature-chaining definition.                                                           |
+| `S5102` | `feature-modifier-illegal`             | Tier 2 | `error`   | Illegal feature modifier: invalid `end` container, `composite` on `attribute` usage, `composite` + `portion` conflict, or `assign` mutating a `constant`/`readonly` feature. |
+| `S5103` | `action-control-node-invalid`          | Tier 2 | `error`   | Invalid action control node (`decision`/`merge`/`fork`/`join`) fan-in/fan-out or guards, or `first`/`then` succession targeting a non-occurrence/action/state/control node.  |
+| `S5104` | `action-payload-or-target-invalid`     | Tier 2 | `error`   | `send`/`accept` payload type does not conform to target port/item types, or `assign` target is immutable / type-incompatible with the assigned expression.                   |
+| `S5105` | `flow-direction-multiplicity-mismatch` | Tier 2 | `error`   | `flow` or `succession flow` endpoint directions violate `out`/`inout` -> `in`/`inout` causality or have incompatible multiplicity bounds.                                    |
+| `S5106` | `verification-verdict-type-mismatch`   | Tier 2 | `error`   | `verification def` / `verification` return/result does not conform to `VerdictKind`, or `actor`/`stakeholder` usage is typed by an invalid classifier.                       |
+| `S5107` | `metadata-target-metaclass-mismatch`   | Tier 2 | `error`   | Metadata annotation (`@MetaDef` / `#MetaDef` / `metadata`) is applied to an element whose SysML/KerML metaclass violates the `annotatedElement` / `about` restriction.       |
+| `S5108` | `isq-dimensionless-literal`            | Tier 2 | `warning` | Bare non-zero numeric literal without a unit bracket (e.g., `5` instead of `5 [SI::m]`) assigned to a dimensional `ISQ::*Value` attribute.                                   |
+| `S5109` | `incose-gtwr-extended`                 | Tier 2 | `warning` | Requirement `doc` text violates INCOSE Guide to Writing Requirements (GtWR) rules: passive voice, vague quantifiers, compound `shall`, escape clauses, or unitless bounds.   |
+
 ### `S6xxx` — Live Fast Formal Reasoner Lints (`< 10 ms`)
 
 | Code    | Rule                                   |  Tier  | Severity  | Description                                                                                                                                                       |
@@ -296,16 +310,37 @@ package BrakeCertificationExample {
 | `S6041` | `multiplicity-budget-rollup-violation` | Tier 2 | `error`   | Sum of child part minimum multiplicities multiplied by per-unit attribute values exceeds the parent assembly budget limit.                                        |
 | `S6042` | `spatial-envelope-clash-or-protrusion` | Tier 2 | `warning` | `@SpatialBox` 3D AABB interference between sibling parts or protrusion outside the parent assembly envelope.                                                      |
 
-### `S7xxx` — On-Demand Deep Certification Lints (`--formal`)
+### `S7xxx` — Fast Formal Reasoner & On-Demand Deep Certification Lints (`S7001`–`S7027`)
 
-| Code    | Rule                                       | Engine                 | Severity  | Description                                                                                                                                                                                                      |
-| :------ | :----------------------------------------- | :--------------------- | :-------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `S7001` | `hierarchical-pdr-unsafe-state`            | `IC3/PDR`              | `error`   | Hierarchical `WasmRtcStateMachine` + `PdrEngine` proved a `#unsafe` state is reachable and synthesized a counterexample trace.                                                                                   |
-| `S7002` | `asil-single-point-of-failure`             | `SafetyTheoryOracle`   | `error`   | MOCUS Minimal Cut Set analysis detected an uncovered Single Point of Failure (SPOF) or ISO 26262 PMHF/SPFM budget violation on a `@Hazard` / `@ASIL` goal.                                                       |
-| `S7003` | `probabilistic-requirement-violated`       | `UqTheoryOracle`       | `error`   | Analytical Normal/Uniform CDF tail probability exceeds `@MaxFailureProbability` (`alpha`) or inline `prob(...) <= alpha` chance constraint.                                                                      |
-| `S7004` | `mechanical-tolerance-stack-interference`  | `ToleranceStackOracle` | `warning` | Worst-Case, RSS, or Six-Sigma GD&T `@Tolerance` stack-up violates assembly clearance bounds.                                                                                                                     |
-| `S7005` | `relational-hyperproperty-violation`       | `RelationalVerifier`   | `error`   | 2-Safety `#NonInterference` information-flow leak, `@Lipschitz` gain bound breach, or `@NoiseRobust` deviation violation across execution pairs.                                                                 |
-| `S7006` | `continuous-flowpipe-or-barrier-violation` | `Flowpipe/SOS`         | `error`   | Arena-lowered `der(...)` DAE singularity (`DaeIntervalEvaluator`), missing stabilizing quadratic SOS barrier (`SosBarrierSynthesizer`), or Taylor-model continuous reachability breach (`HybridFlowpipeSolver`). |
+| Code    | Rule                                             | Engine                     | Severity  | Description                                                                                                                                                                                                      |
+| :------ | :----------------------------------------------- | :------------------------- | :-------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `S7001` | `hierarchical-pdr-unsafe-state`                  | `IC3/PDR`                  | `error`   | Hierarchical `WasmRtcStateMachine` + `PdrEngine` proved a `#unsafe` state is reachable and synthesized a counterexample trace.                                                                                   |
+| `S7002` | `asil-single-point-of-failure`                   | `SafetyTheoryOracle`       | `error`   | MOCUS Minimal Cut Set analysis detected an uncovered Single Point of Failure (SPOF) or ISO 26262 PMHF/SPFM budget violation on a `@Hazard` / `@ASIL` goal.                                                       |
+| `S7003` | `probabilistic-requirement-violated`             | `UqTheoryOracle`           | `error`   | Analytical Normal/Uniform CDF tail probability exceeds `@MaxFailureProbability` (`alpha`) or inline `prob(...) <= alpha` chance constraint.                                                                      |
+| `S7004` | `mechanical-tolerance-stack-interference`        | `ToleranceStackOracle`     | `warning` | Worst-Case, RSS, or Six-Sigma GD&T `@Tolerance` stack-up violates assembly clearance bounds.                                                                                                                     |
+| `S7005` | `relational-hyperproperty-violation`             | `RelationalVerifier`       | `error`   | 2-Safety `#NonInterference` information-flow leak, `@Lipschitz` gain bound breach, or `@NoiseRobust` deviation violation across execution pairs.                                                                 |
+| `S7006` | `continuous-flowpipe-or-barrier-violation`       | `Flowpipe/SOS`             | `error`   | Arena-lowered `der(...)` DAE singularity (`DaeIntervalEvaluator`), missing stabilizing quadratic SOS barrier (`SosBarrierSynthesizer`), or Taylor-model continuous reachability breach (`HybridFlowpipeSolver`). |
+| `S7007` | `egraph-requirement-contradiction-or-redundancy` | `E-Graph / DPLL(T)`        | `error`   | `ArenaEGraphRewriter` algebraic canonicalization + `RealSimplexSolver` / `DpllTSolver` (QF_LRA) detected contradictory or redundant `require`/`assert constraint` requirements.                                  |
+| `S7008` | `hc4-rollup-budget-infeasible`                   | `Hc4Contractor`            | `error`   | Outward-rounded `Hc4Contractor` interval contraction proved attribute rollups or `sum(...)` trade-study budgets infeasible.                                                                                      |
+| `S7009` | `tarjan-cyclic-binding-or-flow-deadlock`         | `Tarjan SCC`               | `error`   | Tarjan strongly-connected-component analysis over CST-extracted `bind` equations and synchronous `flow` connections detected a cyclic binding or item-flow deadlock.                                             |
+| `S7010` | `chc-action-loop-termination`                    | `ChcSystem / SpacerEngine` | `warning` | Inductive CHC/IC3 (`ChcSystem` + `SpacerEngine`) termination check flagged a `while`/`loop` action lacking a provable terminating ranking/invariant.                                                             |
+| `S7011` | `dde-cyberphysical-latency-instability`          | `DdeFlowpipeSolver`        | `error`   | Delay-differential `DdeFlowpipeSolver` analysis proved a cyber-physical end-to-end latency chain exceeds its stability phase margin.                                                                             |
+| `S7012` | `hji-adversarial-hazard-reachable`               | `HjiLevelSetSolver`        | `error`   | WENO5 Hamilton-Jacobi-Isaacs (`HjiLevelSetSolver`) reachability proved an adversarial disturbance can drive the system into a declared hazard margin.                                                            |
+| `S7013` | `starset-decision-table-gap-or-breach`           | `StarSet`                  | `warning` | Exact `StarSet` affine polytope propagation and halfspace clipping detected an output envelope breach across a piecewise-linear `calc def` or decision table.                                                    |
+| `S7014` | `formal-calc-float-precision`                    | `FloatErrorDomain`         | `warning` | Fluctuat-style affine rounding and quantization error analysis (`FloatErrorDomain`) in `@Float32` / `@FixedPoint` `calc def` blocks exceeds precision tolerance.                                                 |
+| `S7015` | `formal-analysis-unidentifiable`                 | `Identifiability`          | `warning` | Jacobian sensitivity SVD and Fisher Information Matrix analysis (`analyzeIdentifiability`) detected structurally unidentifiable or collinear parameters in `analysis def` / `verification def`.                  |
+| `S7016` | `formal-safety-taint-flow`                       | `TaintDomain`              | `error`   | Information-flow taint analysis (`TaintDomain`) detected untrusted or QM data reaching `@ASIL_D` / `@SafetyCritical` targets without passing through a `@Validator` / `@Sanitizer`.                              |
+| `S7017` | `formal-protocol-typestate`                      | `TypestateDomain`          | `error`   | Operational lifecycle typestate verifier (`TypestateDomain`) detected an out-of-order transition, post-shutdown use, or non-terminal leak (`Standby -> Armed -> Active -> Shutdown`).                            |
+| `S7018` | `formal-tvpi-tradeoff-infeasible`                | `TvpiDomain`               | `error`   | Two-Variables-Per-Inequality (`TvpiDomain`) relational domain proved weighted linear trade-offs (`a*x + b*y <= c`) across part attributes and requirements infeasible.                                           |
+| `S7019` | `formal-bitfield-layout-conflict`                | `KnownBitsDomain`          | `error`   | Bit-level `KnownBitsDomain` verification detected overlapping bit offsets, container overflow, or width truncation in `@BitField` / `@PackedMessage` `item def`s.                                                |
+| `S7020` | `formal-bdd-fault-tree-unreliable`               | `BddFaultTreeEngine`       | `error`   | Exact ROBDD fault-tree compilation (`BddFaultTreeEngine`, immune to shared-event double counting) proved `#Hazard` / `#FailureMode` top-event probability breaches target bounds.                                |
+| `S7021` | `formal-ctmc-mission-availability`               | `CtmcPmc`                  | `error`   | Continuous-Time Markov Chain probabilistic model checking (`checkCtmcBoundedReachability` via Jensen uniformization) proved `@FailureRate` / `@RepairRate` architecture violates mission availability targets.   |
+| `S7022` | `formal-nn-controller-safety`                    | `Lgg09/StarSet`            | `error`   | Closed-loop neural/piecewise-linear controller reachability (`verifyClosedLoopNnSystem`, `crownBoundNetwork`, `solveLgg09Reachability`, `StarSet`) detected a safety envelope violation.                         |
+| `S7023` | `formal-gr1-spec-unrealizable`                   | `GR(1)`                    | `error`   | GR(1) reactive synthesis (`synthesizeGr1`) over `assume`/`require` state-machine contracts proved the specification unrealizable and produced an environment counterstrategy.                                    |
+| `S7024` | `formal-causal-confounding`                      | `SCM/FactorGraph`          | `warning` | `StructuralCausalModel`, PC causal discovery (`discoverCausalDagPc`), and `queryFactorGraphMarginal` detected cyclic causal graphs or Pearl backdoor confounding in `analysis def`.                              |
+| `S7025` | `formal-contract-repair-suggestion`              | `CraigInterpolator/CEGIS`  | `info`    | Synthesizes a minimal missing `assume` precondition or parameter-tightening contract repair (`CraigInterpolator` + `runCegis`) when refinement or guarantee satisfaction fails.                                  |
+| `S7026` | `formal-dl-ontology-inconsistent`                | `OntologyTheoryOracle`     | `error`   | Description Logic reasoner (`OntologyTheoryOracle`) detected unsatisfiable classifiers or disjointness contradictions across KerML specialization hierarchies and individual assertions.                         |
+| `S7027` | `formal-tgg-confluence-conflict`                 | `CPA/TGG`                  | `warning` | Critical Pair Analysis (`runCPA` from `@modelscript/dsl`) detected overlapping, target-colliding, or cyclic non-confluent bidirectional Modelica–SysML v2 TGG sync rules.                                        |
 
 ---
 

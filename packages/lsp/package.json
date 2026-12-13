@@ -231,6 +231,7 @@
     "typescript": "^5.9.3"
   },
   "optionalDependencies": {
+    "@modelscript/a2l": "workspace:*",
     "@modelscript/acsl": "workspace:*",
     "@modelscript/ada": "workspace:*",
     "@modelscript/algol60": "workspace:*",
@@ -314,8 +315,10 @@
     "@modelscript/jcamp-dx": "workspace:*",
     "@modelscript/jedec": "workspace:*",
     "@modelscript/jsbsim": "workspace:*",
+    "@modelscript/kbl": "workspace:*",
     "@modelscript/landgem": "workspace:*",
     "@modelscript/lef-def": "workspace:*",
+    "@modelscript/lin-ldf": "workspace:*",
     "@modelscript/lisp": "workspace:*",
     "@modelscript/lsdyna": "workspace:*",
     "@modelscript/lustre": "workspace:*",
@@ -397,9 +400,11 @@
     "@modelscript/trnsys": "workspace:*",
     "@modelscript/twentysim": "workspace:*",
     "@modelscript/usgs-dem": "workspace:*",
+    "@modelscript/vec": "workspace:*",
     "@modelscript/verilog-a": "workspace:*",
     "@modelscript/vtk": "workspace:*",
     "@modelscript/waterml": "workspace:*",
+    "@modelscript/wireviz": "workspace:*",
     "@modelscript/zemax": "workspace:*",
     "@modelscript/zener": "workspace:*"
   },

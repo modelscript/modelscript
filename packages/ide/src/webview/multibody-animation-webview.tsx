@@ -349,7 +349,9 @@ function App() {
           for (const comp of parsedCad) {
             if (comp.proceduralMesh && comp.proceduralMesh.vertices.length > 0) {
               rawMeshes.push({
+                id: rawMeshes.length + 1,
                 name: comp.cad?.feature || comp.name,
+                type: "cad",
                 vertices: new Float32Array(comp.proceduralMesh.vertices),
                 normals: new Float32Array(comp.proceduralMesh.normals),
                 indices: new Uint32Array(comp.proceduralMesh.indices),

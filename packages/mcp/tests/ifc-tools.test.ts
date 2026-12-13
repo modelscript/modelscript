@@ -19,6 +19,7 @@ import {
   handleIfcMultiphysicsExport,
   handleIfcSemanticDiff,
   handleIfcToIfc5Usd,
+  handleIfcVerifiedEdit,
   handleIfcVerifyBuildingCodes,
 } from "../src/tools/ifc-tools.js";
 import type { ServerContext } from "../src/types.js";
@@ -42,7 +43,7 @@ describe("IFC BIM MCP Tools Suite", () => {
   const server = createModelScriptMcpServer(ctx);
   const tools = (server as unknown as { _registeredTools: Record<string, RegisteredToolEntry> })._registeredTools;
 
-  it("registers all 13 IFC MCP tools on the server", () => {
+  it("registers all 14 IFC MCP tools on the server", () => {
     const expectedIfcTools = [
       "ifc_inspect_model",
       "ifc_lint_and_ids",
@@ -57,10 +58,11 @@ describe("IFC BIM MCP Tools Suite", () => {
       "ifc_multiphysics_export",
       "ifc_convert_format",
       "ifc_check_where_rules",
+      "ifc_verified_edit",
     ];
-    assert.strictEqual(expectedIfcTools.length, 13);
+    assert.strictEqual(expectedIfcTools.length, 14);
     const registeredIfcTools = Object.keys(tools).filter((name) => name.startsWith("ifc_"));
-    assert.strictEqual(registeredIfcTools.length, 13);
+    assert.strictEqual(registeredIfcTools.length, 14);
     for (const name of expectedIfcTools) {
       assert.ok(tools[name], `Expected tool '${name}' to be registered`);
     }
@@ -357,5 +359,56 @@ describe("IFC BIM MCP Tools Suite", () => {
     assert.strictEqual(parsed.violationCount, 2);
     assert.ok(parsed.violations.some((v) => v.message.includes("IfcRectangleProfileDef.PositiveDimensions")));
     assert.ok(parsed.violations.some((v) => v.message.includes("IfcDirection.MagnitudeGreaterZero")));
+  });
+
+  it("ifc_verified_edit runs closed-loop verification on edits, autoRepair, and regressions", async () => {
+    const propRes = await handleIfcVerifiedEdit({
+      source: SIMPLE_IFC_TEXT,
+      edits: [
+        {
+          kind: "setProperty",
+          entityId: 70,
+          psetName: "Pset_WallCommon",
+          propName: "FireRating",
+          value: "3HR",
+          valueType: "IFCLABEL",
+        },
+      ],
+      includePatchedText: true,
+    });
+    assert.strictEqual(propRes.appliedEdits, 1);
+    assert.strictEqual(propRes.passed, true);
+    assert.strictEqual(propRes.rollbackRecommended, false);
+    assert.ok(propRes.patchedSpf?.includes("3HR"));
+
+    const repairedRes = await handleIfcVerifiedEdit({
+      source: CLASH_IFC_TEXT,
+      edits: [{ kind: "autoRepair", maxIterations: 3 }],
+      includePatchedText: true,
+    });
+    assert.strictEqual(repairedRes.appliedEdits, 1);
+    assert.strictEqual(repairedRes.improved, true);
+    assert.strictEqual(repairedRes.rollbackRecommended, false);
+    assert.ok(repairedRes.before.totalIssues > repairedRes.after.totalIssues);
+    assert.strictEqual(repairedRes.after.clashErrors, 0);
+    assert.strictEqual(repairedRes.after.failedCodeRules, 0);
+    assert.ok(repairedRes.patchedSpf?.includes("ISO-10303-21;"));
+
+    // Regressing an already compliant building via narrowing door width triggers rollbackRecommended
+    const regressedTool = tools["ifc_verified_edit"]!;
+    const regressedPayload = await regressedTool.handler({
+      source: SIMPLE_IFC_REL,
+      edits: [{ kind: "resize", entityId: 130, width: 0.5 }],
+      includePatchedText: false,
+    });
+    assert.ok(!regressedPayload.isError, regressedPayload.content[0]?.text);
+    const parsedReg = JSON.parse(regressedPayload.content[0]!.text) as {
+      regressed: boolean;
+      rollbackRecommended: boolean;
+      after: { failedCodeRules: number };
+    };
+    assert.strictEqual(parsedReg.regressed, true);
+    assert.strictEqual(parsedReg.rollbackRecommended, true);
+    assert.ok(parsedReg.after.failedCodeRules > 0);
   });
 });

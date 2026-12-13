@@ -4,6 +4,10 @@
  * Self-contained LSP providers for ISO 16739 / ISO 10303-21 Industry Foundation Classes (IFC).
  */
 
+import { extractEntityDetailsFromCst } from "./cst-walker.js";
+import { decodeSpfString, splitSpfArgs } from "./ifc-utils.js";
+import { parseIfcCst } from "./wasm-parser.js";
+
 export interface IfcLspPosition {
   line: number;
   character: number;
@@ -31,6 +35,7 @@ export interface IfcScannedEntity {
   typeStartOffset: number;
   typeEndOffset: number;
   argsStartOffset: number;
+  entityRefSpans?: Array<{ id: string; startOffset: number; endOffset: number }> | undefined;
 }
 
 export interface IfcSchemaParam {
@@ -943,240 +948,44 @@ function isWordCharCode(code: number): boolean {
   return isUpperAsciiOrDigitOrUnderscore(code) || (code >= 97 && code <= 122);
 }
 
-// ── Self-Contained SPF Scanner ───────────────────────────────────────────────
+// ── Canonical WASM CST Entity Scanner ────────────────────────────────────────
 
 export function splitIfcArgs(rawArgs: string): string[] {
-  const args: string[] = [];
-  let depth = 0;
-  let inString = false;
-  let start = 0;
-
-  for (let i = 0; i < rawArgs.length; i++) {
-    const ch = rawArgs[i]!;
-    if (ch === "'") {
-      if (inString && rawArgs[i + 1] === "'") {
-        i++;
-        continue;
-      }
-      inString = !inString;
-      continue;
-    }
-    if (inString) continue;
-    if (ch === "(") {
-      depth++;
-    } else if (ch === ")") {
-      if (depth > 0) depth--;
-    } else if (ch === "," && depth === 0) {
-      args.push(rawArgs.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  const tail = rawArgs.slice(start).trim();
-  if (tail.length > 0 || args.length > 0) {
-    args.push(tail);
-  }
-  return args;
+  return splitSpfArgs(rawArgs);
 }
 
 export function unquoteIfcString(raw: string | undefined): string {
   if (!raw) return "";
   const trimmed = raw.trim();
-  if (trimmed.length >= 2 && trimmed[0] === "'" && trimmed[trimmed.length - 1] === "'") {
-    return trimmed.slice(1, -1).replaceAll("''", "'");
+  if (trimmed.length >= 2 && trimmed.charCodeAt(0) === 39 && trimmed.charCodeAt(trimmed.length - 1) === 39) {
+    return decodeSpfString(trimmed);
   }
   return "";
 }
 
-function skipWsAndBlockComments(text: string, start: number): number {
-  let i = start;
-  while (i < text.length) {
-    const code = text.charCodeAt(i);
-    if (isWsCode(code)) {
-      i++;
-      continue;
-    }
-    if (text[i] === "/" && text[i + 1] === "*") {
-      const close = text.indexOf("*/", i + 2);
-      i = close !== -1 ? close + 2 : text.length;
-      continue;
-    }
-    break;
-  }
-  return i;
-}
-
 /**
- * Lightweight linear-time SPF entity scanner (zero backtracking, string/comment-aware).
+ * Extracts all IFC `#id = TYPE(ARGS);` entity declarations and sub-spans via the
+ * canonical `@modelscript/dsl` WASM GLR concrete syntax tree.
  */
 export function scanIfcEntities(text: string): IfcScannedEntity[] {
-  const entities: IfcScannedEntity[] = [];
-  let i = 0;
+  if (text.trim().length === 0) return [];
+  const tree = parseIfcCst(text);
+  if (!tree?.rootNode) return [];
 
-  while (i < text.length) {
-    const ch = text[i]!;
-    if (ch === "/" && text[i + 1] === "*") {
-      const close = text.indexOf("*/", i + 2);
-      i = close !== -1 ? close + 2 : text.length;
-      continue;
-    }
-    if (ch === "'") {
-      i++;
-      while (i < text.length) {
-        if (text[i] === "'") {
-          if (text[i + 1] === "'") {
-            i += 2;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch !== "#") {
-      i++;
-      continue;
-    }
-
-    const prevNonWs = i > 0 ? text.charCodeAt(i - 1) : 10;
-    if (i > 0 && !isWsCode(prevNonWs) && prevNonWs !== 59) {
-      // Only treat top-level `#id = ...` declarations, skip `#id` inside arguments
-      i++;
-      while (i < text.length && isDigitCode(text.charCodeAt(i))) i++;
-      continue;
-    }
-
-    const idStart = i;
-    let p = i + 1;
-    while (p < text.length && isDigitCode(text.charCodeAt(p))) p++;
-    if (p === i + 1) {
-      i = p;
-      continue;
-    }
-    const idEnd = p;
-    const rawId = text.slice(idStart, idEnd);
-    const numericId = Number.parseInt(rawId.slice(1), 10);
-
-    p = skipWsAndBlockComments(text, p);
-    if (text[p] !== "=") {
-      i = p;
-      continue;
-    }
-    p = skipWsAndBlockComments(text, p + 1);
-
-    let type = "COMPLEX_ENTITY";
-    let typeStartOffset = p;
-    let typeEndOffset = p;
-    let argsStartOffset = p;
-
-    if (text[p] === "(") {
-      // Complex entity instance
-      argsStartOffset = p + 1;
-    } else {
-      typeStartOffset = p;
-      while (p < text.length && isUpperAsciiOrDigitOrUnderscore(text.charCodeAt(p))) p++;
-      if (p === typeStartOffset) {
-        i = p + 1;
-        continue;
-      }
-      typeEndOffset = p;
-      type = text.slice(typeStartOffset, typeEndOffset).toUpperCase();
-      p = skipWsAndBlockComments(text, p);
-      if (text[p] !== "(") {
-        i = p;
-        continue;
-      }
-      argsStartOffset = p + 1;
-    }
-
-    // Scan balanced parentheses to matching `;`
-    let depth = 1;
-    let q = argsStartOffset;
-    let inStr = false;
-    while (q < text.length && depth > 0) {
-      const c = text[q]!;
-      if (c === "'") {
-        if (inStr && text[q + 1] === "'") {
-          q += 2;
-          continue;
-        }
-        inStr = !inStr;
-      } else if (!inStr) {
-        if (c === "/" && text[q + 1] === "*") {
-          const close = text.indexOf("*/", q + 2);
-          q = close !== -1 ? close + 2 : text.length;
-          continue;
-        }
-        if (c === "(") depth++;
-        else if (c === ")") depth--;
-      }
-      q++;
-    }
-
-    const argsEndOffset = depth === 0 ? q - 1 : q;
-    const semiIdx = skipWsAndBlockComments(text, q);
-    const endOffset = text[semiIdx] === ";" ? semiIdx + 1 : q;
-    const argsRaw = text.slice(argsStartOffset, argsEndOffset);
-
-    entities.push({
-      id: rawId,
-      numericId,
-      type,
-      argsRaw,
-      args: splitIfcArgs(argsRaw),
-      startOffset: idStart,
-      endOffset,
-      idEndOffset: idEnd,
-      typeStartOffset,
-      typeEndOffset,
-      argsStartOffset,
-    });
-
-    i = endOffset;
-  }
-
-  return entities;
-}
-
-interface EntityRefSpan {
-  id: string;
-  startOffset: number;
-  endOffset: number;
-}
-
-function collectEntityRefSpans(text: string, startOffset: number, endOffset: number): EntityRefSpan[] {
-  const spans: EntityRefSpan[] = [];
-  let i = startOffset;
-  let inStr = false;
-  while (i < endOffset) {
-    const ch = text[i]!;
-    if (ch === "'") {
-      if (inStr && text[i + 1] === "'") {
-        i += 2;
-        continue;
-      }
-      inStr = !inStr;
-      i++;
-      continue;
-    }
-    if (!inStr && ch === "/" && text[i + 1] === "*") {
-      const close = text.indexOf("*/", i + 2);
-      i = close !== -1 && close + 2 <= endOffset ? close + 2 : endOffset;
-      continue;
-    }
-    if (!inStr && ch === "#") {
-      let j = i + 1;
-      while (j < endOffset && isDigitCode(text.charCodeAt(j))) j++;
-      if (j > i + 1) {
-        spans.push({ id: text.slice(i, j), startOffset: i, endOffset: j });
-        i = j;
-        continue;
-      }
-    }
-    i++;
-  }
-  return spans;
+  return extractEntityDetailsFromCst(tree.rootNode, text).map((detail) => ({
+    id: detail.record.rawId,
+    numericId: detail.record.id,
+    type: detail.record.type,
+    argsRaw: detail.record.argsRaw,
+    args: detail.argSpans.map((s) => text.slice(s.startOffset, s.endOffset).trim()),
+    startOffset: detail.record.startOffset,
+    endOffset: detail.record.endOffset,
+    idEndOffset: detail.idEndOffset,
+    typeStartOffset: detail.typeStartOffset,
+    typeEndOffset: detail.typeEndOffset,
+    argsStartOffset: detail.argsStartOffset,
+    entityRefSpans: detail.entityRefSpans,
+  }));
 }
 
 function extractEntityIdAtOffset(text: string, offset: number): { id: string; start: number; end: number } | null {
@@ -1300,8 +1109,7 @@ export function getIfcReferences(text: string, offset: number, uri = ""): IfcLsp
   }
 
   for (const ent of entities) {
-    const refs = collectEntityRefSpans(text, ent.argsStartOffset, ent.endOffset);
-    for (const ref of refs) {
+    for (const ref of ent.entityRefSpans ?? []) {
       if (ref.id === targetId) {
         pushSpan(ref.startOffset, ref.endOffset);
       }
@@ -2086,6 +1894,30 @@ export interface IfcCodeAction {
   };
 }
 
+function argContainsEntityRef(arg: string, entityId: string): boolean {
+  let inStr = false;
+  for (let i = 0; i < arg.length; i++) {
+    const ch = arg.charCodeAt(i);
+    if (ch === 39 /* ' */) {
+      if (inStr && arg.charCodeAt(i + 1) === 39) {
+        i++;
+        continue;
+      }
+      inStr = !inStr;
+      continue;
+    }
+    if (!inStr && ch === 35 /* # */) {
+      let j = i + 1;
+      while (j < arg.length && isDigitCode(arg.charCodeAt(j))) j++;
+      if (j > i + 1) {
+        if (arg.slice(i, j) === entityId) return true;
+        i = j - 1;
+      }
+    }
+  }
+  return false;
+}
+
 function inferIfcEntityStub(text: string, entityId: string): { entityType: string; declaration: string } {
   const entities = scanIfcEntities(text);
   for (const ent of entities) {
@@ -2093,8 +1925,7 @@ function inferIfcEntityStub(text: string, entityId: string): { entityType: strin
     if (!schema) continue;
     for (let idx = 0; idx < ent.args.length; idx++) {
       const arg = ent.args[idx] ?? "";
-      const refs = collectEntityRefSpans(arg, 0, arg.length);
-      if (!refs.some((r) => r.id === entityId)) continue;
+      if (!argContainsEntityRef(arg, entityId)) continue;
       const paramType = schema.parameters[idx]?.type ?? "";
       if (paramType.includes("IfcCartesianPoint")) {
         return { entityType: "IFCCARTESIANPOINT", declaration: `${entityId}=IFCCARTESIANPOINT((0.,0.,0.));` };

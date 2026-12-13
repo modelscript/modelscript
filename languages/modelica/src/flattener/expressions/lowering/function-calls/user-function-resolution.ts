@@ -123,6 +123,7 @@ export function resolveAndFlattenFunctionCall(
     let enclosingScopeId: SymbolId | undefined = undefined;
     let componentInstancePrefix: string | undefined = asDaeExt(dae)?.componentPrefix;
     let componentSpecializedPrefix: string | undefined = asDaeExt(dae)?.specializedPrefix;
+    let redeclModifiers: ReturnType<typeof getModArgs> | undefined;
 
     // 1. Check if parentMods redeclared this function (e.g. RedeclareFunction1.mo)
     const currentParentMods = flattener?.currentParentMods;
@@ -155,6 +156,9 @@ export function resolveAndFlattenFunctionCall(
           .find((e) => (e.kind === "Class" || e.kind === "Function") && flattener.isFunctionSym?.(e));
       if (redeclTarget) {
         matchingFnSym = redeclTarget;
+        if (redeclArg.nestedArgs?.length) {
+          redeclModifiers = redeclArg.nestedArgs;
+        }
         const ownerClassSym = ownerScopeId ? db.symbol(ownerScopeId) : null;
         const ownerName = ownerClassSym?.name ?? "";
         if (dae.classKind === "function") {
@@ -174,6 +178,12 @@ export function resolveAndFlattenFunctionCall(
             }
           }
           enclosingScopeId = asDaeExt(dae).enclosingScopeId ?? ownerScopeId;
+        } else if (prefix && dae.name) {
+          const rootQual = flattener?.currentRootClassId
+            ? getSymbolQualifiedName(db, flattener.currentRootClassId)
+            : dae.name;
+          specializedQualifiedName = `${rootQual || dae.name}.${prefix}.${redeclArg.name}`;
+          enclosingScopeId = ownerScopeId;
         } else if (ownerName) {
           specializedQualifiedName = `${ownerName}.${redeclArg.name}`;
           enclosingScopeId = ownerScopeId;
@@ -196,9 +206,20 @@ export function resolveAndFlattenFunctionCall(
         ? db.query<(n: string) => SymbolEntry | null>("resolveName", currentScope)?.(prefixStr)
         : null;
       if (!prefixSym) {
-        prefixSym = db.byName(parts[0]!).find((e) => e.kind === "Class" || e.kind === "Package") ?? null;
-        for (let pIdx = 1; pIdx < parts.length - 1 && prefixSym; pIdx++) {
-          prefixSym = db.query<(n: string) => SymbolEntry | null>("resolveName", prefixSym.id)?.(parts[pIdx]!) ?? null;
+        const candidates = db.byName(parts[0]!).filter((e) => e.kind === "Class" || e.kind === "Package");
+        for (const cand of candidates) {
+          let cur: SymbolEntry | null = cand;
+          for (let pIdx = 1; pIdx < parts.length - 1 && cur; pIdx++) {
+            cur = db.query<(n: string) => SymbolEntry | null>("resolveName", cur.id)?.(parts[pIdx]!) ?? null;
+          }
+          if (cur) {
+            const leafFn = db.query<(n: string) => SymbolEntry | null>("resolveName", cur.id)?.(fnBaseName) ?? null;
+            if (leafFn && (leafFn.kind === "Class" || leafFn.kind === "Function")) {
+              prefixSym = cur;
+              break;
+            }
+            if (!prefixSym) prefixSym = cur;
+          }
         }
       }
       if (prefixSym) {
@@ -518,7 +539,27 @@ export function resolveAndFlattenFunctionCall(
                     componentSpecializedPrefix = undefined;
                     componentInstancePrefix = undefined;
                   }
-                  const scopeQual = componentSpecializedPrefix ?? getSymbolQualifiedName(db, qualScopeId);
+                  let scopeQual = componentSpecializedPrefix ?? getSymbolQualifiedName(db, qualScopeId);
+                  if (!componentSpecializedPrefix && !prefix && dae.classKind !== "package" && dae.name.includes(".")) {
+                    const encPkgName = dae.name.split(".").slice(0, -1).join(".");
+                    const encPkgShort = encPkgName.split(".").pop()!;
+                    const encPkgSym = db
+                      .byName(encPkgShort)
+                      .find(
+                        (s) =>
+                          (s.kind === "Package" || s.kind === "Class") &&
+                          getSymbolQualifiedName(db, s.id) === encPkgName,
+                      );
+                    if (encPkgSym) {
+                      const resolvedInPkg =
+                        db.query<(n: string) => SymbolEntry | null>("resolveSimpleName", encPkgSym.id)?.(cleanFnName) ??
+                        db.query<(n: string) => SymbolEntry | null>("resolveName", encPkgSym.id)?.(cleanFnName);
+                      if (resolvedInPkg) {
+                        scopeQual = encPkgName;
+                        matchingFnSym = resolvedInPkg;
+                      }
+                    }
+                  }
                   specializedQualifiedName = `${scopeQual}.${cleanFnName}`;
                   enclosingScopeId = qualScopeId;
                 }
@@ -763,7 +804,33 @@ export function resolveAndFlattenFunctionCall(
             range: callRange,
           });
         }
-        return { handledExprId: dae.addCallExpr(fnName, argExprIds) };
+        const emitFnName =
+          flattener.options?.omcCompatibility && !dae.extensionMetadata?.["isOldFrontend"]
+            ? (specializedQualifiedName ?? getSymbolQualifiedName(db, matchingFnSym.id))
+            : fnName;
+        return { handledExprId: dae.addCallExpr(emitFnName, argExprIds) };
+      }
+      if (!specializedQualifiedName && parts.length === 1 && matchingFnSym) {
+        const encPkgName =
+          flattener?.currentParentMods?.specializedPkgPrefix ??
+          (dae.classKind !== "package" && dae.name.includes(".") ? dae.name.split(".").slice(0, -1).join(".") : null);
+        if (encPkgName) {
+          const encPkgShort = encPkgName.split(".").pop()!;
+          const encPkgSym = db
+            .byName(encPkgShort)
+            .find(
+              (s) => (s.kind === "Package" || s.kind === "Class") && getSymbolQualifiedName(db, s.id) === encPkgName,
+            );
+          if (encPkgSym) {
+            const resolvedInPkg =
+              db.query<(n: string) => SymbolEntry | null>("resolveSimpleName", encPkgSym.id)?.(cleanFnName) ??
+              db.query<(n: string) => SymbolEntry | null>("resolveName", encPkgSym.id)?.(cleanFnName);
+            if (resolvedInPkg && (flattener.isFunctionSym?.(resolvedInPkg) || flattener.isRecordSym?.(resolvedInPkg))) {
+              matchingFnSym = resolvedInPkg;
+              specializedQualifiedName = `${encPkgName}.${cleanFnName}`;
+            }
+          }
+        }
       }
       const qualifiedFnName = specializedQualifiedName ?? getSymbolQualifiedName(db, matchingFnSym.id);
       flattener.calledFunctionSymIds?.add(matchingFnSym.id);
@@ -776,7 +843,13 @@ export function resolveAndFlattenFunctionCall(
       try {
         fn = isRecursiveCall
           ? (dae.getFunction(qualifiedFnName) ?? dae.getFunction(cleanFnName) ?? dae.getFunction(fnName) ?? dae)
-          : (flattener.flattenFunction?.(matchingFnSym.id, qualifiedFnName, undefined, dae, enclosingScopeId) ?? dae);
+          : (flattener.flattenFunction?.(
+              matchingFnSym.id,
+              qualifiedFnName,
+              redeclModifiers?.length ? (redeclModifiers as unknown[]) : undefined,
+              dae,
+              enclosingScopeId,
+            ) ?? dae);
       } finally {
         asFlattenerExt(flattener)!.currentFunctionComponentPrefix = prevCompPrefix;
         asFlattenerExt(flattener)!.currentFunctionSpecializedPrefix = prevSpecPrefix;
@@ -792,7 +865,10 @@ export function resolveAndFlattenFunctionCall(
             dae.diagnostics.push(d);
           }
         }
-        flattener.failedFunctionIds?.add(matchingFnSym.id);
+        const isInPartialParent = Boolean(matchingFnSym.parentId && flattener.isClassPartial?.(matchingFnSym.parentId));
+        if (!isInPartialParent) {
+          flattener.failedFunctionIds?.add(matchingFnSym.id);
+        }
         const hasInterfaceError = fn.diagnostics.some(
           (d) =>
             d.severity === "error" &&
@@ -801,7 +877,9 @@ export function resolveAndFlattenFunctionCall(
             !d.message.includes("looking for a function or record"),
         );
         if (hasInterfaceError) {
-          flattener.invalidInterfaceFunctionIds?.add(matchingFnSym.id);
+          if (!isInPartialParent) {
+            flattener.invalidInterfaceFunctionIds?.add(matchingFnSym.id);
+          }
           const scopeName = (flattener.currentRootClassId ? db.symbol(flattener.currentRootClassId)?.name : "") ?? "";
           const callRange = getClauseOrCallDiagRange(node, false);
           if (dae.extensionMetadata?.["isOldFrontend"]) {
@@ -813,7 +891,11 @@ export function resolveAndFlattenFunctionCall(
             });
           }
         }
-        return { handledExprId: dae.addCallExpr(fnName, argExprIds) };
+        const emitFnName =
+          flattener.options?.omcCompatibility && !dae.extensionMetadata?.["isOldFrontend"]
+            ? (specializedQualifiedName ?? getSymbolQualifiedName(db, matchingFnSym.id))
+            : fnName;
+        return { handledExprId: dae.addCallExpr(emitFnName, argExprIds) };
       }
       const fnAlias = asDaeExt(fn).aliasTo;
       if (fnAlias) {

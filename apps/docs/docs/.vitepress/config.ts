@@ -489,6 +489,12 @@ export default defineConfig({
     hostname: "https://modelscript.org",
     transformItems: (items) => items.filter((item) => item.url !== "diagnostics" && item.url !== "diagnostics/"),
   },
+  transformHtml(code, _id, ctx) {
+    if (ctx.pageData.relativePath.startsWith("blog/ar/")) {
+      return code.replace(/<html\s+lang="[^"]*"\s+dir="[^"]*"/, '<html lang="ar" dir="rtl" class="ms-rtl"');
+    }
+    return code;
+  },
   transformPageData(pageData) {
     const params = pageData.params as { title?: string; description?: string } | undefined;
     if (params?.title) {
@@ -582,7 +588,7 @@ export default defineConfig({
       tags.push(
         ["link", { rel: "modulepreload", href: `/assets/docs-editor/docs-editor-mount.js?v=${vq}` }],
         ["link", { rel: "preload", as: "style", href: `/assets/docs-editor/docs-editor-mount.css?v=${vq}` }],
-        ["link", { rel: "modulepreload", href: "/lsp/server/dist/esm/browserServerMain.js" }],
+        ["link", { rel: "modulepreload", href: `/lsp/server/dist/esm/browserServerMain.js?v=${vq}` }],
       );
     }
 
@@ -734,7 +740,7 @@ export default defineConfig({
     [
       "script",
       {},
-      "(()=>{try{var s=localStorage.getItem('ms-locale');var l=(s==='en'||s==='ar')?s:((navigator.languages||[navigator.language]).some(function(x){return typeof x==='string'&&x.toLowerCase().indexOf('ar')===0})?'ar':'en');var d=l==='ar'?'rtl':'ltr';var el=document.documentElement;el.lang=l;el.dir=d;el.classList.toggle('ms-rtl',d==='rtl')}catch(e){}})();",
+      "(()=>{try{var p=location.pathname||'';var isArRoute=/(?:^|\\/)blog\\/ar(?:\\/|$|\\.html$)/.test(p);var s=localStorage.getItem('ms-locale');var l=isArRoute?'ar':((s==='en'||s==='ar')?s:((navigator.languages||[navigator.language]).some(function(x){return typeof x==='string'&&x.toLowerCase().indexOf('ar')===0})?'ar':'en'));var d=l==='ar'?'rtl':'ltr';var el=document.documentElement;el.lang=l;el.dir=d;el.classList.toggle('ms-rtl',d==='rtl')}catch(e){}})();",
     ],
     [
       "link",

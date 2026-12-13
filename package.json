@@ -131,6 +131,7 @@
     "test:consolidate": "npx tsx scripts/ci/consolidate-test-reports.ts",
     "test:durations:sync": "node scripts/ci/sync-test-durations.js",
     "test:fast": "node scripts/ci/test-coordinator.js affected",
+    "test:ifc:corpus": "pnpm --filter @modelscript/ifc run test:corpus",
     "test:lib": "npx tsx languages/modelica/tests/msl-comparison-runner.ts",
     "test:modelica": "npx tsx languages/modelica/tests/testsuite-runner.ts",
     "test:modelica:both": "npx tsx languages/modelica/tests/testsuite-runner.ts --flattener=both",

@@ -428,6 +428,7 @@ export const MCP_MODULE_CATALOG: ReadonlyArray<McpModuleCatalogEntry> = [
       "cad_scad_render_views",
       "cad_scad_export",
       "cad_scad_verify_dfm",
+      "cad_kernel_exec",
     ],
   },
   {
@@ -475,6 +476,7 @@ export const MCP_MODULE_CATALOG: ReadonlyArray<McpModuleCatalogEntry> = [
       "ifc_multiphysics_export",
       "ifc_convert_format",
       "ifc_check_where_rules",
+      "ifc_verified_edit",
     ],
   },
   {

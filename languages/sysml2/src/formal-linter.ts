@@ -67,6 +67,7 @@ import {
   type SysmlCstNode,
 } from "./cst-utils.js";
 import { SysML2ErrorCode, type DiagnosticSeverity, type ErrorCodeDef, type SysML2Diagnostic } from "./errors.js";
+import { verifySysML2ExtendedFormalEngines, type ExtendedFormalEngineKind } from "./formal-extended-engines.js";
 import { isGuardTautologicallyFalse } from "./lints.js";
 import {
   collectEffectiveSubjectAttributes,
@@ -91,7 +92,8 @@ export type FormalEngineKind =
   | "UqTheoryOracle"
   | "ToleranceStackOracle"
   | "RelationalVerifier"
-  | "Flowpipe/SOS";
+  | "Flowpipe/SOS"
+  | ExtendedFormalEngineKind;
 
 /**
  * Structured diagnostic produced by the deep formal verification engine (`S7001`–`S7006`).
@@ -2613,7 +2615,7 @@ export function verifySpatialEnvelopesFormal(
 // ---------------------------------------------------------------------------
 
 /**
- * Synchronously executes all deep formal verification passes (`S6031`, `S7001`–`S7006`) over `db`.
+ * Synchronously executes all deep formal verification passes (`S6031`, `S7001`–`S7027`) over `db`.
  */
 export function verifySysML2FormalSync(db: QueryDB, options?: SysML2FormalVerifyOptions): SysML2FormalDiagnostic[] {
   return [
@@ -2624,6 +2626,7 @@ export function verifySysML2FormalSync(db: QueryDB, options?: SysML2FormalVerify
     ...verifyMechanicalToleranceStacks(db, options),
     ...verifyRelationalHyperproperties(db, options),
     ...verifyContinuousFlowpipeAndBarrier(db, options),
+    ...verifySysML2ExtendedFormalEngines(db, undefined, options),
   ];
 }
 

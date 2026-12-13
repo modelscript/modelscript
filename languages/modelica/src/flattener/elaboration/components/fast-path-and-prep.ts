@@ -218,7 +218,9 @@ export function runFastPathAndResolveComponentType(
       // Structural parameter evaluation (`annotation(Evaluate = true)`):
       // In non-OMC compatibility mode, promote `Evaluate = true` parameters to `Constant`
       // so downstream constant folding and alias elimination inline their values.
-      const isEvaluated = flattener.db.query<boolean>("isEvaluate", elemId);
+      const isEvaluated = Boolean(
+        flattener.db.query<boolean>("isEvaluate", elemId) || (parentMods?.isRecord && parentMods?.isEvaluate),
+      );
       if (!flattener.options.omcCompatibility && isEvaluated && variability === Variability.Parameter) {
         variability = Variability.Constant;
       } else if (

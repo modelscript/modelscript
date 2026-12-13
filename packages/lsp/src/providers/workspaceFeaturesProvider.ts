@@ -612,6 +612,495 @@ function findImportVisibilityEditInCst(
   return null;
 }
 
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Finds the insertion position and indentation right before the closing `}` of the enclosing
+ * SysML v2 requirement (or part/class/block) block, using CST first and brace scanning as fallback.
+ */
+function findRequirementBlockInsertLocation(
+  docText: string,
+  docLines: readonly string[],
+  document: TextDocument,
+  diagRange: QuickFixRange,
+  docTreeRoot: CstNodeLike | null | undefined,
+): { insertPos: { line: number; character: number }; indent: string } | null {
+  const diagStartOffset = document.offsetAt(diagRange.start);
+  const diagEndOffset = document.offsetAt(diagRange.end);
+  let closeOffset = findEnclosingBlockCloseOffsetInCst(docTreeRoot, diagStartOffset, diagEndOffset, docText, [
+    "requirement",
+    "class",
+    "part",
+    "block",
+  ]);
+
+  if (closeOffset < 0) {
+    const reqHeaderRe = /^\s*(?:(?:public|private|protected|abstract|individual|variation|variant)\s+)*requirement\b/;
+    let reqHeaderLine = -1;
+    const diagLine = Math.max(0, Math.min(docLines.length - 1, diagRange.start.line));
+
+    const findMatchingCloseBrace = (startSearchOffset: number): number => {
+      let depth = 0;
+      let seenOpen = false;
+      let inLineComment = false;
+      let inBlockComment = false;
+      let quoteChar = "";
+
+      for (let idx = startSearchOffset; idx < docText.length; idx++) {
+        const ch = docText[idx]!;
+        const next = docText[idx + 1] ?? "";
+        if (inLineComment) {
+          if (ch === "\n") inLineComment = false;
+          continue;
+        }
+        if (inBlockComment) {
+          if (ch === "*" && next === "/") {
+            inBlockComment = false;
+            idx++;
+          }
+          continue;
+        }
+        if (quoteChar) {
+          if (ch === "\\" && next) {
+            idx++;
+            continue;
+          }
+          if (ch === quoteChar) quoteChar = "";
+          continue;
+        }
+        if (ch === "/" && next === "/") {
+          inLineComment = true;
+          idx++;
+          continue;
+        }
+        if (ch === "/" && next === "*") {
+          inBlockComment = true;
+          idx++;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quoteChar = ch;
+          continue;
+        }
+        if (ch === "{") {
+          seenOpen = true;
+          depth++;
+        } else if (ch === "}" && seenOpen) {
+          depth--;
+          if (depth === 0) return idx;
+        }
+      }
+      return -1;
+    };
+
+    if (reqHeaderRe.test(docLines[diagLine] ?? "")) {
+      reqHeaderLine = diagLine;
+    } else {
+      for (let r = diagLine - 1; r >= 0; r--) {
+        if (!reqHeaderRe.test(docLines[r] ?? "")) continue;
+        const candStart = document.offsetAt({ line: r, character: 0 });
+        const candClose = findMatchingCloseBrace(candStart);
+        if (candClose > diagStartOffset) {
+          reqHeaderLine = r;
+          break;
+        }
+      }
+    }
+
+    const searchStart = reqHeaderLine >= 0 ? document.offsetAt({ line: reqHeaderLine, character: 0 }) : diagStartOffset;
+    closeOffset = findMatchingCloseBrace(searchStart);
+  }
+
+  if (closeOffset < 0) return null;
+  const closePos = document.positionAt(closeOffset);
+  const closeLineText = docLines[closePos.line] ?? "";
+  const prefixBeforeBrace = closeLineText.slice(0, closePos.character);
+  const isBraceOnOwnLine = prefixBeforeBrace.trim().length === 0;
+  const insertPos = isBraceOnOwnLine ? { line: closePos.line, character: 0 } : closePos;
+  const indent = isBraceOnOwnLine ? `${prefixBeforeBrace}  ` : "  ";
+  return { insertPos, indent };
+}
+
+/**
+ * Builds a QuickFix edit for Modelica `M4160` (`each-prefix-violation`), inserting `each `
+ * on array component scalar modifications or removing spurious `each ` on scalar components.
+ */
+function buildM4160EachPrefixFix(
+  document: TextDocument,
+  diagnostic: { range: QuickFixRange; message: string },
+  docText: string,
+  docLines: readonly string[],
+): { title: string; edit: QuickFixEdit } | null {
+  const modName = /Invalid\s+'each'\s+modifier\s+on\s+'([^']+)'/i.exec(diagnostic.message)?.[1];
+  const isSpurious = /not\s+allowed\s+on\s+scalar|spurious/i.test(diagnostic.message);
+  const isMissing = !isSpurious && /requires\s+'each'/i.test(diagnostic.message);
+  if (!isSpurious && !isMissing) return null;
+
+  const diagStartOff = document.offsetAt(diagnostic.range.start);
+  const diagEndOff = document.offsetAt(diagnostic.range.end);
+  const rangeSlice = docText.slice(diagStartOff, diagEndOff);
+  const lineIdx = Math.max(0, Math.min(docLines.length - 1, diagnostic.range.start.line));
+  const lineText = docLines[lineIdx] ?? "";
+  const lineStartOff = document.offsetAt({ line: lineIdx, character: 0 });
+
+  if (isMissing) {
+    let insertOff = -1;
+    if (modName) {
+      const modEsc = escapeRegExpLiteral(modName);
+      const inRangeRe = new RegExp(`\\b(${modEsc})\\b(?=\\s*(?:=|\\(|$))`);
+      const mRange = inRangeRe.exec(rangeSlice);
+      if (mRange) {
+        insertOff = diagStartOff + mRange.index;
+      } else {
+        // Prefer modifier position (after '(' or '=' pattern) to avoid matching component name
+        const parenIdx = lineText.indexOf("(");
+        const searchStart = parenIdx >= 0 ? parenIdx + 1 : 0;
+        const modCallRe = new RegExp(`\\b(${modEsc})\\b(?=\\s*(?:=|\\())`, "g");
+        modCallRe.lastIndex = searchStart;
+        const mLine = modCallRe.exec(lineText) ?? new RegExp(`\\b(${modEsc})\\b`).exec(lineText.slice(searchStart));
+        if (mLine) {
+          const relIdx = mLine.index >= searchStart ? mLine.index : searchStart + mLine.index;
+          insertOff = lineStartOff + relIdx;
+        }
+      }
+    } else if (rangeSlice.trim().length > 0 && !/^\s*each\b/.test(rangeSlice)) {
+      const leadWs = rangeSlice.length - rangeSlice.trimStart().length;
+      insertOff = diagStartOff + leadWs;
+    }
+
+    if (insertOff < 0) return null;
+    const prefixBefore = docText.slice(Math.max(0, insertOff - 16), insertOff);
+    if (/\beach\s+$/.test(prefixBefore)) return null;
+    const pos = document.positionAt(insertOff);
+    return {
+      title: modName ? `Insert 'each' prefix before '${modName}'` : "Insert 'each' prefix",
+      edit: { range: { start: pos, end: pos }, newText: "each " },
+    };
+  }
+
+  // Spurious `each` removal
+  const escapedMod = modName ? escapeRegExpLiteral(modName) : "";
+  const rangeEachRe = escapedMod ? new RegExp(`\\beach[ \\t]+(?=${escapedMod}\\b)`) : /\beach[ \t]+/;
+  const mRangeEach = rangeEachRe.exec(rangeSlice) ?? /\beach[ \t]+/.exec(rangeSlice);
+  let delStart = -1;
+  let delEnd = -1;
+  if (mRangeEach) {
+    delStart = diagStartOff + mRangeEach.index;
+    delEnd = delStart + mRangeEach[0].length;
+  } else {
+    const lineEachRe = escapedMod ? new RegExp(`\\beach[ \\t]+(?=${escapedMod}\\b)`) : /\beach[ \t]+/;
+    const mLineEach = lineEachRe.exec(lineText) ?? /\beach[ \t]+/.exec(lineText);
+    if (mLineEach) {
+      delStart = lineStartOff + mLineEach.index;
+      delEnd = delStart + mLineEach[0].length;
+    }
+  }
+  if (delStart < 0 || delEnd <= delStart) return null;
+  return {
+    title: modName ? `Remove spurious 'each' prefix from '${modName}'` : "Remove spurious 'each' prefix",
+    edit: {
+      range: { start: document.positionAt(delStart), end: document.positionAt(delEnd) },
+      newText: "",
+    },
+  };
+}
+
+/**
+ * Builds a QuickFix edit for Modelica `M4163` (`deprecated-annotation`), replacing legacy `Hide`
+ * with `HideResult` when the diagnostic recommends `'HideResult = true'`.
+ */
+function buildM4163DeprecatedAnnotationFix(
+  document: TextDocument,
+  diagnostic: { range: QuickFixRange; message: string },
+  docText: string,
+  docLines: readonly string[],
+): { title: string; edit: QuickFixEdit } | null {
+  if (!/'HideResult\s*=\s*true'/i.test(diagnostic.message)) return null;
+
+  const diagStartOff = document.offsetAt(diagnostic.range.start);
+  const diagEndOff = document.offsetAt(diagnostic.range.end);
+  const rangeSlice = docText.slice(diagStartOff, diagEndOff);
+
+  let replaceStart = -1;
+  let replaceEnd = -1;
+  const mRange = /\bHide\b/.exec(rangeSlice);
+  if (mRange) {
+    replaceStart = diagStartOff + mRange.index;
+    replaceEnd = replaceStart + mRange[0].length;
+  } else {
+    const lineIdx = Math.max(0, Math.min(docLines.length - 1, diagnostic.range.start.line));
+    const lineText = docLines[lineIdx] ?? "";
+    const mLine = /\bHide\b/.exec(lineText);
+    if (mLine) {
+      const lineStartOff = document.offsetAt({ line: lineIdx, character: 0 });
+      replaceStart = lineStartOff + mLine.index;
+      replaceEnd = replaceStart + mLine[0].length;
+    }
+  }
+  if (replaceStart < 0 || replaceEnd <= replaceStart) return null;
+
+  return {
+    title: "Replace deprecated 'Hide' with 'HideResult'",
+    edit: {
+      range: { start: document.positionAt(replaceStart), end: document.positionAt(replaceEnd) },
+      newText: "HideResult",
+    },
+  };
+}
+
+/**
+ * Builds a QuickFix edit for Modelica `M4167` (`missing-homotopy-hint`), wrapping the nonlinear
+ * term with the `homotopy(actual, simplified)` suggestion from the diagnostic message.
+ */
+function buildM4167MissingHomotopyFix(
+  document: TextDocument,
+  diagnostic: { range: QuickFixRange; message: string },
+  docText: string,
+  docLines: readonly string[],
+): { title: string; edit: QuickFixEdit } | null {
+  const suggestion = /\bconsider\s+'(homotopy\([\s\S]*\))'\s*\.?\s*$/i.exec(diagnostic.message)?.[1]?.trim();
+  if (!suggestion) return null;
+
+  const exprText = /Nonlinear initialization term\s+'([^']+)'/i.exec(diagnostic.message)?.[1]?.trim();
+  const diagStartOff = document.offsetAt(diagnostic.range.start);
+  const diagEndOff = document.offsetAt(diagnostic.range.end);
+  const rangeSlice = docText.slice(diagStartOff, diagEndOff);
+
+  let targetRange: QuickFixRange | null = null;
+  if (exprText) {
+    if (rangeSlice.trim() === exprText) {
+      const leadWs = rangeSlice.length - rangeSlice.trimStart().length;
+      const trailWs = rangeSlice.length - rangeSlice.trimEnd().length;
+      targetRange = {
+        start: document.positionAt(diagStartOff + leadWs),
+        end: document.positionAt(Math.max(diagStartOff + leadWs, diagEndOff - trailWs)),
+      };
+    } else {
+      const idxInRange = rangeSlice.indexOf(exprText);
+      if (idxInRange >= 0) {
+        const s = diagStartOff + idxInRange;
+        targetRange = { start: document.positionAt(s), end: document.positionAt(s + exprText.length) };
+      } else {
+        const lineIdx = Math.max(0, Math.min(docLines.length - 1, diagnostic.range.start.line));
+        const lineText = docLines[lineIdx] ?? "";
+        const idxInLine = lineText.indexOf(exprText);
+        if (idxInLine >= 0) {
+          const s = document.offsetAt({ line: lineIdx, character: 0 }) + idxInLine;
+          targetRange = { start: document.positionAt(s), end: document.positionAt(s + exprText.length) };
+        }
+      }
+    }
+  }
+  if (!targetRange && rangeSlice.trim().length > 0) {
+    targetRange = diagnostic.range;
+  }
+  if (!targetRange) return null;
+
+  return {
+    title: exprText ? `Wrap '${exprText}' with homotopy(...)` : "Wrap nonlinear term with homotopy(...)",
+    edit: { range: targetRange, newText: suggestion },
+  };
+}
+
+/**
+ * Builds QuickFix edits for Modelica `M7826` (`formal-init-interpolant-repair`) by extracting
+ * CEGIS-synthesized `start` or parameter value repairs and applying them to target declarations.
+ */
+function buildM7826InitInterpolantEdits(
+  document: TextDocument,
+  diagnostic: { range: QuickFixRange; message: string },
+  docText: string,
+  docLines: readonly string[],
+): { title: string; edits: QuickFixEdit[] } | null {
+  const repairs: Array<{ key: string; val: string }> = [];
+  const tail = /suggested repair:\s*(.+?)\s*\.?\s*$/i.exec(diagnostic.message)?.[1];
+  if (tail) {
+    const pairRe = /([A-Za-z_]\w*)\s*=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/g;
+    let m: RegExpExecArray | null;
+    while ((m = pairRe.exec(tail)) !== null) {
+      repairs.push({ key: m[1]!, val: m[2]! });
+    }
+  }
+  if (repairs.length === 0) {
+    const startMatch = /\bstart\s*=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/i.exec(diagnostic.message);
+    if (startMatch) {
+      repairs.push({ key: "start", val: startMatch[1]! });
+    }
+  }
+  if (repairs.length === 0) return null;
+
+  const diagLine = Math.max(0, Math.min(docLines.length - 1, diagnostic.range.start.line));
+
+  const declPattern =
+    /^\s*(?:(?:public|protected|final|replaceable|inner|outer|flow|stream|discrete)\s+)*(?:(parameter|constant)\s+)?(?:Real|Integer|Boolean|String|Modelica\.[A-Za-z0-9_.]+|[A-Z][A-Za-z0-9_.]*)\s+([A-Za-z_]\w*)/;
+
+  const findDeclarationLine = (
+    varName: string,
+  ): { lineIdx: number; isParamOrConst: boolean; nameEndCol: number } | null => {
+    const matchesLine = (idx: number): { lineIdx: number; isParamOrConst: boolean; nameEndCol: number } | null => {
+      const lt = docLines[idx] ?? "";
+      const dm = declPattern.exec(lt);
+      if (!dm) return null;
+      if (varName !== "start" && dm[2] !== varName) return null;
+      return {
+        lineIdx: idx,
+        isParamOrConst: Boolean(dm[1]),
+        nameEndCol: dm.index + dm[0].length,
+      };
+    };
+
+    const onDiag = matchesLine(diagLine);
+    if (onDiag) return onDiag;
+
+    let best: { lineIdx: number; isParamOrConst: boolean; nameEndCol: number } | null = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < docLines.length; i++) {
+      const m = matchesLine(i);
+      if (m) {
+        const dist = Math.abs(i - diagLine);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = m;
+        }
+      }
+    }
+    return best;
+  };
+
+  const edits: QuickFixEdit[] = [];
+  const labels: string[] = [];
+
+  for (const { key, val } of repairs) {
+    const decl = findDeclarationLine(key);
+    if (!decl) continue;
+    const lineText = docLines[decl.lineIdx] ?? "";
+    const lineStartOff = document.offsetAt({ line: decl.lineIdx, character: 0 });
+    let scanPos = decl.nameEndCol;
+
+    // Skip optional array subscripts `[...]` after identifier
+    const afterNameWs = skipWs(lineText, scanPos);
+    if (lineText[afterNameWs] === "[") {
+      let bDepth = 0;
+      for (let i = afterNameWs; i < lineText.length; i++) {
+        if (lineText[i] === "[") bDepth++;
+        else if (lineText[i] === "]") {
+          bDepth--;
+          if (bDepth === 0) {
+            scanPos = i + 1;
+            break;
+          }
+        }
+      }
+    }
+
+    // Locate optional `(...)` modifier list and top-level `= <binding>`
+    let modOpen = -1;
+    let modClose = -1;
+    let bindEqIdx = -1;
+    let parenDepth = 0;
+    let inStr = false;
+    for (let i = scanPos; i < lineText.length; i++) {
+      const ch = lineText[i]!;
+      if (inStr) {
+        if (ch === "\\" && i + 1 < lineText.length) i++;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = true;
+        continue;
+      }
+      if (ch === "(") {
+        if (parenDepth === 0 && modOpen < 0 && bindEqIdx < 0) {
+          // Ensure we didn't hit `annotation(`
+          const before = lineText.slice(scanPos, i).trim();
+          if (!/\bannotation$/.test(before)) {
+            modOpen = i;
+          }
+        }
+        parenDepth++;
+      } else if (ch === ")" && parenDepth > 0) {
+        parenDepth--;
+        if (parenDepth === 0 && modOpen >= 0 && modClose < 0) {
+          modClose = i;
+        }
+      } else if (parenDepth === 0) {
+        if (ch === "=" && lineText[i - 1] !== ":" && lineText[i + 1] !== "=") {
+          bindEqIdx = i;
+          break;
+        }
+        if (ch === ";" || lineText.slice(i).startsWith("annotation")) {
+          break;
+        }
+      }
+    }
+
+    if (decl.isParamOrConst && bindEqIdx >= 0) {
+      let rhsEnd = lineText.indexOf(";", bindEqIdx + 1);
+      const annIdx = lineText.indexOf("annotation", bindEqIdx + 1);
+      if (annIdx >= 0 && (rhsEnd < 0 || annIdx < rhsEnd)) rhsEnd = annIdx;
+      if (rhsEnd < 0) rhsEnd = lineText.length;
+      const rhsRaw = lineText.slice(bindEqIdx + 1, rhsEnd);
+      const leadWs = rhsRaw.length - rhsRaw.trimStart().length;
+      const trailWs = rhsRaw.length - rhsRaw.trimEnd().length;
+      const valStart = lineStartOff + bindEqIdx + 1 + leadWs;
+      const valEnd = lineStartOff + rhsEnd - trailWs;
+      const curVal = docText.slice(valStart, valEnd);
+      if (curVal !== val) {
+        edits.push({
+          range: { start: document.positionAt(valStart), end: document.positionAt(valEnd) },
+          newText: val,
+        });
+        labels.push(`${key} = ${val}`);
+      }
+      continue;
+    }
+
+    if (modOpen >= 0 && modClose > modOpen) {
+      const inner = lineText.slice(modOpen + 1, modClose);
+      const startAttrRe = /\bstart\s*=\s*([^\s,)]+)/;
+      const sm = startAttrRe.exec(inner);
+      if (sm && sm[1] !== undefined) {
+        const oldValOffsetInInner = sm.index + sm[0].lastIndexOf(sm[1]);
+        const absStart = lineStartOff + modOpen + 1 + oldValOffsetInInner;
+        const absEnd = absStart + sm[1].length;
+        if (sm[1] !== val) {
+          edits.push({
+            range: { start: document.positionAt(absStart), end: document.positionAt(absEnd) },
+            newText: val,
+          });
+          labels.push(`${key}(start = ${val})`);
+        }
+      } else {
+        const insertOff = lineStartOff + modClose;
+        const pos = document.positionAt(insertOff);
+        const sep = inner.trim().length > 0 ? ", " : "";
+        edits.push({
+          range: { start: pos, end: pos },
+          newText: `${sep}start = ${val}`,
+        });
+        labels.push(`${key}(start = ${val})`);
+      }
+    } else {
+      const insertOff = lineStartOff + scanPos;
+      const pos = document.positionAt(insertOff);
+      edits.push({
+        range: { start: pos, end: pos },
+        newText: `(start = ${val})`,
+      });
+      labels.push(`${key}(start = ${val})`);
+    }
+  }
+
+  if (edits.length === 0) return null;
+  return {
+    title: `Apply CEGIS initialization repair (${labels.join(", ")})`,
+    edits,
+  };
+}
+
 function parseFuncCallSingleArg(termText: string, fnName: string): string | undefined {
   if (!termText.startsWith(fnName)) return undefined;
   const openPos = skipWs(termText, fnName.length);
@@ -1231,6 +1720,25 @@ export function registerWorkspaceFeaturesProvider(
     const docLines = splitLines(docText);
     const cursorRow = params.range.start.line;
     const cursorLine = docLines[cursorRow] ?? "";
+
+    // BFO/IOF Claim Overlay QuickFix CodeActions
+    if (isKindAllowed(CodeActionKind.QuickFix)) {
+      for (const diag of params.context.diagnostics) {
+        if (diag.source === "modelscript-claims") {
+          const sourceUri = diag.relatedInformation?.[0]?.location.uri;
+          actions.push({
+            title: sourceUri ? `Open '${sourceUri}' in Document Claim Overlay` : "Open Document Claim Overlay",
+            kind: CodeActionKind.QuickFix,
+            diagnostics: [diag],
+            command: {
+              title: "Open Document Claim Overlay",
+              command: "modelscript.openClaimOverlay",
+              arguments: sourceUri ? [sourceUri] : [],
+            },
+          });
+        }
+      }
+    }
 
     // Synced External ALM CodeActions (Open in ALM Web UI, Sync remote)
     if (isKindAllowed(CodeActionKind.Source)) {
@@ -2304,103 +2812,9 @@ export function registerWorkspaceFeaturesProvider(
           }
 
           if (synthExpr) {
-            const diagStartOffset = document.offsetAt(diagnostic.range.start);
-            const diagEndOffset = document.offsetAt(diagnostic.range.end);
             const docTreeRoot = documentTrees.get(docUri)?.tree?.rootNode;
-            let closeOffset = findEnclosingBlockCloseOffsetInCst(docTreeRoot, diagStartOffset, diagEndOffset, docText, [
-              "requirement",
-              "class",
-              "part",
-              "block",
-            ]);
-
-            if (closeOffset < 0) {
-              const reqHeaderRe =
-                /^\s*(?:(?:public|private|protected|abstract|individual|variation|variant)\s+)*requirement\b/;
-              let reqHeaderLine = -1;
-              const diagLine = Math.max(0, Math.min(docLines.length - 1, diagnostic.range.start.line));
-
-              const findMatchingCloseBrace = (startSearchOffset: number): number => {
-                let depth = 0;
-                let seenOpen = false;
-                let inLineComment = false;
-                let inBlockComment = false;
-                let quoteChar = "";
-
-                for (let idx = startSearchOffset; idx < docText.length; idx++) {
-                  const ch = docText[idx]!;
-                  const next = docText[idx + 1] ?? "";
-                  if (inLineComment) {
-                    if (ch === "\n") inLineComment = false;
-                    continue;
-                  }
-                  if (inBlockComment) {
-                    if (ch === "*" && next === "/") {
-                      inBlockComment = false;
-                      idx++;
-                    }
-                    continue;
-                  }
-                  if (quoteChar) {
-                    if (ch === "\\" && next) {
-                      idx++;
-                      continue;
-                    }
-                    if (ch === quoteChar) quoteChar = "";
-                    continue;
-                  }
-                  if (ch === "/" && next === "/") {
-                    inLineComment = true;
-                    idx++;
-                    continue;
-                  }
-                  if (ch === "/" && next === "*") {
-                    inBlockComment = true;
-                    idx++;
-                    continue;
-                  }
-                  if (ch === '"' || ch === "'") {
-                    quoteChar = ch;
-                    continue;
-                  }
-                  if (ch === "{") {
-                    seenOpen = true;
-                    depth++;
-                  } else if (ch === "}" && seenOpen) {
-                    depth--;
-                    if (depth === 0) return idx;
-                  }
-                }
-                return -1;
-              };
-
-              if (reqHeaderRe.test(docLines[diagLine] ?? "")) {
-                reqHeaderLine = diagLine;
-              } else {
-                for (let r = diagLine - 1; r >= 0; r--) {
-                  if (!reqHeaderRe.test(docLines[r] ?? "")) continue;
-                  const candStart = document.offsetAt({ line: r, character: 0 });
-                  const candClose = findMatchingCloseBrace(candStart);
-                  if (candClose > diagStartOffset) {
-                    reqHeaderLine = r;
-                    break;
-                  }
-                }
-              }
-
-              const searchStart =
-                reqHeaderLine >= 0 ? document.offsetAt({ line: reqHeaderLine, character: 0 }) : diagStartOffset;
-              closeOffset = findMatchingCloseBrace(searchStart);
-            }
-
-            if (closeOffset >= 0) {
-              const closePos = document.positionAt(closeOffset);
-              const closeLineText = docLines[closePos.line] ?? "";
-              const prefixBeforeBrace = closeLineText.slice(0, closePos.character);
-              const isBraceOnOwnLine = prefixBeforeBrace.trim().length === 0;
-              const insertPos = isBraceOnOwnLine ? { line: closePos.line, character: 0 } : closePos;
-              const indent = isBraceOnOwnLine ? `${prefixBeforeBrace}  ` : "  ";
-
+            const loc = findRequirementBlockInsertLocation(docText, docLines, document, diagnostic.range, docTreeRoot);
+            if (loc) {
               actions.push({
                 title: "Insert synthesized Craig interpolant constraint",
                 kind: CodeActionKind.QuickFix,
@@ -2410,8 +2824,50 @@ export function registerWorkspaceFeaturesProvider(
                   changes: {
                     [docUri]: [
                       {
-                        range: { start: insertPos, end: insertPos },
-                        newText: `${indent}require constraint { ${synthExpr} }\n`,
+                        range: { start: loc.insertPos, end: loc.insertPos },
+                        newText: `${loc.indent}require constraint { ${synthExpr} }\n`,
+                      },
+                    ],
+                  },
+                },
+              });
+            }
+          }
+          continue;
+        }
+
+        // 1b. S7025 (formal-contract-repair-suggestion): Insert synthesized CEGIS assumption into requirement
+        if (normSysmlCode === "S7025") {
+          const dataAssumption = (diagnostic.data as { suggestedAssumption?: unknown } | undefined)
+            ?.suggestedAssumption;
+          const addMatch = /\badd\s+'((?:assume\s+constraint\s*\{[^}]+\}|assume\s+[^']+))'/i.exec(diagnostic.message);
+          const assumeBlockMatch = !addMatch
+            ? /(assume\s+constraint\s*\{\s*[^}]+\s*\})/i.exec(diagnostic.message)
+            : null;
+          const assumeBareMatch =
+            !addMatch && !assumeBlockMatch ? /\b(assume\s+[^';.]+?)(?='|$|\s*\(|\.)/i.exec(diagnostic.message) : null;
+
+          const synthAssumption = (
+            typeof dataAssumption === "string" && dataAssumption.trim()
+              ? dataAssumption
+              : (addMatch?.[1] ?? assumeBlockMatch?.[1] ?? assumeBareMatch?.[1] ?? "")
+          ).trim();
+
+          if (synthAssumption) {
+            const docTreeRoot = documentTrees.get(docUri)?.tree?.rootNode;
+            const loc = findRequirementBlockInsertLocation(docText, docLines, document, diagnostic.range, docTreeRoot);
+            if (loc) {
+              actions.push({
+                title: `Insert synthesized contract assumption '${synthAssumption}'`,
+                kind: CodeActionKind.QuickFix,
+                isPreferred: true,
+                diagnostics: [diagnostic],
+                edit: {
+                  changes: {
+                    [docUri]: [
+                      {
+                        range: { start: loc.insertPos, end: loc.insertPos },
+                        newText: `${loc.indent}${synthAssumption}\n`,
                       },
                     ],
                   },
@@ -2576,6 +3032,82 @@ export function registerWorkspaceFeaturesProvider(
                   [docUri]: [sendEdit],
                 },
               },
+            });
+          }
+          continue;
+        }
+      }
+
+      // ── Modelica SOTA Pedantic & Formal QuickFixes (M4160, M4163, M4167, M7826) ──
+      const normModelicaCode =
+        typeof rawDiagCode === "number"
+          ? `M${rawDiagCode}`
+          : typeof rawDiagCode === "string"
+            ? /^\d{4}$/.test(rawDiagCode.trim())
+              ? `M${rawDiagCode.trim()}`
+              : rawDiagCode.trim().toUpperCase()
+            : "";
+      const isModelicaContext =
+        !isSysmlDocOrDiag &&
+        (/\.(?:mo|mos|msim)$/i.test(docUri) ||
+          document.languageId === "modelica" ||
+          document.languageId === "modelscript" ||
+          /^M\d{4}$/i.test(normModelicaCode) ||
+          Boolean(diagnostic.source?.toLowerCase().includes("modelica")) ||
+          Boolean(diagnostic.source?.toLowerCase().includes("modelscript")));
+
+      if (isModelicaContext) {
+        if (normModelicaCode === "M4160") {
+          const eachFix = buildM4160EachPrefixFix(document, diagnostic, docText, docLines);
+          if (eachFix) {
+            actions.push({
+              title: eachFix.title,
+              kind: CodeActionKind.QuickFix,
+              isPreferred: true,
+              diagnostics: [diagnostic],
+              edit: { changes: { [docUri]: [eachFix.edit] } },
+            });
+          }
+          continue;
+        }
+
+        if (normModelicaCode === "M4163") {
+          const annFix = buildM4163DeprecatedAnnotationFix(document, diagnostic, docText, docLines);
+          if (annFix) {
+            actions.push({
+              title: annFix.title,
+              kind: CodeActionKind.QuickFix,
+              isPreferred: true,
+              diagnostics: [diagnostic],
+              edit: { changes: { [docUri]: [annFix.edit] } },
+            });
+          }
+          continue;
+        }
+
+        if (normModelicaCode === "M4167") {
+          const homotopyFix = buildM4167MissingHomotopyFix(document, diagnostic, docText, docLines);
+          if (homotopyFix) {
+            actions.push({
+              title: homotopyFix.title,
+              kind: CodeActionKind.QuickFix,
+              isPreferred: true,
+              diagnostics: [diagnostic],
+              edit: { changes: { [docUri]: [homotopyFix.edit] } },
+            });
+          }
+          continue;
+        }
+
+        if (normModelicaCode === "M7826") {
+          const repairFix = buildM7826InitInterpolantEdits(document, diagnostic, docText, docLines);
+          if (repairFix) {
+            actions.push({
+              title: repairFix.title,
+              kind: CodeActionKind.QuickFix,
+              isPreferred: true,
+              diagnostics: [diagnostic],
+              edit: { changes: { [docUri]: repairFix.edits } },
             });
           }
           continue;

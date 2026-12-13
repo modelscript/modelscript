@@ -143,7 +143,7 @@ export interface AutosarCanFrame {
   range?: SourceRange | undefined;
 }
 
-export type AutosarElement = AutosarSwComponent | AutosarPortInterface | AutosarPdu | AutosarCanFrame;
+export type AutosarElement = AutosarSwComponent | AutosarPortInterface | AutosarPdu | AutosarCanFrame | AutosarSignal;
 
 export interface AutosarPackage {
   shortName: string;
@@ -170,6 +170,7 @@ export interface AutosarModel {
   interfaces: Map<string, AutosarPortInterface>;
   pdus: Map<string, AutosarPdu>;
   frames: Map<string, AutosarCanFrame>;
+  signals?: Map<string, AutosarSignal> | undefined;
   dataTypeMappings?: AutosarDataTypeMap[] | undefined;
 }
 

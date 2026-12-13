@@ -103,6 +103,7 @@ function mapSlugToMonacoLang(slug: string): string {
   if (s === "fea") return "msx-fea";
   if (s === "cfd") return "msx-cfd";
   if (s === "step") return "msx-step";
+  if (s === "ifc" || s === "ifcspf") return "msx-ifc";
   if (s === "qif") return "msx-qif";
   if (s === "pypsa") return "msx-pypsa";
   if (s === "dnp3") return "msx-dnp3";
@@ -526,7 +527,13 @@ function registerMonarchForLang(monaco: typeof import("monaco-editor"), langId: 
     return;
   }
 
-  if (langId === "msx-scad" || langId === "msx-fea" || langId === "msx-cfd" || langId === "msx-step") {
+  if (
+    langId === "msx-scad" ||
+    langId === "msx-fea" ||
+    langId === "msx-cfd" ||
+    langId === "msx-step" ||
+    langId === "msx-ifc"
+  ) {
     monaco.languages.setMonarchTokensProvider(langId, {
       tokenizer: {
         root: [

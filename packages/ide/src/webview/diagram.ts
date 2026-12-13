@@ -127,7 +127,7 @@ interface DiagramShowPropertiesInput {
   isLoading?: boolean | undefined;
 }
 
-const diagramWindow = window as DiagramWindowGlobals;
+const diagramWindow = window as unknown as DiagramWindowGlobals;
 
 function escapeHtml(str: unknown): string {
   if (str === null || str === undefined) return "";
@@ -174,7 +174,7 @@ const diagramActionQueue = new DiagramActionQueue<WebviewDiagramAction>({
   spatialDelayMs: 10,
   structuralDelayMs: 0,
   onImmediateAction: (action) => {
-    vscode.postMessage({ type: "interactiveWrite", ...action });
+    vscode.postMessage({ ...action, type: "interactiveWrite" });
   },
   onFlush: (actions) => {
     vscode.postMessage({ type: "diagramEdit", actions });
@@ -421,18 +421,18 @@ function initDiagramBridge() {
     container,
     isDark,
     disableBuiltinContextMenu: true,
-    onAction: enqueueDiagramAction,
+    onAction: enqueueDiagramAction as never,
     onSelect: (id: string | null) => {
       if (!id) {
         setPropertiesPanelOpen(false);
       }
     },
-    onShowProperties: (nodeId: string, cachedProps?: ComponentPropertyData, isLoading?: boolean) => {
+    onShowProperties: (nodeId: string, cachedProps?: unknown, isLoading?: boolean) => {
       if (typeof nodeId === "string" && (nodeId === "__diagram_background__" || nodeId === "__diagram_axes__")) {
         setPropertiesPanelOpen(false);
         return;
       }
-      showProperties({ id: nodeId, properties: cachedProps, isLoading });
+      showProperties({ id: nodeId, properties: cachedProps as ComponentPropertyData | undefined, isLoading });
     },
     onUndo: () => vscode.postMessage({ type: "undo" }),
     onRedo: () => vscode.postMessage({ type: "redo" }),
@@ -751,7 +751,7 @@ function syncViewportZoomLabel() {
   pctBtn.setAttribute("aria-label", `Zoom level: ${pct}%`);
   const menu = document.getElementById("vhud-zoom-menu");
   if (menu) {
-    for (const item of menu.querySelectorAll<HTMLElement>("[data-zoom]")) {
+    for (const item of Array.from(menu.querySelectorAll<HTMLElement>("[data-zoom]"))) {
       const z = Number(item.dataset.zoom);
       item.classList.toggle("selected", Number.isFinite(z) && Math.abs(scale - z) < 0.02);
     }
@@ -766,7 +766,8 @@ function toggleMinimapOverlay(): boolean {
     ensureMinimapHud(
       container,
       (wx: number, wy: number) => {
-        const active = getGraph();
+        const active = getGraph() as
+          (ReturnType<typeof getGraph> & { centerPoint?: (x: number, y: number) => void }) | null;
         if (active && typeof active.centerPoint === "function") {
           active.centerPoint(wx, wy);
         }
@@ -937,7 +938,7 @@ function initDiagramActionBar() {
       const idx = GRID_MODES.indexOf(mode);
       if (idx >= 0) currentGridModeIdx = idx;
       setDiagramGrid(mode, g);
-      for (const el of gridMenu.querySelectorAll<HTMLElement>("[data-grid-mode]")) {
+      for (const el of Array.from(gridMenu.querySelectorAll<HTMLElement>("[data-grid-mode]"))) {
         el.classList.toggle("selected", el.dataset.gridMode === mode);
       }
     }
@@ -1876,9 +1877,9 @@ function initContextMenu() {
           label: "Rotate 90° Clockwise",
           shortcut: "R",
           action: () => {
-            if (!g.isSelected?.(node)) {
+            if (!g.isSelected?.(node as never)) {
               g.cleanSelection?.();
-              g.select?.(node);
+              g.select?.(node as never);
             }
             rotateSelectedNodes(90, g);
           },
@@ -1887,9 +1888,9 @@ function initContextMenu() {
           label: "Rotate 90° Counter-Clockwise",
           shortcut: "Shift+R",
           action: () => {
-            if (!g.isSelected?.(node)) {
+            if (!g.isSelected?.(node as never)) {
               g.cleanSelection?.();
-              g.select?.(node);
+              g.select?.(node as never);
             }
             rotateSelectedNodes(-90, g);
           },
@@ -1898,9 +1899,9 @@ function initContextMenu() {
           label: "Flip Horizontal",
           shortcut: "H",
           action: () => {
-            if (!g.isSelected?.(node)) {
+            if (!g.isSelected?.(node as never)) {
               g.cleanSelection?.();
-              g.select?.(node);
+              g.select?.(node as never);
             }
             flipSelectedNodes("x", g);
           },
@@ -1909,9 +1910,9 @@ function initContextMenu() {
           label: "Flip Vertical",
           shortcut: "V",
           action: () => {
-            if (!g.isSelected?.(node)) {
+            if (!g.isSelected?.(node as never)) {
               g.cleanSelection?.();
-              g.select?.(node);
+              g.select?.(node as never);
             }
             flipSelectedNodes("y", g);
           },
@@ -1984,7 +1985,7 @@ function initContextMenu() {
           label: "Reroute Orthogonal",
           shortcut: "Shift+O",
           action: () => {
-            rerouteEdgeOrthogonal(edge, g);
+            rerouteEdgeOrthogonal(edge as never, g);
           },
         },
         { isDivider: true, label: "", action: () => {} },
@@ -2315,7 +2316,8 @@ function initKeyboardAccelerators() {
         return;
       }
       if (isWireModeActive) {
-        setSelectMode();
+        document.getElementById("hud-select")?.click();
+        diagramWindow.__cancelWireTool?.();
         return;
       }
     }
@@ -2339,7 +2341,7 @@ function initKeyboardAccelerators() {
       if (hudWire) {
         hudWire.click();
       } else {
-        setWireMode();
+        diagramWindow.__toggleWireTool?.();
       }
       return;
     }

@@ -8,6 +8,7 @@ import {
   IOF,
   PHYSICAL_DOMAINS,
   registerBuiltInSemanticAdapters,
+  registerLanguageOntology,
   runPolyglotOntologyAudit,
   SemanticAxiomProjector,
   type OntologySymbolEntry,
@@ -161,5 +162,36 @@ test("runPolyglotOntologyAudit detects cross-language conflicts and SHACL comple
   assert.ok(report.minimalConflictCore.length > 0);
   assert.equal(report.shaclViolations.length, 1);
   assert.equal(report.shaclViolations[0]!.focusNode, "sysml2:ReqMaxPower");
+  SemanticAxiomProjector.clearAdapters();
+});
+
+test("registerLanguageOntology projects qualities, continuants, ports, and explicit individuals from DSL mapping", () => {
+  SemanticAxiomProjector.clearAdapters();
+  const registered = registerLanguageOntology({
+    name: "wireviz-test",
+    ontology: {
+      classes: { Connector: IOF.Component },
+      ports: { Cavity: { portClass: IOF.Pin, physicalDomain: PHYSICAL_DOMAINS.ElectricalPort } },
+      qualities: ["DbcAttribute"],
+      continuants: ["DbcSignal"],
+      individuals: ["Cavity", "Connector"],
+    },
+  });
+  assert.ok(registered);
+
+  const axioms = SemanticAxiomProjector.projectSymbolIndex(
+    makeIndex([
+      makeEntry({ id: 1, name: "J1", kind: "Connector", ruleName: "connector_def" }),
+      makeEntry({ id: 2, name: "Pin3", kind: "Cavity", ruleName: "cavity_pin" }),
+      makeEntry({ id: 3, name: "BMS_CellTemp", kind: "DbcSignal", ruleName: "dbc_signal" }),
+      makeEntry({ id: 4, name: "Baudrate", kind: "DbcAttribute", ruleName: "dbc_attr" }),
+    ]),
+    { sourceLang: "wireviz-test" },
+  );
+
+  assert.ok(axioms.some((a) => a.type === "ClassAssertion" && a.classIri === IOF.Component));
+  assert.ok(axioms.some((a) => a.type === "ClassAssertion" && a.classIri === PHYSICAL_DOMAINS.ElectricalPort));
+  assert.ok(axioms.some((a) => a.type === "ClassAssertion" && a.classIri === BFO.GenericallyDependentContinuant));
+  assert.ok(axioms.some((a) => a.type === "ClassAssertion" && a.classIri === BFO.Quality));
   SemanticAxiomProjector.clearAdapters();
 });

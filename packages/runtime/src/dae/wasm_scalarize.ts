@@ -1109,7 +1109,13 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     targetList?: { kind: EqKind; lhsExprId: number; rhsExprId: number }[],
     origEqIdx?: number,
   ) => {
-    const kind = rawKind === EqKind.Array && expandArrayEquations ? EqKind.Simple : rawKind;
+    const preserveVec =
+      origEqIdx !== undefined &&
+      Boolean(
+        (dae.extensionMetadata as Record<string, unknown> | undefined)?.["preserveVectorEqs"] instanceof Set &&
+        ((dae.extensionMetadata as Record<string, unknown>)["preserveVectorEqs"] as Set<number>).has(origEqIdx),
+      );
+    const kind = rawKind === EqKind.Array && expandArrayEquations && !preserveVec ? EqKind.Simple : rawKind;
     const recordEqMeta = (newEqIdx: number) => {
       if (origEqIdx !== undefined) {
         const desc = dae.getEqDescription?.(origEqIdx);
@@ -1128,7 +1134,8 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
         (dae.getExprKind(rhsId) === ExprKind.Binary ||
           dae.getExprKind(rhsId) === ExprKind.Name ||
           dae.getExprKind(rhsId) === ExprKind.Negate ||
-          dae.getExprKind(rhsId) === ExprKind.Unary)
+          dae.getExprKind(rhsId) === ExprKind.Unary ||
+          dae.getExprKind(rhsId) === ExprKind.Call)
       ) {
         const isOutZero = (eid: number): boolean => {
           const ek = out.getExprKind(eid);
@@ -1205,6 +1212,32 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
             if (sub) return sub.map((el) => out.addExpression(ExprKind.Negate, 0, el));
             return null;
           }
+          if (ek === ExprKind.Call) {
+            const fnName = dae.interner.resolve(dae.getExprData1(eid)) || "";
+            const argCount = dae.getExprRight(eid);
+            const lhsElems = getArrayElements(dae, lhsId);
+            if (
+              lhsElems &&
+              lhsElems.length > 0 &&
+              argCount >= 1 &&
+              (fnName.startsWith("Modelica.ComplexMath.") || fnName === "abs")
+            ) {
+              const firstArgId = dae.getExprLeft(eid);
+              if (firstArgId >= 0 && dae.getExprKind(firstArgId) === ExprKind.Name) {
+                const argName = dae.interner.resolve(dae.getExprData1(firstArgId)) || "";
+                if (argName && (arrayShapes.has(argName) || dae.hasArrayElements(argName))) {
+                  const restArgs: number[] = [];
+                  for (let ai = 1; ai < argCount; ai++) {
+                    restArgs.push(cloneExpr(dae.getExprLeft(eid + ai), "", null));
+                  }
+                  return Array.from({ length: lhsElems.length }, (_, k) =>
+                    out.addCallExpr(fnName, [out.addNameExpr(`${argName}[${k + 1}]`), ...restArgs]),
+                  );
+                }
+              }
+            }
+            return null;
+          }
           if (ek === ExprKind.Binary) {
             const bop = dae.getExprData1(eid) as BinOp;
             if (
@@ -1279,9 +1312,22 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
       if (condVal === true) return;
     }
 
+    const isEmptyArrayExpr = (d: DAEBuilder, id: number): boolean => {
+      if (id < 0) return false;
+      const k = d.getExprKind(id);
+      if (k === ExprKind.ArrayCtor) return d.getExprData1(id) === 0;
+      if (k === ExprKind.Der) return isEmptyArrayExpr(d, d.getExprData1(id));
+      if (k === ExprKind.Subscript) return isEmptyArrayExpr(d, d.getExprData1(id));
+      return false;
+    };
     const lhsElements = getArrayElements(dae, lhsId);
     const rhsElements = getArrayElements(dae, rhsId);
-    if ((lhsElements && lhsElements.length === 0) || (rhsElements && rhsElements.length === 0)) {
+    if (
+      (lhsElements && lhsElements.length === 0) ||
+      (rhsElements && rhsElements.length === 0) ||
+      isEmptyArrayExpr(dae, lhsId) ||
+      isEmptyArrayExpr(dae, rhsId)
+    ) {
       return;
     }
     const isEqualityConstraintCall = (exprId: number): boolean => {
@@ -1460,7 +1506,16 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     const lhsRec = getRecordFields(dae, lhsId, expandComplexRecords, recordIndex);
     const rhsRec = getRecordFields(dae, rhsId, expandComplexRecords, recordIndex);
 
-    if (rhsElements && rhsElements.length > 0) {
+    const isKnownScalarLhs =
+      !lhsRec &&
+      dae.getExprKind(lhsId) === ExprKind.Name &&
+      (() => {
+        const nm = dae.interner.resolve(dae.getExprData1(lhsId));
+        const vi = nm ? dae.lookupVariable(nm) : -1;
+        return vi >= 0 && dae.getVarShape(vi).length === 0;
+      })();
+
+    if (rhsElements && rhsElements.length > 0 && !isKnownScalarLhs) {
       const N = rhsElements.length;
       for (let k = 0; k < N; k++) {
         const rk_raw = rhsElements[k]!;
@@ -1513,36 +1568,138 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     const isRhsCall = dae.getExprKind(rhsId) === ExprKind.Call;
     const isRhsComprehension = dae.getExprKind(rhsId) === ExprKind.Comprehension;
     const isRhsRecordCtor = isRhsCall && isRecordConstructorCall(dae, rhsId);
-    const isFramesOrientationCtor =
-      isRhsCall &&
-      (() => {
-        const fn = dae.interner.resolve(dae.getExprData1(rhsId));
-        return fn === "Modelica.Mechanics.MultiBody.Frames.Orientation" || fn.endsWith(".Frames.Orientation");
-      })();
+    const isFramesOrientationFn = (eid: number): boolean => {
+      if (eid < 0 || dae.getExprKind(eid) !== ExprKind.Call) return false;
+      const fn = dae.interner.resolve(dae.getExprData1(eid));
+      return fn === "Modelica.Mechanics.MultiBody.Frames.Orientation" || fn.endsWith(".Frames.Orientation");
+    };
+    const isFramesOrientationCtor = isFramesOrientationFn(rhsId);
+    const isLhsFramesOrientationCtor = isFramesOrientationFn(lhsId);
     const isRhsBinary = dae.getExprKind(rhsId) === ExprKind.Binary;
     const isRhsUnary = dae.getExprKind(rhsId) === ExprKind.Unary || dae.getExprKind(rhsId) === ExprKind.Negate;
 
     const recFields = lhsRec || rhsRec;
     const isComplexRec = expandComplexRecords && isComplexPair(recFields);
 
+    const preserveFramesOrientationCtor =
+      (isFramesOrientationCtor || isLhsFramesOrientationCtor) &&
+      Boolean((dae.extensionMetadata as Record<string, unknown> | undefined)?.["omcCompatibility"]) &&
+      (!expandArrayEquations || !(dae.extensionMetadata as Record<string, unknown> | undefined)?.["isOldFrontend"]);
+    if (isLhsFramesOrientationCtor && rhsRec && rhsRec.length > 0 && !isComplexRec && preserveFramesOrientationCtor) {
+      const newLhs = cloneExpr(lhsId, "", null);
+      const newRhs = cloneExpr(rhsId, "", null);
+      if (targetList) {
+        targetList.push({ kind, lhsExprId: newLhs, rhsExprId: newRhs });
+      } else {
+        out.addEquation(kind, newLhs, newRhs, eqFlags);
+        recordEqMeta(out.eqCount - 1);
+      }
+      return;
+    }
+    if (
+      lhsRec &&
+      lhsRec.length > 0 &&
+      !isComplexRec &&
+      isRhsCall &&
+      dae.getExprKind(lhsId) === ExprKind.Name &&
+      Boolean((dae.extensionMetadata as Record<string, unknown> | undefined)?.["omcCompatibility"]) &&
+      !dae.extensionMetadata?.["isOldFrontend"] &&
+      (() => {
+        const fn = dae.interner.resolve(dae.getExprData1(rhsId)) || "";
+        return (
+          (fn === "Modelica.Mechanics.MultiBody.Frames.absoluteRotation" || fn.endsWith(".Frames.absoluteRotation")) &&
+          dae.getExprRight(rhsId) === 2
+        );
+      })()
+    ) {
+      const a0 = dae.getExprLeft(rhsId);
+      const a1 = dae.getExprLeft(rhsId + 1);
+      const a0Fn =
+        a0 >= 0 && dae.getExprKind(a0) === ExprKind.Call ? dae.interner.resolve(dae.getExprData1(a0)) || "" : "";
+      const a1Fn =
+        a1 >= 0 && dae.getExprKind(a1) === ExprKind.Call ? dae.interner.resolve(dae.getExprData1(a1)) || "" : "";
+      if (
+        (a0Fn === "Modelica.Mechanics.MultiBody.Frames.from_nxy" || a0Fn.endsWith(".Frames.from_nxy")) &&
+        dae.getExprRight(a0) === 2 &&
+        (a1Fn === "Modelica.Mechanics.MultiBody.Frames.Orientation" || a1Fn.endsWith(".Frames.Orientation")) &&
+        dae.getExprRight(a1) === 2
+      ) {
+        const matM = cloneExpr(dae.getExprLeft(a1), "", null);
+        const vecW = dae.getExprLeft(a1 + 1);
+        const isZeroVec3 = (eid: number): boolean => {
+          if (eid < 0 || dae.getExprKind(eid) !== ExprKind.ArrayCtor || dae.getExprData1(eid) !== 3) return false;
+          const redir = dae.getExprRight(eid);
+          const base = redir >= 0 ? redir : eid;
+          for (let k = 0; k < 3; k++) {
+            const el = k === 0 ? dae.getExprLeft(eid) : dae.getExprLeft(base + k);
+            if (el < 0) return false;
+            const ek = dae.getExprKind(el);
+            if (ek === ExprKind.RealLiteral) {
+              if (dae.getExprRealValue(el) !== 0) return false;
+            } else if (ek === ExprKind.IntLiteral) {
+              if (dae.getExprData1(el) !== 0) return false;
+            } else {
+              return false;
+            }
+          }
+          return true;
+        };
+        if (isZeroVec3(vecW)) {
+          const lhsBase = dae.interner.resolve(dae.getExprData1(lhsId)) || "";
+          const nxyArgs = [cloneExpr(dae.getExprLeft(a0), "", null), cloneExpr(dae.getExprLeft(a0 + 1), "", null)];
+          const tmFromNxy = out.addCallExpr(
+            "Modelica.Mechanics.MultiBody.Frames.TransformationMatrices.from_nxy",
+            nxyArgs,
+          );
+          const rhsT = out.addBinaryExpr(BinOp.Mul, tmFromNxy, matM);
+          const lhsT = out.addNameExpr(`${lhsBase}.T`);
+          const lhsW = out.addNameExpr(`${lhsBase}.w`);
+          const rhsW = out.addArrayCtorExpr([
+            out.addRealLiteral(0.0),
+            out.addRealLiteral(0.0),
+            out.addRealLiteral(0.0),
+          ]);
+          if (targetList) {
+            targetList.push({ kind, lhsExprId: lhsT, rhsExprId: rhsT });
+            targetList.push({ kind, lhsExprId: lhsW, rhsExprId: rhsW });
+          } else {
+            out.addEquation(kind, lhsT, rhsT, eqFlags);
+            recordEqMeta(out.eqCount - 1);
+            out.addEquation(kind, lhsW, rhsW, eqFlags);
+            recordEqMeta(out.eqCount - 1);
+          }
+          return;
+        }
+      }
+    }
     // If LHS is a record, and RHS is a function call, comprehension, or binary/unary operation returning a record (but NOT an auto-generated record constructor):
     // preserve the whole-record equation!
     if (
       lhsRec &&
       lhsRec.length > 0 &&
       !isComplexRec &&
-      ((isRhsCall &&
-        (!isRhsRecordCtor ||
-          (isFramesOrientationCtor &&
-            !expandArrayEquations &&
-            Boolean((dae.extensionMetadata as Record<string, unknown> | undefined)?.["omcCompatibility"])))) ||
+      ((isRhsCall && (!isRhsRecordCtor || preserveFramesOrientationCtor)) ||
         isRhsComprehension ||
         isRhsBinary ||
         isRhsUnary)
     ) {
       const newLhs = cloneExpr(lhsId, "", null);
       const newRhs = cloneExpr(rhsId, "", null);
-      if (expandArrayEquations && isRecordConstructorCall(out, newRhs)) {
+      const isNewRhsFramesOrientation =
+        Boolean((dae.extensionMetadata as Record<string, unknown> | undefined)?.["omcCompatibility"]) &&
+        (!expandArrayEquations || !(dae.extensionMetadata as Record<string, unknown> | undefined)?.["isOldFrontend"]) &&
+        newRhs >= 0 &&
+        out.getExprKind(newRhs) === ExprKind.Call &&
+        (() => {
+          const fn = out.interner.resolve(out.getExprData1(newRhs)) || "";
+          return fn === "Modelica.Mechanics.MultiBody.Frames.Orientation" || fn.endsWith(".Frames.Orientation");
+        })();
+      if (
+        expandArrayEquations &&
+        !preserveFramesOrientationCtor &&
+        !isNewRhsFramesOrientation &&
+        isRecordConstructorCall(out, newRhs)
+      ) {
         for (const field of lhsRec) {
           const fieldLhs = getFieldExpr(dae, out, lhsId, field, cloneExpr, expandArrayEquations);
           const fieldRhs = getFieldExpr(out, out, newRhs, field, (id) => id, expandArrayEquations);
@@ -1725,6 +1882,9 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     } else {
       const newLhs = cloneExpr(lhsId, "", null);
       const newRhs = cloneExpr(rhsId, "", null);
+      if (isEmptyArrayExpr(out, newLhs) || isEmptyArrayExpr(out, newRhs)) {
+        return;
+      }
       if (targetList) {
         targetList.push({ kind, lhsExprId: newLhs, rhsExprId: newRhs });
       } else {

@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  BidirectionalCadSession,
+  CadCommandBus,
+  CadViewportBridge,
+  createSdfKernel,
+  type CadViewportMessage,
+} from "@modelscript/cad";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/browser";
 import { readExtensionWasmOrCdn } from "./utils/wasm-loader.js";
@@ -151,6 +158,8 @@ export class CadViewerPanel extends BaseWebviewPanel {
   private _initialComponents: CadComponentEntry[] | undefined;
   /** Most recently resolved CAD components from LSP / local evaluation. */
   private _lastComponents: CadComponentEntry[] = [];
+  /** Lazy bidirectional SDF + Analytic STEP kernel bridge for live 3D <-> code editing. */
+  private _kernelBridgePromise: Promise<CadViewportBridge> | undefined;
 
   /**
    * Creates a new 3D CAD Viewer webview panel beside the active editor, or reveals
@@ -275,6 +284,18 @@ export class CadViewerPanel extends BaseWebviewPanel {
             if (typeof message["snippet"] === "string") {
               await this.handleInsertCaeSnippet(message["snippet"]);
             }
+            break;
+          case "cadKernelLoad":
+          case "cadKernelSetParam":
+          case "cadKernelPick":
+          case "cadKernelDrag":
+          case "cadKernelAddFeature":
+          case "cadKernelOptimize":
+          case "cadKernelRequestMesh":
+          case "cadKernelRequestWgsl":
+          case "cadKernelUndo":
+          case "cadKernelRedo":
+            await this.handleCadKernelMessage(message as unknown as CadViewportMessage);
             break;
         }
       },
@@ -671,6 +692,45 @@ export class CadViewerPanel extends BaseWebviewPanel {
    */
   public postMessage(msg: unknown): void {
     this._panel.webview.postMessage(msg);
+  }
+
+  private async _getKernelBridge(): Promise<CadViewportBridge> {
+    if (!this._kernelBridgePromise) {
+      this._kernelBridgePromise = createSdfKernel().then(
+        (builder) => new CadViewportBridge(new CadCommandBus(new BidirectionalCadSession(builder))),
+      );
+    }
+    return this._kernelBridgePromise;
+  }
+
+  /**
+   * Dispatches live WebGPU/SDF bidirectional CAD kernel messages from the webview,
+   * posting geometry/WGSL responses back and syncing patched code to the active document.
+   */
+  public async handleCadKernelMessage(msg: CadViewportMessage): Promise<void> {
+    const bridge = await this._getKernelBridge();
+    const response = bridge.handleMessage(msg);
+    this.postMessage(response);
+
+    const updatedSource =
+      response.type === "cadKernelState"
+        ? response.source
+        : response.type === "cadKernelDragResult" && response.sourceChanged
+          ? response.drag.updatedSource
+          : response.type === "cadKernelOptimizeResult"
+            ? response.optimization.updatedSource
+            : undefined;
+
+    if (updatedSource !== undefined && msg.type !== "cadKernelLoad") {
+      const doc = this._resolveTargetDocument();
+      if (doc && doc.getText() !== updatedSource) {
+        this._suppressDocSyncUntil = Date.now() + 500;
+        const edit = new vscode.WorkspaceEdit();
+        const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
+        edit.replace(doc.uri, fullRange, updatedSource);
+        await vscode.workspace.applyEdit(edit);
+      }
+    }
   }
 
   /**

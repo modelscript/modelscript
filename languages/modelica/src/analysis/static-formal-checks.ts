@@ -17,13 +17,30 @@
  */
 
 import type { Range } from "@modelscript/dsl/utils";
-import { DdeFlowpipeSolver, HjiLevelSetSolver } from "@modelscript/formal";
 import {
+  ChcSystem,
+  DdeFlowpipeSolver,
+  HjiLevelSetSolver,
+  HybridModeConsistencyVerifier,
+  SpacerEngine,
+  StarSet,
+} from "@modelscript/formal";
+import {
+  BinOp,
+  DAEBuilder,
+  EqKind,
   type ExprNode,
   Hc4Contractor,
   Interval,
+  LMap,
+  MultiInterval,
   type NonlinearConstraint,
+  SBGInterval,
+  SBGSet,
+  UnaryOp,
   UnifiedWorkspace,
+  Variability,
+  VarType,
 } from "@modelscript/runtime";
 import { computeLineStarts, maskModelicaCommentsAndStrings, offsetToPosition } from "../diagram/scanner.js";
 import { type ErrorCodeDef, makeDiagnostic, type ModelicaDiagnostic, ModelicaErrorCode } from "../errors.js";
@@ -582,11 +599,50 @@ export function verifyModelicaSbgArrayEquations(source: string, cstRoot?: CfgCst
   return verifyModelicaSbgArrayEquationsCtx(buildStaticLintContext(source, cstRoot));
 }
 
+function findDirectClassComponents(clsNode: CfgCstNodeLike): CfgCstNodeLike[] {
+  const allClauses = findCstNodesByType(clsNode, "component_clause");
+  const nestedClasses = findCstNodesByType(clsNode, "class_definition").filter((c) => c !== clsNode);
+  return allClauses.filter((cc) => {
+    const cs = cc.startIndex ?? cc.startOffset ?? 0;
+    return !nestedClasses.some((nc) => {
+      const ns = nc.startIndex ?? nc.startOffset ?? 0;
+      const ne = nc.endIndex ?? nc.endOffset ?? 0;
+      return cs >= ns && cs <= ne;
+    });
+  });
+}
+
+function cstNodeRange(lineStarts: number[], node: CfgCstNodeLike, fallbackStart = 0): Range {
+  const s = node.startIndex ?? node.startOffset ?? fallbackStart;
+  const e = node.endIndex ?? node.endOffset ?? (node.text ? s + node.text.length : s);
+  return offsetToRange(lineStarts, s, Math.max(s, e));
+}
+
+function parseSbgIndexExpr(exprText: string, iterVar: string): { arrayName: string; shift: number } | null {
+  const trimmed = exprText.trim();
+  const bOpen = trimmed.indexOf("[");
+  const bClose = trimmed.lastIndexOf("]");
+  if (bOpen <= 0 || bClose <= bOpen) return null;
+  const arrayName = trimmed.slice(0, bOpen).trim();
+  if (!/^[A-Za-z_]\w*$/.test(arrayName)) return null;
+  const sub = trimmed.slice(bOpen + 1, bClose).trim();
+  const re = new RegExp(`^${iterVar}(?:\\s*([+-])\\s*(\\d+))?$`);
+  const m = re.exec(sub);
+  if (!m) return null;
+  const shift = m[1] && m[2] ? (m[1] === "+" ? parseInt(m[2], 10) : -parseInt(m[2], 10)) : 0;
+  return { arrayName, shift };
+}
+
 function verifyModelicaSbgArrayEquationsCtx(ctx: StaticLintContext): ModelicaDiagnostic[] {
   const { source, lineStarts, masked, classes } = ctx;
   const out: ModelicaDiagnostic[] = [];
 
-  const scopes: Array<{ startOffset: number; endOffset: number; equationSections: ExtractedSectionSpan[] }> =
+  const scopes: Array<{
+    startOffset: number;
+    endOffset: number;
+    cstNode?: CfgCstNodeLike | undefined;
+    equationSections: ExtractedSectionSpan[];
+  }> =
     classes.length > 0
       ? classes
       : [
@@ -604,12 +660,6 @@ function verifyModelicaSbgArrayEquationsCtx(ctx: StaticLintContext): ModelicaDia
 
     // Collect constant integer parameters (e.g. `parameter Integer N = 10;`) for symbolic bounds
     const intParams = new Map<string, number>();
-    const paramRe = /\b(?:parameter|constant)\s+Integer\s+([A-Za-z_]\w*)\s*=\s*(-?\d+)\b/g;
-    let pm: RegExpExecArray | null;
-    while ((pm = paramRe.exec(declMasked)) !== null) {
-      intParams.set(pm[1]!, parseInt(pm[2]!, 10));
-    }
-
     const resolveBound = (tok: string): number | null => {
       const t = tok.trim();
       if (/^-?\d+$/.test(t)) return parseInt(t, 10);
@@ -623,70 +673,181 @@ function verifyModelicaSbgArrayEquationsCtx(ctx: StaticLintContext): ModelicaDia
       return null;
     };
 
-    // Collect declared 1D arrays: `Real x[10];` or `Real x[N];`
     const arraySizes = new Map<string, { size: number; range: Range }>();
-    const declRe = /\b(?:Real|Integer|Boolean)\s+([A-Za-z_]\w*)\s*\[\s*([A-Za-z0-9_+\-\s]+?)\s*\]/g;
-    let m: RegExpExecArray | null;
-    while ((m = declRe.exec(declMasked)) !== null) {
-      const sz = resolveBound(m[2]!);
-      if (sz !== null && sz > 0) {
-        const sOff = cls.startOffset + m.index;
-        arraySizes.set(m[1]!, {
-          size: sz,
-          range: offsetToRange(lineStarts, sOff, sOff + m[0].length),
-        });
+
+    if (cls.cstNode) {
+      const compClauses = findDirectClassComponents(cls.cstNode);
+      for (const cc of compClauses) {
+        const prefix = findCstNodesByType(cc, "type_prefix")[0]?.text?.trim() ?? "";
+        const typeSpec = findCstNodesByType(cc, "type_specifier")[0]?.text?.trim() ?? "";
+        const isIntParam = (prefix.includes("parameter") || prefix.includes("constant")) && typeSpec === "Integer";
+        const isScalarOrArrayType = typeSpec === "Real" || typeSpec === "Integer" || typeSpec === "Boolean";
+        const decls = findCstNodesByType(cc, "declaration");
+        for (const decl of decls) {
+          const idText =
+            decl.children?.find((c) => c.type === "identifier")?.text?.trim() ??
+            findCstNodesByType(decl, "identifier")[0]?.text?.trim();
+          if (!idText) continue;
+
+          if (isIntParam) {
+            const modExpr = findCstNodesByType(decl, "modification_expression")[0]?.text?.trim();
+            if (modExpr && /^-?\d+$/.test(modExpr)) {
+              intParams.set(idText, parseInt(modExpr, 10));
+            }
+          }
+
+          if (isScalarOrArrayType) {
+            const subNodes = findCstNodesByType(decl, "subscript");
+            if (subNodes.length === 1 && subNodes[0]?.text) {
+              const sz = resolveBound(subNodes[0].text);
+              if (sz !== null && sz > 0) {
+                arraySizes.set(idText, { size: sz, range: cstNodeRange(lineStarts, cc) });
+              }
+            }
+          }
+        }
+      }
+    } else {
+      const paramRe = /\b(?:parameter|constant)\s+Integer\s+([A-Za-z_]\w*)\s*=\s*(-?\d+)\b/g;
+      let pm: RegExpExecArray | null;
+      while ((pm = paramRe.exec(declMasked)) !== null) {
+        intParams.set(pm[1]!, parseInt(pm[2]!, 10));
+      }
+
+      const declRe = /\b(?:Real|Integer|Boolean)\s+([A-Za-z_]\w*)\s*\[\s*([A-Za-z0-9_+\-\s]+?)\s*\]/g;
+      let m: RegExpExecArray | null;
+      while ((m = declRe.exec(declMasked)) !== null) {
+        const sz = resolveBound(m[2]!);
+        if (sz !== null && sz > 0) {
+          const sOff = cls.startOffset + m.index;
+          arraySizes.set(m[1]!, {
+            size: sz,
+            range: offsetToRange(lineStarts, sOff, sOff + m[0].length),
+          });
+        }
       }
     }
     if (arraySizes.size === 0) continue;
 
-    const slicesByArr = new Map<string, Array<{ lo: number; hi: number; desc: string; range: Range }>>();
-    const addSlice = (arr: string, lo: number, hi: number, desc: string, range: Range) => {
+    interface ArraySliceEntry {
+      lo: number;
+      hi: number;
+      step: number;
+      sbgSet: SBGSet;
+      desc: string;
+      range: Range;
+    }
+    const slicesByArr = new Map<string, ArraySliceEntry[]>();
+    const addSlice = (arr: string, lo: number, step: number, hi: number, shift: number, desc: string, range: Range) => {
+      const baseMdi = new MultiInterval([new SBGInterval(lo, step, hi)]);
+      const shiftedMdi = new LMap([1], [shift]).imageMDI(baseMdi);
+      const sbgSet = new SBGSet([shiftedMdi]);
+      const effIv = shiftedMdi.intervals[0]!;
       const list = slicesByArr.get(arr) ?? [];
-      list.push({ lo, hi, desc, range });
+      list.push({ lo: effIv.lo, hi: effIv.hi, step: effIv.step, sbgSet, desc, range });
       slicesByArr.set(arr, list);
     };
 
     for (const eqSec of cls.equationSections) {
-      const eqSlice = masked.slice(eqSec.headerEndOffset, eqSec.endOffset);
-      const forRe = /\bfor\s+([A-Za-z_]\w*)\s+in\s+([^\s:]+)\s*:\s*([^\s]+)\s+loop([\s\S]*?)\bend\s+for\s*;/g;
-      const loopRanges: Array<{ s: number; e: number }> = [];
-      let fm: RegExpExecArray | null;
-      while ((fm = forRe.exec(eqSlice)) !== null) {
-        const loopAbsStart = eqSec.headerEndOffset + fm.index;
-        const loopAbsEnd = loopAbsStart + fm[0].length;
-        loopRanges.push({ s: loopAbsStart, e: loopAbsEnd });
-        const lo = resolveBound(fm[2]!);
-        const hi = resolveBound(fm[3]!);
-        if (lo === null || hi === null) continue;
-        const iterVar = fm[1]!;
-        const loopBody = fm[4]!;
-        const loopRange = offsetToRange(lineStarts, loopAbsStart, loopAbsEnd);
-        const lhsRe = new RegExp(`\\b([A-Za-z_]\\w*)\\s*\\[\\s*${iterVar}(?:\\s*([+-])\\s*(\\d+))?\\s*\\]\\s*=`, "g");
-        let lm: RegExpExecArray | null;
-        while ((lm = lhsRe.exec(loopBody)) !== null) {
-          const arr = lm[1]!;
-          if (!arraySizes.has(arr)) continue;
-          const shift = lm[2] && lm[3] ? (lm[2] === "+" ? parseInt(lm[3], 10) : -parseInt(lm[3], 10)) : 0;
-          addSlice(
-            arr,
-            lo + shift,
-            hi + shift,
-            `for ${iterVar} in ${lo}:${hi} -> ${arr}[${lo + shift}:${hi + shift}]`,
-            loopRange,
-          );
-        }
-      }
+      if (eqSec.cstNode) {
+        const forNodes = findCstNodesByType(eqSec.cstNode, "for_equation");
+        const forSpans = forNodes.map((fn) => ({
+          s: fn.startIndex ?? fn.startOffset ?? 0,
+          e: fn.endIndex ?? fn.endOffset ?? 0,
+        }));
 
-      // Scalar assignments `arr[k] = ...;` outside `for` loops
-      const scalarRe = /\b([A-Za-z_]\w*)\s*\[\s*(-?\d+)\s*\]\s*=/g;
-      let sm: RegExpExecArray | null;
-      while ((sm = scalarRe.exec(eqSlice)) !== null) {
-        const absPos = eqSec.headerEndOffset + sm.index;
-        if (loopRanges.some((lr) => absPos >= lr.s && absPos < lr.e)) continue;
-        const arr = sm[1]!;
-        if (!arraySizes.has(arr)) continue;
-        const idx = parseInt(sm[2]!, 10);
-        addSlice(arr, idx, idx, `${arr}[${idx}]`, offsetToRange(lineStarts, absPos, absPos + sm[0].length));
+        for (const fn of forNodes) {
+          const loopRange = cstNodeRange(lineStarts, fn);
+          const idxNode = findCstNodesByType(fn, "for_index")[0];
+          const iterVar = findCstNodesByType(idxNode, "identifier")[0]?.text?.trim();
+          const rangeText = findCstNodesByType(idxNode, "expression")[0]?.text?.trim();
+          if (!iterVar || !rangeText) continue;
+
+          const parts = rangeText.split(":");
+          let lo: number | null = null;
+          let step = 1;
+          let hi: number | null = null;
+          if (parts.length === 2) {
+            lo = resolveBound(parts[0]!);
+            hi = resolveBound(parts[1]!);
+          } else if (parts.length === 3) {
+            lo = resolveBound(parts[0]!);
+            step = resolveBound(parts[1]!) ?? 1;
+            hi = resolveBound(parts[2]!);
+          }
+          if (lo === null || hi === null || step <= 0) continue;
+
+          const simpleEqs = findCstNodesByType(fn, "simple_equation");
+          for (const se of simpleEqs) {
+            const lhsText = findCstNodesByType(se, "lhs_expression")[0]?.text ?? "";
+            const parsed = parseSbgIndexExpr(lhsText, iterVar);
+            if (!parsed || !arraySizes.has(parsed.arrayName)) continue;
+            addSlice(
+              parsed.arrayName,
+              lo,
+              step,
+              hi,
+              parsed.shift,
+              `for ${iterVar} in ${rangeText} -> ${parsed.arrayName}[${lo + parsed.shift}:${hi + parsed.shift}]`,
+              loopRange,
+            );
+          }
+        }
+
+        // Top-level scalar array equations outside for/when/if blocks
+        const allSimpleEqs = findCstNodesByType(eqSec.cstNode, "simple_equation");
+        for (const se of allSimpleEqs) {
+          const seStart = se.startIndex ?? se.startOffset ?? 0;
+          if (forSpans.some((fs) => seStart >= fs.s && seStart <= fs.e)) continue;
+          const lhsText = findCstNodesByType(se, "lhs_expression")[0]?.text?.trim() ?? "";
+          const sm = /^([A-Za-z_]\w*)\s*\[\s*(-?\d+)\s*\]$/.exec(lhsText);
+          if (!sm || !arraySizes.has(sm[1]!)) continue;
+          const idx = parseInt(sm[2]!, 10);
+          addSlice(sm[1]!, idx, 1, idx, 0, `${sm[1]}[${idx}]`, cstNodeRange(lineStarts, se));
+        }
+      } else {
+        const eqSlice = masked.slice(eqSec.headerEndOffset, eqSec.endOffset);
+        const forRe = /\bfor\s+([A-Za-z_]\w*)\s+in\s+([^\s:]+)\s*:\s*([^\s]+)\s+loop([\s\S]*?)\bend\s+for\s*;/g;
+        const loopRanges: Array<{ s: number; e: number }> = [];
+        let fm: RegExpExecArray | null;
+        while ((fm = forRe.exec(eqSlice)) !== null) {
+          const loopAbsStart = eqSec.headerEndOffset + fm.index;
+          const loopAbsEnd = loopAbsStart + fm[0].length;
+          loopRanges.push({ s: loopAbsStart, e: loopAbsEnd });
+          const lo = resolveBound(fm[2]!);
+          const hi = resolveBound(fm[3]!);
+          if (lo === null || hi === null) continue;
+          const iterVar = fm[1]!;
+          const loopBody = fm[4]!;
+          const loopRange = offsetToRange(lineStarts, loopAbsStart, loopAbsEnd);
+          const lhsRe = new RegExp(`\\b([A-Za-z_]\\w*)\\s*\\[\\s*${iterVar}(?:\\s*([+-])\\s*(\\d+))?\\s*\\]\\s*=`, "g");
+          let lm: RegExpExecArray | null;
+          while ((lm = lhsRe.exec(loopBody)) !== null) {
+            const arr = lm[1]!;
+            if (!arraySizes.has(arr)) continue;
+            const shift = lm[2] && lm[3] ? (lm[2] === "+" ? parseInt(lm[3], 10) : -parseInt(lm[3], 10)) : 0;
+            addSlice(
+              arr,
+              lo,
+              1,
+              hi,
+              shift,
+              `for ${iterVar} in ${lo}:${hi} -> ${arr}[${lo + shift}:${hi + shift}]`,
+              loopRange,
+            );
+          }
+        }
+
+        const scalarRe = /\b([A-Za-z_]\w*)\s*\[\s*(-?\d+)\s*\]\s*=/g;
+        let sm: RegExpExecArray | null;
+        while ((sm = scalarRe.exec(eqSlice)) !== null) {
+          const absPos = eqSec.headerEndOffset + sm.index;
+          if (loopRanges.some((lr) => absPos >= lr.s && absPos < lr.e)) continue;
+          const arr = sm[1]!;
+          if (!arraySizes.has(arr)) continue;
+          const idx = parseInt(sm[2]!, 10);
+          addSlice(arr, idx, 1, idx, 0, `${arr}[${idx}]`, offsetToRange(lineStarts, absPos, absPos + sm[0].length));
+        }
       }
     }
 
@@ -694,8 +855,9 @@ function verifyModelicaSbgArrayEquationsCtx(ctx: StaticLintContext): ModelicaDia
       const slices = slicesByArr.get(arr);
       if (!slices || slices.length === 0) continue;
 
+      const domain = SBGSet.fromInterval(1, 1, info.size);
       for (const s of slices) {
-        if (s.lo < 1 || s.hi > info.size) {
+        if (!s.sbgSet.subseteq(domain)) {
           out.push(
             emitDiag(ModelicaErrorCode.SBG_ARRAY_EQUATION_IMBALANCE, s.range, [
               arr,
@@ -709,7 +871,8 @@ function verifyModelicaSbgArrayEquationsCtx(ctx: StaticLintContext): ModelicaDia
       for (let i = 1; i < sorted.length; i++) {
         const prev = sorted[i - 1]!;
         const cur = sorted[i]!;
-        if (cur.lo <= prev.hi) {
+        const overlap = prev.sbgSet.cap(cur.sbgSet);
+        if (!overlap.isEmpty()) {
           out.push(
             emitDiag(ModelicaErrorCode.SBG_ARRAY_EQUATION_IMBALANCE, cur.range, [
               arr,
@@ -719,23 +882,20 @@ function verifyModelicaSbgArrayEquationsCtx(ctx: StaticLintContext): ModelicaDia
         }
       }
 
-      let coveredUpTo = 0;
+      let coveredSet = SBGSet.empty();
       for (const s of sorted) {
-        if (s.lo > coveredUpTo + 1) {
-          out.push(
-            emitDiag(ModelicaErrorCode.SBG_ARRAY_EQUATION_IMBALANCE, info.range, [
-              arr,
-              `missing equation coverage for index range [${coveredUpTo + 1}:${s.lo - 1}] of [1:${info.size}]`,
-            ]),
-          );
-        }
-        coveredUpTo = Math.max(coveredUpTo, s.hi);
+        coveredSet = coveredSet.cup(s.sbgSet);
       }
-      if (coveredUpTo < info.size) {
+      const missing = domain.diff(coveredSet);
+      const maxCovered = coveredSet.maxElem()?.[0] ?? 0;
+      for (const atom of missing.atoms) {
+        const iv = atom.intervals[0];
+        if (!iv) continue;
+        const label = iv.hi === info.size && maxCovered < info.size ? "boundary index range" : "index range";
         out.push(
           emitDiag(ModelicaErrorCode.SBG_ARRAY_EQUATION_IMBALANCE, info.range, [
             arr,
-            `missing equation coverage for boundary index range [${coveredUpTo + 1}:${info.size}] of [1:${info.size}]`,
+            `missing equation coverage for ${label} [${iv.lo}:${iv.hi}] of [1:${info.size}]`,
           ]),
         );
       }
@@ -1359,59 +1519,236 @@ export function verifyModelicaHybridWhenZeno(source: string, cstRoot?: CfgCstNod
   return verifyModelicaHybridWhenZenoCtx(buildStaticLintContext(source, cstRoot));
 }
 
+function lowerExprNodeToDae(arena: DAEBuilder, node: ExprNode): number {
+  switch (node.kind) {
+    case "const":
+      return arena.addRealLiteral(node.value);
+    case "var":
+      return arena.addNameExpr(node.name);
+    case "neg":
+      return arena.addUnaryExpr(UnaryOp.Negate, lowerExprNodeToDae(arena, node.child));
+    case "add":
+      return arena.addBinaryExpr(
+        BinOp.Add,
+        lowerExprNodeToDae(arena, node.left),
+        lowerExprNodeToDae(arena, node.right),
+      );
+    case "sub":
+      return arena.addBinaryExpr(
+        BinOp.Sub,
+        lowerExprNodeToDae(arena, node.left),
+        lowerExprNodeToDae(arena, node.right),
+      );
+    case "mul":
+      return arena.addBinaryExpr(
+        BinOp.Mul,
+        lowerExprNodeToDae(arena, node.left),
+        lowerExprNodeToDae(arena, node.right),
+      );
+    case "div":
+      return arena.addBinaryExpr(
+        BinOp.Div,
+        lowerExprNodeToDae(arena, node.left),
+        lowerExprNodeToDae(arena, node.right),
+      );
+    case "pow":
+      return arena.addBinaryExpr(
+        BinOp.Pow,
+        lowerExprNodeToDae(arena, node.left),
+        lowerExprNodeToDae(arena, node.right),
+      );
+    case "call": {
+      const iv = Hc4Contractor.evalInterval(node, new Map());
+      if (Number.isFinite(iv.lo) && Number.isFinite(iv.hi) && Math.abs(iv.hi - iv.lo) < 1e-12) {
+        return arena.addRealLiteral(iv.mid);
+      }
+      return -1;
+    }
+    default:
+      return -1;
+  }
+}
+
+function parseGuardComparison(cond: string): { lhs: string; op: "<=" | "<" | ">=" | ">" | "=="; rhs: string } | null {
+  const cleaned = cond
+    .trim()
+    .replace(/^\((.*)\)$/, "$1")
+    .trim();
+  const m = /^(.+?)\s*(<=|>=|==|<|>)\s*(.+)$/.exec(cleaned);
+  if (!m) return null;
+  return { lhs: m[1]!.trim(), op: m[2]! as "<=" | "<" | ">=" | ">" | "==", rhs: m[3]!.trim() };
+}
+
 function verifyModelicaHybridWhenZenoCtx(ctx: StaticLintContext): ModelicaDiagnostic[] {
-  const { source, lineStarts, masked } = ctx;
+  const { source, lineStarts, masked, cstRoot } = ctx;
   const out: ModelicaDiagnostic[] = [];
 
-  const whenRe = /\bwhen\b([\s\S]*?)\bthen\b([\s\S]*?)\bend\s+when\s*;/g;
-  let m: RegExpExecArray | null;
-  while ((m = whenRe.exec(masked)) !== null) {
-    const absStart = m.index;
-    const condStart = absStart + m[0].indexOf(m[1]!);
-    const cond = source.slice(condStart, condStart + m[1]!.length).trim();
-    const bodyRelStart = m[0].indexOf(m[2]!, m[1]!.length);
-    const bodyAbsStart = absStart + bodyRelStart;
-    const bodyMasked = m[2]!;
-    const bodyRaw = source.slice(bodyAbsStart, bodyAbsStart + bodyMasked.length);
+  interface ReinitCallInfo {
+    varName: string;
+    expr: string;
+    range: Range;
+  }
+  interface WhenClauseInfo {
+    cond: string;
+    reinits: ReinitCallInfo[];
+    clauseRange: Range;
+  }
 
+  const whenClauses: WhenClauseInfo[] = [];
+
+  if (cstRoot) {
+    const whenNodes = [
+      ...findCstNodesByType(cstRoot, "when_equation"),
+      ...findCstNodesByType(cstRoot, "when_statement"),
+    ];
+    for (const wn of whenNodes) {
+      const condExpr = wn.children?.find((c) => c.type === "expression")?.text?.trim() ?? "";
+      const reinits: ReinitCallInfo[] = [];
+      const calls = findCstNodesByType(wn, "function_call");
+      for (const fc of calls) {
+        const fcText = fc.text ?? "";
+        const openIdx = fcText.indexOf("(");
+        if (openIdx <= 0) continue;
+        const callee = fcText.slice(0, openIdx).trim();
+        if (callee !== "reinit") continue;
+        const closeIdx = fcText.lastIndexOf(")");
+        if (closeIdx <= openIdx) continue;
+        const inner = fcText.slice(openIdx + 1, closeIdx);
+        const commaIdx = inner.indexOf(",");
+        if (commaIdx === -1) continue;
+        reinits.push({
+          varName: inner.slice(0, commaIdx).trim(),
+          expr: inner.slice(commaIdx + 1).trim(),
+          range: cstNodeRange(lineStarts, fc),
+        });
+      }
+      whenClauses.push({ cond: condExpr, reinits, clauseRange: cstNodeRange(lineStarts, wn) });
+    }
+  } else {
+    const whenRe = /\bwhen\b([\s\S]*?)\bthen\b([\s\S]*?)\bend\s+when\s*;/g;
+    let m: RegExpExecArray | null;
+    while ((m = whenRe.exec(masked)) !== null) {
+      const absStart = m.index;
+      const condStart = absStart + m[0].indexOf(m[1]!);
+      const cond = source.slice(condStart, condStart + m[1]!.length).trim();
+      const bodyRelStart = m[0].indexOf(m[2]!, m[1]!.length);
+      const bodyAbsStart = absStart + bodyRelStart;
+      const bodyMasked = m[2]!;
+      const bodyRaw = source.slice(bodyAbsStart, bodyAbsStart + bodyMasked.length);
+
+      const reinits: ReinitCallInfo[] = [];
+      const reinitHeadRe = /\breinit\s*\(/g;
+      let rm: RegExpExecArray | null;
+      while ((rm = reinitHeadRe.exec(bodyMasked)) !== null) {
+        const openIdx = rm.index + rm[0].length - 1;
+        const closeIdx = findMatchingParenOffset(bodyMasked, openIdx);
+        if (closeIdx === -1) continue;
+        const inner = bodyRaw.slice(openIdx + 1, closeIdx);
+        const commaIdx = inner.indexOf(",");
+        if (commaIdx === -1) continue;
+        reinits.push({
+          varName: inner.slice(0, commaIdx).trim(),
+          expr: inner.slice(commaIdx + 1).trim(),
+          range: offsetToRange(lineStarts, bodyAbsStart + rm.index, bodyAbsStart + closeIdx + 1),
+        });
+      }
+      whenClauses.push({
+        cond,
+        reinits,
+        clauseRange: offsetToRange(lineStarts, absStart, absStart + m[0].length),
+      });
+    }
+  }
+
+  for (const wc of whenClauses) {
     const reinitTargets = new Map<string, Array<{ expr: string; range: Range }>>();
-    const reinitHeadRe = /\breinit\s*\(/g;
-    let rm: RegExpExecArray | null;
-    while ((rm = reinitHeadRe.exec(bodyMasked)) !== null) {
-      const openIdx = rm.index + rm[0].length - 1;
-      const closeIdx = findMatchingParenOffset(bodyMasked, openIdx);
-      if (closeIdx === -1) continue;
-      const inner = bodyRaw.slice(openIdx + 1, closeIdx);
-      const commaIdx = inner.indexOf(",");
-      if (commaIdx === -1) continue;
-      const v = inner.slice(0, commaIdx).trim();
-      const expr = inner.slice(commaIdx + 1).trim();
-      const callRange = offsetToRange(lineStarts, bodyAbsStart + rm.index, bodyAbsStart + closeIdx + 1);
+    const guardCmp = parseGuardComparison(wc.cond);
 
-      const list = reinitTargets.get(v) ?? [];
-      list.push({ expr, range: callRange });
-      reinitTargets.set(v, list);
+    for (const rc of wc.reinits) {
+      const list = reinitTargets.get(rc.varName) ?? [];
+      list.push({ expr: rc.expr, range: rc.range });
+      reinitTargets.set(rc.varName, list);
 
-      const threshM = new RegExp(`\\b${v}\\s*(>=|<=|>|<)\\s*([-+]?\\d+(?:\\.\\d+)?)`).exec(cond);
-      if (threshM && Number.isFinite(Number(expr))) {
-        const op = threshM[1]!;
-        const c = parseFloat(threshM[2]!);
-        const rVal = parseFloat(expr);
-        const retriggers =
-          (op === ">=" && rVal >= c) ||
-          (op === ">" && rVal > c) ||
-          (op === "<=" && rVal <= c) ||
-          (op === "<" && rVal < c);
-        if (retriggers) {
-          out.push(
-            emitDiag(ModelicaErrorCode.HYBRID_WHEN_ZENO_OR_AMBIGUITY, callRange, [
-              v,
-              `reinit(${v}, ${expr}) remains inside guard '${cond}' and induces Zeno chattering`,
-            ]),
-          );
+      // 1. Evaluate reset expression interval via Hc4Contractor + StarSet halfspace clipping
+      const resetAst = parseHc4ExprNode(rc.expr);
+      const resetIv = resetAst ? Hc4Contractor.evalInterval(resetAst, new Map()) : null;
+      let starZeno = false;
+      if (guardCmp && resetIv && Number.isFinite(resetIv.lo) && Number.isFinite(resetIv.hi)) {
+        const lhsLin = parseLinearForm(guardCmp.lhs);
+        const rhsLin = parseLinearForm(guardCmp.rhs);
+        if (lhsLin && rhsLin) {
+          const net = addAffine(lhsLin, rhsLin, -1);
+          const vCoeff = net.coeffs.get(rc.varName);
+          if (net.coeffs.size === 1 && vCoeff !== undefined && Math.abs(vCoeff) > 1e-12) {
+            // vCoeff * x + net.constant <op> 0  =>  vCoeff * x <op> -net.constant
+            let star = StarSet.fromIntervals([resetIv]);
+            const rhsNum = -net.constant;
+            if (guardCmp.op === "<=" || guardCmp.op === "<") {
+              star = star.intersectHalfspace([vCoeff], rhsNum);
+            } else if (guardCmp.op === ">=" || guardCmp.op === ">") {
+              star = star.intersectHalfspace([-vCoeff], -rhsNum);
+            } else {
+              star = star.intersectHalfspace([vCoeff], rhsNum).intersectHalfspace([-vCoeff], -rhsNum);
+            }
+            const postBox = star.toIntervals()[0];
+            const starNonEmpty =
+              star.numBasisVectors === 0
+                ? star.d.every((dk) => dk >= -1e-12)
+                : Boolean(postBox && postBox.lo <= postBox.hi);
+            if (starNonEmpty) {
+              const strictMiss =
+                (guardCmp.op === "<" && vCoeff * resetIv.lo >= rhsNum && vCoeff * resetIv.hi >= rhsNum) ||
+                (guardCmp.op === ">" && vCoeff * resetIv.lo <= rhsNum && vCoeff * resetIv.hi <= rhsNum);
+              if (!strictMiss) starZeno = true;
+            }
+          }
         }
       }
+
+      // 2. Verify with HybridModeConsistencyVerifier on a DAEBuilder arena
+      let verifierZeno = false;
+      if (guardCmp && resetAst) {
+        const lhsAst = parseHc4ExprNode(guardCmp.lhs);
+        const rhsAst = parseHc4ExprNode(guardCmp.rhs);
+        if (lhsAst && rhsAst) {
+          const arena = new DAEBuilder();
+          arena.addVariable(rc.varName, VarType.Real, Variability.Continuous);
+          const lId = lowerExprNodeToDae(arena, lhsAst);
+          const rId = lowerExprNodeToDae(arena, rhsAst);
+          const resetId = lowerExprNodeToDae(arena, resetAst);
+          if (lId >= 0 && rId >= 0 && resetId >= 0) {
+            const relOp =
+              guardCmp.op === "<="
+                ? BinOp.Lte
+                : guardCmp.op === "<"
+                  ? BinOp.Lt
+                  : guardCmp.op === ">="
+                    ? BinOp.Gte
+                    : guardCmp.op === ">"
+                      ? BinOp.Gt
+                      : BinOp.Eq;
+            const condId = arena.addBinaryExpr(relOp, lId, rId);
+            const whenEqIdx = arena.addWhenEquation(condId);
+            arena.addWhenBodyEquation(whenEqIdx, EqKind.Simple, arena.addNameExpr(rc.varName), resetId);
+            const verifier = new HybridModeConsistencyVerifier(arena, { stateVars: new Set() });
+            const hRes = verifier.verify();
+            verifierZeno = hRes.issues.some(
+              (iss) => iss.kind === "zeno_chattering_detected" && iss.severity === "definite",
+            );
+          }
+        }
+      }
+
+      if (verifierZeno || starZeno) {
+        out.push(
+          emitDiag(ModelicaErrorCode.HYBRID_WHEN_ZENO_OR_AMBIGUITY, rc.range, [
+            rc.varName,
+            `reinit(${rc.varName}, ${rc.expr}) remains inside guard '${wc.cond}' and induces Zeno chattering`,
+          ]),
+        );
+      }
     }
+
     for (const [v, calls] of reinitTargets) {
       if (calls.length > 1) {
         out.push(
@@ -1426,48 +1763,213 @@ function verifyModelicaHybridWhenZenoCtx(ctx: StaticLintContext): ModelicaDiagno
   return out;
 }
 
+function collectModelicaWhileLoops(stmts: readonly ModelicaStatement[]): ModelicaStatement[] {
+  const out: ModelicaStatement[] = [];
+  for (const s of stmts) {
+    if (s.kind === "while") {
+      out.push(s);
+      if (s.whileBody) out.push(...collectModelicaWhileLoops(s.whileBody));
+    } else if (s.kind === "if") {
+      if (s.thenStmts) out.push(...collectModelicaWhileLoops(s.thenStmts));
+      for (const ei of s.elseIfs ?? []) out.push(...collectModelicaWhileLoops(ei.stmts));
+      if (s.elseStmts) out.push(...collectModelicaWhileLoops(s.elseStmts));
+    } else if (s.kind === "for" && s.loopBody) {
+      out.push(...collectModelicaWhileLoops(s.loopBody));
+    } else if (s.kind === "when" && s.whenBody) {
+      out.push(...collectModelicaWhileLoops(s.whenBody));
+    }
+  }
+  return out;
+}
+
+function collectAssignmentsFromStmts(stmts: readonly ModelicaStatement[]): Array<{ target: string; expr: string }> {
+  const out: Array<{ target: string; expr: string }> = [];
+  for (const s of stmts) {
+    if (s.kind === "assignment" && s.targetVar && s.valExpr) {
+      out.push({ target: s.targetVar.trim(), expr: s.valExpr.trim() });
+    } else if (s.kind === "if") {
+      if (s.thenStmts) out.push(...collectAssignmentsFromStmts(s.thenStmts));
+      for (const ei of s.elseIfs ?? []) out.push(...collectAssignmentsFromStmts(ei.stmts));
+      if (s.elseStmts) out.push(...collectAssignmentsFromStmts(s.elseStmts));
+    } else if (s.kind === "for" && s.loopBody) {
+      out.push(...collectAssignmentsFromStmts(s.loopBody));
+    } else if (s.kind === "while" && s.whileBody) {
+      out.push(...collectAssignmentsFromStmts(s.whileBody));
+    } else if (s.kind === "when" && s.whenBody) {
+      out.push(...collectAssignmentsFromStmts(s.whenBody));
+    }
+  }
+  return out;
+}
+
+function hasBreakOrReturnStmt(stmts: readonly ModelicaStatement[]): boolean {
+  for (const s of stmts) {
+    if (s.kind === "break" || s.kind === "return") return true;
+    if (s.kind === "if") {
+      if (hasBreakOrReturnStmt(s.thenStmts ?? [])) return true;
+      for (const ei of s.elseIfs ?? []) if (hasBreakOrReturnStmt(ei.stmts)) return true;
+      if (hasBreakOrReturnStmt(s.elseStmts ?? [])) return true;
+    }
+  }
+  return false;
+}
+
+function replaceExprNodeVar(n: ExprNode, from: string, to: string): ExprNode {
+  switch (n.kind) {
+    case "var":
+      return n.name === from ? { kind: "var", name: to } : n;
+    case "const":
+      return n;
+    case "neg":
+      return { kind: "neg", child: replaceExprNodeVar(n.child, from, to) };
+    case "add":
+    case "sub":
+    case "mul":
+    case "div":
+    case "pow":
+      return { kind: n.kind, left: replaceExprNodeVar(n.left, from, to), right: replaceExprNodeVar(n.right, from, to) };
+    case "call":
+      return { kind: "call", fn: n.fn, args: n.args.map((a) => replaceExprNodeVar(a, from, to)) };
+    default:
+      return n;
+  }
+}
+
 /**
- * M7807: CHC inductive loop variant check for `while` loops in `algorithm`/`function` blocks.
+ * M7807: CHC inductive loop variant check for `while` loops in `algorithm`/`function` blocks
+ * backed by `ChcSystem` and `SpacerEngine` from `@modelscript/formal`.
  */
 export function verifyModelicaChcWhileLoops(source: string, cstRoot?: CfgCstNodeLike | null): ModelicaDiagnostic[] {
   return verifyModelicaChcWhileLoopsCtx(buildStaticLintContext(source, cstRoot));
 }
 
 function verifyModelicaChcWhileLoopsCtx(ctx: StaticLintContext): ModelicaDiagnostic[] {
-  const { source, lineStarts, masked } = ctx;
+  const { source, lineStarts, classes } = ctx;
   const out: ModelicaDiagnostic[] = [];
 
-  const whileRe = /\bwhile\b([\s\S]*?)\bloop\b([\s\S]*?)\bend\s+while\s*;/g;
-  let m: RegExpExecArray | null;
-  while ((m = whileRe.exec(masked)) !== null) {
-    const absStart = m.index;
-    const absEnd = absStart + m[0].length;
-    const loopRange = offsetToRange(lineStarts, absStart, absEnd);
-    const condRelStart = m[0].indexOf(m[1]!);
-    const cond = source.slice(absStart + condRelStart, absStart + condRelStart + m[1]!.length).trim();
-    const body = m[2]!;
-
-    if (cond === "true" && !/\bbreak\b/.test(body)) {
-      out.push(
-        emitDiag(ModelicaErrorCode.CHC_ALGORITHM_LOOP_UNBOUNDED, loopRange, [
-          "while true",
-          `unconditional 'while true' loop with no 'break' statement cannot terminate`,
-        ]),
-      );
-      continue;
+  const allStmts: ModelicaStatement[] = [];
+  if (classes.length > 0) {
+    for (const cls of classes) {
+      for (const alg of cls.algorithmSections) {
+        if (alg.cstNode) {
+          allStmts.push(...ModelicaCFGLowerer.extractStatementsFromCst(alg.cstNode, alg.startOffset));
+        } else {
+          allStmts.push(
+            ...ModelicaCFGLowerer.parseStatements(source.slice(alg.startOffset, alg.endOffset), alg.startOffset),
+          );
+        }
+      }
     }
-    const cmpM = /^([A-Za-z_]\w*)\s*(<|<=|>|>=)\s*/.exec(cond);
-    if (cmpM) {
-      const v = cmpM[1]!;
-      const assignsVar = new RegExp(`\\b${v}\\s*:=`).test(body);
-      if (!assignsVar) {
+  } else {
+    allStmts.push(...ModelicaCFGLowerer.parseStatements(source, 0));
+  }
+
+  const whileStmts = collectModelicaWhileLoops(allStmts);
+  for (const ws of whileStmts) {
+    const cond = (ws.condExpr ?? "").trim();
+    const bodyStmts = ws.whileBody ?? [];
+    const hasBreak = hasBreakOrReturnStmt(bodyStmts);
+    const sOff = ws.startOffset ?? 0;
+    const eOff = ws.endOffset ?? sOff + (ws.rawText?.length ?? 1);
+    const loopRange = offsetToRange(lineStarts, sOff, eOff);
+
+    if (cond === "true") {
+      if (hasBreak) continue;
+      const chc = new ChcSystem();
+      chc.addPredicate({ name: "LoopState", arity: 1, varNames: ["step"], types: ["int"] });
+      chc.addFact("LoopState", ["step"], [{ expr: { kind: "var", name: "step" }, rel: "==", rhs: 0 }]);
+      chc.addRule(
+        { name: "LoopState", args: ["stepNext"] },
+        [{ name: "LoopState", args: ["step"] }],
+        [
+          {
+            expr: { kind: "sub", left: { kind: "var", name: "stepNext" }, right: { kind: "var", name: "step" } },
+            rel: "==",
+            rhs: 1,
+          },
+        ],
+      );
+      chc.addQuery(
+        [{ name: "LoopState", args: ["step"] }],
+        [{ expr: { kind: "var", name: "step" }, rel: ">=", rhs: 2 }],
+      );
+      const res = new SpacerEngine(chc, { maxDepth: 5 }).check();
+      if (res.status === "UNSAFE") {
         out.push(
           emitDiag(ModelicaErrorCode.CHC_ALGORITHM_LOOP_UNBOUNDED, loopRange, [
-            v,
-            `loop guard variable '${v}' in 'while ${cond}' is never modified inside loop body`,
+            "while true",
+            `unconditional 'while true' loop with no 'break' statement cannot terminate`,
           ]),
         );
       }
+      continue;
+    }
+
+    const cmp = parseGuardComparison(cond);
+    if (!cmp) continue;
+    const lhsAst = parseHc4ExprNode(cmp.lhs);
+    const rhsAst = parseHc4ExprNode(cmp.rhs);
+    if (!lhsAst || !rhsAst) continue;
+
+    let guardVar: string | null = null;
+    let guardOp = cmp.op;
+    let boundVal: number | null = null;
+    if (lhsAst.kind === "var" && rhsAst.kind === "const") {
+      guardVar = lhsAst.name;
+      boundVal = rhsAst.value;
+    } else if (lhsAst.kind === "const" && rhsAst.kind === "var") {
+      guardVar = rhsAst.name;
+      guardOp = cmp.op === "<" ? ">" : cmp.op === "<=" ? ">=" : cmp.op === ">" ? "<" : cmp.op === ">=" ? "<=" : "==";
+      boundVal = lhsAst.value;
+    }
+    if (!guardVar || boundVal === null) continue;
+
+    const assigns = collectAssignmentsFromStmts(bodyStmts).filter((a) => a.target === guardVar);
+    const updateAst = assigns.length > 0 ? parseHc4ExprNode(assigns[assigns.length - 1]!.expr) : null;
+    if (assigns.length > 0 && !updateAst) continue;
+
+    const chc = new ChcSystem();
+    chc.addPredicate({ name: "LoopStep", arity: 2, varNames: ["v", "vNext"], types: ["real", "real"] });
+    const vNode: ExprNode = { kind: "var", name: "v" };
+    const vNextNode: ExprNode = { kind: "var", name: "vNext" };
+    const v1Node: ExprNode = { kind: "var", name: "v1" };
+    const v2Node: ExprNode = { kind: "var", name: "v2" };
+
+    const rhsOnV = updateAst ? replaceExprNodeVar(updateAst, guardVar, "v") : vNode;
+    const rhsOnV1 = updateAst ? replaceExprNodeVar(updateAst, guardVar, "v1") : v1Node;
+
+    chc.addFact(
+      "LoopStep",
+      ["v", "vNext"],
+      [
+        { expr: vNode, rel: guardOp, rhs: boundVal },
+        { expr: { kind: "sub", left: vNextNode, right: rhsOnV }, rel: "==", rhs: 0 },
+      ],
+    );
+    chc.addRule(
+      { name: "LoopStep", args: ["v1", "v2"] },
+      [{ name: "LoopStep", args: ["v0", "v1"] }],
+      [
+        { expr: v1Node, rel: guardOp, rhs: boundVal },
+        { expr: { kind: "sub", left: v2Node, right: rhsOnV1 }, rel: "==", rhs: 0 },
+      ],
+    );
+
+    const badStep: NonlinearConstraint =
+      guardOp === "<" || guardOp === "<="
+        ? { expr: { kind: "sub", left: vNextNode, right: vNode }, rel: "<=", rhs: 0 }
+        : guardOp === ">" || guardOp === ">="
+          ? { expr: { kind: "sub", left: vNextNode, right: vNode }, rel: ">=", rhs: 0 }
+          : { expr: { kind: "sub", left: vNextNode, right: vNode }, rel: "==", rhs: 0 };
+
+    chc.addQuery([{ name: "LoopStep", args: ["v", "vNext"] }], [badStep]);
+    const res = new SpacerEngine(chc, { maxDepth: 6 }).check();
+    if (res.status === "UNSAFE" && !hasBreak) {
+      const detail =
+        assigns.length === 0
+          ? `loop guard variable '${guardVar}' in 'while ${cond}' is never modified inside loop body`
+          : `loop guard variable '${guardVar}' in 'while ${cond}' has non-progressing update '${guardVar} := ${assigns[assigns.length - 1]!.expr}' (Spacer CHC: UNSAFE)`;
+      out.push(emitDiag(ModelicaErrorCode.CHC_ALGORITHM_LOOP_UNBOUNDED, loopRange, [guardVar, detail]));
     }
   }
   return out;
@@ -1489,7 +1991,12 @@ function verifyModelicaHjiDisturbanceBarrierCtx(ctx: StaticLintContext, maxDistu
   const { source, lineStarts, masked, classes } = ctx;
   const out: ModelicaDiagnostic[] = [];
 
-  const scopes: Array<{ startOffset: number; endOffset: number; equationSections: ExtractedSectionSpan[] }> =
+  const scopes: Array<{
+    startOffset: number;
+    endOffset: number;
+    cstNode?: CfgCstNodeLike | undefined;
+    equationSections: ExtractedSectionSpan[];
+  }> =
     classes.length > 0
       ? classes
       : [
@@ -1507,79 +2014,156 @@ function verifyModelicaHjiDisturbanceBarrierCtx(ctx: StaticLintContext, maxDistu
     const declMasked = masked.slice(cls.startOffset, declEnd);
 
     const bounds = new Map<string, { min?: number | undefined; max?: number | undefined }>();
-    const declRe = /\bReal\s+([A-Za-z_]\w*)\s*\(/g;
-    let dm: RegExpExecArray | null;
-    while ((dm = declRe.exec(declMasked)) !== null) {
-      const openIdx = dm.index + dm[0].length - 1;
-      const closeIdx = findMatchingParenOffset(declMasked, openIdx);
-      if (closeIdx === -1) continue;
-      const mods = declSlice.slice(openIdx + 1, closeIdx);
-      const minM = /\bmin\s*=\s*([-+]?\d+(?:\.\d+)?)/.exec(mods);
-      const maxM = /\bmax\s*=\s*([-+]?\d+(?:\.\d+)?)/.exec(mods);
-      if (minM || maxM) {
-        bounds.set(dm[1]!, {
-          min: minM ? parseFloat(minM[1]!) : undefined,
-          max: maxM ? parseFloat(maxM[1]!) : undefined,
-        });
+    const inputVars = new Set<string>();
+
+    if (cls.cstNode) {
+      for (const cc of findDirectClassComponents(cls.cstNode)) {
+        const typeSpec = findCstNodesByType(cc, "type_specifier")[0]?.text?.trim() ?? "";
+        const prefix = findCstNodesByType(cc, "type_prefix")[0]?.text?.trim() ?? "";
+        if (typeSpec !== "Real") continue;
+        for (const decl of findCstNodesByType(cc, "declaration")) {
+          const id =
+            decl.children?.find((c) => c.type === "identifier")?.text?.trim() ??
+            findCstNodesByType(decl, "identifier")[0]?.text?.trim();
+          if (!id) continue;
+          if (prefix.includes("input")) inputVars.add(id);
+
+          let minVal: number | undefined;
+          let maxVal: number | undefined;
+          for (const em of findCstNodesByType(decl, "element_modification")) {
+            const emText = em.text ?? "";
+            const eqIdx = emText.indexOf("=");
+            if (eqIdx === -1) continue;
+            const k = emText.slice(0, eqIdx).trim();
+            const v = parseFloat(emText.slice(eqIdx + 1).trim());
+            if (!Number.isFinite(v)) continue;
+            if (k === "min") minVal = v;
+            else if (k === "max") maxVal = v;
+          }
+          if (minVal !== undefined || maxVal !== undefined) {
+            bounds.set(id, { min: minVal, max: maxVal });
+          }
+        }
+      }
+    } else {
+      const declRe = /\b(?:(input)\s+)?Real\s+([A-Za-z_]\w*)\b/g;
+      let dm: RegExpExecArray | null;
+      while ((dm = declRe.exec(declMasked)) !== null) {
+        if (dm[1] === "input") inputVars.add(dm[2]!);
+        let cur = dm.index + dm[0].length;
+        while (cur < declMasked.length && declMasked[cur]! <= " ") cur++;
+        if (declMasked[cur] !== "(") continue;
+        const closeIdx = findMatchingParenOffset(declMasked, cur);
+        if (closeIdx === -1) continue;
+        const mods = declSlice.slice(cur + 1, closeIdx);
+        const minM = /\bmin\s*=\s*([-+]?\d+(?:\.\d+)?)/.exec(mods);
+        const maxM = /\bmax\s*=\s*([-+]?\d+(?:\.\d+)?)/.exec(mods);
+        if (minM || maxM) {
+          bounds.set(dm[2]!, {
+            min: minM ? parseFloat(minM[1]!) : undefined,
+            max: maxM ? parseFloat(maxM[1]!) : undefined,
+          });
+        }
       }
     }
 
+    const eqItems: Array<{ lhs: string; rhs: string; range: Range }> = [];
     for (const eqSec of cls.equationSections) {
-      const stmts = splitTopLevelStatements(source, masked, eqSec.headerEndOffset, eqSec.endOffset);
-      for (const st of stmts) {
-        const om =
-          /^\s*der\s*\(\s*([A-Za-z_]\w*)\s*\)\s*=\s*-\s*(\d+(?:\.\d+)?)\s*\*\s*\1\s*\+\s*(\d+(?:\.\d+)?)\s*\*\s*([A-Za-z_]\w*)\s*$/.exec(
-            st.text,
-          );
-        if (!om) continue;
-        const x = om[1]!;
-        const a = parseFloat(om[2]!);
-        const b = parseFloat(om[3]!);
-        const bnd = bounds.get(x);
-        if (!bnd || a <= 0) continue;
-
-        const reachRadius = (b / a) * maxDisturbance;
-        const limitBound =
-          bnd.max !== undefined && bnd.min !== undefined
-            ? Math.min(bnd.max, Math.abs(bnd.min))
-            : (bnd.max ?? (bnd.min !== undefined ? Math.abs(bnd.min) : undefined));
-        if (limitBound === undefined) continue;
-
-        const span = Math.max(limitBound * 2.0, reachRadius * 1.2, 1.0);
-        const hji = HjiLevelSetSolver.solve(
-          {
-            bounds: [[-span, span]],
-            gridPoints: [25],
-            f: (stVec, _u, w) => [-a * (stVec[0] ?? 0) + b * w],
-            controlBounds: [0, 0],
-            disturbanceBounds: [-maxDisturbance, maxDisturbance],
-            targetLevelSet: (stVec) => {
-              const val = stVec[0] ?? 0;
-              const hiMargin = bnd.max !== undefined ? bnd.max - val : Infinity;
-              const loMargin = bnd.min !== undefined ? val - bnd.min : Infinity;
-              return Math.min(hiMargin, loMargin);
-            },
-            initialState: [0],
-          },
-          1.5,
-          0.05,
-        );
-        const breached =
-          !hji.isSafe ||
-          (bnd.max !== undefined && reachRadius > bnd.max) ||
-          (bnd.min !== undefined && -reachRadius < bnd.min);
-        if (breached) {
-          out.push(
-            emitDiag(
-              ModelicaErrorCode.HJI_DISTURBANCE_BARRIER_BREACH,
-              offsetToRange(lineStarts, st.startOffset, st.endOffset),
-              [
-                x,
-                `reachable disturbance envelope +/-${reachRadius.toFixed(2)} exceeds limit [${bnd.min ?? "-inf"}, ${bnd.max ?? "+inf"}] under |${om[4]}|<=${maxDisturbance} (HJI BRT unsafeFrac=${(hji.unsafeVolumeFraction * 100).toFixed(1)}%)`,
-              ],
-            ),
-          );
+      if (eqSec.cstNode) {
+        const forOrWhenSpans = [
+          ...findCstNodesByType(eqSec.cstNode, "for_equation"),
+          ...findCstNodesByType(eqSec.cstNode, "when_equation"),
+        ].map((n) => ({ s: n.startIndex ?? n.startOffset ?? 0, e: n.endIndex ?? n.endOffset ?? 0 }));
+        for (const se of findCstNodesByType(eqSec.cstNode, "simple_equation")) {
+          const seStart = se.startIndex ?? se.startOffset ?? 0;
+          if (forOrWhenSpans.some((sp) => seStart >= sp.s && seStart <= sp.e)) continue;
+          const lhs = findCstNodesByType(se, "lhs_expression")[0]?.text?.trim() ?? "";
+          const rhs = se.children?.find((c) => c.type === "expression")?.text?.trim() ?? "";
+          if (lhs && rhs) eqItems.push({ lhs, rhs, range: cstNodeRange(lineStarts, se) });
         }
+      } else {
+        const stmts = splitTopLevelStatements(source, masked, eqSec.headerEndOffset, eqSec.endOffset);
+        for (const st of stmts) {
+          const eqPos = st.masked.indexOf("=");
+          if (eqPos === -1 || st.masked[eqPos - 1] === ":" || st.masked[eqPos + 1] === "=") continue;
+          eqItems.push({
+            lhs: st.text.slice(0, eqPos).trim(),
+            rhs: st.text.slice(eqPos + 1).trim(),
+            range: offsetToRange(lineStarts, st.startOffset, st.endOffset),
+          });
+        }
+      }
+    }
+
+    for (const eq of eqItems) {
+      const derM = /^der\s*\(\s*([A-Za-z_]\w*)\s*\)$/.exec(eq.lhs);
+      if (!derM) continue;
+      const x = derM[1]!;
+      const bnd = bounds.get(x);
+      if (!bnd) continue;
+
+      const rhsLin = parseLinearForm(eq.rhs);
+      if (!rhsLin) continue;
+      const cx = rhsLin.coeffs.get(x);
+      if (cx === undefined || cx >= 0) continue;
+      const a = -cx;
+
+      // Pick disturbance variable term (prefer declared `input` var, else first non-state linear term)
+      let distVar: string | null = null;
+      let b = 0;
+      for (const [v, coeff] of rhsLin.coeffs) {
+        if (v === x) continue;
+        if (inputVars.has(v) || distVar === null) {
+          distVar = v;
+          b = Math.abs(coeff);
+          if (inputVars.has(v)) break;
+        }
+      }
+      if (!distVar || b <= 0) continue;
+
+      const distBound = bounds.get(distVar);
+      const effDist =
+        distBound && (distBound.min !== undefined || distBound.max !== undefined)
+          ? Math.max(Math.abs(distBound.min ?? 0), Math.abs(distBound.max ?? 0), maxDisturbance)
+          : maxDisturbance;
+
+      const reachRadius = (b / a) * effDist;
+      const limitBound =
+        bnd.max !== undefined && bnd.min !== undefined
+          ? Math.min(bnd.max, Math.abs(bnd.min))
+          : (bnd.max ?? (bnd.min !== undefined ? Math.abs(bnd.min) : undefined));
+      if (limitBound === undefined) continue;
+
+      const span = Math.max(limitBound * 2.0, reachRadius * 1.2, 1.0);
+      const hji = HjiLevelSetSolver.solve(
+        {
+          bounds: [[-span, span]],
+          gridPoints: [25],
+          f: (stVec, _u, w) => [-a * (stVec[0] ?? 0) + b * w],
+          controlBounds: [0, 0],
+          disturbanceBounds: [-effDist, effDist],
+          targetLevelSet: (stVec) => {
+            const val = stVec[0] ?? 0;
+            const hiMargin = bnd.max !== undefined ? bnd.max - val : Infinity;
+            const loMargin = bnd.min !== undefined ? val - bnd.min : Infinity;
+            return Math.min(hiMargin, loMargin);
+          },
+          initialState: [0],
+        },
+        1.5,
+        0.05,
+      );
+      const breached =
+        !hji.isSafe ||
+        (bnd.max !== undefined && reachRadius > bnd.max) ||
+        (bnd.min !== undefined && -reachRadius < bnd.min);
+      if (breached) {
+        out.push(
+          emitDiag(ModelicaErrorCode.HJI_DISTURBANCE_BARRIER_BREACH, eq.range, [
+            x,
+            `reachable disturbance envelope +/-${reachRadius.toFixed(2)} exceeds limit [${bnd.min ?? "-inf"}, ${bnd.max ?? "+inf"}] under |${distVar}|<=${effDist} (HJI BRT unsafeFrac=${(hji.unsafeVolumeFraction * 100).toFixed(1)}%)`,
+          ]),
+        );
       }
     }
   }

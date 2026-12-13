@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { AnnotationEvaluator } from "@modelscript/modelica/diagram";
-import type { QueryEngine, SymbolEntry, SyntaxNode, UnifiedWorkspace } from "@modelscript/runtime";
+import type { QueryEngine, SymbolEntry, SymbolIndex, SyntaxNode, UnifiedWorkspace } from "@modelscript/runtime";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { CstNodeLike } from "../utils/ast-utils.js";
 import { getCompositeName } from "../utils/hierarchy-utils.js";
@@ -102,6 +102,7 @@ export interface ModelicaClassAdapterHost {
   readonly documentInstances: ClassInstanceStore;
   readonly unifiedWorkspace: UnifiedWorkspace;
   readonly documentManager: DocumentManager | undefined;
+  getModelicaIndex?: () => SymbolIndex | null | undefined;
   getQueryEngine(langId: string): QueryEngine | null;
   readonly nodeRequire: ((id: string) => unknown) | null;
   getSourceText(resourceId: string): string | null;
@@ -839,22 +840,33 @@ export function resolveModelicaClassInstanceWithHost(
     if (className.includes("Icons")) {
       uwIndexed?.ensureFQNIndexed?.("Modelica.Icons");
       uwIndexed?.ensureFQNIndexed?.("Icons");
-      uwIndexed?.ensureChildrenIndexed?.("Modelica");
     }
     if (typeof uwIndexed?.ensureFQNIndexed === "function") {
       uwIndexed.ensureFQNIndexed(className);
     }
-    if (typeof uwIndexed?.ensureChildrenIndexed === "function") {
-      uwIndexed.ensureChildrenIndexed(className);
-    }
 
-    const idx = host.unifiedWorkspace.getIndex();
-    const rawSymbolIds = idx.byName.get(className) || [];
+    let idx = host.getModelicaIndex?.() ?? host.unifiedWorkspace.getIndex();
+    let rawSymbolIds = idx.byName.get(className) || [];
     // Prefer actual Class/Def symbols over Extends or Import references
     let symbolIds = rawSymbolIds.filter((id: number) => {
       const e = idx.symbols.get(id);
       return isClassLikeSymbol(e);
     });
+
+    if (symbolIds.length === 0) {
+      if (className.includes("Icons")) {
+        uwIndexed?.ensureChildrenIndexed?.("Modelica");
+      }
+      if (typeof uwIndexed?.ensureChildrenIndexed === "function") {
+        uwIndexed.ensureChildrenIndexed(className);
+      }
+      idx = host.getModelicaIndex?.() ?? host.unifiedWorkspace.getIndex();
+      rawSymbolIds = idx.byName.get(className) || [];
+      symbolIds = rawSymbolIds.filter((id: number) => {
+        const e = idx.symbols.get(id);
+        return isClassLikeSymbol(e);
+      });
+    }
 
     // Try multi-part resolution for fully qualified names ("A.B.C")
     if (symbolIds.length === 0 && className.includes(".")) {
@@ -1004,7 +1016,7 @@ export function resolveModelicaClassInstanceWithHost(
     return null;
   }
 
-  const idx = host.unifiedWorkspace.getIndex();
+  const idx = host.getModelicaIndex?.() ?? host.unifiedWorkspace.getIndex();
   const fallbackDb: AdapterDb = {
     childrenOf: (id: number) => {
       const childIds = idx.childrenOf.get(id) || [];

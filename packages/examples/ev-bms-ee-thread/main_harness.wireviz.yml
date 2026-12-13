@@ -1,0 +1,46 @@
+connectors:
+  J1:
+    type: Molex NanoFit
+    asil: ASIL-D
+    pins: [1, 2, 3, 4]
+    pinlabels: [VBAT_KL15, GND, CAN_L, CAN_H]
+  VCU_J2:
+    type: TE MCP 2.8
+    asil: ASIL-D
+    pins: [1, 2, 3, 4]
+    pinlabels: [VBAT_KL15, GND, CAN_H, CAN_L]
+  Heater_Plug:
+    type: Deutsch DT04-2P
+    asil: QM
+    pins: [1, 2]
+    pinlabels: [HEATER_PWR, GND]
+  SP1:
+    type: Ultrasonic Splice
+    pins: [1, 2, 3]
+    pinlabels: [VBAT_SPLICE, VBAT_SPLICE, VBAT_SPLICE]
+
+cables:
+  W_BMS_MAIN:
+    wirecount: 4
+    gauge: 0.35 mm2
+    length: 4.5 m
+    colors: [RD, BK, YE, GN]
+    temp_rating: 105 C
+    asil: ASIL-D
+  W_HEATER:
+    wirecount: 1
+    gauge: 1.5 mm2
+    length: 1.0 m
+    colors: [BN]
+    asil: QM
+
+connections:
+  - - J1: [1, 2, 3, 4]
+    - W_BMS_MAIN: [1, 2, 3, 4]
+    - VCU_J2: [1, 2, 3, 4]
+  - - J1: [1]
+    - W_BMS_MAIN: [1]
+    - SP1: [1]
+  - - Heater_Plug: [1]
+    - W_HEATER: [1]
+    - SP1: [2]

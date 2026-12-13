@@ -129,10 +129,50 @@ const KICAD_TGG_RULES = [
     target: ($, v) => $["StepEntity"]?.({ name: v("refDes") }),
     where: (v) => [tggEq(v("refDes"), v("refDes")), tggComplement(["courtyardBbox", "models3d"])],
   }),
+  tggRule({
+    name: "KiCadConnectorToHarnessConnector",
+    sourceLang: "kicad",
+    targetLang: "wireviz",
+    priority: 15,
+    source: ($, v) => $["kicad_footprint"]?.({ name: v("refDes"), value: v("val"), libId: v("fp") }),
+    target: ($, v) => $["HarnessConnector"]?.({ designator: v("refDes"), type: v("fp"), value: v("val") }),
+    where: (v) => [
+      tggEq(v("refDes"), v("refDes")),
+      tggEq(v("fp"), v("fp")),
+      tggEq(v("val"), v("val")),
+      tggComplement(["at", "rotation", "layer", "pads"]),
+    ],
+  }),
+  tggRule({
+    name: "KiCadPinToHarnessCavity",
+    sourceLang: "kicad",
+    targetLang: "wireviz",
+    priority: 12,
+    source: ($, v) => $["kicad_pad"]?.({ number: v("pinNum"), net: v("netName") }),
+    target: ($, v) => $["HarnessCavity"]?.({ pin: v("pinNum"), signal: v("netName") }),
+    where: (v) => [
+      tggEq(v("pinNum"), v("pinNum")),
+      tggEq(v("netName"), v("netName")),
+      tggComplement(["at", "size", "drill", "layers"]),
+    ],
+  }),
+  tggRule({
+    name: "KiCadFuseToHarnessWire",
+    sourceLang: "kicad",
+    targetLang: "wireviz",
+    priority: 10,
+    source: ($, v) => $["kicad_symbol"]?.({ name: v("refDes"), value: v("rating"), footprint: v("fp") }),
+    target: ($, v) => $["HarnessWire"]?.({ label: v("refDes"), gaugeOrRating: v("rating") }),
+    where: (v) => [
+      tggEq(v("refDes"), v("refDes")),
+      tggEq(v("rating"), v("rating")),
+      tggComplement(["footprint", "at", "unit", "pins"]),
+    ],
+  }),
 ];
 
 const KICAD_POLYGLOT_CONFIG: PolyglotConfig = {
-  languages: ["kicad_sch", "kicad_pcb", "modelica", "step"],
+  languages: ["kicad_sch", "kicad_pcb", "modelica", "step", "wireviz"],
   rules: KICAD_TGG_RULES,
   typeMaps: {
     modelica: {

@@ -8,6 +8,7 @@ import {
   createIfcTggTransformer,
   detectIfcClashes,
   diffIfcModels,
+  diffIfcModelsSync,
   evaluateExpressWhereRules,
   exportFindingsToBcf,
   exportIfcToCalculixFea,
@@ -18,6 +19,7 @@ import {
   exportIfcToZip,
   extractCampusUtilityNetworks,
   extractIfcSummary,
+  generateIdsAuditReport,
   ifcPolyglotConfig,
   ifcTggPlan,
   importIfcJsonToSpf,
@@ -72,7 +74,8 @@ export type IfcCliAction =
   | "from-xml"
   | "to-zip"
   | "from-zip"
-  | "where-check";
+  | "where-check"
+  | "pr-gate";
 
 const VALID_IFC_ACTIONS: readonly IfcCliAction[] = [
   "inspect",
@@ -99,6 +102,7 @@ const VALID_IFC_ACTIONS: readonly IfcCliAction[] = [
   "to-zip",
   "from-zip",
   "where-check",
+  "pr-gate",
 ];
 
 /** Options accepted by {@link runIfcCliAction}. */
@@ -633,6 +637,94 @@ export async function runIfcCliAction(
         : formatDiagnosticsText(filePath, "EXPRESS WHERE", violations);
       return { action: typedAction, file: filePath, passed: violations.length === 0, data, text };
     }
+
+    case "pr-gate": {
+      const lintDiagnostics = lintIfcContent(content);
+      const lintErrors = lintDiagnostics.filter((d) => d.severity === "error").length;
+
+      let idsFailedChecks = 0;
+      let idsPassRate = 1;
+      if (options.ids) {
+        const idsAbs = path.resolve(process.cwd(), options.ids);
+        if (!fs.existsSync(idsAbs)) {
+          throw new Error(`Error: IDS file not found: ${idsAbs}`);
+        }
+        const idsXml = fs.readFileSync(idsAbs, "utf-8");
+        const idsReport = generateIdsAuditReport(index, idsXml);
+        idsFailedChecks = idsReport.failedChecks;
+        idsPassRate = idsReport.passRate;
+      }
+
+      const meshes = compileIfcDocument(index, { applyVoids: true });
+      const minClearanceM = options.minClearance ?? 0;
+      const clashes = detectIfcClashes(meshes, { index, minClearanceM });
+      const clashErrors = clashes.filter((c) => c.severity === "error").length;
+
+      const witnesses = options.pack
+        ? (await verifyIfcCodePack(index, meshes, options.pack)).witnesses
+        : await verifyIfcBuildingCodes(index);
+      const failedCodeRules = witnesses.filter((w) => !w.passed).length;
+
+      let diffSummary: { added: number; removed: number; modified: number; unchanged: number } | undefined;
+      if (options.compare) {
+        const compareAbs = path.resolve(process.cwd(), options.compare);
+        if (!fs.existsSync(compareAbs)) {
+          throw new Error(`Error: Comparison IFC file not found: ${compareAbs}`);
+        }
+        const baseText = fs.readFileSync(compareAbs, "utf-8");
+        const diff = diffIfcModelsSync(baseText, content);
+        diffSummary = {
+          added: diff.added.length,
+          removed: diff.removed.length,
+          modified: diff.modified.length,
+          unchanged: diff.unchangedCount,
+        };
+      }
+
+      let bcfExportedBytes: number | undefined;
+      if (options.out && options.out.toLowerCase().endsWith(".bcfzip")) {
+        const bcf = exportFindingsToBcf(clashes, witnesses, {
+          version: "3.0",
+          index,
+          meshes,
+          projectName: path.basename(filePath),
+        });
+        const outAbs = path.resolve(process.cwd(), options.out);
+        fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+        fs.writeFileSync(outAbs, bcf.bcfZip);
+        bcfExportedBytes = bcf.bcfZip.byteLength;
+      }
+
+      const passed = lintErrors === 0 && idsFailedChecks === 0 && clashErrors === 0 && failedCodeRules === 0;
+      const data = {
+        passed,
+        schema: index.schema,
+        lintErrors,
+        idsFailedChecks,
+        idsPassRate,
+        clashCount: clashes.length,
+        clashErrors,
+        failedCodeRules,
+        ...(diffSummary ? { diff: diffSummary } : {}),
+        ...(bcfExportedBytes !== undefined ? { bcfExportedBytes } : {}),
+      };
+      const text = useJson
+        ? JSON.stringify(data, null, 2)
+        : [
+            `## IFC PR Gate: ${passed ? "PASS" : "FAIL"} (${filePath})`,
+            `- Lint Errors: ${lintErrors}`,
+            `- IDS Failed Checks: ${idsFailedChecks} (Pass Rate: ${(idsPassRate * 100).toFixed(1)}%)`,
+            `- Clashes: ${clashes.length} total (${clashErrors} hard errors)`,
+            `- Code Compliance Failures: ${failedCodeRules} / ${witnesses.length}`,
+            ...(diffSummary
+              ? [
+                  `- Semantic Diff vs ${options.compare}: +${diffSummary.added} / -${diffSummary.removed} / ~${diffSummary.modified}`,
+                ]
+              : []),
+            ...(bcfExportedBytes !== undefined ? [`- Exported BCF 3.0 Archive: ${bcfExportedBytes} bytes`] : []),
+          ].join("\n");
+      return { action: typedAction, file: filePath, passed, data, text };
+    }
   }
 }
 
@@ -645,7 +737,7 @@ export const IfcCommand: CommandModule<Record<string, unknown>, Record<string, u
       .positional("action", {
         type: "string",
         describe:
-          "Action: inspect | lint | ids | clash | verify | floorplan | dae | tgg | repair | optimize | diff | bcf | fea | cfd | campus | lifecycle | to-usd | to-json | from-json | to-xml | from-xml | to-zip | from-zip | where-check",
+          "Action: inspect | lint | ids | clash | verify | floorplan | dae | tgg | repair | optimize | diff | bcf | fea | cfd | campus | lifecycle | to-usd | to-json | from-json | to-xml | from-xml | to-zip | from-zip | where-check | pr-gate",
         choices: VALID_IFC_ACTIONS,
       })
       .positional("file", {
@@ -710,7 +802,12 @@ export const IfcCommand: CommandModule<Record<string, unknown>, Record<string, u
         out: outPath,
       });
 
-      if ((action !== "bcf" && action !== "to-zip") || !outPath) {
+      const isBinaryOut =
+        Boolean(outPath) &&
+        (action === "bcf" ||
+          action === "to-zip" ||
+          (action === "pr-gate" && outPath!.toLowerCase().endsWith(".bcfzip")));
+      if (!isBinaryOut) {
         writeOrPreviewTextOutput(result.text, outPath, {
           writtenMessage: (_resolvedPath, rawOut) => `Saved IFC ${action} output to: ${rawOut}`,
         });

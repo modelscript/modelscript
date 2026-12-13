@@ -164,7 +164,7 @@ export function parseSwmm(source: string): SwmmDeck {
       }
 
       case "STORAGE": {
-        // Name Elev MaxDepth InitDepth Shape ...
+        // Name Elev MaxDepth InitDepth Shape [A B C | CurveName] [Apond]
         if (tokens.length >= 3) {
           const id = tokens[0]!.text.toUpperCase();
           if (seenNodes.has(id)) {
@@ -176,12 +176,38 @@ export function parseSwmm(source: string): SwmmDeck {
           const initDepth = tokens.length > 3 ? parseFloat(tokens[3]!.text) : 0.0;
           const shape = tokens.length > 4 ? tokens[4]!.text.toUpperCase() : "FUNCTIONAL";
 
+          let funcA: number | undefined;
+          let funcB: number | undefined;
+          let funcC: number | undefined;
+          let curveName: string | undefined;
+          let aPond: number | undefined;
+
+          if (shape === "FUNCTIONAL") {
+            const pA = tokens.length > 5 ? parseFloat(tokens[5]!.text) : undefined;
+            const pB = tokens.length > 6 ? parseFloat(tokens[6]!.text) : undefined;
+            const pC = tokens.length > 7 ? parseFloat(tokens[7]!.text) : undefined;
+            const pPond = tokens.length > 8 ? parseFloat(tokens[8]!.text) : undefined;
+            if (pA != null && !isNaN(pA)) funcA = pA;
+            if (pB != null && !isNaN(pB)) funcB = pB;
+            if (pC != null && !isNaN(pC)) funcC = pC;
+            if (pPond != null && !isNaN(pPond)) aPond = pPond;
+          } else if (shape === "TABULAR" && tokens.length > 5) {
+            curveName = tokens[5]!.text.toUpperCase();
+            const pPond = tokens.length > 6 ? parseFloat(tokens[6]!.text) : undefined;
+            if (pPond != null && !isNaN(pPond)) aPond = pPond;
+          }
+
           deck.storage.set(id, {
             id,
             elevation: isNaN(elev) ? 0.0 : elev,
             maxDepth: isNaN(maxDepth) ? 0.0 : maxDepth,
             initDepth: isNaN(initDepth) ? undefined : initDepth,
             shape,
+            funcA,
+            funcB,
+            funcC,
+            curveName,
+            aPond,
             range: fullLineRange,
           });
         }
@@ -231,8 +257,10 @@ export function parseSwmm(source: string): SwmmDeck {
           seenLinks.add(id);
           const inletNode = tokens[1]!.text.toUpperCase();
           const outletNode = tokens[2]!.text.toUpperCase();
-          const curve = tokens.length > 3 ? tokens[3]!.text : undefined;
+          const curve = tokens.length > 3 ? tokens[3]!.text.toUpperCase() : undefined;
           const status = tokens.length > 4 && tokens[4]!.text.toUpperCase() === "OFF" ? "OFF" : "ON";
+          const startupDepth = tokens.length > 5 ? parseFloat(tokens[5]!.text) : undefined;
+          const shutoffDepth = tokens.length > 6 ? parseFloat(tokens[6]!.text) : undefined;
 
           deck.pumps.set(id, {
             id,
@@ -240,6 +268,8 @@ export function parseSwmm(source: string): SwmmDeck {
             outletNode,
             pumpCurve: curve,
             initStatus: status,
+            startupDepth: startupDepth != null && !isNaN(startupDepth) ? startupDepth : undefined,
+            shutoffDepth: shutoffDepth != null && !isNaN(shutoffDepth) ? shutoffDepth : undefined,
             range: fullLineRange,
           });
         }
@@ -247,7 +277,7 @@ export function parseSwmm(source: string): SwmmDeck {
       }
 
       case "ORIFICES": {
-        // Name FromNode ToNode Type Offset Cd ...
+        // Name FromNode ToNode Type Offset Cd [FlapGate] [Orate]
         if (tokens.length >= 6) {
           const id = tokens[0]!.text.toUpperCase();
           if (seenLinks.has(id)) {
@@ -259,6 +289,8 @@ export function parseSwmm(source: string): SwmmDeck {
           const type = tokens[3]!.text.toUpperCase() === "BOTTOM" ? "BOTTOM" : "SIDE";
           const offset = parseFloat(tokens[4]!.text);
           const cd = parseFloat(tokens[5]!.text);
+          const flapGate = tokens.length > 6 ? tokens[6]!.text.toUpperCase() === "YES" : undefined;
+          const orate = tokens.length > 7 ? parseFloat(tokens[7]!.text) : undefined;
 
           deck.orifices.set(id, {
             id,
@@ -267,6 +299,8 @@ export function parseSwmm(source: string): SwmmDeck {
             type,
             offset: isNaN(offset) ? 0.0 : offset,
             dischargeCoeff: isNaN(cd) ? 0.65 : cd,
+            flapGate,
+            orate: orate != null && !isNaN(orate) ? orate : undefined,
             range: fullLineRange,
           });
         }
@@ -415,6 +449,220 @@ export function parseSwmm(source: string): SwmmDeck {
         }
         break;
       }
+
+      case "RAINGAGES": {
+        // Name Format Interval SCF Source [SeriesName/File]
+        if (tokens.length >= 5) {
+          if (!deck.rainGages) deck.rainGages = new Map();
+          const id = tokens[0]!.text.toUpperCase();
+          const format = tokens[1]!.text.toUpperCase();
+          const intervalStr = tokens[2]!.text;
+          let intervalHours = 1.0;
+          if (intervalStr.includes(":")) {
+            const parts = intervalStr.split(":");
+            const hh = parseFloat(parts[0] ?? "0") || 0;
+            const mm = parseFloat(parts[1] ?? "0") || 0;
+            intervalHours = hh + mm / 60.0;
+          } else {
+            const parsed = parseFloat(intervalStr);
+            if (!isNaN(parsed)) intervalHours = parsed;
+          }
+          const scf = parseFloat(tokens[3]!.text);
+          const sourceType = tokens[4]!.text.toUpperCase();
+          const tseries = tokens.length > 5 ? tokens[5]!.text.toUpperCase() : undefined;
+          deck.rainGages.set(id, {
+            id,
+            format,
+            intervalHours: intervalHours > 0 ? intervalHours : 1.0,
+            scf: isNaN(scf) ? 1.0 : scf,
+            sourceType,
+            tseries,
+            range: fullLineRange,
+          });
+        }
+        break;
+      }
+
+      case "TIMESERIES": {
+        // Name [Date] Time Value ...
+        if (tokens.length >= 3) {
+          if (!deck.timeSeries) deck.timeSeries = new Map();
+          const id = tokens[0]!.text.toUpperCase();
+          let list = deck.timeSeries.get(id);
+          if (!list) {
+            list = [];
+            deck.timeSeries.set(id, list);
+          }
+          let idx = 1;
+          // Skip optional MM/DD/YYYY date token
+          if (tokens[idx]!.text.includes("/") && tokens.length >= 4) {
+            idx++;
+          }
+          while (idx + 1 < tokens.length) {
+            const timeTok = tokens[idx]!.text;
+            const valTok = parseFloat(tokens[idx + 1]!.text);
+            let timeHours = 0.0;
+            if (timeTok.includes(":")) {
+              const parts = timeTok.split(":");
+              const hh = parseFloat(parts[0] ?? "0") || 0;
+              const mm = parseFloat(parts[1] ?? "0") || 0;
+              const ss = parseFloat(parts[2] ?? "0") || 0;
+              timeHours = hh + mm / 60.0 + ss / 3600.0;
+            } else {
+              const parsed = parseFloat(timeTok);
+              if (!isNaN(parsed)) timeHours = parsed;
+            }
+            if (!isNaN(valTok)) {
+              list.push({ timeHours, value: valTok });
+            }
+            idx += 2;
+          }
+        }
+        break;
+      }
+
+      case "INFILTRATION": {
+        // Subcatchment MaxRate MinRate Decay DryTime MaxInfil
+        if (tokens.length >= 4) {
+          if (!deck.infiltration) deck.infiltration = new Map();
+          const subcatchmentId = tokens[0]!.text.toUpperCase();
+          const maxRate = parseFloat(tokens[1]!.text);
+          const minRate = parseFloat(tokens[2]!.text);
+          const decay = parseFloat(tokens[3]!.text);
+          const dryTime = tokens.length > 4 ? parseFloat(tokens[4]!.text) : 7.0;
+          const maxInfil = tokens.length > 5 ? parseFloat(tokens[5]!.text) : 0.0;
+          deck.infiltration.set(subcatchmentId, {
+            subcatchmentId,
+            maxRate: isNaN(maxRate) ? 75.0 : maxRate,
+            minRate: isNaN(minRate) ? 7.5 : minRate,
+            decay: isNaN(decay) ? 3.0 : decay,
+            dryTime: isNaN(dryTime) ? 7.0 : dryTime,
+            maxInfil: isNaN(maxInfil) ? 0.0 : maxInfil,
+            range: fullLineRange,
+          });
+        }
+        break;
+      }
+
+      case "CURVES": {
+        // Name [Type] X Y ...
+        if (tokens.length >= 3) {
+          if (!deck.curves) deck.curves = new Map();
+          const id = tokens[0]!.text.toUpperCase();
+          let curve = deck.curves.get(id);
+          if (!curve) {
+            curve = { id, points: [] };
+            deck.curves.set(id, curve);
+          }
+          let idx = 1;
+          if (isNaN(Number(tokens[1]!.text))) {
+            curve.type = tokens[1]!.text.toUpperCase();
+            idx = 2;
+          }
+          while (idx + 1 < tokens.length) {
+            const x = parseFloat(tokens[idx]!.text);
+            const y = parseFloat(tokens[idx + 1]!.text);
+            if (!isNaN(x) && !isNaN(y)) {
+              curve.points.push({ x, y });
+            }
+            idx += 2;
+          }
+        }
+        break;
+      }
+
+      case "COORDINATES": {
+        // Node X Y
+        if (tokens.length >= 3) {
+          if (!deck.coordinates) deck.coordinates = new Map();
+          const nodeId = tokens[0]!.text.toUpperCase();
+          const x = parseFloat(tokens[1]!.text);
+          const y = parseFloat(tokens[2]!.text);
+          if (!isNaN(x) && !isNaN(y)) {
+            deck.coordinates.set(nodeId, { nodeId, x, y });
+          }
+        }
+        break;
+      }
+
+      case "VERTICES": {
+        // Link X Y
+        if (tokens.length >= 3) {
+          if (!deck.vertices) deck.vertices = new Map();
+          const linkId = tokens[0]!.text.toUpperCase();
+          const x = parseFloat(tokens[1]!.text);
+          const y = parseFloat(tokens[2]!.text);
+          if (!isNaN(x) && !isNaN(y)) {
+            const list = deck.vertices.get(linkId) ?? [];
+            list.push({ x, y });
+            deck.vertices.set(linkId, list);
+          }
+        }
+        break;
+      }
+
+      case "OUTLETS": {
+        // Name FromNode ToNode Offset Type [Qcoeff Qexpon | CurveName] [Gated]
+        if (tokens.length >= 5) {
+          if (!deck.outlets) deck.outlets = new Map();
+          const id = tokens[0]!.text.toUpperCase();
+          const inletNode = tokens[1]!.text.toUpperCase();
+          const outletNode = tokens[2]!.text.toUpperCase();
+          const offset = parseFloat(tokens[3]!.text);
+          const type = tokens[4]!.text.toUpperCase() as
+            "FUNCTIONAL/DEPTH" | "FUNCTIONAL/HEAD" | "TABULAR/DEPTH" | "TABULAR/HEAD";
+          const isFunc = type.startsWith("FUNCTIONAL");
+          const coeff = isFunc && tokens.length > 5 ? parseFloat(tokens[5]!.text) : undefined;
+          const expon = isFunc && tokens.length > 6 ? parseFloat(tokens[6]!.text) : undefined;
+          const curveName = !isFunc && tokens.length > 5 ? tokens[5]!.text.toUpperCase() : undefined;
+          deck.outlets.set(id, {
+            id,
+            inletNode,
+            outletNode,
+            offset: isNaN(offset) ? 0.0 : offset,
+            type,
+            coeff: coeff != null && !isNaN(coeff) ? coeff : undefined,
+            expon: expon != null && !isNaN(expon) ? expon : undefined,
+            curveName,
+            range: fullLineRange,
+          });
+        }
+        break;
+      }
+
+      case "LID_USAGE": {
+        // Subcatchment LID Number Area Width InitSat FromImp ToPerv
+        if (tokens.length >= 8) {
+          if (!deck.lidUsage) deck.lidUsage = [];
+          deck.lidUsage.push({
+            subcatchmentId: tokens[0]!.text.toUpperCase(),
+            lidProcess: tokens[1]!.text.toUpperCase(),
+            number: parseFloat(tokens[2]!.text) || 1,
+            area: parseFloat(tokens[3]!.text) || 0,
+            width: parseFloat(tokens[4]!.text) || 0,
+            initSat: parseFloat(tokens[5]!.text) || 0,
+            fromImp: parseFloat(tokens[6]!.text) || 0,
+            toPerv: parseFloat(tokens[7]!.text) || 0,
+          });
+        }
+        break;
+      }
+
+      case "POLYGONS": {
+        // Subcatchment X Y
+        if (tokens.length >= 3) {
+          if (!deck.polygons) deck.polygons = new Map();
+          const subId = tokens[0]!.text.toUpperCase();
+          const x = parseFloat(tokens[1]!.text);
+          const y = parseFloat(tokens[2]!.text);
+          if (!isNaN(x) && !isNaN(y)) {
+            const list = deck.polygons.get(subId) ?? [];
+            list.push({ x, y });
+            deck.polygons.set(subId, list);
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -513,12 +761,51 @@ export function serializeSwmm(deck: SwmmDeck): string {
     out.push("");
   }
 
+  if (deck.storage.size > 0) {
+    out.push("[STORAGE]");
+    out.push(";;Name           Elev.    MaxDepth   InitDepth  Shape      Curve Name/Params");
+    for (const [id, st] of deck.storage) {
+      const params =
+        st.shape === "TABULAR"
+          ? (st.curveName ?? "STORAGE_CURVE")
+          : `${st.funcA ?? 1000} ${(st.funcB ?? 0).toString()} ${(st.funcC ?? 0).toString()}`;
+      out.push(
+        `${id.padEnd(16, " ")} ${st.elevation.toFixed(2).padEnd(8, " ")} ${st.maxDepth.toFixed(2).padEnd(10, " ")} ${(st.initDepth ?? 0).toFixed(2).padEnd(10, " ")} ${st.shape.padEnd(10, " ")} ${params}`,
+      );
+    }
+    out.push("");
+  }
+
   if (deck.conduits.size > 0) {
     out.push("[CONDUITS]");
     out.push(";;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset");
     for (const [id, c] of deck.conduits) {
       out.push(
         `${id.padEnd(16, " ")} ${c.inletNode.padEnd(16, " ")} ${c.outletNode.padEnd(16, " ")} ${c.length.toFixed(2).padEnd(10, " ")} ${c.roughness.toFixed(4).padEnd(10, " ")} ${(c.inOffset ?? 0).toFixed(2).padEnd(10, " ")} ${(c.outOffset ?? 0).toFixed(2)}`,
+      );
+    }
+    out.push("");
+  }
+
+  if (deck.pumps.size > 0) {
+    out.push("[PUMPS]");
+    out.push(";;Name           From Node        To Node          Pump Curve       Status   Startup    Shutoff");
+    for (const [, p] of deck.pumps) {
+      out.push(
+        `${p.id.padEnd(16, " ")} ${p.inletNode.padEnd(16, " ")} ${p.outletNode.padEnd(16, " ")} ${(p.pumpCurve ?? "*").padEnd(16, " ")} ${(p.initStatus ?? "ON").padEnd(8, " ")} ${(p.startupDepth ?? 0).toFixed(2).padEnd(10, " ")} ${(p.shutoffDepth ?? 0).toFixed(2)}`,
+      );
+    }
+    out.push("");
+  }
+
+  if (deck.orifices.size > 0) {
+    out.push("[ORIFICES]");
+    out.push(
+      ";;Name           From Node        To Node          Type         Offset     Qcoeff     Gated      CloseTime",
+    );
+    for (const [, o] of deck.orifices) {
+      out.push(
+        `${o.id.padEnd(16, " ")} ${o.inletNode.padEnd(16, " ")} ${o.outletNode.padEnd(16, " ")} ${o.type.padEnd(12, " ")} ${o.offset.toFixed(2).padEnd(10, " ")} ${o.dischargeCoeff.toFixed(3).padEnd(10, " ")} ${(o.flapGate ? "YES" : "NO").padEnd(10, " ")} ${(o.orate ?? 0).toFixed(2)}`,
       );
     }
     out.push("");
@@ -542,8 +829,28 @@ export function serializeSwmm(deck: SwmmDeck): string {
     out.push(";;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels");
     for (const [id, x] of deck.crossSections) {
       out.push(
-        `${id.padEnd(16, " ")} ${x.shape.padEnd(12, " ")} ${x.geom1.toFixed(2).padEnd(10, " ")} ${(x.geom2 ?? 0).toFixed(2).padEnd(10, " ")} 0.00       0.00       ${x.barrels ?? 1}`,
+        `${id.padEnd(16, " ")} ${x.shape.padEnd(12, " ")} ${x.geom1.toFixed(2).padEnd(10, " ")} ${(x.geom2 ?? 0).toFixed(2).padEnd(10, " ")} ${(x.geom3 ?? 0).toFixed(2).padEnd(10, " ")} ${(x.geom4 ?? 0).toFixed(2).padEnd(10, " ")} ${x.barrels ?? 1}`,
       );
+    }
+    out.push("");
+  }
+
+  if (deck.inflows && deck.inflows.size > 0) {
+    out.push("[INFLOWS]");
+    out.push(";;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pat");
+    for (const [, inf] of deck.inflows) {
+      out.push(
+        `${inf.nodeId.padEnd(16, " ")} ${inf.constituent.padEnd(16, " ")} ${(inf.timeSeries ?? '""').padEnd(16, " ")} ${(inf.type ?? "FLOW").padEnd(8, " ")} ${(inf.mFactor ?? 1).toFixed(2).padEnd(8, " ")} ${(inf.sFactor ?? 1).toFixed(2).padEnd(8, " ")} ${inf.baseline.toFixed(3).padEnd(8, " ")} ${inf.pattern ?? '""'}`,
+      );
+    }
+    out.push("");
+  }
+
+  if (deck.coordinates && deck.coordinates.size > 0) {
+    out.push("[COORDINATES]");
+    out.push(";;Node           X-Coord            Y-Coord");
+    for (const [, c] of deck.coordinates) {
+      out.push(`${c.nodeId.padEnd(16, " ")} ${c.x.toFixed(3).padEnd(18, " ")} ${c.y.toFixed(3)}`);
     }
     out.push("");
   }

@@ -25,6 +25,7 @@ import {
   planeFromPoints,
 } from "./csg-bsp.js";
 import { tessellateIfcAdvancedBrep } from "./ifc-advanced-brep.js";
+import { resolveLinearPlacementMatrix, tessellateSectionedSolidHorizontal } from "./ifc-alignments.js";
 import { IDENTITY, mat4Multiply } from "./transforms.js";
 import type { Mat4, Vec3 } from "./types.js";
 
@@ -99,6 +100,7 @@ export interface IfcMeshLike {
   ifcType: string;
   storeyId?: number | undefined;
   color: [number, number, number];
+  opacity?: number | undefined;
   vertices: number[];
   normals: number[];
   indices: number[];
@@ -111,6 +113,56 @@ export interface CompileIfcOptions {
   applyVoids?: boolean | undefined;
   /** Whether to emit 3D meshes for `IFCSPACE` volumes (default `false`). */
   includeSpaces?: boolean | undefined;
+  /** Explicit 64-bit Relative-To-Center (RTC) world origin `[x, y, z]` subtracted from vertices to avoid 32-bit float jitter. */
+  rtcOrigin?: [number, number, number] | undefined;
+  /** Automatically compute an RTC origin when model coordinates exceed 10 km (default `true`). */
+  autoRtc?: boolean | undefined;
+}
+
+/** GPU-ready typed-array triangle mesh for a single IFC element or fallback item. */
+export interface IfcTypedMeshLike {
+  id: number;
+  globalId?: string | undefined;
+  name: string;
+  ifcType: string;
+  storeyId?: number | undefined;
+  color: [number, number, number];
+  opacity?: number | undefined;
+  vertices: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+  aabb: IfcAabbLike;
+}
+
+/** Single instance placement within a shared `IFCREPRESENTATIONMAP` batch. */
+export interface IfcMappedInstanceLike {
+  elementId: number;
+  globalId?: string | undefined;
+  name: string;
+  ifcType: string;
+  storeyId?: number | undefined;
+  color: [number, number, number];
+  opacity?: number | undefined;
+  /** Column-major 4x4 transform matrix relative to `IfcInstancedSceneLike.rtcOrigin`. */
+  matrix: number[];
+}
+
+/** GPU-instanced geometry batch sharing a single `IFCREPRESENTATIONMAP` template. */
+export interface IfcInstancedBatchLike {
+  representationMapId: number;
+  name: string;
+  vertices: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+  aabb: IfcAabbLike;
+  instances: IfcMappedInstanceLike[];
+}
+
+/** Typed instanced scene output from `compileIfcToInstancedScene`. */
+export interface IfcInstancedSceneLike {
+  rtcOrigin: [number, number, number];
+  meshes: IfcTypedMeshLike[];
+  instancedBatches: IfcInstancedBatchLike[];
 }
 
 /** Evaluated 2D profile boundary in meters (outer CCW ring + CW hole rings). */
@@ -362,6 +414,9 @@ function resolvePlacementMatrixImpl(placementId: number, index: IfcIndexLike, vi
     const relMat = resolveAxisPlacementMatrix(relId, index);
     return mat4Multiply(parentMat, relMat);
   }
+  if (t === "IFCLINEARPLACEMENT") {
+    return resolveLinearPlacementMatrix(placementId, index);
+  }
 
   return resolveAxisPlacementMatrix(placementId, index);
 }
@@ -478,10 +533,101 @@ function sampleThreePointArc2D(
   return out;
 }
 
+function evaluateBSplineCurvePoints(
+  degree: number,
+  ctrlPts: readonly Vec3[],
+  multiplicities: readonly number[],
+  knots: readonly number[],
+  weights: readonly number[] | undefined,
+  segments = 24,
+): Vec3[] {
+  const n = ctrlPts.length;
+  if (n < 2 || degree < 1) return [...ctrlPts];
+
+  const expandedKnots: number[] = [];
+  if (multiplicities.length === knots.length && knots.length > 0) {
+    for (let i = 0; i < knots.length; i++) {
+      const mult = Math.max(1, Math.round(multiplicities[i] ?? 1));
+      for (let m = 0; m < mult; m++) expandedKnots.push(knots[i]!);
+    }
+  } else {
+    // Clamped uniform knot vector fallback
+    for (let i = 0; i <= degree; i++) expandedKnots.push(0);
+    const interior = n - degree - 1;
+    for (let i = 1; i <= interior; i++) expandedKnots.push(i / (interior + 1));
+    for (let i = 0; i <= degree; i++) expandedKnots.push(1);
+  }
+  if (expandedKnots.length < n + degree + 1) return [...ctrlPts];
+
+  const uMin = expandedKnots[degree]!;
+  const uMax = expandedKnots[n]!;
+  if (!(uMax > uMin)) return [...ctrlPts];
+
+  const basis = (idx: number, p: number, u: number): number => {
+    if (p === 0) {
+      const k0 = expandedKnots[idx]!;
+      const k1 = expandedKnots[idx + 1]!;
+      if (u >= k0 && u < k1) return 1;
+      if (u === uMax && u >= k0 && u <= k1 && idx === n - 1) return 1;
+      return 0;
+    }
+    const leftDen = expandedKnots[idx + p]! - expandedKnots[idx]!;
+    const rightDen = expandedKnots[idx + p + 1]! - expandedKnots[idx + 1]!;
+    let val = 0;
+    if (leftDen > 1e-12) val += ((u - expandedKnots[idx]!) / leftDen) * basis(idx, p - 1, u);
+    if (rightDen > 1e-12) val += ((expandedKnots[idx + p + 1]! - u) / rightDen) * basis(idx + 1, p - 1, u);
+    return val;
+  };
+
+  const out: Vec3[] = [];
+  for (let s = 0; s <= segments; s++) {
+    const u = s === segments ? uMax : uMin + ((uMax - uMin) * s) / segments;
+    let wx = 0;
+    let wy = 0;
+    let wz = 0;
+    let wSum = 0;
+    for (let i = 0; i < n; i++) {
+      const b = basis(i, degree, u);
+      if (b === 0) continue;
+      const w = weights?.[i] ?? 1;
+      const bw = b * w;
+      wx += ctrlPts[i]![0] * bw;
+      wy += ctrlPts[i]![1] * bw;
+      wz += ctrlPts[i]![2] * bw;
+      wSum += bw;
+    }
+    if (wSum > 1e-12) {
+      out.push([wx / wSum, wy / wSum, wz / wSum]);
+    }
+  }
+  return out;
+}
+
+function extractTrimParamOrPoint(
+  trimList: readonly IfcParamValueLike[],
+  index: IfcIndexLike,
+  scale: number,
+): { param?: number | undefined; point?: Vec3 | undefined } {
+  for (const item of trimList) {
+    if (!item) continue;
+    if (item.kind === "typed" && item.type.toUpperCase() === "IFCPARAMETERVALUE") {
+      const v = unwrapTyped(item.value);
+      if (v && v.kind === "number" && Number.isFinite(v.value)) {
+        return { param: v.value };
+      }
+    } else if (item.kind === "ref") {
+      const pt = readCartesianPoint3D(index, item.id, scale);
+      if (pt) return { point: pt };
+    }
+  }
+  return {};
+}
+
 function sampleCurve2D(curveId: number | null, index: IfcIndexLike): Array<[number, number]> {
   const ent = getEntity(index, curveId);
   if (!ent) return [];
   const scale = index.units.lengthToMeter || 1;
+  const angleScale = index.units.angleToRadian || 1;
   const t = ent.type.toUpperCase();
 
   if (t === "IFCPOLYLINE") {
@@ -562,6 +708,71 @@ function sampleCurve2D(curveId: number | null, index: IfcIndexLike): Array<[numb
       pts.push([p[0], p[1]]);
     }
     return pts;
+  }
+
+  if (t === "IFCTRIMMEDCURVE") {
+    const basisEnt = getEntity(index, argRef(ent.args, 0));
+    if (!basisEnt) return [];
+    const trim1 = extractTrimParamOrPoint(argList(ent.args, 1), index, scale);
+    const trim2 = extractTrimParamOrPoint(argList(ent.args, 2), index, scale);
+    const sense = argEnum(ent.args, 3) !== "F";
+    const bt = basisEnt.type.toUpperCase();
+
+    if (bt === "IFCLINE") {
+      const p0 = readCartesianPoint3D(index, argRef(basisEnt.args, 0), scale) ?? [0, 0, 0];
+      const vecEnt = getEntity(index, argRef(basisEnt.args, 1));
+      const dir = vecEnt ? (readDirection3D(index, argRef(vecEnt.args, 0)) ?? [1, 0, 0]) : [1, 0, 0];
+      const mag = vecEnt ? (argNum(vecEnt.args, 1) ?? 1) * scale : 1;
+      const a = trim1.point
+        ? ([trim1.point[0], trim1.point[1]] as [number, number])
+        : ([p0[0] + dir[0] * mag * (trim1.param ?? 0), p0[1] + dir[1] * mag * (trim1.param ?? 0)] as [number, number]);
+      const b = trim2.point
+        ? ([trim2.point[0], trim2.point[1]] as [number, number])
+        : ([p0[0] + dir[0] * mag * (trim2.param ?? 1), p0[1] + dir[1] * mag * (trim2.param ?? 1)] as [number, number]);
+      return sense ? [a, b] : [b, a];
+    }
+
+    if (bt === "IFCCIRCLE") {
+      const posMat = resolveAxisPlacementMatrix(argRef(basisEnt.args, 0), index);
+      const r = (argNum(basisEnt.args, 1) ?? 0) * scale;
+      if (r <= 0) return [];
+      const invPos = invertRigidMat4(posMat);
+      const angFromPt = (pt: Vec3): number => {
+        const local = transformPointMat4(pt, invPos);
+        return Math.atan2(local[1], local[0]);
+      };
+      let a1 = trim1.param !== undefined ? trim1.param * angleScale : trim1.point ? angFromPt(trim1.point) : 0;
+      let a2 =
+        trim2.param !== undefined ? trim2.param * angleScale : trim2.point ? angFromPt(trim2.point) : Math.PI * 2;
+      if (sense && a2 <= a1) a2 += 2 * Math.PI;
+      if (!sense && a2 >= a1) a2 -= 2 * Math.PI;
+      const steps = Math.max(4, Math.ceil((Math.abs(a2 - a1) / (2 * Math.PI)) * 24));
+      const pts: Array<[number, number]> = [];
+      for (let s = 0; s <= steps; s++) {
+        const ang = a1 + ((a2 - a1) * s) / steps;
+        const p = transformPointMat4([r * Math.cos(ang), r * Math.sin(ang), 0], posMat);
+        pts.push([p[0], p[1]]);
+      }
+      return pts;
+    }
+
+    return sampleCurve2D(basisEnt.id, index);
+  }
+
+  if (t === "IFCBSPLINECURVEWITHKNOTS" || t === "IFCRATIONALBSPLINECURVEWITHKNOTS") {
+    const degree = Math.round(argNum(ent.args, 0) ?? 3);
+    const ctrlPts: Vec3[] = [];
+    for (const item of argList(ent.args, 1)) {
+      if (item && item.kind === "ref") {
+        const p = readCartesianPoint3D(index, item.id, scale);
+        if (p) ctrlPts.push(p);
+      }
+    }
+    const mults = readNumList(argList(ent.args, 5));
+    const knots = readNumList(argList(ent.args, 6));
+    const weights = t === "IFCRATIONALBSPLINECURVEWITHKNOTS" ? readNumList(argList(ent.args, 8)) : undefined;
+    const pts3 = evaluateBSplineCurvePoints(degree, ctrlPts, mults, knots, weights, 24);
+    return pts3.map((p) => [p[0], p[1]]);
   }
 
   return [];
@@ -776,6 +987,118 @@ export function evaluateIfcProfile(profileId: number | null, index: IfcIndexLike
       outer: ensureWinding2D(transformPoints2D(dedupeRing2D(raw), posId, index), true),
       holes: [],
     };
+  }
+
+  if (t === "IFCELLIPSEPROFILEDEF") {
+    const posId = argRef(ent.args, 2);
+    const rx = (argNum(ent.args, 3) ?? 0) * scale;
+    const ry = (argNum(ent.args, 4) ?? 0) * scale;
+    if (rx <= 0 || ry <= 0) return null;
+    const pts: Array<[number, number]> = [];
+    for (let i = 0; i < 24; i++) {
+      const a = (2 * Math.PI * i) / 24;
+      pts.push([rx * Math.cos(a), ry * Math.sin(a)]);
+    }
+    return { outer: ensureWinding2D(transformPoints2D(pts, posId, index), true), holes: [] };
+  }
+
+  if (t === "IFCTRAPEZIUMPROFILEDEF") {
+    const posId = argRef(ent.args, 2);
+    const botX = (argNum(ent.args, 3) ?? 0) * scale;
+    const topX = (argNum(ent.args, 4) ?? 0) * scale;
+    const yDim = (argNum(ent.args, 5) ?? 0) * scale;
+    const topOff = (argNum(ent.args, 6) ?? 0) * scale;
+    if (botX <= 0 || topX <= 0 || yDim <= 0) return null;
+    const hx = botX * 0.5;
+    const hy = yDim * 0.5;
+    const raw: Array<[number, number]> = [
+      [-hx, -hy],
+      [hx, -hy],
+      [-hx + topOff + topX, hy],
+      [-hx + topOff, hy],
+    ];
+    return { outer: ensureWinding2D(transformPoints2D(dedupeRing2D(raw), posId, index), true), holes: [] };
+  }
+
+  if (t === "IFCCSHAPEPROFILEDEF") {
+    const posId = argRef(ent.args, 2);
+    const d = (argNum(ent.args, 3) ?? 0) * scale;
+    const w = (argNum(ent.args, 4) ?? 0) * scale;
+    const tw = (argNum(ent.args, 5) ?? 0) * scale;
+    const girth = (argNum(ent.args, 6) ?? tw * 2) * scale;
+    if (w <= 0 || d <= 0 || tw <= 0) return null;
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    const effTw = Math.min(tw, hw * 0.9, hd * 0.45);
+    const effG = Math.min(Math.max(girth, effTw), hd * 0.9);
+    const raw: Array<[number, number]> = [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, -hd + effG],
+      [hw - effTw, -hd + effG],
+      [hw - effTw, -hd + effTw],
+      [-hw + effTw, -hd + effTw],
+      [-hw + effTw, hd - effTw],
+      [hw - effTw, hd - effTw],
+      [hw - effTw, hd - effG],
+      [hw, hd - effG],
+      [hw, hd],
+      [-hw, hd],
+    ];
+    return { outer: ensureWinding2D(transformPoints2D(dedupeRing2D(raw), posId, index), true), holes: [] };
+  }
+
+  if (t === "IFCZSHAPEPROFILEDEF") {
+    const posId = argRef(ent.args, 2);
+    const d = (argNum(ent.args, 3) ?? 0) * scale;
+    const fw = (argNum(ent.args, 4) ?? 0) * scale;
+    const tw = (argNum(ent.args, 5) ?? 0) * scale;
+    const tf = (argNum(ent.args, 6) ?? 0) * scale;
+    if (d <= 0 || fw <= 0 || tw <= 0 || tf <= 0) return null;
+    const hd = d * 0.5;
+    const htw = Math.min(tw * 0.5, fw);
+    const effTf = Math.min(tf, hd * 0.9);
+    const raw: Array<[number, number]> = [
+      [-fw, -hd],
+      [htw, -hd],
+      [htw, hd - effTf],
+      [fw, hd - effTf],
+      [fw, hd],
+      [-htw, hd],
+      [-htw, -hd + effTf],
+      [-fw, -hd + effTf],
+    ];
+    return { outer: ensureWinding2D(transformPoints2D(dedupeRing2D(raw), posId, index), true), holes: [] };
+  }
+
+  if (t === "IFCASYMMETRICISHAPEPROFILEDEF") {
+    const posId = argRef(ent.args, 2);
+    const bw = (argNum(ent.args, 3) ?? 0) * scale;
+    const d = (argNum(ent.args, 4) ?? 0) * scale;
+    const tw = (argNum(ent.args, 5) ?? 0) * scale;
+    const btf = (argNum(ent.args, 6) ?? 0) * scale;
+    const twTop = (argNum(ent.args, 8) ?? bw / scale) * scale;
+    const ttf = (argNum(ent.args, 9) ?? btf / scale) * scale;
+    if (bw <= 0 || twTop <= 0 || d <= 0 || tw <= 0 || btf <= 0 || ttf <= 0) return null;
+    const hd = d * 0.5;
+    const hbw = bw * 0.5;
+    const htwTop = twTop * 0.5;
+    const htw = Math.min(tw * 0.5, hbw, htwTop);
+    const raw: Array<[number, number]> = [
+      [-hbw, -hd],
+      [hbw, -hd],
+      [hbw, -hd + btf],
+      [htw, -hd + btf],
+      [htw, hd - ttf],
+      [htwTop, hd - ttf],
+      [htwTop, hd],
+      [-htwTop, hd],
+      [-htwTop, hd - ttf],
+      [-htw, hd - ttf],
+      [-htw, -hd + btf],
+      [-hbw, -hd + btf],
+    ];
+    return { outer: ensureWinding2D(transformPoints2D(dedupeRing2D(raw), posId, index), true), holes: [] };
   }
 
   if (t === "IFCARBITRARYCLOSEDPROFILEDEF") {
@@ -1132,10 +1455,27 @@ function csgPolygonsToRawMesh(polys: readonly CsgPolygon[]): RawMesh {
   return mesh;
 }
 
+function aabbsDisjoint(a: RawMesh, b: RawMesh): boolean {
+  const ba = computeAabb(a.vertices);
+  const bb = computeAabb(b.vertices);
+  return (
+    ba.max[0] <= bb.min[0] + 1e-6 ||
+    bb.max[0] <= ba.min[0] + 1e-6 ||
+    ba.max[1] <= bb.min[1] + 1e-6 ||
+    bb.max[1] <= ba.min[1] + 1e-6 ||
+    ba.max[2] <= bb.min[2] + 1e-6 ||
+    bb.max[2] <= ba.min[2] + 1e-6
+  );
+}
+
 function runCsgBoolean(op: "DIFFERENCE" | "UNION" | "INTERSECTION", hostMesh: RawMesh, toolMesh: RawMesh): RawMesh {
   if (hostMesh.indices.length === 0) return hostMesh;
   if (toolMesh.indices.length === 0) {
     return op === "INTERSECTION" ? createEmptyMesh() : hostMesh;
+  }
+  if (aabbsDisjoint(hostMesh, toolMesh)) {
+    if (op === "DIFFERENCE") return hostMesh;
+    if (op === "INTERSECTION") return createEmptyMesh();
   }
   const hostPolys = rawMeshToCsgPolygons(hostMesh);
   const toolPolys = rawMeshToCsgPolygons(toolMesh);
@@ -1370,7 +1710,172 @@ function readCurve3DPoints(curveId: number | null, index: IfcIndexLike): Vec3[] 
     return pts;
   }
 
+  if (t === "IFCBSPLINECURVEWITHKNOTS" || t === "IFCRATIONALBSPLINECURVEWITHKNOTS") {
+    const degree = Math.round(argNum(ent.args, 0) ?? 3);
+    const ctrlPts: Vec3[] = [];
+    for (const item of argList(ent.args, 1)) {
+      if (item && item.kind === "ref") {
+        const p = readCartesianPoint3D(index, item.id, scale);
+        if (p) ctrlPts.push(p);
+      }
+    }
+    const mults = readNumList(argList(ent.args, 5));
+    const knots = readNumList(argList(ent.args, 6));
+    const weights = t === "IFCRATIONALBSPLINECURVEWITHKNOTS" ? readNumList(argList(ent.args, 8)) : undefined;
+    return evaluateBSplineCurvePoints(degree, ctrlPts, mults, knots, weights, 24);
+  }
+
   return [];
+}
+
+function tessellateSphereRaw(radius: number, posMat: Mat4): RawMesh {
+  const mesh = createEmptyMesh();
+  if (radius <= 0) return mesh;
+  const stacks = 12;
+  const slices = 18;
+  const rings: Vec3[][] = [];
+  for (let i = 0; i <= stacks; i++) {
+    const phi = (Math.PI * i) / stacks;
+    const z = radius * Math.cos(phi);
+    const r = radius * Math.sin(phi);
+    const ring: Vec3[] = [];
+    for (let j = 0; j < slices; j++) {
+      const theta = (2 * Math.PI * j) / slices;
+      ring.push([r * Math.cos(theta), r * Math.sin(theta), z]);
+    }
+    rings.push(ring);
+  }
+  for (let i = 0; i < stacks; i++) {
+    const r0 = rings[i]!;
+    const r1 = rings[i + 1]!;
+    for (let j = 0; j < slices; j++) {
+      const jNext = (j + 1) % slices;
+      if (i === 0) {
+        appendTriangle(mesh, r0[0]!, r1[j]!, r1[jNext]!);
+      } else if (i === stacks - 1) {
+        appendTriangle(mesh, r0[j]!, r1[0]!, r0[jNext]!);
+      } else {
+        appendQuad(mesh, r0[j]!, r1[j]!, r1[jNext]!, r0[jNext]!);
+      }
+    }
+  }
+  return transformMesh(mesh, posMat);
+}
+
+function tessellateConeOrCylinderRaw(height: number, bottomR: number, topR: number, posMat: Mat4): RawMesh {
+  const mesh = createEmptyMesh();
+  if (height <= 0 || bottomR <= 0) return mesh;
+  const slices = 20;
+  const bot: Vec3[] = [];
+  const top: Vec3[] = [];
+  for (let i = 0; i < slices; i++) {
+    const a = (2 * Math.PI * i) / slices;
+    bot.push([bottomR * Math.cos(a), bottomR * Math.sin(a), 0]);
+    top.push([topR * Math.cos(a), topR * Math.sin(a), height]);
+  }
+  const botCenter: Vec3 = [0, 0, 0];
+  const topCenter: Vec3 = [0, 0, height];
+  for (let i = 0; i < slices; i++) {
+    const next = (i + 1) % slices;
+    appendTriangle(mesh, botCenter, bot[next]!, bot[i]!);
+    if (topR > 1e-9) {
+      appendTriangle(mesh, topCenter, top[i]!, top[next]!);
+      appendQuad(mesh, bot[i]!, bot[next]!, top[next]!, top[i]!);
+    } else {
+      appendTriangle(mesh, bot[i]!, bot[next]!, topCenter);
+    }
+  }
+  return transformMesh(mesh, posMat);
+}
+
+function tessellatePyramidRaw(dx: number, dy: number, dz: number, posMat: Mat4): RawMesh {
+  const mesh = createEmptyMesh();
+  if (dx <= 0 || dy <= 0 || dz <= 0) return mesh;
+  const p0: Vec3 = [0, 0, 0];
+  const p1: Vec3 = [dx, 0, 0];
+  const p2: Vec3 = [dx, dy, 0];
+  const p3: Vec3 = [0, dy, 0];
+  const apex: Vec3 = [dx * 0.5, dy * 0.5, dz];
+  appendQuad(mesh, p0, p3, p2, p1);
+  appendTriangle(mesh, p0, p1, apex);
+  appendTriangle(mesh, p1, p2, apex);
+  appendTriangle(mesh, p2, p3, apex);
+  appendTriangle(mesh, p3, p0, apex);
+  return transformMesh(mesh, posMat);
+}
+
+function tessellateFixedReferenceSweptSolid(ent: IfcEntityRecordLike, index: IfcIndexLike): RawMesh {
+  const profile = evaluateIfcProfile(argRef(ent.args, 0), index);
+  const path = readCurve3DPoints(argRef(ent.args, 2), index);
+  if (!profile || profile.outer.length < 3 || path.length < 2) return createEmptyMesh();
+  const posMat = resolveAxisPlacementMatrix(argRef(ent.args, 1), index);
+  const fixedRef = readDirection3D(index, argRef(ent.args, 5));
+
+  const mesh = createEmptyMesh();
+  const ringsByLoop: Vec3[][][] = [[], ...profile.holes.map(() => [])];
+  const loops = [profile.outer, ...profile.holes];
+
+  for (let s = 0; s < path.length; s++) {
+    const pt = path[s]!;
+    const rawTan: Vec3 =
+      s === 0
+        ? [path[1]![0] - pt[0], path[1]![1] - pt[1], path[1]![2] - pt[2]]
+        : s === path.length - 1
+          ? [pt[0] - path[s - 1]![0], pt[1] - path[s - 1]![1], pt[2] - path[s - 1]![2]]
+          : [path[s + 1]![0] - path[s - 1]![0], path[s + 1]![1] - path[s - 1]![1], path[s + 1]![2] - path[s - 1]![2]];
+    const [u, v] = buildOrthonormalBasisFromZ(rawTan, fixedRef);
+    for (let li = 0; li < loops.length; li++) {
+      const loop = loops[li]!;
+      ringsByLoop[li]!.push(
+        loop.map(([px, py]) => [
+          pt[0] + u[0] * px + v[0] * py,
+          pt[1] + u[1] * px + v[1] * py,
+          pt[2] + u[2] * px + v[2] * py,
+        ]),
+      );
+    }
+  }
+
+  for (let li = 0; li < loops.length; li++) {
+    const rings = ringsByLoop[li]!;
+    const n = loops[li]!.length;
+    for (let s = 0; s < rings.length - 1; s++) {
+      const r0 = rings[s]!;
+      const r1 = rings[s + 1]!;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        appendQuad(mesh, r0[i]!, r0[j]!, r1[j]!, r1[i]!);
+      }
+    }
+  }
+
+  // Start & end caps
+  const { points, triangles } = triangulatePolygon2D(profile.outer, profile.holes);
+  const startTan: Vec3 = [path[1]![0] - path[0]![0], path[1]![1] - path[0]![1], path[1]![2] - path[0]![2]];
+  const [su, sv] = buildOrthonormalBasisFromZ(startTan, fixedRef);
+  const endIdx = path.length - 1;
+  const endTan: Vec3 = [
+    path[endIdx]![0] - path[endIdx - 1]![0],
+    path[endIdx]![1] - path[endIdx - 1]![1],
+    path[endIdx]![2] - path[endIdx - 1]![2],
+  ];
+  const [eu, ev] = buildOrthonormalBasisFromZ(endTan, fixedRef);
+
+  for (const [i0, i1, i2] of triangles) {
+    const mapPt = (idx: number, origin: Vec3, u: Vec3, v: Vec3): Vec3 => {
+      const [px, py] = points[idx]!;
+      return [origin[0] + u[0] * px + v[0] * py, origin[1] + u[1] * px + v[1] * py, origin[2] + u[2] * px + v[2] * py];
+    };
+    appendTriangle(mesh, mapPt(i0, path[0]!, su, sv), mapPt(i2, path[0]!, su, sv), mapPt(i1, path[0]!, su, sv));
+    appendTriangle(
+      mesh,
+      mapPt(i0, path[endIdx]!, eu, ev),
+      mapPt(i1, path[endIdx]!, eu, ev),
+      mapPt(i2, path[endIdx]!, eu, ev),
+    );
+  }
+
+  return transformMesh(mesh, posMat);
 }
 
 function tessellateSweptDiskSolid(ent: IfcEntityRecordLike, index: IfcIndexLike): RawMesh {
@@ -1729,6 +2234,58 @@ function tessellateRepresentationItem(itemId: number | null, index: IfcIndexLike
     if (t === "IFCSWEPTDISKSOLID") {
       return tessellateSweptDiskSolid(ent, index);
     }
+    if (t === "IFCSURFACECURVESWEPTAREASOLID" || t === "IFCFIXEDREFERENCESWEPTAREASOLID") {
+      return tessellateFixedReferenceSweptSolid(ent, index);
+    }
+    if (t === "IFCREVOLVEDAREASOLIDTAPERED") {
+      return tessellateRevolvedAreaSolid(ent, index);
+    }
+    if (t === "IFCCSGSOLID") {
+      return tessellateRepresentationItem(argRef(ent.args, 0), index, visited);
+    }
+    if (t === "IFCBLOCK") {
+      const scale = index.units.lengthToMeter || 1;
+      const posMat = resolveAxisPlacementMatrix(argRef(ent.args, 0), index);
+      const dx = (argNum(ent.args, 1) ?? 0) * scale;
+      const dy = (argNum(ent.args, 2) ?? 0) * scale;
+      const dz = (argNum(ent.args, 3) ?? 0) * scale;
+      if (dx <= 0 || dy <= 0 || dz <= 0) return createEmptyMesh();
+      return transformMesh(createBoxRawMesh([0, 0, 0], [dx, dy, dz]), posMat);
+    }
+    if (t === "IFCSPHERE") {
+      const scale = index.units.lengthToMeter || 1;
+      const posMat = resolveAxisPlacementMatrix(argRef(ent.args, 0), index);
+      const radius = (argNum(ent.args, 1) ?? 0) * scale;
+      return tessellateSphereRaw(radius, posMat);
+    }
+    if (t === "IFCRIGHTCIRCULARCYLINDER") {
+      const scale = index.units.lengthToMeter || 1;
+      const posMat = resolveAxisPlacementMatrix(argRef(ent.args, 0), index);
+      const height = (argNum(ent.args, 1) ?? 0) * scale;
+      const radius = (argNum(ent.args, 2) ?? 0) * scale;
+      return tessellateConeOrCylinderRaw(height, radius, radius, posMat);
+    }
+    if (t === "IFCRIGHTCIRCULARCONE") {
+      const scale = index.units.lengthToMeter || 1;
+      const posMat = resolveAxisPlacementMatrix(argRef(ent.args, 0), index);
+      const height = (argNum(ent.args, 1) ?? 0) * scale;
+      const bottomR = (argNum(ent.args, 2) ?? 0) * scale;
+      return tessellateConeOrCylinderRaw(height, bottomR, 0, posMat);
+    }
+    if (t === "IFCRECTANGULARPYRAMID") {
+      const scale = index.units.lengthToMeter || 1;
+      const posMat = resolveAxisPlacementMatrix(argRef(ent.args, 0), index);
+      const dx = (argNum(ent.args, 1) ?? 0) * scale;
+      const dy = (argNum(ent.args, 2) ?? 0) * scale;
+      const dz = (argNum(ent.args, 3) ?? 0) * scale;
+      return tessellatePyramidRaw(dx, dy, dz, posMat);
+    }
+    if (t === "IFCSECTIONEDSOLIDHORIZONTAL" || t === "IFCSECTIONEDSOLID" || t === "IFCSECTIONEDSPINE") {
+      const mesh = tessellateSectionedSolidHorizontal(ent.id, index);
+      if (mesh.indices.length > 0) {
+        return { vertices: mesh.vertices, normals: mesh.normals, indices: mesh.indices };
+      }
+    }
     if (t === "IFCFACETEDBREP" || t === "IFCFACETEDBREPWITHVOIDS") {
       const outer = tessellateShell(argRef(ent.args, 0), index, false);
       if (t === "IFCFACETEDBREPWITHVOIDS") {
@@ -1863,7 +2420,211 @@ function compileProductWorldMesh(ent: IfcEntityRecordLike, index: IfcIndexLike):
   return transformMesh(localMesh, worldMat);
 }
 
-// ── Colors & Spatial Helpers ────────────────────────────────────────────
+// ── Colors, Visual Styles & Spatial Helpers ─────────────────────────────
+
+interface ResolvedIfcVisualStyle {
+  color: [number, number, number];
+  opacity: number;
+}
+
+interface IfcStyleLookup {
+  byRepItemId: Map<number, ResolvedIfcVisualStyle>;
+  byElementId: Map<number, ResolvedIfcVisualStyle>;
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function extractColorFromSurfaceStyle(
+  styleEntId: number,
+  index: IfcIndexLike,
+  visited = new Set<number>(),
+): ResolvedIfcVisualStyle | null {
+  if (visited.has(styleEntId)) return null;
+  visited.add(styleEntId);
+  const ent = getEntity(index, styleEntId);
+  if (!ent) return null;
+  const t = ent.type.toUpperCase();
+
+  if (t === "IFCPRESENTATIONSTYLEASSIGNMENT") {
+    for (const s of argList(ent.args, 0)) {
+      if (s && s.kind === "ref") {
+        const res = extractColorFromSurfaceStyle(s.id, index, visited);
+        if (res) return res;
+      }
+    }
+    return null;
+  }
+
+  if (t === "IFCSURFACESTYLE") {
+    for (const s of argList(ent.args, 2)) {
+      if (s && s.kind === "ref") {
+        const res = extractColorFromSurfaceStyle(s.id, index, visited);
+        if (res) return res;
+      }
+    }
+    return null;
+  }
+
+  if (t === "IFCSURFACESTYLERENDERING" || t === "IFCSURFACESTYLESHADING") {
+    const rgbEnt = getEntity(index, argRef(ent.args, 0));
+    if (!rgbEnt || rgbEnt.type.toUpperCase() !== "IFCCOLOURRGB") return null;
+    const r = argNum(rgbEnt.args, 1);
+    const g = argNum(rgbEnt.args, 2);
+    const b = argNum(rgbEnt.args, 3);
+    if (r === null || g === null || b === null) return null;
+    const transparency = argNum(ent.args, 1);
+    const opacity = transparency !== null ? clamp01(1 - transparency) : 1;
+    return {
+      color: [clamp01(r), clamp01(g), clamp01(b)],
+      opacity,
+    };
+  }
+
+  return null;
+}
+
+function extractStyleFromStyledItem(
+  styledItem: IfcEntityRecordLike,
+  index: IfcIndexLike,
+): ResolvedIfcVisualStyle | null {
+  for (const s of argList(styledItem.args, 1)) {
+    if (s && s.kind === "ref") {
+      const resolved = extractColorFromSurfaceStyle(s.id, index);
+      if (resolved) return resolved;
+    }
+  }
+  return null;
+}
+
+function resolveMaterialIdFromAssociation(
+  matRef: number,
+  index: IfcIndexLike,
+  visited = new Set<number>(),
+): number | null {
+  if (visited.has(matRef)) return null;
+  visited.add(matRef);
+  const ent = getEntity(index, matRef);
+  if (!ent) return null;
+  const t = ent.type.toUpperCase();
+  if (t === "IFCMATERIAL") return ent.id;
+  if (t === "IFCMATERIALLAYERSETUSAGE") {
+    const lsId = argRef(ent.args, 0);
+    return lsId !== null ? resolveMaterialIdFromAssociation(lsId, index, visited) : null;
+  }
+  if (t === "IFCMATERIALLAYERSET") {
+    for (const item of argList(ent.args, 0)) {
+      if (item && item.kind === "ref") {
+        const m = resolveMaterialIdFromAssociation(item.id, index, visited);
+        if (m !== null) return m;
+      }
+    }
+  }
+  if (t === "IFCMATERIALLAYER" || t === "IFCMATERIALCONSTITUENT") {
+    const innerIdx = t === "IFCMATERIALLAYER" ? 0 : 2;
+    const mId = argRef(ent.args, innerIdx);
+    return mId !== null ? resolveMaterialIdFromAssociation(mId, index, visited) : null;
+  }
+  if (t === "IFCMATERIALCONSTITUENTSET") {
+    for (const item of argList(ent.args, 2)) {
+      if (item && item.kind === "ref") {
+        const m = resolveMaterialIdFromAssociation(item.id, index, visited);
+        if (m !== null) return m;
+      }
+    }
+  }
+  if (t === "IFCMATERIALLIST") {
+    for (const item of argList(ent.args, 0)) {
+      if (item && item.kind === "ref") {
+        const m = resolveMaterialIdFromAssociation(item.id, index, visited);
+        if (m !== null) return m;
+      }
+    }
+  }
+  return null;
+}
+
+function buildStyleLookup(index: IfcIndexLike): IfcStyleLookup {
+  const byRepItemId = new Map<number, ResolvedIfcVisualStyle>();
+  for (const styled of index.entitiesByType.get("IFCSTYLEDITEM") ?? []) {
+    const itemId = argRef(styled.args, 0);
+    if (itemId === null || byRepItemId.has(itemId)) continue;
+    const style = extractStyleFromStyledItem(styled, index);
+    if (style) byRepItemId.set(itemId, style);
+  }
+
+  const byMaterialId = new Map<number, ResolvedIfcVisualStyle>();
+  for (const mdr of index.entitiesByType.get("IFCMATERIALDEFINITIONREPRESENTATION") ?? []) {
+    const matId = argRef(mdr.args, 3);
+    if (matId === null || byMaterialId.has(matId)) continue;
+    for (const repRef of argList(mdr.args, 2)) {
+      if (!repRef || repRef.kind !== "ref") continue;
+      const repEnt = getEntity(index, repRef.id);
+      if (!repEnt) continue;
+      for (const itemRef of argList(repEnt.args, 3)) {
+        if (!itemRef || itemRef.kind !== "ref") continue;
+        const itemEnt = getEntity(index, itemRef.id);
+        if (itemEnt && itemEnt.type.toUpperCase() === "IFCSTYLEDITEM") {
+          const style = extractStyleFromStyledItem(itemEnt, index);
+          if (style) {
+            byMaterialId.set(matId, style);
+            break;
+          }
+        }
+      }
+      if (byMaterialId.has(matId)) break;
+    }
+  }
+
+  const byElementId = new Map<number, ResolvedIfcVisualStyle>();
+  for (const rel of index.entitiesByType.get("IFCRELASSOCIATESMATERIAL") ?? []) {
+    const matRef = argRef(rel.args, 5);
+    if (matRef === null) continue;
+    const matId = resolveMaterialIdFromAssociation(matRef, index);
+    if (matId === null) continue;
+    const style = byMaterialId.get(matId);
+    if (!style) continue;
+    for (const objRef of argList(rel.args, 4)) {
+      if (objRef && objRef.kind === "ref" && !byElementId.has(objRef.id)) {
+        byElementId.set(objRef.id, style);
+      }
+    }
+  }
+
+  return { byRepItemId, byElementId };
+}
+
+function resolveProductStyle(
+  ent: IfcEntityRecordLike,
+  index: IfcIndexLike,
+  lookup: IfcStyleLookup,
+): ResolvedIfcVisualStyle {
+  const shapeRep = pickBodyShapeRepresentation(argRef(ent.args, 6), index);
+  if (shapeRep) {
+    for (const item of argList(shapeRep.args, 3)) {
+      if (!item || item.kind !== "ref") continue;
+      const direct = lookup.byRepItemId.get(item.id);
+      if (direct) return direct;
+      const itemEnt = getEntity(index, item.id);
+      if (itemEnt && itemEnt.type.toUpperCase() === "IFCMAPPEDITEM") {
+        const mapEnt = getEntity(index, argRef(itemEnt.args, 0));
+        const mappedRep = mapEnt ? getEntity(index, argRef(mapEnt.args, 1)) : undefined;
+        if (mappedRep) {
+          for (const sub of argList(mappedRep.args, 3)) {
+            if (sub && sub.kind === "ref") {
+              const mappedStyle = lookup.byRepItemId.get(sub.id);
+              if (mappedStyle) return mappedStyle;
+            }
+          }
+        }
+      }
+    }
+  }
+  const matStyle = lookup.byElementId.get(ent.id);
+  if (matStyle) return matStyle;
+  return { color: colorForIfcType(ent.type), opacity: 1 };
+}
 
 function colorForIfcType(ifcType: string): [number, number, number] {
   const t = ifcType.toUpperCase();
@@ -1917,19 +2678,96 @@ const SKIPPED_NON_PHYSICAL_TYPES = new Set([
   "IFCGRID",
 ]);
 
+const RTC_AUTO_THRESHOLD_M = 10_000;
+
+function subtractRtcOrigin(vertices: number[], rtcOrigin: readonly [number, number, number]): void {
+  const [ox, oy, oz] = rtcOrigin;
+  if (ox === 0 && oy === 0 && oz === 0) return;
+  for (let i = 0; i < vertices.length; i += 3) {
+    vertices[i] = vertices[i]! - ox;
+    vertices[i + 1] = vertices[i + 1]! - oy;
+    vertices[i + 2] = vertices[i + 2]! - oz;
+  }
+}
+
+function resolveAutoRtcOriginFromPoints(
+  aabbs: readonly IfcAabbLike[],
+  options: Pick<CompileIfcOptions, "rtcOrigin" | "autoRtc">,
+): [number, number, number] {
+  if (options.rtcOrigin) {
+    return [options.rtcOrigin[0], options.rtcOrigin[1], options.rtcOrigin[2]];
+  }
+  if (options.autoRtc === false || aabbs.length === 0) {
+    return [0, 0, 0];
+  }
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
+  let needsRtc = false;
+  for (const box of aabbs) {
+    if (
+      Math.abs(box.min[0]) > RTC_AUTO_THRESHOLD_M ||
+      Math.abs(box.min[1]) > RTC_AUTO_THRESHOLD_M ||
+      Math.abs(box.min[2]) > RTC_AUTO_THRESHOLD_M ||
+      Math.abs(box.max[0]) > RTC_AUTO_THRESHOLD_M ||
+      Math.abs(box.max[1]) > RTC_AUTO_THRESHOLD_M ||
+      Math.abs(box.max[2]) > RTC_AUTO_THRESHOLD_M
+    ) {
+      needsRtc = true;
+    }
+    if (box.min[0] < minX) minX = box.min[0];
+    if (box.min[1] < minY) minY = box.min[1];
+    if (box.min[2] < minZ) minZ = box.min[2];
+    if (box.max[0] > maxX) maxX = box.max[0];
+    if (box.max[1] > maxY) maxY = box.max[1];
+    if (box.max[2] > maxZ) maxZ = box.max[2];
+  }
+  if (!needsRtc || !Number.isFinite(minX)) return [0, 0, 0];
+  return [
+    Math.round((minX + maxX) * 0.5 * 1000) / 1000,
+    Math.round((minY + maxY) * 0.5 * 1000) / 1000,
+    Math.round((minZ + maxZ) * 0.5 * 1000) / 1000,
+  ];
+}
+
+function compileProductWithVoids(ent: IfcEntityRecordLike, index: IfcIndexLike, applyVoids: boolean): RawMesh {
+  let raw = compileProductWorldMesh(ent, index);
+  if (raw.indices.length === 0) return raw;
+
+  if (applyVoids) {
+    const openingIds = index.voidsByElementId.get(ent.id);
+    if (openingIds && openingIds.length > 0) {
+      for (let k = 0; k < openingIds.length; k++) {
+        const openingEnt = getEntity(index, openingIds[k]!);
+        if (!openingEnt) continue;
+        const openingMesh = compileProductWorldMesh(openingEnt, index);
+        if (openingMesh.indices.length > 0) {
+          raw = runCsgBoolean("DIFFERENCE", raw, openingMesh);
+        }
+      }
+    }
+  }
+  return raw;
+}
+
 /**
  * Compiles all physical IFC product elements in `index` into world-space indexed triangle meshes.
+ * Subtracts `options.rtcOrigin` (or auto-computes an RTC origin if coordinates exceed 10 km) when enabled.
  */
 export function compileIfcToMeshes(index: IfcIndexLike, options: CompileIfcOptions = {}): IfcMeshLike[] {
   const applyVoids = options.applyVoids !== false;
   const includeSpaces = options.includeSpaces === true;
   const storeyMap = buildElementToStoreyMap(index);
+  const styleLookup = buildStyleLookup(index);
 
   const entities: IfcEntityRecordLike[] = index.entities
     ? [...index.entities]
     : Array.from(index.entitiesById.values());
 
-  const meshes: IfcMeshLike[] = [];
+  const staged: Array<{ ent: IfcEntityRecordLike; raw: RawMesh; aabb: IfcAabbLike }> = [];
 
   for (let i = 0; i < entities.length; i++) {
     const ent = entities[i]!;
@@ -1939,28 +2777,26 @@ export function compileIfcToMeshes(index: IfcIndexLike, options: CompileIfcOptio
     // Must be an IfcProduct with a ProductDefinitionShape at args[6]
     if (ent.args.length < 7 || argRef(ent.args, 6) === null) continue;
 
-    let raw = compileProductWorldMesh(ent, index);
+    const raw = compileProductWithVoids(ent, index, applyVoids);
     if (raw.indices.length === 0) continue;
+    staged.push({ ent, raw, aabb: computeAabb(raw.vertices) });
+  }
 
-    if (applyVoids) {
-      const openingIds = index.voidsByElementId.get(ent.id);
-      if (openingIds && openingIds.length > 0) {
-        for (let k = 0; k < openingIds.length; k++) {
-          const openingEnt = getEntity(index, openingIds[k]!);
-          if (!openingEnt) continue;
-          const openingMesh = compileProductWorldMesh(openingEnt, index);
-          if (openingMesh.indices.length > 0) {
-            raw = runCsgBoolean("DIFFERENCE", raw, openingMesh);
-          }
-        }
-      }
+  const rtc = resolveAutoRtcOriginFromPoints(
+    staged.map((s) => s.aabb),
+    options,
+  );
+  const hasRtc = rtc[0] !== 0 || rtc[1] !== 0 || rtc[2] !== 0;
+
+  const meshes: IfcMeshLike[] = [];
+  for (const { ent, raw } of staged) {
+    if (hasRtc) {
+      subtractRtcOrigin(raw.vertices, rtc);
     }
-
-    if (raw.indices.length === 0) continue;
-
     const globalId = argStr(ent.args, 0);
     const name = argStr(ent.args, 2) ?? `${ent.type}_${ent.id}`;
     const storeyId = storeyMap.get(ent.id);
+    const visualStyle = resolveProductStyle(ent, index, styleLookup);
 
     meshes.push({
       id: ent.id,
@@ -1968,7 +2804,8 @@ export function compileIfcToMeshes(index: IfcIndexLike, options: CompileIfcOptio
       name,
       ifcType: ent.type,
       storeyId,
-      color: colorForIfcType(ent.type),
+      color: visualStyle.color,
+      opacity: visualStyle.opacity,
       vertices: raw.vertices,
       normals: raw.normals,
       indices: raw.indices,
@@ -1980,6 +2817,159 @@ export function compileIfcToMeshes(index: IfcIndexLike, options: CompileIfcOptio
 }
 
 /**
+ * Compiles all physical IFC product elements into GPU-ready typed arrays (`Float32Array` / `Uint32Array`)
+ * with 64-bit Relative-To-Center (RTC) coordinate shifting and `IFCMAPPEDITEM` geometry instancing.
+ */
+export function compileIfcToInstancedScene(
+  index: IfcIndexLike,
+  options: CompileIfcOptions = {},
+): IfcInstancedSceneLike {
+  const applyVoids = options.applyVoids !== false;
+  const includeSpaces = options.includeSpaces === true;
+  const storeyMap = buildElementToStoreyMap(index);
+  const styleLookup = buildStyleLookup(index);
+
+  const entities: IfcEntityRecordLike[] = index.entities
+    ? [...index.entities]
+    : Array.from(index.entitiesById.values());
+
+  interface PendingMapped {
+    mapId: number;
+    ent: IfcEntityRecordLike;
+    matrix: Mat4;
+    worldCenter: Vec3;
+  }
+
+  const templateCache = new Map<number, { name: string; raw: RawMesh }>();
+  const pendingByMap = new Map<number, PendingMapped[]>();
+  const uniqueStaged: Array<{ ent: IfcEntityRecordLike; raw: RawMesh; aabb: IfcAabbLike }> = [];
+  const allAabbs: IfcAabbLike[] = [];
+
+  for (let i = 0; i < entities.length; i++) {
+    const ent = entities[i]!;
+    const t = ent.type.toUpperCase();
+    if (SKIPPED_NON_PHYSICAL_TYPES.has(t)) continue;
+    if (t === "IFCSPACE" && !includeSpaces) continue;
+    if (ent.args.length < 7 || argRef(ent.args, 6) === null) continue;
+
+    const voidIds = applyVoids ? index.voidsByElementId.get(ent.id) : undefined;
+    const hasVoids = Boolean(voidIds && voidIds.length > 0);
+    const shapeRep = !hasVoids ? pickBodyShapeRepresentation(argRef(ent.args, 6), index) : undefined;
+    const repItems = shapeRep ? argList(shapeRep.args, 3) : [];
+    const singleItemId = repItems.length === 1 && repItems[0] && repItems[0].kind === "ref" ? repItems[0].id : null;
+    const singleItemEnt = singleItemId !== null ? getEntity(index, singleItemId) : undefined;
+
+    if (singleItemEnt && singleItemEnt.type.toUpperCase() === "IFCMAPPEDITEM") {
+      const mapId = argRef(singleItemEnt.args, 0);
+      const mapEnt = getEntity(index, mapId);
+      const mappedRep = mapEnt ? getEntity(index, argRef(mapEnt.args, 1)) : undefined;
+      if (mapId !== null && mapEnt && mappedRep) {
+        let tmpl = templateCache.get(mapId);
+        if (!tmpl) {
+          const tmplRaw = createEmptyMesh();
+          const visited = new Set<number>();
+          for (const sub of argList(mappedRep.args, 3)) {
+            if (sub && sub.kind === "ref") {
+              mergeMeshes(tmplRaw, tessellateRepresentationItem(sub.id, index, visited));
+            }
+          }
+          tmpl = { name: argStr(mappedRep.args, 2) ?? `Map_${mapId}`, raw: tmplRaw };
+          templateCache.set(mapId, tmpl);
+        }
+        if (tmpl.raw.indices.length > 0) {
+          const originMat = resolveAxisPlacementMatrix(argRef(mapEnt.args, 0), index);
+          const targetMat = resolveAxisPlacementMatrix(argRef(singleItemEnt.args, 1), index);
+          const placementId = argRef(ent.args, 5);
+          const worldMat = placementId !== null ? resolvePlacementMatrix(placementId, index) : IDENTITY;
+          const matrix = mat4Multiply(worldMat, mat4Multiply(targetMat, invertRigidMat4(originMat)));
+          const tx = matrix[12]!;
+          const ty = matrix[13]!;
+          const tz = matrix[14]!;
+          allAabbs.push({ min: [tx, ty, tz], max: [tx, ty, tz] });
+          let list = pendingByMap.get(mapId);
+          if (!list) {
+            list = [];
+            pendingByMap.set(mapId, list);
+          }
+          list.push({ mapId, ent, matrix, worldCenter: [tx, ty, tz] });
+          continue;
+        }
+      }
+    }
+
+    const raw = compileProductWithVoids(ent, index, applyVoids);
+    if (raw.indices.length === 0) continue;
+    const aabb = computeAabb(raw.vertices);
+    allAabbs.push(aabb);
+    uniqueStaged.push({ ent, raw, aabb });
+  }
+
+  // Promote singleton mapped items to unique meshes so batching only tracks shared geometry (>= 2 instances)
+  const sharedBatches: Array<{ mapId: number; tmpl: { name: string; raw: RawMesh }; items: PendingMapped[] }> = [];
+  for (const [mapId, items] of pendingByMap) {
+    const tmpl = templateCache.get(mapId)!;
+    if (items.length >= 2) {
+      sharedBatches.push({ mapId, tmpl, items });
+    } else if (items.length === 1) {
+      const only = items[0]!;
+      const transformed = transformMesh(tmpl.raw, only.matrix);
+      uniqueStaged.push({ ent: only.ent, raw: transformed, aabb: computeAabb(transformed.vertices) });
+    }
+  }
+
+  const rtcOrigin = resolveAutoRtcOriginFromPoints(allAabbs, options);
+  const hasRtc = rtcOrigin[0] !== 0 || rtcOrigin[1] !== 0 || rtcOrigin[2] !== 0;
+
+  const meshes: IfcTypedMeshLike[] = uniqueStaged.map(({ ent, raw }) => {
+    if (hasRtc) subtractRtcOrigin(raw.vertices, rtcOrigin);
+    const visualStyle = resolveProductStyle(ent, index, styleLookup);
+    return {
+      id: ent.id,
+      globalId: argStr(ent.args, 0),
+      name: argStr(ent.args, 2) ?? `${ent.type}_${ent.id}`,
+      ifcType: ent.type,
+      storeyId: storeyMap.get(ent.id),
+      color: visualStyle.color,
+      opacity: visualStyle.opacity,
+      vertices: new Float32Array(raw.vertices),
+      normals: new Float32Array(raw.normals),
+      indices: new Uint32Array(raw.indices),
+      aabb: computeAabb(raw.vertices),
+    };
+  });
+
+  const instancedBatches: IfcInstancedBatchLike[] = sharedBatches.map(({ mapId, tmpl, items }) => ({
+    representationMapId: mapId,
+    name: tmpl.name,
+    vertices: new Float32Array(tmpl.raw.vertices),
+    normals: new Float32Array(tmpl.raw.normals),
+    indices: new Uint32Array(tmpl.raw.indices),
+    aabb: computeAabb(tmpl.raw.vertices),
+    instances: items.map(({ ent, matrix }) => {
+      const m = [...matrix];
+      if (hasRtc) {
+        m[12] = m[12]! - rtcOrigin[0];
+        m[13] = m[13]! - rtcOrigin[1];
+        m[14] = m[14]! - rtcOrigin[2];
+      }
+      const visualStyle = resolveProductStyle(ent, index, styleLookup);
+      return {
+        elementId: ent.id,
+        globalId: argStr(ent.args, 0),
+        name: argStr(ent.args, 2) ?? `${ent.type}_${ent.id}`,
+        ifcType: ent.type,
+        storeyId: storeyMap.get(ent.id),
+        color: visualStyle.color,
+        opacity: visualStyle.opacity,
+        matrix: m,
+      };
+    }),
+  }));
+
+  return { rtcOrigin, meshes, instancedBatches };
+}
+
+/**
  * Compiles a single IFC product entity (e.g., an `IFCSPACE`) to a world-space mesh,
  * returning `null` if it has no valid geometric representation.
  */
@@ -1987,17 +2977,25 @@ export function compileIfcProductToMesh(
   ent: IfcEntityRecordLike,
   index: IfcIndexLike,
   storeyId?: number,
+  options: Pick<CompileIfcOptions, "rtcOrigin" | "autoRtc"> = {},
 ): IfcMeshLike | null {
   if (ent.args.length < 7 || argRef(ent.args, 6) === null) return null;
   const raw = compileProductWorldMesh(ent, index);
   if (raw.indices.length === 0) return null;
+  const box = computeAabb(raw.vertices);
+  const rtc = resolveAutoRtcOriginFromPoints([box], options);
+  if (rtc[0] !== 0 || rtc[1] !== 0 || rtc[2] !== 0) {
+    subtractRtcOrigin(raw.vertices, rtc);
+  }
+  const visualStyle = resolveProductStyle(ent, index, buildStyleLookup(index));
   return {
     id: ent.id,
     globalId: argStr(ent.args, 0),
     name: argStr(ent.args, 2) ?? `${ent.type}_${ent.id}`,
     ifcType: ent.type,
     storeyId,
-    color: colorForIfcType(ent.type),
+    color: visualStyle.color,
+    opacity: visualStyle.opacity,
     vertices: raw.vertices,
     normals: raw.normals,
     indices: raw.indices,

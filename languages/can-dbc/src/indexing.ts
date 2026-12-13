@@ -28,10 +28,47 @@ export function canIndexCanDbc(uri: string, text?: string): boolean {
   return false;
 }
 
+function computeLineOffsets(source: string): number[] {
+  const offsets: number[] = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) {
+      offsets.push(i + 1);
+    }
+  }
+  return offsets;
+}
+
+function lineByteSpan(
+  source: string,
+  lineOffsets: number[],
+  line: number | undefined,
+): { startOffset: number; endOffset: number } {
+  if (line === undefined || line < 1 || line > lineOffsets.length) {
+    return { startOffset: 0, endOffset: 0 };
+  }
+  const startOffset = lineOffsets[line - 1] ?? 0;
+  let endOffset = line < lineOffsets.length ? lineOffsets[line]! - 1 : source.length;
+  if (endOffset > startOffset && source.charCodeAt(endOffset - 1) === 13) {
+    endOffset--;
+  }
+  return { startOffset, endOffset: Math.max(startOffset, endOffset) };
+}
+
+function computeRawSignalBounds(bitLength: number, isSigned: boolean): { rawMin: number; rawMax: number } {
+  const bits = Math.max(0, Math.min(53, Math.trunc(bitLength)));
+  if (bits === 0) return { rawMin: 0, rawMax: 0 };
+  if (isSigned) {
+    const mag = Math.pow(2, bits - 1);
+    return { rawMin: -mag, rawMax: mag - 1 };
+  }
+  return { rawMin: 0, rawMax: Math.pow(2, bits) - 1 };
+}
+
 export function indexCanDbcDocument(ctx: DslIndexFileContext): void {
   const { uri, text } = ctx;
   try {
     const doc = parseDbc(text, uri);
+    const lineOffsets = computeLineOffsets(text);
     const signalCount = doc.messages.reduce((acc, m) => acc + m.signals.length, 0);
     const model: CanDbcWorkspaceModel = {
       uri,
@@ -68,13 +105,17 @@ export function indexCanDbcDocument(ctx: DslIndexFileContext): void {
     );
 
     for (const node of doc.nodes) {
+      const span = lineByteSpan(text, lineOffsets, node.line);
       ctx.addSymbol(
         node.name,
         "Component",
         rootId,
-        0,
-        0,
-        { comment: node.comment },
+        span.startOffset,
+        span.endOffset,
+        {
+          comment: node.comment,
+          ...(node.line !== undefined ? { line: node.line } : {}),
+        },
         {
           ruleName: "dbc_ecu_node",
           namePath: `${rootName}.${node.name}`,
@@ -83,13 +124,20 @@ export function indexCanDbcDocument(ctx: DslIndexFileContext): void {
     }
 
     for (const msg of doc.messages) {
+      const msgSpan = lineByteSpan(text, lineOffsets, msg.line);
       const msgId = ctx.addSymbol(
         msg.name,
         "Class",
         rootId,
-        0,
-        0,
-        { id: msg.id, isExtended: msg.isExtended, dlc: msg.dlc, transmitter: msg.transmitter },
+        msgSpan.startOffset,
+        msgSpan.endOffset,
+        {
+          id: msg.id,
+          isExtended: msg.isExtended,
+          dlc: msg.dlc,
+          transmitter: msg.transmitter,
+          ...(msg.line !== undefined ? { line: msg.line } : {}),
+        },
         {
           ruleName: "dbc_message",
           namePath: `${rootName}.${msg.name}`,
@@ -97,19 +145,39 @@ export function indexCanDbcDocument(ctx: DslIndexFileContext): void {
       );
 
       for (const sig of msg.signals) {
+        const sigSpan = lineByteSpan(text, lineOffsets, sig.line);
+        const { rawMin, rawMax } = computeRawSignalBounds(sig.bitLength, sig.isSigned);
+        const hasExplicitRange =
+          Number.isFinite(sig.min) && Number.isFinite(sig.max) && (sig.min !== sig.max || sig.max !== 0);
+        const scaledA = rawMin * sig.factor + sig.offset;
+        const scaledB = rawMax * sig.factor + sig.offset;
+        const physMin = hasExplicitRange ? sig.min : Math.min(scaledA, scaledB);
+        const physMax = hasExplicitRange ? sig.max : Math.max(scaledA, scaledB);
+
         ctx.addSymbol(
           sig.name,
           "Variable",
           msgId,
-          0,
-          0,
+          sigSpan.startOffset,
+          sigSpan.endOffset,
           {
             startBit: sig.startBit,
             bitLength: sig.bitLength,
             byteOrder: sig.byteOrder,
+            isSigned: sig.isSigned,
             unit: sig.unit,
             factor: sig.factor,
             offset: sig.offset,
+            rangeMin: physMin,
+            rangeMax: physMax,
+            rawMin,
+            rawMax,
+            requiresCorrespondence: true,
+            linkTargets: [sig.name],
+            role: "bus_signal",
+            txNode: msg.transmitter,
+            rxNodes: sig.receivers,
+            ...(sig.line !== undefined ? { line: sig.line } : {}),
           },
           {
             ruleName: "dbc_signal",

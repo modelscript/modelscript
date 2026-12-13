@@ -441,10 +441,11 @@ export function isStdlibResourceId(resourceId: string): boolean {
   return (
     resourceId.startsWith("modelscript-stdlib://") ||
     resourceId.startsWith("modelscript-stdpack://") ||
+    resourceId.startsWith("modelscript-lib://") ||
     resourceId.startsWith("sysml2://stdlib/") ||
     resourceId.startsWith("dep-bundle:/") ||
     resourceId.startsWith("library-bundle:") ||
-    resourceId.startsWith("modelica://") ||
+    resourceId.startsWith("modelica:/") ||
     resourceId.includes("/modelscript_registry/")
   );
 }
@@ -490,7 +491,22 @@ export function computeSymbolFingerprint(entry: SymbolEntry): number {
       if (typeof v === "string") mixStr(v);
       else if (typeof v === "number") mixNum(v);
       else if (typeof v === "boolean") mixNum(v ? 1 : 0);
-      else if (v !== null && v !== undefined) {
+      else if (Array.isArray(v)) {
+        mixNum(v.length);
+        for (let j = 0; j < v.length; j++) {
+          const item = v[j];
+          if (typeof item === "string") mixStr(item);
+          else if (typeof item === "number") mixNum(item);
+          else if (typeof item === "boolean") mixNum(item ? 1 : 0);
+          else if (item !== null && item !== undefined) {
+            try {
+              mixStr(JSON.stringify(item));
+            } catch {
+              mixStr(String(item));
+            }
+          }
+        }
+      } else if (v !== null && v !== undefined) {
         try {
           mixStr(JSON.stringify(v));
         } catch {

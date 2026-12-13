@@ -76,6 +76,12 @@ const Cad3DVisualizerSection = React.lazy(() =>
   })),
 );
 
+const CadIfcViewer = React.lazy(() =>
+  import("../components/ifc/CadIfcViewer").then((m) => ({
+    default: m.CadIfcViewer,
+  })),
+);
+
 const PscadComponentWizardModal = React.lazy(() =>
   import("@modelscript/pscad/ui/PscadComponentWizardModal").then((m) => ({
     default: m.PscadComponentWizardModal,
@@ -305,6 +311,7 @@ export interface EditorVisualizerPaneProps {
   activeFileName?: string | undefined;
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
   onUpdateProjectFile?: ((fileName: string, content: string, options?: { select?: boolean }) => void) | undefined;
+  onApplySourceCode?: ((nextCode: string) => void) | undefined;
   onFileDrop?: ((files: File[], x: number, y: number) => void) | undefined;
   psseDiagramOptions?:
     | {
@@ -507,6 +514,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   activeFileName,
   onSelectProjectFile,
   onUpdateProjectFile,
+  onApplySourceCode,
   onFileDrop,
   psseDiagramOptions,
   onPsseDiagramOptionsChange,
@@ -2797,6 +2805,26 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
               }
               return <Epanet3dGlobeView nodes={epanetNodes} pipes={epanetPipes} colorMode={colorMode} />;
             })()
+          ) : showCadView && !showAnalysisView && dialect === "ifc" ? (
+            <CadIfcViewer
+              code={editorValue}
+              viewConfig={{ title: activeFileName || "IFC Building Model", code: editorValue }}
+              isDark={colorMode === "dark"}
+              isFullScreen={true}
+              height="100%"
+              onCodeChange={(nextCode) => {
+                if (onApplySourceCode) {
+                  onApplySourceCode(nextCode);
+                } else {
+                  const ed = editor ?? editorRef.current;
+                  if (ed && ed.getValue() !== nextCode) {
+                    ed.setValue(nextCode);
+                  } else if (activeFileName && onUpdateProjectFile) {
+                    onUpdateProjectFile(activeFileName, nextCode);
+                  }
+                }
+              }}
+            />
           ) : (
             <Cad3DVisualizerSection
               embed={embed}

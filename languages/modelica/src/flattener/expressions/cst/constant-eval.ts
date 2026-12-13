@@ -71,6 +71,7 @@ export function evaluateCSTNumber(
   db?: QueryDB | null,
   dae?: DAEBuilder,
   prefix = "",
+  strictConstOnly = false,
 ): number | null {
   if (!node) return null;
   let currNode: SyntaxNode | string | null | undefined = typeof node === "string" ? node : (node as SyntaxNode);
@@ -80,7 +81,7 @@ export function evaluateCSTNumber(
     }
     if (!currNode) return null;
     if (currNode.childCount === 3 && Cst.kind(currNode.child(0)) === "(" && Cst.kind(currNode.child(2)) === ")") {
-      return evaluateCSTNumber(currNode.child(1), subs, scopeId, db, dae, prefix);
+      return evaluateCSTNumber(currNode.child(1), subs, scopeId, db, dae, prefix, strictConstOnly);
     }
   }
 
@@ -102,7 +103,11 @@ export function evaluateCSTNumber(
   const floatNum = parseFloat(text);
   if (!isNaN(floatNum) && isSignedAsciiNumberText(text)) return floatNum;
 
-  const evalCycleKey = `${subs?.size ? 1 : 0}:${scopeId ?? 0}:${prefix}:${text}`;
+  let subsKey = "";
+  if (subs && subs.size > 0) {
+    subsKey = [...subs.entries()].map(([k, v]) => `${k}=${v}`).join(",");
+  }
+  const evalCycleKey = `${subsKey}:${scopeId ?? 0}:${prefix}:${strictConstOnly ? 1 : 0}:${text}`;
   const cached = _cstNumberMemo.get(evalCycleKey);
   if (cached !== undefined) return cached;
   if (_evaluatingCSTNumbers.has(evalCycleKey)) {
@@ -111,7 +116,7 @@ export function evaluateCSTNumber(
   }
   _evaluatingCSTNumbers.add(evalCycleKey);
   try {
-    const res = evaluateCSTNumberInner(currNode, text, subs, scopeId, db ?? undefined, dae, prefix);
+    const res = evaluateCSTNumberInner(currNode, text, subs, scopeId, db ?? undefined, dae, prefix, strictConstOnly);
     if (!_cstCycleDetected) {
       _cstNumberMemo.set(evalCycleKey, res);
     }
@@ -133,6 +138,7 @@ function evaluateCSTNumberInner(
   db?: QueryDB,
   dae?: DAEBuilder,
   prefix = "",
+  strictConstOnly = false,
 ): number | null {
   const ifCstCandidate = unwrapParenExprCst(
     typeof node === "string" ? (text.startsWith("if ") ? parseStandaloneExpressionCst(text) : null) : node,
@@ -260,6 +266,16 @@ function evaluateCSTNumberInner(
       if (dimSize !== null && dimSize > 0) return dimSize;
     }
     if (db) {
+      const state = dae ? getFlatteningState(dae) : null;
+      const flat = state?.flattener ?? (dae as CstDaeExt | undefined)?.flattener;
+      const pkgScopeId = flat?.currentParentMods?.packageScopeId;
+      if (pkgScopeId !== undefined && pkgScopeId !== scopeId) {
+        const pkgModHit = findInheritedModExpr(pkgScopeId, arrName);
+        if (pkgModHit) {
+          const modDim = evalArrayBindingDim(pkgModHit.exprText, dim, pkgModHit.modScopeId);
+          if (modDim !== null) return modDim;
+        }
+      }
       if (scopeId !== undefined) {
         const modHit = findInheritedModExpr(scopeId, arrName);
         if (modHit) {
@@ -309,10 +325,66 @@ function evaluateCSTNumberInner(
       return null;
     }
     if (dae) {
+      if (ident.includes("[") && ident.endsWith("]")) {
+        const lb = ident.lastIndexOf("[");
+        const basePart = ident.slice(0, lb).trim();
+        const subInner = ident.slice(lb + 1, -1).trim();
+        if (basePart && subInner) {
+          const subParts = subInner.split(",");
+          const evalSubs: string[] = [];
+          let allSubOk = true;
+          for (const sp of subParts) {
+            const sv = evaluateCSTNumber(sp.trim(), subs, scopeId, db, dae, prefix);
+            if (sv !== null && !isNaN(sv)) {
+              evalSubs.push(String(Math.trunc(sv)));
+            } else {
+              allSubOk = false;
+              break;
+            }
+          }
+          if (allSubOk && evalSubs.length === subParts.length) {
+            ident = `${basePart}[${evalSubs.join(",")}]`;
+          }
+        }
+      }
       const daeExt = dae as CstDaeExt;
       const resolved = resolveScopedName(ident, prefix, dae);
       let vIdx = dae.getVarIdxByName(resolved);
       if (vIdx < 0 && !requireConstOrParamVariability) vIdx = dae.getVarIdxByName(ident);
+      if (vIdx >= 0 && prefix && !ident.includes(".") && resolved !== `${prefix}.${ident}` && db) {
+        const state = getFlatteningState(dae);
+        const flat = state?.flattener ?? daeExt.flattener;
+        const rawEffScopeId = scopeId ?? flat?.currentClassId ?? flat?.currentRootClassId;
+        const effScopeSym = rawEffScopeId !== undefined && db.symbol ? db.symbol(rawEffScopeId) : undefined;
+        const effScopeId =
+          effScopeSym?.kind === "Component" && effScopeSym.parentId != null ? effScopeSym.parentId : rawEffScopeId;
+        if (effScopeId !== undefined) {
+          const seenScopes = new Set<SymbolId>();
+          const scopeQueue: SymbolId[] = [effScopeId];
+          let declaredInEffScope = false;
+          while (scopeQueue.length > 0 && !declaredInEffScope) {
+            const sid = scopeQueue.shift()!;
+            if (seenScopes.has(sid)) continue;
+            seenScopes.add(sid);
+            const children = db.childrenOf?.(sid) ?? [];
+            if (children.some((c) => c.kind === "Component" && c.name === ident)) {
+              declaredInEffScope = true;
+              break;
+            }
+            for (const c of children) {
+              if (c.kind === "Extends") {
+                const baseCls = db.query<SymbolEntry | null>("resolvedBaseClass", c.id);
+                if (baseCls && !seenScopes.has(baseCls.id)) scopeQueue.push(baseCls.id);
+              }
+            }
+            const directBase = db.query<SymbolEntry | null>("resolvedBaseClass", sid);
+            if (directBase && !seenScopes.has(directBase.id)) scopeQueue.push(directBase.id);
+          }
+          if (declaredInEffScope) {
+            vIdx = -1;
+          }
+        }
+      }
       if (vIdx >= 0) {
         const v = dae.getVarVariability(vIdx);
         if (!requireConstOrParamVariability || v === Variability.Constant || v === Variability.Parameter) {
@@ -383,6 +455,21 @@ function evaluateCSTNumberInner(
           }
         }
         if (resolvedIdent === ident && !ident.includes(".")) {
+          const pkgScopeId = flat?.currentParentMods?.packageScopeId;
+          if (pkgScopeId !== undefined && pkgScopeId !== effScopeId) {
+            const pkgModHit = findInheritedModExpr(pkgScopeId, ident);
+            if (pkgModHit) {
+              const bStr = pkgModHit.exprText;
+              if (bStr === "true") return 1;
+              if (bStr === "false") return 0;
+              const bVal = parseInt(bStr, 10);
+              if (!isNaN(bVal) && String(bVal) === bStr) return bVal;
+              if (bStr && bStr !== ident && bStr !== text) {
+                const evalVal = evaluateCSTNumber(bStr, subs, pkgScopeId, db, dae, prefix);
+                if (evalVal !== null) return evalVal;
+              }
+            }
+          }
           let curScopeId: SymbolId | null | undefined = effScopeId;
           while (curScopeId !== undefined && curScopeId !== null) {
             const modHit = findInheritedModExpr(curScopeId, ident);
@@ -411,7 +498,13 @@ function evaluateCSTNumberInner(
               const bVal = parseInt(bStr, 10);
               if (!isNaN(bVal) && String(bVal) === bStr) return bVal;
               if (bStr && bStr !== ident && bStr !== text) {
-                const evalVal = evaluateCSTNumber(bStr, subs, effScopeId, db, dae, prefix);
+                const nextScopeId =
+                  flat?.currentParentMods?.packageScopeId &&
+                  flat.currentParentMods.packageScopeId !== effScopeId &&
+                  (bStr.includes("size(") || bStr.includes("nX") || bStr.includes("reducedX"))
+                    ? flat.currentParentMods.packageScopeId
+                    : effScopeId;
+                const evalVal = evaluateCSTNumber(bStr, subs, nextScopeId, db, dae, prefix);
                 if (evalVal !== null) return evalVal;
               }
             }
@@ -544,7 +637,7 @@ function evaluateCSTNumberInner(
       const left = evalCstExprNode(cur.child(0)!, requireConstOrParam);
       const right = evalCstExprNode(cur.child(2)!, requireConstOrParam);
       if (left !== null && right !== null) {
-        return evalBinaryNumericOp(op, left, right, true);
+        return evalBinaryNumericOp(op, left, right, false);
       }
       return null;
     }
@@ -598,6 +691,44 @@ function evaluateCSTNumberInner(
           }
           return null;
         }
+        if (calleeText === "realFFTsamplePoints" || calleeText.endsWith(".realFFTsamplePoints")) {
+          const fMax = argNodes.length >= 1 ? evalCstExprNode(argNodes[0]!, requireConstOrParam) : null;
+          const fRes = argNodes.length >= 2 ? evalCstExprNode(argNodes[1]!, requireConstOrParam) : null;
+          const fFactorVal = argNodes.length >= 3 ? evalCstExprNode(argNodes[2]!, requireConstOrParam) : 5;
+          if (fMax !== null && fRes !== null && fFactorVal !== null && fRes > 0 && fMax > fRes && fFactorVal >= 1) {
+            let ns = 2 * Math.ceil((fMax * fFactorVal) / fRes);
+            if (ns % 2 !== 0) ns += 1;
+            while (ns <= 1048576) {
+              let rem = ns;
+              while (rem % 2 === 0) rem /= 2;
+              while (rem % 3 === 0) rem /= 3;
+              while (rem % 5 === 0) rem /= 5;
+              if (rem <= 1) return ns;
+              ns += 2;
+            }
+          }
+          return null;
+        }
+        if (calleeText === "numberOfSymmetricBaseSystems" || calleeText.endsWith(".numberOfSymmetricBaseSystems")) {
+          const mVal = argNodes.length >= 1 ? evalCstExprNode(argNodes[0]!, requireConstOrParam) : 3;
+          if (mVal !== null && Number.isFinite(mVal)) {
+            let n = 1;
+            let cur = Math.trunc(mVal);
+            while (cur > 2 && cur % 2 === 0) {
+              n *= 2;
+              cur = Math.trunc(cur / 2);
+            }
+            return n;
+          }
+          return null;
+        }
+        if (calleeText === "isPowerOf2" || calleeText.endsWith(".isPowerOf2")) {
+          const v = argNodes.length >= 1 ? evalCstExprNode(argNodes[0]!, requireConstOrParam) : null;
+          if (v !== null && Number.isInteger(v)) {
+            return v > 0 && (v & (v - 1)) === 0 ? 1 : 0;
+          }
+          return null;
+        }
         const evaledArgs: number[] = [];
         for (const arg of argNodes) {
           const av = evalCstExprNode(arg, requireConstOrParam);
@@ -634,7 +765,7 @@ function evaluateCSTNumberInner(
       unwrappedExpr !== null &&
       unwrappedExpr.type === "expression" &&
       (unwrappedExpr.childCount === 2 || unwrappedExpr.childCount === 3);
-    if (isCompoundOp) {
+    if (!strictConstOnly && isCompoundOp) {
       const relaxedVal = evalCstExprNode(exprCst, false);
       if (relaxedVal !== null) return relaxedVal;
     }
@@ -740,6 +871,8 @@ function evaluateMediumPropertyConstant(
     return null;
   };
   const cpRes = lookupScopedMediumConst("cp_const");
+  const refHRes = lookupScopedMediumConst("reference_h");
+  const refTRes = lookupScopedMediumConst("reference_T");
   const t0Res = lookupScopedMediumConst("T0");
   const tRes =
     evalExprStr(tArg) ??
@@ -747,6 +880,19 @@ function evaluateMediumPropertyConstant(
       ? lookupDbConstant(tArg.slice(callPkgPrefix.length + 1), db, mediumScopeId)
       : null) ??
     lookupDbConstant(tArg, db, (callPkgPrefix ? mediumScopeId : evalScope) ?? mediumScopeId ?? evalScope);
+  if (
+    cpRes &&
+    typeof cpRes.value === "number" &&
+    refHRes &&
+    typeof refHRes.value === "number" &&
+    refTRes &&
+    typeof refTRes.value === "number" &&
+    tRes &&
+    typeof tRes.value === "number"
+  ) {
+    const val = refHRes.value + cpRes.value * (tRes.value - refTRes.value);
+    return { value: val, isInteger: isInteger && Number.isInteger(val) };
+  }
   if (
     cpRes &&
     typeof cpRes.value === "number" &&
@@ -761,7 +907,18 @@ function evaluateMediumPropertyConstant(
   return null;
 }
 
-export function extractDbConstantValue(c: SymbolEntry, db: QueryDB, ownerScopeId?: SymbolId): DbConstantResult | null {
+export type DbConstantFallbackEval = (
+  exprStr: string,
+  evalScope: SymbolId | undefined,
+  isInteger: boolean,
+) => DbConstantResult | null;
+
+export function extractDbConstantValue(
+  c: SymbolEntry,
+  db: QueryDB,
+  ownerScopeId?: SymbolId,
+  fallbackEval?: DbConstantFallbackEval,
+): DbConstantResult | null {
   const variability = db.query<string | null>("variability", c.id);
   if (variability !== "constant") {
     return null;
@@ -927,6 +1084,10 @@ export function extractDbConstantValue(c: SymbolEntry, db: QueryDB, ownerScopeId
         return { value: knownVal, isInteger: isInteger && Number.isInteger(knownVal) };
       }
     }
+    if (fallbackEval) {
+      const fb = fallbackEval(str, evalScope, isInteger);
+      if (fb !== null) return fb;
+    }
     return null;
   };
   const getModArgBindingText = (arg: ModArgLike | undefined): string | undefined => {
@@ -1037,7 +1198,12 @@ export function extractDbConstantValue(c: SymbolEntry, db: QueryDB, ownerScopeId
   return null;
 }
 
-export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: SymbolId): DbConstantResult | null {
+export function lookupDbConstant(
+  fullName: string,
+  db: QueryDB,
+  rawScopeId?: SymbolId,
+  fallbackEval?: DbConstantFallbackEval,
+): DbConstantResult | null {
   const dbExt = db as QueryDBWithConstCache;
   const scopeSym = rawScopeId !== undefined ? db.symbol(rawScopeId) : undefined;
   const scopeId =
@@ -1052,7 +1218,10 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
   }
   const cacheKey = `${scopeId ?? 0}:${rawFullName}`;
   if (cache.has(cacheKey)) {
-    return cache.get(cacheKey)!;
+    const cached = cache.get(cacheKey)!;
+    if (cached !== null || !fallbackEval) {
+      return cached;
+    }
   }
   cache.set(cacheKey, null);
 
@@ -1086,6 +1255,44 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
       if (valText.startsWith('"') && valText.endsWith('"') && !valText.slice(1, -1).includes('"')) {
         return { value: valText.slice(1, -1), isInteger: false };
       }
+      if (valText.startsWith("{") && valText.endsWith("}")) {
+        const inner = valText.slice(1, -1).trim();
+        if (inner.length > 0 && inner.startsWith('"') && inner.endsWith('"')) {
+          const items: string[] = [];
+          let cur = "";
+          let inQ = false;
+          let ok = true;
+          for (let i = 0; i < inner.length; i++) {
+            const ch = inner[i]!;
+            if (ch === '"') {
+              inQ = !inQ;
+              cur += ch;
+            } else if (ch === "," && !inQ) {
+              const t = cur.trim();
+              if (t.startsWith('"') && t.endsWith('"') && !t.slice(1, -1).includes('"')) {
+                items.push(t.slice(1, -1));
+              } else {
+                ok = false;
+                break;
+              }
+              cur = "";
+            } else {
+              cur += ch;
+            }
+          }
+          if (ok && cur.trim()) {
+            const t = cur.trim();
+            if (t.startsWith('"') && t.endsWith('"') && !t.slice(1, -1).includes('"')) {
+              items.push(t.slice(1, -1));
+            } else {
+              ok = false;
+            }
+          }
+          if (ok && items.length > 0) {
+            return { value: items, isInteger: false };
+          }
+        }
+      }
       const num = parseFloat(valText);
       if (!isNaN(num) && isSignedAsciiNumberText(valText)) {
         return {
@@ -1097,7 +1304,7 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
     };
     if (scopeId && !hasLeadingDot) {
       const parts = cleanFullName.split(".");
-      const checkArgsList = (currArgsInit: readonly ModArgLike[]): DbConstantResult | null => {
+      const checkArgsList = (currArgsInit: readonly ModArgLike[], argScopeId: SymbolId): DbConstantResult | null => {
         let currArgs: readonly ModArgLike[] = currArgsInit;
         let matchedArg: ModArgLike | undefined = undefined;
         for (let i = 0; i < parts.length; i++) {
@@ -1110,10 +1317,23 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
               const nextName = [matchedArg.redeclaredTypeSpecifier, ...parts.slice(i + 1)].join(".");
               if (nextName !== cleanFullName) {
                 const res =
-                  lookupDbConstant(nextName, db, scopeId) ??
-                  (matchedArg.evaluationScopeId && matchedArg.evaluationScopeId !== scopeId
+                  lookupDbConstant(nextName, db, argScopeId) ??
+                  (matchedArg.evaluationScopeId && matchedArg.evaluationScopeId !== argScopeId
                     ? lookupDbConstant(nextName, db, matchedArg.evaluationScopeId)
                     : null);
+                if (res) return res;
+              }
+            }
+            const modValObj = matchedArg.value ?? matchedArg.bindingExpression;
+            const modValText = (typeof modValObj === "string" ? modValObj : (modValObj?.text ?? "")).trim();
+            if (modValText && isDottedIdentifierChain(stripLeadingDot(modValText))) {
+              const idxSuffix = bIdx >= 0 ? parts[i]!.slice(bIdx) : "";
+              const nextName = [`${modValText}${idxSuffix}`, ...parts.slice(i + 1)].join(".");
+              if (nextName !== cleanFullName) {
+                const res =
+                  (matchedArg.evaluationScopeId
+                    ? lookupDbConstant(nextName, db, matchedArg.evaluationScopeId)
+                    : null) ?? lookupDbConstant(nextName, db, argScopeId);
                 if (res) return res;
               }
             }
@@ -1128,18 +1348,33 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
         }
         return null;
       };
-      const selfMod = db.query<EffectiveModLike | null>("effectiveModification", scopeId);
-      if (selfMod?.args) {
-        const res = checkArgsList(selfMod.args);
-        if (res) return res;
-      }
-      const children = db.childrenOf(scopeId) || [];
-      for (const child of children) {
-        if (child.kind !== "Extends") continue;
-        const extModRaw = db.query<ExtendsModResult>("extendsModificationParsed", child.id);
-        const currArgs: readonly ModArgLike[] = Array.isArray(extModRaw) ? extModRaw : (extModRaw?.args ?? []);
-        const res = checkArgsList(currArgs);
-        if (res) return res;
+      let curModScopeId: SymbolId | null | undefined = scopeId;
+      for (let hop = 0; hop < 8 && curModScopeId != null; hop++) {
+        const selfMod = db.query<EffectiveModLike | null>("effectiveModification", curModScopeId);
+        if (selfMod?.args) {
+          const res = checkArgsList(selfMod.args, curModScopeId);
+          if (res) return res;
+        }
+        const extVisited = new Set<SymbolId>();
+        const extQueue: SymbolId[] = [curModScopeId];
+        while (extQueue.length > 0 && extVisited.size < 16) {
+          const extScope = extQueue.shift()!;
+          if (extVisited.has(extScope)) continue;
+          extVisited.add(extScope);
+          const children = db.childrenOf(extScope) || [];
+          for (const child of children) {
+            if (child.kind !== "Extends") continue;
+            const extModRaw = db.query<ExtendsModResult>("extendsModificationParsed", child.id);
+            const currArgs: readonly ModArgLike[] = Array.isArray(extModRaw) ? extModRaw : (extModRaw?.args ?? []);
+            const res = checkArgsList(currArgs, extScope);
+            if (res) return res;
+            const b = db.query<SymbolEntry | null>("resolvedBaseClass", child.id);
+            if (b && !extVisited.has(b.id)) extQueue.push(b.id);
+          }
+          const shortBase = db.query<SymbolEntry | null>("resolvedBaseClass", extScope);
+          if (shortBase && !extVisited.has(shortBase.id)) extQueue.push(shortBase.id);
+        }
+        curModScopeId = db.symbol(curModScopeId)?.parentId;
       }
     }
     const parts = cleanFullName.split(".");
@@ -1152,7 +1387,7 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
       if (resolver) {
         const resolved = resolver(targetName);
         if (resolved && resolved.kind === "Component") {
-          return extractDbConstantValue(resolved, db, scopeId);
+          return extractDbConstantValue(resolved, db, scopeId, fallbackEval);
         }
       }
       const extQueue: SymbolId[] = [scopeId];
@@ -1163,12 +1398,12 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
         seenExtBases.add(curClsId);
         const directComp = db.childrenOf(curClsId).find((c) => c.kind === "Component" && c.name === targetName);
         if (directComp) {
-          const res = extractDbConstantValue(directComp, db, scopeId);
+          const res = extractDbConstantValue(directComp, db, scopeId, fallbackEval);
           if (res) return res;
         }
         const baseRes = db.query<SimpleNameResolver | null>("resolveName", curClsId)?.(targetName);
         if (baseRes && baseRes.kind === "Component") {
-          const res = extractDbConstantValue(baseRes, db, scopeId);
+          const res = extractDbConstantValue(baseRes, db, scopeId, fallbackEval);
           if (res) return res;
         }
         const nextBase = db.query<SymbolEntry | null>("resolvedBaseClass", curClsId);
@@ -1188,6 +1423,7 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
       const candidates = db.byName(parts[0]!);
       for (const c of candidates) {
         if (c.kind === "Component" && c.resourceId === scopeResId) {
+          if (db.query<string | null>("variability", c.id) !== "constant") continue;
           const res = extractDbConstantValue(c, db);
           if (res) return res;
         }
@@ -1234,6 +1470,11 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
               null;
           }
           if (i === parts.length - 1) {
+            const isNonConstantParam =
+              memberSym?.kind === "Component" &&
+              db.query<string | null>("variability", memberSym.id) !== "constant" &&
+              db.query<string | null>("variability", compSym.id) !== "constant";
+            if (isNonConstantParam) return null;
             if (matchedArg) {
               const valObj = matchedArg.value ?? matchedArg.bindingExpression;
               const valText = typeof valObj === "string" ? valObj : (valObj?.text ?? String(valObj?.value ?? ""));
@@ -1245,16 +1486,17 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
               if (parsed) return parsed;
             }
             if (memberSym && memberSym.kind === "Component") {
-              const res = extractDbConstantValue(memberSym, db, currClassId ?? undefined);
+              const res = extractDbConstantValue(memberSym, db, currClassId ?? undefined, fallbackEval);
               if (res) return res;
               // Evaluate field of a record constant bound to a positional constructor call (e.g. `Complex(0, 1)` for `ComplexMath.j.re`).
               const currBindText = currComp
                 ? ((
                     db.query<EffectiveModLike | null>("effectiveModification", currComp.id) ??
                     (db.query<ComponentInstanceData | null>("componentInstance", currComp.id)?.modification as
-                      | EffectiveModLike
-                      | undefined)
-                  )?.bindingExpression?.text?.replace(/^=\s*/, "").trim() ?? "")
+                      EffectiveModLike | undefined)
+                  )?.bindingExpression?.text
+                    ?.replace(/^=\s*/, "")
+                    .trim() ?? "")
                 : "";
               if (
                 currComp &&
@@ -1269,15 +1511,12 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
                   const ctorArgs = extractFunctionCallArgExprNodesCst(bindCst!);
                   const recFields = db
                     .childrenOf(currClassId)
-                    .filter((c) => c.kind === "Component" && db.query<string | null>("variability", c.id) !== "constant");
+                    .filter(
+                      (c) => c.kind === "Component" && db.query<string | null>("variability", c.id) !== "constant",
+                    );
                   const fIdx = recFields.findIndex((c) => c.name === seg);
                   if (fIdx >= 0 && fIdx < ctorArgs.length) {
-                    const evalVal = evaluateCSTNumber(
-                      ctorArgs[fIdx],
-                      undefined,
-                      currComp.parentId ?? scopeId,
-                      db,
-                    );
+                    const evalVal = evaluateCSTNumber(ctorArgs[fIdx], undefined, currComp.parentId ?? scopeId, db);
                     if (evalVal !== null) {
                       const memberTypeSpec = db.query<string | null>("typeSpecifier", memberSym.id);
                       const forceInt = memberTypeSpec
@@ -1320,11 +1559,13 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
         return null;
       };
       const roots: SymbolEntry[] = [];
+      const bIdx0 = parts[0]!.indexOf("[");
+      const seg0 = bIdx0 >= 0 ? parts[0]!.slice(0, bIdx0) : parts[0]!;
       if (scopeId) {
         const resolver =
           db.query<SimpleNameResolver | null>("resolveName", scopeId) ??
           db.query<SimpleNameResolver | null>("resolveSimpleName", scopeId);
-        const firstResolved = resolver?.(hasLeadingDot ? `.${parts[0]!}` : parts[0]!);
+        const firstResolved = resolver?.(hasLeadingDot ? `.${seg0}` : seg0);
         if (firstResolved) {
           if (firstResolved.kind === "Component") {
             const compRes = resolveThroughComponent(firstResolved);
@@ -1334,9 +1575,11 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
           }
         }
       }
-      for (const r of db.byName(parts[0]!)) {
-        if (!roots.some((x) => x.id === r.id)) {
-          roots.push(r);
+      if (roots.length === 0) {
+        for (const r of db.byName(seg0)) {
+          if (!roots.some((x) => x.id === r.id)) {
+            roots.push(r);
+          }
         }
       }
       for (const root of roots) {
@@ -1345,16 +1588,134 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
         let currList: SymbolEntry[] = [root];
         let lastClassId: SymbolId | undefined = root.id;
         for (let i = 1; i < parts.length; i++) {
-          const seg = parts[i]!;
+          const rawSeg = parts[i]!;
+          const bIdx = rawSeg.indexOf("[");
+          const seg = bIdx >= 0 ? rawSeg.slice(0, bIdx) : rawSeg;
           const nextList: SymbolEntry[] = [];
           for (const p of currList) {
             if (p.kind === "Component") {
+              if (lastClassId !== undefined && i < parts.length) {
+                const ownerQueue: SymbolId[] = [lastClassId];
+                const seenOwners = new Set<SymbolId>();
+                const restPath = parts.slice(i).join(".");
+                while (ownerQueue.length > 0) {
+                  const curOwnerId = ownerQueue.shift()!;
+                  if (seenOwners.has(curOwnerId)) continue;
+                  seenOwners.add(curOwnerId);
+                  const ownerMod = db.query<EffectiveModLike | null>("effectiveModification", curOwnerId);
+                  const ownerArgs = (ownerMod?.args ?? []) as readonly ModArgLike[];
+                  const ownerMatch = [...ownerArgs].reverse().find((a) => a && !a.isBreak && a.name === p.name);
+                  const ownerValObj = ownerMatch?.value ?? ownerMatch?.bindingExpression;
+                  const ownerRawBind =
+                    typeof ownerValObj === "string"
+                      ? ownerValObj.trim()
+                      : (ownerValObj?.text ?? (typeof ownerValObj?.value === "string" ? ownerValObj.value : "")).trim();
+                  const ownerCleanBind = ownerRawBind.replace(/^=\s*/, "").trim();
+                  if (ownerCleanBind && isDottedIdentifierChain(stripLeadingDot(ownerCleanBind))) {
+                    const chained = lookupDbConstant(`${ownerCleanBind}.${restPath}`, db, curOwnerId);
+                    if (chained) return chained;
+                  }
+                  for (const extCh of db.childrenOf(curOwnerId)) {
+                    if (extCh.kind !== "Extends") continue;
+                    const extMod = db.query<ExtendsModResult>("extendsModificationParsed", extCh.id);
+                    const extArgs = (Array.isArray(extMod) ? extMod : (extMod?.args ?? [])) as readonly ModArgLike[];
+                    const matchArg = [...extArgs].reverse().find((a) => a && !a.isBreak && a.name === p.name);
+                    const valObj = matchArg?.value ?? matchArg?.bindingExpression;
+                    const rawBind =
+                      typeof valObj === "string"
+                        ? valObj.trim()
+                        : (valObj?.text ?? (typeof valObj?.value === "string" ? valObj.value : "")).trim();
+                    const cleanBind = rawBind.replace(/^=\s*/, "").trim();
+                    if (cleanBind && isDottedIdentifierChain(stripLeadingDot(cleanBind))) {
+                      const chained = lookupDbConstant(`${cleanBind}.${restPath}`, db, curOwnerId);
+                      if (chained) return chained;
+                    }
+                    const extBase = db.query<SymbolEntry | null>("resolvedBaseClass", extCh.id);
+                    if (extBase && !seenOwners.has(extBase.id)) ownerQueue.push(extBase.id);
+                  }
+                  const nextBase = db.query<SymbolEntry | null>("resolvedBaseClass", curOwnerId);
+                  if (nextBase && !seenOwners.has(nextBase.id)) ownerQueue.push(nextBase.id);
+                }
+              }
               const compRes = resolveThroughComponent(p, i);
               if (compRes) return compRes;
               continue;
             }
             if (p.kind === "Class" || p.kind === "Package") {
               lastClassId = p.id;
+            }
+            if (i === parts.length - 1 && (p.kind === "Class" || p.kind === "Package")) {
+              const modQueue: SymbolId[] = [p.id];
+              const seenMods = new Set<SymbolId>();
+              while (modQueue.length > 0) {
+                const mid = modQueue.shift()!;
+                if (seenMods.has(mid)) continue;
+                seenMods.add(mid);
+                const selfMod = db.query<EffectiveModLike | null>("effectiveModification", mid);
+                const selfArg = (selfMod?.args ?? []).find(
+                  (a) => a && !a.isBreak && a.name === seg && (a.value || a.bindingExpression),
+                );
+                if (selfArg) {
+                  const vObj = selfArg.value ?? selfArg.bindingExpression;
+                  const rawTxt =
+                    typeof vObj === "string"
+                      ? vObj.trim()
+                      : (vObj?.text ?? (typeof vObj?.value === "number" ? String(vObj.value) : "")).trim();
+                  const cleanTxt = rawTxt.replace(/^=\s*/, "").trim();
+                  if (cleanTxt) {
+                    if (cleanTxt.startsWith("{") && cleanTxt.endsWith("}")) {
+                      const items = parseArrayLiteralElements(cleanTxt);
+                      if (items.length > 0) {
+                        const nums = items.map((x) => Number(x.trim()));
+                        if (nums.every((n) => Number.isFinite(n))) {
+                          return { value: nums, isInteger: items.every((x) => /^-?\d+$/.test(x.trim())) };
+                        }
+                        if (items.every((x) => x.trim().startsWith('"') && x.trim().endsWith('"'))) {
+                          return { value: items.map((x) => x.trim().slice(1, -1)), isInteger: false };
+                        }
+                      }
+                    } else if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cleanTxt)) {
+                      return { value: Number(cleanTxt), isInteger: /^-?\d+$/.test(cleanTxt) };
+                    }
+                  }
+                }
+                for (const extCh of db.childrenOf(mid)) {
+                  if (extCh.kind !== "Extends") continue;
+                  const extMod = db.query<ExtendsModResult>("extendsModificationParsed", extCh.id);
+                  const extArgs = (Array.isArray(extMod) ? extMod : (extMod?.args ?? [])) as readonly ModArgLike[];
+                  const extArg = [...extArgs]
+                    .reverse()
+                    .find((a) => a && !a.isBreak && a.name === seg && (a.value || a.bindingExpression));
+                  if (extArg) {
+                    const vObj = extArg.value ?? extArg.bindingExpression;
+                    const rawTxt =
+                      typeof vObj === "string"
+                        ? vObj.trim()
+                        : (vObj?.text ?? (typeof vObj?.value === "number" ? String(vObj.value) : "")).trim();
+                    const cleanTxt = rawTxt.replace(/^=\s*/, "").trim();
+                    if (cleanTxt) {
+                      if (cleanTxt.startsWith("{") && cleanTxt.endsWith("}")) {
+                        const items = parseArrayLiteralElements(cleanTxt);
+                        if (items.length > 0) {
+                          const nums = items.map((x) => Number(x.trim()));
+                          if (nums.every((n) => Number.isFinite(n))) {
+                            return { value: nums, isInteger: items.every((x) => /^-?\d+$/.test(x.trim())) };
+                          }
+                          if (items.every((x) => x.trim().startsWith('"') && x.trim().endsWith('"'))) {
+                            return { value: items.map((x) => x.trim().slice(1, -1)), isInteger: false };
+                          }
+                        }
+                      } else if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cleanTxt)) {
+                        return { value: Number(cleanTxt), isInteger: /^-?\d+$/.test(cleanTxt) };
+                      }
+                    }
+                  }
+                  const extBase = db.query<SymbolEntry | null>("resolvedBaseClass", extCh.id);
+                  if (extBase && !seenMods.has(extBase.id)) modQueue.push(extBase.id);
+                }
+                const nextBase = db.query<SymbolEntry | null>("resolvedBaseClass", mid);
+                if (nextBase && !seenMods.has(nextBase.id)) modQueue.push(nextBase.id);
+              }
             }
             for (const ch of db.childrenOf(p.id)) {
               if (ch.name === seg) {
@@ -1399,20 +1760,96 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
         }
         for (const c of currList) {
           if (c.kind === "Component") {
-            const res = extractDbConstantValue(c, db, lastClassId);
+            const res = extractDbConstantValue(c, db, lastClassId, fallbackEval);
             if (res) return res;
           }
         }
       }
       return null;
     }
-    const leafName = parts[parts.length - 1]!;
-    const candidates = db.byName(leafName);
-    for (const c of candidates) {
-      if (c.kind === "Component") {
-        if (hasLeadingDot && c.parentId !== null) continue;
-        const res = extractDbConstantValue(c, db);
-        if (res) return res;
+    if (parts.length === 1) {
+      const leafName = parts[0]!;
+      if (scopeId !== undefined) {
+        const modQueue: SymbolId[] = [scopeId];
+        const seenMods = new Set<SymbolId>();
+        while (modQueue.length > 0) {
+          const mid = modQueue.shift()!;
+          if (seenMods.has(mid)) continue;
+          seenMods.add(mid);
+          const selfMod = db.query<EffectiveModLike | null>("effectiveModification", mid);
+          const selfArg = (selfMod?.args ?? []).find(
+            (a) => a && !a.isBreak && a.name === leafName && (a.value || a.bindingExpression),
+          );
+          if (selfArg) {
+            const vObj = selfArg.value ?? selfArg.bindingExpression;
+            const rawTxt =
+              typeof vObj === "string"
+                ? vObj.trim()
+                : (vObj?.text ?? (typeof vObj?.value === "number" ? String(vObj.value) : "")).trim();
+            const cleanTxt = rawTxt.replace(/^=\s*/, "").trim();
+            if (cleanTxt) {
+              if (cleanTxt.startsWith("{") && cleanTxt.endsWith("}")) {
+                const items = parseArrayLiteralElements(cleanTxt);
+                if (items.length > 0) {
+                  const nums = items.map((x) => Number(x.trim()));
+                  if (nums.every((n) => Number.isFinite(n))) {
+                    return { value: nums, isInteger: items.every((x) => /^-?\d+$/.test(x.trim())) };
+                  }
+                  if (items.every((x) => x.trim().startsWith('"') && x.trim().endsWith('"'))) {
+                    return { value: items.map((x) => x.trim().slice(1, -1)), isInteger: false };
+                  }
+                }
+              } else if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cleanTxt)) {
+                return { value: Number(cleanTxt), isInteger: /^-?\d+$/.test(cleanTxt) };
+              }
+            }
+          }
+          for (const extCh of db.childrenOf(mid)) {
+            if (extCh.kind !== "Extends") continue;
+            const extMod = db.query<ExtendsModResult>("extendsModificationParsed", extCh.id);
+            const extArgs = (Array.isArray(extMod) ? extMod : (extMod?.args ?? [])) as readonly ModArgLike[];
+            const extArg = [...extArgs]
+              .reverse()
+              .find((a) => a && !a.isBreak && a.name === leafName && (a.value || a.bindingExpression));
+            if (extArg) {
+              const vObj = extArg.value ?? extArg.bindingExpression;
+              const rawTxt =
+                typeof vObj === "string"
+                  ? vObj.trim()
+                  : (vObj?.text ?? (typeof vObj?.value === "number" ? String(vObj.value) : "")).trim();
+              const cleanTxt = rawTxt.replace(/^=\s*/, "").trim();
+              if (cleanTxt) {
+                if (cleanTxt.startsWith("{") && cleanTxt.endsWith("}")) {
+                  const items = parseArrayLiteralElements(cleanTxt);
+                  if (items.length > 0) {
+                    const nums = items.map((x) => Number(x.trim()));
+                    if (nums.every((n) => Number.isFinite(n))) {
+                      return { value: nums, isInteger: items.every((x) => /^-?\d+$/.test(x.trim())) };
+                    }
+                    if (items.every((x) => x.trim().startsWith('"') && x.trim().endsWith('"'))) {
+                      return { value: items.map((x) => x.trim().slice(1, -1)), isInteger: false };
+                    }
+                  }
+                } else if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(cleanTxt)) {
+                  return { value: Number(cleanTxt), isInteger: /^-?\d+$/.test(cleanTxt) };
+                }
+              }
+            }
+            const extBase = db.query<SymbolEntry | null>("resolvedBaseClass", extCh.id);
+            if (extBase && !seenMods.has(extBase.id)) modQueue.push(extBase.id);
+          }
+          const nextBase = db.query<SymbolEntry | null>("resolvedBaseClass", mid);
+          if (nextBase && !seenMods.has(nextBase.id)) modQueue.push(nextBase.id);
+        }
+      }
+      const candidates = db.byName(leafName);
+      for (const c of candidates) {
+        if (c.kind === "Component") {
+          if (hasLeadingDot && c.parentId !== null) continue;
+          if (db.query<string | null>("variability", c.id) !== "constant") continue;
+          const res = extractDbConstantValue(c, db);
+          if (res) return res;
+        }
       }
     }
     return null;

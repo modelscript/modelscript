@@ -57,14 +57,42 @@ function collectCustomGraphSections(
   const reachableSymbols = new Set<string>();
   if (ast) {
     const worklist: Array<ts.Node | string> = [];
-    const collectIdentsFromNode = (n: ts.Node) => {
-      if (ts.isIdentifier(n)) {
-        if (!reachableSymbols.has(n.text)) {
-          reachableSymbols.add(n.text);
-          worklist.push(n.text);
+    const collectLocalBindings = (root: ts.Node): Set<string> => {
+      const locals = new Set<string>();
+      const collectBindingName = (name: ts.BindingName) => {
+        if (ts.isIdentifier(name)) {
+          locals.add(name.text);
+        } else {
+          for (const el of name.elements) {
+            if (ts.isBindingElement(el)) collectBindingName(el.name);
+          }
         }
-      }
-      ts.forEachChild(n, collectIdentsFromNode);
+      };
+      const visit = (n: ts.Node) => {
+        if (ts.isVariableDeclaration(n) || ts.isParameter(n)) {
+          collectBindingName(n.name);
+        }
+        ts.forEachChild(n, visit);
+      };
+      visit(root);
+      return locals;
+    };
+    const collectIdentsFromNode = (root: ts.Node) => {
+      const locals = collectLocalBindings(root);
+      const visit = (n: ts.Node, parent?: ts.Node) => {
+        if (ts.isIdentifier(n)) {
+          const isPropName =
+            parent &&
+            ((ts.isPropertyAccessExpression(parent) && parent.name === n) ||
+              (ts.isPropertyAssignment(parent) && parent.name === n));
+          if (!isPropName && !locals.has(n.text) && !reachableSymbols.has(n.text)) {
+            reachableSymbols.add(n.text);
+            worklist.push(n.text);
+          }
+        }
+        ts.forEachChild(n, (child) => visit(child, n));
+      };
+      visit(root);
     };
     const collectIdentsFromUnknown = (val: unknown) => {
       if (!val) return;
@@ -86,9 +114,8 @@ function collectCustomGraphSections(
 
     if (grammar.lints) {
       for (const [lintName, lint] of Object.entries(grammar.lints)) {
-        collectIdentsFromUnknown(ast.lints.get(lintName));
         const lintObj = (typeof lint === "object" && lint !== null ? lint : null) as { query?: unknown } | null;
-        collectIdentsFromUnknown(lintObj?.query ?? (typeof lint === "string" ? lint : null));
+        collectIdentsFromUnknown(ast.lints.get(lintName) ?? lintObj?.query ?? (typeof lint === "string" ? lint : null));
       }
     }
     if (grammar.queries) {
@@ -250,10 +277,14 @@ function collectCustomGraphSections(
           .map((p) => {
             if (ts.isFunctionDeclaration(fnDecl)) {
               const originalP = fnDecl.parameters.find((orig) => orig.name.getText(fnSf) === p);
-              if (originalP && originalP.type) {
-                const pType = originalP.type.getText(fnSf);
-                if (pType === "bool" || pType === "boolean") return `${p}: bool`;
-                return `${p}: ${pType}`;
+              if (originalP) {
+                const initStr = originalP.initializer ? ` = ${originalP.initializer.getText(fnSf)}` : "";
+                if (originalP.type) {
+                  const pType = originalP.type.getText(fnSf);
+                  if (pType === "bool" || pType === "boolean") return `${p}: bool${initStr}`;
+                  return `${p}: ${pType}${initStr}`;
+                }
+                return `${p}: u32${initStr}`;
               }
             }
             return `${p}: u32`;

@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import type { DslIndexFileContext } from "@modelscript/dsl";
 import type { SymbolEntry, SymbolIndex } from "@modelscript/runtime";
-import { indexIfcDocument, indexIfcFileSync } from "../src/indexing.js";
+import { indexIfcDocument, indexIfcFileSync, localToMapCoordinates, mapToLocalCoordinates } from "../src/indexing.js";
+import { validateIfcAgainstIds } from "../src/lints/ids-validator.js";
 import type { IfcDocumentIndex } from "../src/types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -286,5 +287,114 @@ END-ISO-10303-21;`;
     assert.ok(symbols.some((s) => s.kind === "Entity" && s.name === "#70"));
     assert.ok((fileIndex.byName.get("#70")?.length ?? 0) >= 1);
     assert.ok((fileIndex.byName.get("0WallSouth000000000001")?.length ?? 0) >= 1);
+  });
+
+  it("inherits Psets, materials, and PredefinedType via IFCRELDEFINESBYTYPE with occurrence override and IDS support", () => {
+    const ifcWithTypes = `ISO-10303-21;
+HEADER;
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0Proj00000000000000001',$,'Proj',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#10=IFCSITE('0Site00000000000000001',$,'Site',$,$,$,$,$,.ELEMENT.,$,$,$,$,$);
+#11=IFCBUILDING('0Bldg00000000000000001',$,'Bldg',$,$,$,$,$,.ELEMENT.,$,$,$);
+#12=IFCBUILDINGSTOREY('0Stor00000000000000001',$,'L1',$,$,$,$,$,.ELEMENT.,0.0);
+#13=IFCRELAGGREGATES('0RA1000000000000000001',$,$,$,#1,(#10));
+#14=IFCRELAGGREGATES('0RA2000000000000000002',$,$,$,#10,(#11));
+#15=IFCRELAGGREGATES('0RA3000000000000000003',$,$,$,#11,(#12));
+#20=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('2HR'),$);
+#21=IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.T.),$);
+#22=IFCPROPERTYSET('0PsetType0000000000001',$,'Pset_WallCommon',$,(#20,#21));
+#23=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('1HR'),$);
+#24=IFCPROPERTYSET('0PsetOcc00000000000001',$,'Pset_WallCommon',$,(#23));
+#25=IFCWALLTYPE('0WallType0000000000001',$,'Ext200',$,$,(#22),$,$,$,.SOLIDWALL.);
+#26=IFCMATERIAL('Reinforced Concrete',$,'Concrete');
+#27=IFCRELASSOCIATESMATERIAL('0RelMatT00000000000001',$,$,$,(#25),#26);
+#30=IFCWALL('0WallOccA0000000000001',$,'WallA',$,$,$,$,$,$);
+#31=IFCWALL('0WallOccB0000000000002',$,'WallB',$,$,$,$,$,.NOTDEFINED.);
+#32=IFCRELCONTAINEDINSPATIALSTRUCTURE('0RelCont00000000000001',$,$,$,(#30,#31),#12);
+#33=IFCRELDEFINESBYTYPE('0RelType00000000000001',$,$,$,(#30,#31),#25);
+#34=IFCRELDEFINESBYPROPERTIES('0RelPropOcc00000000001',$,$,$,(#31),#24);
+ENDSEC;
+END-ISO-10303-21;`;
+
+    const idx = indexIfcDocument(ifcWithTypes);
+    assert.equal(idx.typeByElementId?.get(30), 25);
+    assert.equal(idx.typeByElementId?.get(31), 25);
+    assert.equal(idx.predefinedTypeByElementId?.get(30), "SOLIDWALL");
+    assert.equal(idx.predefinedTypeByElementId?.get(31), "SOLIDWALL");
+    assert.deepEqual(idx.materialsByElementId.get(30), ["Reinforced Concrete"]);
+
+    const psetsA = idx.propertySetsByElementId.get(30) ?? [];
+    assert.equal(psetsA[0]?.properties["FireRating"]?.value, "2HR");
+    assert.equal(psetsA[0]?.properties["IsExternal"]?.value, true);
+
+    // Occurrence overrides FireRating to 1HR while still inheriting IsExternal=true from type
+    const psetsB = idx.propertySetsByElementId.get(31) ?? [];
+    assert.equal(psetsB[0]?.properties["FireRating"]?.value, "1HR");
+    assert.equal(psetsB[0]?.properties["IsExternal"]?.value, true);
+
+    const idsXml = `<?xml version="1.0" encoding="UTF-8"?>
+<ids xmlns="http://standards.buildingsmart.org/IDS">
+  <specifications>
+    <specification name="SolidWallFireCheck" ifcVersion="IFC4">
+      <applicability minOccurs="1" maxOccurs="unbounded">
+        <entity>
+          <name><simpleValue>IFCWALL</simpleValue></name>
+          <predefinedType><simpleValue>SOLIDWALL</simpleValue></predefinedType>
+        </entity>
+      </applicability>
+      <requirements>
+        <property cardinality="required">
+          <propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet>
+          <baseName><simpleValue>IsExternal</simpleValue></baseName>
+        </property>
+      </requirements>
+    </specification>
+  </specifications>
+</ids>`;
+    const idsDiags = validateIfcAgainstIds(idx, idsXml);
+    assert.equal(idsDiags.filter((d) => d.severity === "error").length, 0);
+  });
+
+  it("extracts IFCMAPCONVERSION / IFCPROJECTEDCRS georeferencing and transforms local/map coordinates", () => {
+    const georefIfc = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
+FILE_NAME('georef.ifc','2026-01-01T00:00:00',('Author'),('Org'),'Pre','Orig','Auth');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0YvctVUKr0kugbFTf53O9L',$,'GeorefProj',$,$,$,$,(#2),#3);
+#2=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#4,$);
+#3=IFCUNITASSIGNMENT((#5));
+#4=IFCAXIS2PLACEMENT3D(#6,$,$);
+#5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#6=IFCCARTESIANPOINT((0.,0.,0.));
+#10=IFCPROJECTEDCRS('EPSG:32632','WGS 84 / UTM zone 32N','WGS84','DHHN92','Transverse Mercator','32N',#5);
+#11=IFCMAPCONVERSION(#2,#10,500000.0,4500000.0,120.5,0.0,1.0,1.0);
+ENDSEC;
+END-ISO-10303-21;`;
+
+    const idx = indexIfcDocument(georefIfc);
+    assert.ok(idx.georeferencing);
+    assert.equal(idx.georeferencing.crsName, "EPSG:32632");
+    assert.equal(idx.georeferencing.geodeticDatum, "WGS84");
+    assert.equal(idx.georeferencing.eastings, 500000.0);
+    assert.equal(idx.georeferencing.northings, 4500000.0);
+    assert.equal(idx.georeferencing.orthogonalHeight, 120.5);
+
+    // 90 deg CCW rotation (abscissa=0, ordinate=1): local (10, 0, 5) -> (-0, +10) -> (500000, 4500010, 125.5)
+    const mapPt = localToMapCoordinates(idx, [10, 0, 5]);
+    assert.ok(Math.abs(mapPt[0] - 500000) < 1e-6);
+    assert.ok(Math.abs(mapPt[1] - 4500010) < 1e-6);
+    assert.ok(Math.abs(mapPt[2] - 125.5) < 1e-6);
+
+    const localBack = mapToLocalCoordinates(idx, mapPt);
+    assert.ok(Math.abs(localBack[0] - 10) < 1e-6);
+    assert.ok(Math.abs(localBack[1] - 0) < 1e-6);
+    assert.ok(Math.abs(localBack[2] - 5) < 1e-6);
   });
 });

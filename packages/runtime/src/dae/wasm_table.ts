@@ -1675,8 +1675,12 @@ export function lowerVectorsInterpolateInArena(arena: DAEBuilder, resolvedParams
       if (!baseName) return null;
       const s0 = arena.getExprLeft(vecExprId);
       const s1 = arena.getExprLeft(vecExprId + 1);
-      const s0Colon = s0 >= 0 && arena.getExprKind(s0) === ExprKind.Colon;
-      const s1Colon = s1 >= 0 && arena.getExprKind(s1) === ExprKind.Colon;
+      const isColonExpr = (id: number): boolean =>
+        id >= 0 &&
+        (arena.getExprKind(id) === ExprKind.Colon ||
+          (arena.getExprKind(id) === ExprKind.Name && arena.interner.resolve(arena.getExprData1(id)) === ":"));
+      const s0Colon = isColonExpr(s0);
+      const s1Colon = isColonExpr(s1);
       if (s0Colon === s1Colon) return null;
       const fixedNum = tryEvalNum(s0Colon ? s1 : s0);
       if (fixedNum === undefined || !Number.isInteger(fixedNum)) return null;
@@ -2070,7 +2074,10 @@ export function lowerVectorsInterpolateInArena(arena: DAEBuilder, resolvedParams
       return exprMentionsSuffix(arena.getExprData1(id), suffix, seen);
     }
     if (k === ExprKind.Binary) {
-      return exprMentionsSuffix(arena.getExprLeft(id), suffix, seen) || exprMentionsSuffix(arena.getExprRight(id), suffix, seen);
+      return (
+        exprMentionsSuffix(arena.getExprLeft(id), suffix, seen) ||
+        exprMentionsSuffix(arena.getExprRight(id), suffix, seen)
+      );
     }
     if (k === ExprKind.Unary || k === ExprKind.Negate) {
       return exprMentionsSuffix(arena.getExprLeft(id), suffix, seen);
@@ -2104,7 +2111,10 @@ export function lowerVectorsInterpolateInArena(arena: DAEBuilder, resolvedParams
       return isBrokenInlinedInterpolateExpr(arena.getExprData1(id), seen);
     }
     if (k === ExprKind.Binary) {
-      return isBrokenInlinedInterpolateExpr(arena.getExprLeft(id), seen) || isBrokenInlinedInterpolateExpr(arena.getExprRight(id), seen);
+      return (
+        isBrokenInlinedInterpolateExpr(arena.getExprLeft(id), seen) ||
+        isBrokenInlinedInterpolateExpr(arena.getExprRight(id), seen)
+      );
     }
     if (k === ExprKind.Unary || k === ExprKind.Negate) {
       return isBrokenInlinedInterpolateExpr(arena.getExprLeft(id), seen);
@@ -2146,26 +2156,31 @@ export function lowerVectorsInterpolateInArena(arena: DAEBuilder, resolvedParams
 
     const zeroName = `${prefix}${isTorque ? "tau0" : "f0"}`;
     const forceName = `${prefix}${isTorque ? "tau" : "f"}`;
-    const velName = [`${prefix}${isTorque ? "w" : "v"}`, `${prefix}${isTorque ? "w_relfric" : "v_relfric"}`].find((nm) => {
-      const vi = arena.getVarIdxByName(nm);
-      return vi >= 0 && !arena.isVarRemoved(vi);
-    });
+    const velName = [`${prefix}${isTorque ? "w" : "v"}`, `${prefix}${isTorque ? "w_relfric" : "v_relfric"}`].find(
+      (nm) => {
+        const vi = arena.getVarIdxByName(nm);
+        return vi >= 0 && !arena.isVarRemoved(vi);
+      },
+    );
     const tableVarIdx = baseTableName === tName ? v : arena.getVarIdxByName(baseTableName);
-    const cols = tableVarIdx >= 0 ? extract2ColTable(tableVarIdx) : (() => {
-      const xElems: number[] = [];
-      const yElems: number[] = [];
-      for (let i = 1; i <= 1024; i++) {
-        const xId = arena.interner.lookup(`${baseTableName}[${i},1]`);
-        const yId = arena.interner.lookup(`${baseTableName}[${i},2]`);
-        if (xId === undefined || yId === undefined) break;
-        const xv = arena.lookupVariable(xId);
-        const yv = arena.lookupVariable(yId);
-        if (xv < 0 || yv < 0 || arena.isVarRemoved(xv) || arena.isVarRemoved(yv)) break;
-        xElems.push(arena.addExpression(ExprKind.Name, xId, 0, 0));
-        yElems.push(arena.addExpression(ExprKind.Name, yId, 0, 0));
-      }
-      return xElems.length > 0 ? { xElems, yElems } : null;
-    })();
+    const cols =
+      tableVarIdx >= 0
+        ? extract2ColTable(tableVarIdx)
+        : (() => {
+            const xElems: number[] = [];
+            const yElems: number[] = [];
+            for (let i = 1; i <= 1024; i++) {
+              const xId = arena.interner.lookup(`${baseTableName}[${i},1]`);
+              const yId = arena.interner.lookup(`${baseTableName}[${i},2]`);
+              if (xId === undefined || yId === undefined) break;
+              const xv = arena.lookupVariable(xId);
+              const yv = arena.lookupVariable(yId);
+              if (xv < 0 || yv < 0 || arena.isVarRemoved(xv) || arena.isVarRemoved(yv)) break;
+              xElems.push(arena.addExpression(ExprKind.Name, xId, 0, 0));
+              yElems.push(arena.addExpression(ExprKind.Name, yId, 0, 0));
+            }
+            return xElems.length > 0 ? { xElems, yElems } : null;
+          })();
     if (!cols) continue;
 
     const zeroIdx = arena.getVarIdxByName(zeroName);
@@ -2195,7 +2210,8 @@ export function lowerVectorsInterpolateInArena(arena: DAEBuilder, resolvedParams
       const explicitZeroExpr = hasExplicitZero ? arena.getVarExpression(zeroIdx) : undefined;
       const needsZeroFix =
         (existingZeroEqIdx >= 0 && isBrokenInlinedInterpolateExpr(existingZeroOtherExpr)) ||
-        (existingZeroEqIdx < 0 && (!hasExplicitZero || (explicitZeroExpr !== undefined && isBrokenInlinedInterpolateExpr(explicitZeroExpr))));
+        (existingZeroEqIdx < 0 &&
+          (!hasExplicitZero || (explicitZeroExpr !== undefined && isBrokenInlinedInterpolateExpr(explicitZeroExpr))));
       if (needsZeroFix) {
         const built0 = buildPiecewiseLinearFromVectors(cols.xElems, cols.yElems, arena.addRealLiteral(0));
         if (built0) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DAEBuilder, EqKind, type QueryDB, type SymbolId } from "@modelscript/runtime";
+import { DAEBuilder, EqKind, ExprKind, type QueryDB, type SymbolId } from "@modelscript/runtime";
 import { Cst } from "../../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../../errors.js";
 import type { ModelicaFlattener } from "../class-flattener.js";
@@ -62,8 +62,26 @@ export function extractClassEquations(
   const classEntry = db.symbol(classId);
   if (dae.classKind !== "function" && flattener.pendingArrayBindings.has(prefix)) {
     const pending = flattener.pendingArrayBindings.get(prefix)!;
+    const isOmcNew = Boolean(flattener.options.omcCompatibility && !dae.extensionMetadata?.["isOldFrontend"]);
     for (const item of pending) {
-      dae.addEquation(EqKind.Array, item.lhsExprId, item.rhsExprId);
+      const eqIdx = dae.addEquation(EqKind.Array, item.lhsExprId, item.rhsExprId);
+      if (isOmcNew && eqIdx >= 0 && item.rhsExprId >= 0 && dae.getExprKind(item.rhsExprId) === ExprKind.Call) {
+        const fnName = dae.interner.resolve(dae.getExprData1(item.rhsExprId)) || "";
+        const argCount = dae.getExprRight(item.rhsExprId);
+        const firstArgId = argCount >= 1 ? dae.getExprLeft(item.rhsExprId) : -1;
+        if (
+          (fnName.startsWith("Modelica.ComplexMath.") || fnName === "abs") &&
+          firstArgId >= 0 &&
+          dae.getExprKind(firstArgId) === ExprKind.Name
+        ) {
+          const argName = dae.interner.resolve(dae.getExprData1(firstArgId)) || "";
+          if (argName && dae.hasArrayElements(argName)) {
+            const extMeta = (dae.extensionMetadata ??= {});
+            const pSet = (extMeta["preserveVectorEqs"] ??= new Set<number>()) as Set<number>;
+            pSet.add(eqIdx);
+          }
+        }
+      }
     }
     flattener.pendingArrayBindings.delete(prefix);
   }

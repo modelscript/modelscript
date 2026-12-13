@@ -21,7 +21,7 @@ import {
   resolveScopedName,
   stripOuterDoubleQuotes,
 } from "../cst-utils.js";
-import { castToRealExpr, getExprDims, isRealExpr } from "../eval.js";
+import { castToRealExpr, evalDaeExpr, getExprDims, isRealExpr } from "../eval.js";
 
 import { asDaeExt, asFlattenerExt } from "./helpers.js";
 import type { LowerExprFn } from "./types.js";
@@ -519,6 +519,23 @@ export function lowerParenOrArrayCSTExpression(
         return false;
       });
       if (hasVectorOrDynamic) {
+        const allConst1D = block.every(
+          (item) =>
+            dae.getExprKind(item) === ExprKind.ArrayCtor &&
+            getArrayCtorRank(item, dae) === 1 &&
+            evalDaeExpr(item, dae) !== null,
+        );
+        if (allConst1D && block.length >= 1) {
+          const cols = block.map((item) => getArrayCtorElements(item, dae));
+          const nRows = cols[0]?.length ?? 0;
+          if (nRows > 0 && cols.every((c) => c.length === nRows)) {
+            const rowIds: number[] = [];
+            for (let r = 0; r < nRows; r++) {
+              rowIds.push(dae.addArrayCtorExpr(cols.map((c) => c[r]!)));
+            }
+            return dae.addArrayCtorExpr(rowIds);
+          }
+        }
         const twoLit = dae.addIntLiteral(2);
         const promoted = block.map((item) => {
           const dims = getExprDims(item, dae, db);

@@ -84,6 +84,7 @@
     "@modelscript/exchange": "workspace:*",
     "@modelscript/gdsii": "workspace:*",
     "@modelscript/gerber": "workspace:*",
+    "@modelscript/ifc": "workspace:*",
     "@modelscript/kicad": "workspace:*",
     "@modelscript/lsp": "workspace:*",
     "@modelscript/matpower": "workspace:*",

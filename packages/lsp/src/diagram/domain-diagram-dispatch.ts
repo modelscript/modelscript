@@ -74,7 +74,7 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
   },
   ifc: async (text, params) => {
     const { buildIfcDiagram } = await import("@modelscript/ifc");
-    const mode = params.diagramType === "floorplan" || params.diagramType === "mep" ? params.diagramType : "spatial";
+    const mode = params.diagramType === "spatial" || params.diagramType === "mep" ? params.diagramType : "floorplan";
     return buildIfcDiagram(text, mode);
   },
   usd: async (text) => {

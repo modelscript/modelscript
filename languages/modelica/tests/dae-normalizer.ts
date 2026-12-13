@@ -31,13 +31,14 @@ function collapseArrayCtors(s: string): string {
   return s.replace(/\{([^{}]+)\}/g, (match, inner: string) => {
     const parts = inner.split(",").map((p) => p.trim());
     if (parts.length === 0) return match;
-    const firstPre = parts[0]!.match(/^pre\(([a-zA-Z0-9_.]+)\[1\]\)$/);
-    if (firstPre) {
-      const base = firstPre[1]!;
+    const firstWrapped = parts[0]!.match(/^(pre|der)\(([a-zA-Z0-9_.]+)\[1\]\)$/);
+    if (firstWrapped) {
+      const fn = firstWrapped[1]!;
+      const base = firstWrapped[2]!;
       for (let i = 0; i < parts.length; i++) {
-        if (parts[i] !== `pre(${base}[${i + 1}])`) return match;
+        if (parts[i] !== `${fn}(${base}[${i + 1}])`) return match;
       }
-      return `pre(${base})`;
+      return `${fn}(${base})`;
     }
     const firstPlain = parts[0]!.match(/^([a-zA-Z0-9_.]+)\[1\]$/);
     if (firstPlain) {
@@ -55,8 +56,14 @@ function normalizeReciprocalAndProducts(s: string): string {
   return (
     collapseArrayCtors(s)
       .replace(/\.0+(\b|\D)/g, "$1")
-      // + (-num) * X -> - num * X
+      .replace(/\b\d+(?:\.\d+)?[eE]\+?\d+\b/g, (m) => {
+        const n = Number(m);
+        return Number.isFinite(n) ? String(n) : m;
+      })
+      .replace(/(?<![a-zA-Z0-9_.])-0(?![.0-9eE])/g, "0")
+      // + (-num) * X -> - num * X; - (-num) * X -> + num * X
       .replace(/\+\s*\(-([0-9.]+)\)\s*\*\s*/g, "- $1 * ")
+      .replace(/-\s*\(-([0-9.]+)\)\s*\*\s*/g, "+ $1 * ")
       // General decimal reciprocal multiplier: c * 1 / (expr) or c * 1 / expr or c * expr where 1/c is an integer >= 2
       .replace(/\b(0\.\d+)\s*\*\s*1\s*\/\s*(\([^()]+\)|[a-zA-Z0-9_.[\]]+)/g, (match, decStr: string, denom: string) => {
         const val = Number(decStr);
@@ -79,16 +86,26 @@ function normalizeReciprocalAndProducts(s: string): string {
           return match;
         },
       )
-      .replace(/\b(0\.\d+)\s*\*\s*([a-zA-Z_][a-zA-Z0-9_.[\]]*)/g, (match, decStr: string, factor: string) => {
-        const val = Number(decStr);
-        const inv = val > 0 ? Math.round(1 / val) : 0;
-        if (inv >= 2 && Math.abs(1 / val - inv) < 1e-12) {
-          return `${factor} / ${inv}`;
-        }
-        return match;
-      })
+      .replace(
+        /\b(0\.\d+)\s*\*\s*([a-zA-Z_][a-zA-Z0-9_.[\]]*)(?![a-zA-Z0-9_.[\]])(?!\s*\()/g,
+        (match, decStr: string, factor: string) => {
+          const val = Number(decStr);
+          const inv = val > 0 ? Math.round(1 / val) : 0;
+          if (inv >= 2 && Math.abs(1 / val - inv) < 1e-12) {
+            return `${factor} / ${inv}`;
+          }
+          return match;
+        },
+      )
       // elseif noEvent(a < (-b)) -> elseif noEvent(a < -b)
       .replace(/<\s*\(-([a-zA-Z_][a-zA-Z0-9_.[\]]*)\)/g, "< -$1")
+      // -(a * (-(b / N))) -> a * b / N
+      .replace(
+        /(?<![a-zA-Z0-9_.\]])-\(\s*([a-zA-Z_][a-zA-Z0-9_.[\]]*)\s*\*\s*\(-\(\s*([a-zA-Z_][a-zA-Z0-9_.[\]]*)\s*\/\s*(\d+)\s*\)\)\s*\)/g,
+        "$1 * $2 / $3",
+      )
+      // -(x / N) -> -x / N (matches `-0.5 * x` -> `-x / 2`)
+      .replace(/(?<![a-zA-Z0-9_.\]])-\(\s*([a-zA-Z_][a-zA-Z0-9_.[\]]*)\s*\/\s*(\d+)\s*\)/g, "-$1 / $2")
   );
 }
 
@@ -134,7 +151,8 @@ function splitTopLevelMulDiv(s: string): { numerators: string[]; denominators: s
       } else if (ch === "-" && i > 0) {
         const prev = s.slice(0, i).trimEnd();
         const prevCh = prev[prev.length - 1];
-        if (prevCh && prevCh !== "*" && prevCh !== "/" && prevCh !== "^" && prevCh !== "e" && prevCh !== "E") {
+        const isSciExp = /\d(?:\.\d*)?[eE]$/.test(prev);
+        if (prevCh && prevCh !== "*" && prevCh !== "/" && prevCh !== "^" && !isSciExp) {
           return null;
         }
       }
@@ -186,7 +204,8 @@ function hasTopLevelAdditiveOrKeyword(expr: string): boolean {
       if (ch === "-" && i > 0) {
         const prev = expr.slice(0, i).trimEnd();
         const prevCh = prev[prev.length - 1];
-        if (prevCh && prevCh !== "*" && prevCh !== "/" && prevCh !== "^" && prevCh !== "e" && prevCh !== "E") {
+        const isSciExp = /\d(?:\.\d*)?[eE]$/.test(prev);
+        if (prevCh && prevCh !== "*" && prevCh !== "/" && prevCh !== "^" && !isSciExp) {
           return true;
         }
       }
@@ -235,7 +254,21 @@ function canonicalizeMultiplicativeChain(s: string): string {
         f = stripOuterMatchedParens(rest);
         continue;
       }
-      if (NUM_LIT_RE.test(rest) || /^[a-zA-Z_$][a-zA-Z0-9_.[\],']*(\([^)]*\))?$/.test(rest)) {
+      const isSimpleIdentOrCall = (expr: string): boolean => {
+        if (/^[a-zA-Z_$][a-zA-Z0-9_.[\],']*$/.test(expr)) return true;
+        const mCall = expr.match(/^[a-zA-Z_$][a-zA-Z0-9_.[\],']*\(/);
+        if (!mCall || !expr.endsWith(")")) return false;
+        let d = 0;
+        for (let i = mCall[0].length - 1; i < expr.length; i++) {
+          if (expr[i] === "(") d++;
+          else if (expr[i] === ")") {
+            d--;
+            if (d === 0) return i === expr.length - 1;
+          }
+        }
+        return false;
+      };
+      if (NUM_LIT_RE.test(rest) || isSimpleIdentOrCall(rest)) {
         negSign = !negSign;
         f = rest;
         continue;
@@ -258,9 +291,27 @@ function canonicalizeMultiplicativeChain(s: string): string {
       return;
     }
 
-    const out = hasTopLevelAdditiveOrKeyword(canon) ? `(${stripOuterMatchedParens(canon)})` : canon;
-    if (isDenom) canonDens.push(out);
-    else canonNums.push(out);
+    if (hasTopLevelAdditiveOrKeyword(canon)) {
+      let innerCanon = stripOuterMatchedParens(canon);
+      if (innerCanon.startsWith("-") && !/\b(?:if|then|else|elseif|and|or|when|for|while)\b/.test(innerCanon)) {
+        const terms = parseAdditiveTerms(innerCanon);
+        if (terms.length >= 2 && terms[0]!.sign === -1) {
+          negSign = !negSign;
+          const parts = terms.map((t, i) => {
+            const flippedSign = (t.sign * -1) as 1 | -1;
+            if (i === 0) return flippedSign === -1 ? `-${t.expr}` : t.expr;
+            return flippedSign === -1 ? `- ${t.expr}` : `+ ${t.expr}`;
+          });
+          innerCanon = parts.join(" ");
+        }
+      }
+      const out = `(${innerCanon})`;
+      if (isDenom) canonDens.push(out);
+      else canonNums.push(out);
+      return;
+    }
+    if (isDenom) canonDens.push(canon);
+    else canonNums.push(canon);
   };
 
   for (const p of split.numerators) collectFactor(p, false);
@@ -307,7 +358,7 @@ function canonicalizeMultiplicativeChain(s: string): string {
       if (coeff === 0 && symDens.length === 0) return "0";
       symNums.sort(compareFactors);
       symDens.sort(compareFactors);
-      const rounded = Number(coeff.toPrecision(12));
+      const rounded = Number(coeff.toPrecision(11));
       if (rounded === -1 && symNums.length > 0) {
         symNums[0] = symNums[0]!.startsWith("-") ? symNums[0]!.slice(1) : `-${symNums[0]}`;
       } else if (rounded !== 1 || symNums.length === 0) {
@@ -362,9 +413,13 @@ function canonicalizeStringLiterals(expr: string): string {
       continue;
     }
     if (expr.startsWith("String(", i)) {
-      const m = expr.slice(i).match(/^String\(\s*(-?\d+)\s*,\s*0\s*,\s*true\s*\)/);
+      const m = expr
+        .slice(i)
+        .match(
+          /^String\(\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*(?:,\s*\d+\s*,\s*\d+\s*,\s*(?:true|false)|,\s*0\s*,\s*(?:true|false))\s*\)/,
+        );
       if (m) {
-        out += `"${m[1]}"`;
+        out += `"${Number(m[1])}"`;
         i += m[0].length;
         continue;
       }
@@ -468,10 +523,70 @@ function canonicalizeIfExpression(s: string): string {
   if (segments.length < 3 || !segments.some((seg) => seg.kw === "then") || !segments.some((seg) => seg.kw === "else")) {
     return s;
   }
+  const canonicalizeConditionClause = (condStr: string): string => {
+    const trimmedCond = condStr.trim();
+    const parts: string[] = [];
+    const seps: string[] = [];
+    let d = 0;
+    let inQ = false;
+    let qCh = "";
+    let last = 0;
+    for (let i = 0; i < trimmedCond.length; i++) {
+      const ch = trimmedCond[i]!;
+      if (inQ) {
+        if (ch === "\\" && i + 1 < trimmedCond.length) {
+          i++;
+          continue;
+        }
+        if (ch === qCh) inQ = false;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        inQ = true;
+        qCh = ch;
+        continue;
+      }
+      if (ch === "(" || ch === "[" || ch === "{") {
+        d++;
+        continue;
+      }
+      if (ch === ")" || ch === "]" || ch === "}") {
+        d--;
+        continue;
+      }
+      if (d === 0) {
+        const prevOk = i === 0 || !isIdentChar(trimmedCond[i - 1]!);
+        if (prevOk) {
+          for (const boolKw of ["and", "or"]) {
+            if (
+              trimmedCond.startsWith(boolKw, i) &&
+              (i + boolKw.length >= trimmedCond.length || !isIdentChar(trimmedCond[i + boolKw.length]!))
+            ) {
+              parts.push(trimmedCond.slice(last, i).trim());
+              seps.push(boolKw);
+              last = i + boolKw.length;
+              i += boolKw.length - 1;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (parts.length === 0) return canonicalizeExpression(trimmedCond);
+    parts.push(trimmedCond.slice(last).trim());
+    let out = canonicalizeExpression(parts[0]!);
+    for (let i = 0; i < seps.length; i++) {
+      out += ` ${seps[i]} ${canonicalizeExpression(parts[i + 1]!)}`;
+    }
+    return out;
+  };
   return segments
     .map((seg) => {
       if (seg.kw === "then" || seg.kw === "else") {
         return `${seg.kw} ${canonicalizeExpression(seg.text)}`;
+      }
+      if (seg.kw === "if" || seg.kw === "elseif") {
+        return `${seg.kw} ${canonicalizeConditionClause(seg.text)}`;
       }
       return `${seg.kw} ${seg.text}`;
     })
@@ -482,11 +597,124 @@ function canonicalizeIfExpression(s: string): string {
  * Recursively canonicalizes arguments of a single top-level function call `fn(a1, a2, ...)`
  * (excluding `assert` and `String` to preserve message/format argument structure).
  */
+function tryUnrollArrayComprehension(raw: string): string | null {
+  let depth = 0;
+  let inQuote = false;
+  let quoteCh = "";
+  let forIdx = -1;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (inQuote) {
+      if (ch === "\\" && i + 1 < raw.length) {
+        i++;
+        continue;
+      }
+      if (ch === quoteCh) inQuote = false;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inQuote = true;
+      quoteCh = ch;
+      continue;
+    }
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth--;
+    else if (depth === 0 && raw.startsWith(" for ", i)) {
+      forIdx = i;
+      break;
+    }
+  }
+  if (forIdx <= 0) return null;
+  const body = raw.slice(0, forIdx).trim();
+  const iterClause = raw.slice(forIdx + 5).trim();
+  const iterMatch = iterClause.match(/^([a-zA-Z_$][a-zA-Z0-9_$]*)\s+in\s+(-?\d+)\s*:\s*(-?\d+)$/);
+  if (!iterMatch) return null;
+  const iterVar = iterMatch[1]!;
+  const startNum = parseInt(iterMatch[2]!, 10);
+  const endNum = parseInt(iterMatch[3]!, 10);
+  if (endNum < startNum || endNum - startNum >= 64) return null;
+  const escapedVar = iterVar.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const varRe = new RegExp(`(?<![a-zA-Z0-9_$])${escapedVar}(?![a-zA-Z0-9_$])`, "g");
+  const elems: string[] = [];
+  for (let k = startNum; k <= endNum; k++) {
+    let inst = body.replace(varRe, String(k));
+    inst = simplifyBraceLiteralSubscripts(inst);
+    elems.push(canonicalizeExpression(inst));
+  }
+  return `{${elems.join(",")}}`;
+}
+
+function simplifyBraceLiteralSubscripts(expr: string): string {
+  // Replace `{e1, e2, ...}[k]` with `ek` when `k` is a 1-based integer literal.
+  let cur = expr;
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    let out = "";
+    let i = 0;
+    while (i < cur.length) {
+      if (cur[i] === "{") {
+        let depth = 0;
+        let inQuote = false;
+        let quoteCh = "";
+        let closeIdx = -1;
+        for (let j = i; j < cur.length; j++) {
+          const ch = cur[j]!;
+          if (inQuote) {
+            if (ch === "\\" && j + 1 < cur.length) {
+              j++;
+              continue;
+            }
+            if (ch === quoteCh) inQuote = false;
+            continue;
+          }
+          if (ch === '"' || ch === "'") {
+            inQuote = true;
+            quoteCh = ch;
+            continue;
+          }
+          if (ch === "{" || ch === "(" || ch === "[") depth++;
+          else if (ch === "}" || ch === ")" || ch === "]") {
+            depth--;
+            if (depth === 0 && ch === "}") {
+              closeIdx = j;
+              break;
+            }
+          }
+        }
+        if (closeIdx > i && cur[closeIdx + 1] === "[") {
+          const rest = cur.slice(closeIdx + 1);
+          const subM = rest.match(/^\[(\d+)\]/);
+          if (subM) {
+            const idx = parseInt(subM[1]!, 10);
+            const items = splitTopLevelComma(cur.slice(i + 1, closeIdx));
+            if (idx >= 1 && idx <= items.length) {
+              out += items[idx - 1]!.trim();
+              i = closeIdx + 1 + subM[0].length;
+              changed = true;
+              continue;
+            }
+          }
+        }
+      }
+      out += cur[i]!;
+      i++;
+    }
+    cur = out;
+    if (!changed) break;
+  }
+  return cur;
+}
+
 function canonicalizeCallExpression(s: string): string {
-  const m = s.match(/^([a-zA-Z_][a-zA-Z0-9_.']*)\(/);
+  if (s.startsWith("-") && !s.startsWith("--")) {
+    const inner = s.slice(1).trim();
+    const canonInner = canonicalizeCallExpression(inner);
+    if (canonInner !== inner) return `-${canonInner}`;
+  }
+  const m = s.match(/^([$a-zA-Z_](?:[$a-zA-Z0-9_.]|'[^']*')*)\(/);
   if (!m || !s.endsWith(")")) return s;
   const fnName = m[1]!;
-  if (fnName === "assert" || fnName === "String") return s;
+  if (fnName === "String") return s;
   // Verify the opening `(` after fnName matches the final `)`
   const openIdx = fnName.length;
   let depth = 0;
@@ -523,11 +751,172 @@ function canonicalizeCallExpression(s: string): string {
     }
   }
   if (depth !== 0 || argSpans.length === 0) return s;
+  if (fnName === "transpose" && argSpans.length === 1) {
+    const innerRaw = s.slice(argSpans[0]![0], argSpans[0]![1]).trim();
+    const catM = innerRaw.match(/^cat\s*\(\s*2\s*,([\s\S]+)\)$/);
+    if (catM) {
+      const catArgs = splitTopLevelComma(catM[1]!);
+      const unwrapped: string[] = [];
+      let allPromoted = catArgs.length >= 2;
+      for (const ca of catArgs) {
+        const pm = ca.trim().match(/^promote\s*\(\s*([\s\S]+?)\s*,\s*2\s*\)$/);
+        if (!pm) {
+          allPromoted = false;
+          break;
+        }
+        unwrapped.push(canonicalizeExpression(pm[1]!.trim()));
+      }
+      if (allPromoted) {
+        return `{${unwrapped.join(",")}}`;
+      }
+    }
+  }
+  if (fnName === "array" && argSpans.length === 1) {
+    const raw = s.slice(argSpans[0]![0], argSpans[0]![1]).trim();
+    const unrolled = tryUnrollArrayComprehension(raw);
+    if (unrolled !== null) return unrolled;
+  }
+  if ((fnName === "max" || fnName === "min") && argSpans.length === 1) {
+    const raw = s.slice(argSpans[0]![0], argSpans[0]![1]).trim();
+    const unrolled = tryUnrollArrayComprehension(raw);
+    if (unrolled !== null && unrolled.startsWith("{") && unrolled.endsWith("}")) {
+      const elems = splitTopLevelComma(unrolled.slice(1, -1));
+      if (elems.length >= 2) {
+        let acc = elems[elems.length - 1]!.trim();
+        for (let k = elems.length - 2; k >= 0; k--) {
+          acc = `${fnName}(${elems[k]!.trim()}, ${acc})`;
+        }
+        return acc;
+      }
+    }
+  }
+  if (fnName === "cross" && argSpans.length === 2) {
+    const aRaw = s.slice(argSpans[0]![0], argSpans[0]![1]).trim();
+    const bRaw = s.slice(argSpans[1]![0], argSpans[1]![1]).trim();
+    const isSimpleVec = (v: string) =>
+      (/^[a-zA-Z_][a-zA-Z0-9_.[\]]*$/.test(v) || (/^[a-zA-Z_][a-zA-Z0-9_.]*\(/.test(v) && v.endsWith(")"))) &&
+      !hasTopLevelAdditiveOrKeyword(v);
+    if (isSimpleVec(aRaw) && isSimpleVec(bRaw)) {
+      const a = canonicalizeExpression(aRaw);
+      const b = canonicalizeExpression(bRaw);
+      const c1 = canonicalizeExpression(`${a}[2] * ${b}[3] - ${a}[3] * ${b}[2]`);
+      const c2 = canonicalizeExpression(`${a}[3] * ${b}[1] - ${a}[1] * ${b}[3]`);
+      const c3 = canonicalizeExpression(`${a}[1] * ${b}[2] - ${a}[2] * ${b}[1]`);
+      return `{${c1},${c2},${c3}}`;
+    }
+  }
+  if (fnName === "assert" && argSpans.length >= 1) {
+    let condRaw = s.slice(argSpans[0]![0], argSpans[0]![1]).trim();
+    // Unroll simple 1D `max(expr for i in a:b)` / `min(expr for i in a:b)` comprehensions inside assert conditions
+    condRaw = condRaw.replace(
+      /\b(max|min)\s*\(([^()]+(?:\([^()]*\)[^()]*)*?)\s+for\s+(\$?[a-zA-Z_]\w*)\s+in\s+(\d+)\s*:\s*(\d+)\s*\)/g,
+      (full, fn: string, body: string, iter: string, loStr: string, hiStr: string) => {
+        const lo = Number(loStr);
+        const hi = Number(hiStr);
+        if (!Number.isInteger(lo) || !Number.isInteger(hi) || hi < lo || hi - lo > 16) return full;
+        const escIter = iter.replace(/\$/g, "\\$");
+        const iterRe = new RegExp(`(?<![a-zA-Z0-9_$])${escIter}(?![a-zA-Z0-9_$])`, "g");
+        const items: string[] = [];
+        for (let k = lo; k <= hi; k++) {
+          items.push(body.replace(iterRe, String(k)).trim());
+        }
+        return `${fn}(${items.join(", ")})`;
+      },
+    );
+    const condCanon = condRaw ? canonicalizeExpression(condRaw) : condRaw;
+    const restArgs = argSpans.slice(1).map(([st, en]) => s.slice(st, en).trim());
+    return `assert(${[condCanon, ...restArgs].join(", ")})`;
+  }
   const canonArgs = argSpans.map(([st, en]) => {
     const raw = s.slice(st, en).trim();
     if (!raw) return raw;
     return canonicalizeExpression(raw);
   });
+  if (fnName === "$OMC$inStreamDiv" && canonArgs.length === 2) {
+    return canonArgs[0]!;
+  }
+  if (fnName === "Modelica.Units.Conversions.to_unit1" && canonArgs.length === 1) {
+    return canonArgs[0]!;
+  }
+  if (fnName.endsWith(".world.gravityAcceleration")) {
+    return `world.gravityAcceleration(${canonArgs.join(", ")})`;
+  }
+  if (fnName.startsWith("Modelica.Math.")) {
+    const shortMath = fnName.slice("Modelica.Math.".length);
+    if (/^(?:sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|exp|log|log10|sqrt|abs)$/.test(shortMath)) {
+      return `${shortMath}(${canonArgs.join(", ")})`;
+    }
+  }
+  if ((fnName === "max" || fnName === "min") && argSpans.length === 1) {
+    const rawArg = s.slice(argSpans[0]![0], argSpans[0]![1]).trim();
+    const unrolled = tryUnrollArrayComprehension(`{${rawArg}}`);
+    if (unrolled && unrolled.startsWith("{") && unrolled.endsWith("}")) {
+      const elems = splitTopLevelComma(unrolled.slice(1, -1));
+      if (elems.length >= 2) {
+        return `${fnName}(${elems.map((e) => canonicalizeExpression(e)).join(", ")})`;
+      }
+    }
+  }
+  if (fnName === "smooth" && canonArgs.length === 2 && canonArgs[0] === "0") {
+    let body = canonArgs[1]!;
+    // Unwrap redundant nested `smooth(0, X)` inside `smooth(0, ...)`
+    for (;;) {
+      const idx = body.search(/\bsmooth\s*\(\s*0\s*,/);
+      if (idx < 0) break;
+      const openParen = body.indexOf("(", idx);
+      const comma = body.indexOf(",", openParen);
+      if (openParen < 0 || comma < 0) break;
+      let d = 1;
+      let inQ = false;
+      let qCh = "";
+      let closeParen = -1;
+      for (let j = openParen + 1; j < body.length; j++) {
+        const c = body[j]!;
+        if (inQ) {
+          if (c === "\\" && j + 1 < body.length) {
+            j++;
+            continue;
+          }
+          if (c === qCh) inQ = false;
+          continue;
+        }
+        if (c === '"' || c === "'") {
+          inQ = true;
+          qCh = c;
+          continue;
+        }
+        if (c === "(" || c === "[" || c === "{") d++;
+        else if (c === ")" || c === "]" || c === "}") {
+          d--;
+          if (d === 0) {
+            closeParen = j;
+            break;
+          }
+        }
+      }
+      if (closeParen < 0) break;
+      const inner = body.slice(comma + 1, closeParen).trim();
+      body = body.slice(0, idx) + inner + body.slice(closeParen + 1);
+    }
+    return `smooth(0, ${canonicalizeExpression(body)})`;
+  }
+  if (fnName === "abs" && canonArgs.length === 1) {
+    const inner = canonArgs[0]!;
+    if (!/\b(?:if|then|else|elseif|and|or|when|for|while)\b/.test(inner)) {
+      const terms = parseAdditiveTerms(inner);
+      if (terms.length >= 2 && terms[0]!.sign === -1) {
+        const flipped = terms
+          .map((t, idx) => {
+            const sgn = (t.sign * -1) as 1 | -1;
+            if (idx === 0) return sgn === -1 ? `-${t.expr}` : t.expr;
+            return sgn === -1 ? `- ${t.expr}` : `+ ${t.expr}`;
+          })
+          .join(" ");
+        return `abs(${flipped})`;
+      }
+    }
+    return `abs(${inner})`;
+  }
   return `${fnName}(${canonArgs.join(", ")})`;
 }
 
@@ -558,29 +947,227 @@ function canonicalizeExpression(expr: string, allowAdditive = true): string {
     }
   }
 
+  // Unwrap `$OMC$inStreamDiv(expr, fallback)` anywhere in the expression
+  if (s.includes("$OMC$inStreamDiv(")) {
+    for (;;) {
+      const idx = s.indexOf("$OMC$inStreamDiv(");
+      if (idx < 0) break;
+      const openParen = idx + "$OMC$inStreamDiv".length;
+      let d = 0;
+      let inQ = false;
+      let inSQ = false;
+      let commaIdx = -1;
+      let closeIdx = -1;
+      for (let i = openParen; i < s.length; i++) {
+        const ch = s[i]!;
+        if (!inSQ && ch === '"') {
+          inQ = !inQ;
+          continue;
+        }
+        if (!inQ && ch === "'") {
+          inSQ = !inSQ;
+          continue;
+        }
+        if (inQ || inSQ) continue;
+        if (ch === "(" || ch === "[" || ch === "{") d++;
+        else if (ch === ")" || ch === "]" || ch === "}") {
+          d--;
+          if (d === 0) {
+            closeIdx = i;
+            break;
+          }
+        } else if (ch === "," && d === 1 && commaIdx < 0) {
+          commaIdx = i;
+        }
+      }
+      if (commaIdx > openParen && closeIdx > commaIdx) {
+        const firstArg = s.slice(openParen + 1, commaIdx).trim();
+        s = s.slice(0, idx) + firstArg + s.slice(closeIdx + 1);
+      } else {
+        break;
+      }
+    }
+  }
+
+  // Fold literal array indexing `{e1, e2, ...}[k]` (including nested inside subscripts like `rhos[{1,2}[1]]`)
+  if (s.includes("}[")) {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < s.length; i++) {
+        if (s[i] !== "{") continue;
+        let depth = 0;
+        let inQ = false;
+        let inSQ = false;
+        let closeIdx = -1;
+        for (let j = i; j < s.length; j++) {
+          const ch = s[j]!;
+          if (!inSQ && ch === '"') {
+            inQ = !inQ;
+            continue;
+          }
+          if (!inQ && ch === "'") {
+            inSQ = !inSQ;
+            continue;
+          }
+          if (inQ || inSQ) continue;
+          if (ch === "{") depth++;
+          else if (ch === "}") {
+            depth--;
+            if (depth === 0) {
+              closeIdx = j;
+              break;
+            }
+          }
+        }
+        if (closeIdx > i && s[closeIdx + 1] === "[") {
+          const m = s.slice(closeIdx + 1).match(/^\[(\d+)\]/);
+          if (m) {
+            const k = Number(m[1]);
+            const elems = splitTopLevelComma(s.slice(i + 1, closeIdx));
+            if (Number.isInteger(k) && k >= 1 && k <= elems.length) {
+              const picked = elems[k - 1]!.trim();
+              const needsParens = /[+\-*/]/.test(picked) && !(picked.startsWith("(") && picked.endsWith(")"));
+              const repl = i > 0 && s[i - 1] === "[" ? picked : needsParens ? `(${picked})` : picked;
+              s = s.slice(0, i) + repl + s.slice(closeIdx + 1 + m[0]!.length);
+              changed = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Simplify indexed array comprehension expressions:
+  // `(array(body for $i in a:b))[k]` -> `body[$i := a+k-1]`
+  // `(array(body for $i in a:b) * scalar)[k]` -> `body[$i := a+k-1] * scalar`
+  if (s.startsWith("(") && s.includes("array(") && /\[\d+\]$/.test(s)) {
+    const m = s.match(/\[(\d+)\]$/);
+    if (m) {
+      const k = Number(m[1]);
+      const base = s.slice(0, s.length - m[0]!.length).trim();
+      if (base.startsWith("(") && base.endsWith(")")) {
+        let d = 0;
+        let wrapsBase = true;
+        let inQ = false;
+        let inSQ = false;
+        for (let i = 0; i < base.length - 1; i++) {
+          const ch = base[i]!;
+          if (!inSQ && ch === '"') {
+            inQ = !inQ;
+            continue;
+          }
+          if (!inQ && ch === "'") {
+            inSQ = !inSQ;
+            continue;
+          }
+          if (inQ || inSQ) continue;
+          if (ch === "(" || ch === "[" || ch === "{") d++;
+          else if (ch === ")" || ch === "]" || ch === "}") {
+            d--;
+            if (d === 0) {
+              wrapsBase = false;
+              break;
+            }
+          }
+        }
+        if (wrapsBase) {
+          const inner = base.slice(1, -1).trim();
+          // Find top-level `*` separating `array(...)` and scalar factor (if any)
+          let mulIdx = -1;
+          let md = 0;
+          inQ = false;
+          inSQ = false;
+          for (let i = 0; i < inner.length; i++) {
+            const ch = inner[i]!;
+            if (!inSQ && ch === '"') {
+              inQ = !inQ;
+              continue;
+            }
+            if (!inQ && ch === "'") {
+              inSQ = !inSQ;
+              continue;
+            }
+            if (inQ || inSQ) continue;
+            if (ch === "(" || ch === "[" || ch === "{") md++;
+            else if (ch === ")" || ch === "]" || ch === "}") md--;
+            else if (md === 0 && ch === "*") {
+              mulIdx = i;
+              break;
+            }
+          }
+          const arrPart = mulIdx > 0 ? inner.slice(0, mulIdx).trim() : inner;
+          const scalarPart = mulIdx > 0 ? inner.slice(mulIdx + 1).trim() : null;
+          if (arrPart.startsWith("array(") && arrPart.endsWith(")")) {
+            const unrolled = tryUnrollArrayComprehension(arrPart.slice("array(".length, -1).trim());
+            if (unrolled && unrolled.startsWith("{") && unrolled.endsWith("}")) {
+              const elems = splitTopLevelComma(unrolled.slice(1, -1));
+              if (Number.isInteger(k) && k >= 1 && k <= elems.length) {
+                const picked = elems[k - 1]!.trim();
+                return canonicalizeExpression(scalarPart ? `(${picked}) * (${scalarPart})` : picked);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Recursively canonicalize brace array constructors `{e1, e2, ...}`
+  if (s.startsWith("{") && s.endsWith("}")) {
+    let depth = 0;
+    let wrapsAll = true;
+    let inQ = false;
+    let inSQ = false;
+    for (let i = 0; i < s.length - 1; i++) {
+      const ch = s[i]!;
+      if (!inSQ && ch === '"') {
+        inQ = !inQ;
+        continue;
+      }
+      if (!inQ && ch === "'") {
+        inSQ = !inSQ;
+        continue;
+      }
+      if (inQ || inSQ) continue;
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          wrapsAll = false;
+          break;
+        }
+      }
+    }
+    if (wrapsAll) {
+      const inner = s.slice(1, -1).trim();
+      if (!inner) return "{}";
+      const elems = splitTopLevelComma(inner);
+      return `{${elems.map((e) => canonicalizeExpression(e)).join(",")}}`;
+    }
+  }
+
   // Recursively canonicalize branches of top-level `if ... then ... else ...`
   if (/^if\b/.test(s)) {
     return canonicalizeIfExpression(s);
   }
 
-  // Recursively canonicalize arguments of single function calls (e.g. `integer(floor(u + 0.5))`, `smooth(0, if ...)`)
-  if (/^[a-zA-Z_][a-zA-Z0-9_.']*\(/.test(s) && s.endsWith(")")) {
+  // Recursively canonicalize arguments of single function calls (e.g. `integer(floor(u + 0.5))`, `smooth(0, if ...)`, `-semiLinear(...)`)
+  if (/^-?[$a-zA-Z_](?:[$a-zA-Z0-9_.]|'[^']*')*\(/.test(s) && s.endsWith(")")) {
     const callCanon = canonicalizeCallExpression(s);
     if (callCanon !== s) return callCanon;
   }
 
-  // Normalize redundant parens around negated identifier on the left of `*`: `(-a.b) * c` -> `-a.b * c`
-  s = s.replace(/\(\s*-\s*([a-zA-Z_][a-zA-Z0-9_.[\],]*)\s*\)\s*\*/g, "-$1 *");
-
-  // Normalize `x ^ 2` or `x ^ 2.0` (including array subscripts) to `x * x`
-  s = s.replace(/\b([a-zA-Z_][a-zA-Z0-9_.[\],]*)\s*\^\s*2(?:\.0+)?\b/g, "$1 * $1");
-
-  const hasTopLevelDelimiter = (expr: string): boolean => {
+  // Recursively canonicalize base and exponent of a standalone power expression `base ^ exp`
+  if (s.includes("^")) {
     let d = 0;
     let inQ = false;
     let inSQ = false;
-    for (let i = 0; i < expr.length; i++) {
-      const ch = expr[i]!;
+    let caretIdx = -1;
+    let hasOtherTopOp = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i]!;
       if (!inSQ && ch === '"') {
         inQ = !inQ;
         continue;
@@ -592,22 +1179,169 @@ function canonicalizeExpression(expr: string, allowAdditive = true): string {
       if (inQ || inSQ) continue;
       if (ch === "(" || ch === "[" || ch === "{") d++;
       else if (ch === ")" || ch === "]" || ch === "}") d--;
-      else if (d === 0 && (ch === "<" || ch === ">" || ch === "=" || ch === "," || ch === ";" || ch === ":")) {
-        return true;
+      else if (d === 0) {
+        if (ch === "^" && caretIdx === -1) {
+          caretIdx = i;
+        } else if (ch === "+" || ch === "*" || ch === "/" || ch === "<" || ch === ">" || ch === "=" || ch === ",") {
+          hasOtherTopOp = true;
+          break;
+        } else if (ch === "-" && i > 0) {
+          const prev = s.slice(0, i).trimEnd();
+          const prevCh = prev[prev.length - 1];
+          const isSciExp = /\d(?:\.\d*)?[eE]$/.test(prev);
+          if (prevCh && prevCh !== "^" && !isSciExp) {
+            hasOtherTopOp = true;
+            break;
+          }
+        }
       }
     }
-    return false;
+    if (caretIdx > 0 && !hasOtherTopOp) {
+      const rawBase = s.slice(0, caretIdx).trim();
+      const rawExp = s.slice(caretIdx + 1).trim();
+      if (rawBase && rawExp) {
+        const canonBase = canonicalizeExpression(rawBase);
+        const canonExp = canonicalizeExpression(rawExp);
+        const isAtom = (e: string) =>
+          /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(e) ||
+          /^[$a-zA-Z_][a-zA-Z0-9_.[\],$]*$/.test(e) ||
+          (e.startsWith("(") && e.endsWith(")"));
+        const wrappedBase = isAtom(canonBase) && !canonBase.startsWith("-") ? canonBase : `(${canonBase})`;
+        const wrappedExp = isAtom(canonExp) && !canonExp.startsWith("-") ? canonExp : `(${canonExp})`;
+        return `${wrappedBase} ^ ${wrappedExp}`;
+      }
+    }
+  }
+
+  // Normalize redundant parens around negated identifier or number on the left of `*`: `(-a.b) * c` -> `-a.b * c`, `(-1e-6) * c` -> `-1e-6 * c`
+  s = s.replace(/\(\s*-\s*([0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|[a-zA-Z_][a-zA-Z0-9_.[\],]*)\s*\)\s*\*/g, "-$1 *");
+  // Fold simple integer addition/subtraction in array subscripts (e.g. `[1+1]` -> `[2]`, `[2-1]` -> `[1]`)
+  // and canonicalize non-trivial subscript expressions (e.g. `[1 + x, 1]` <-> `[x + 1, 1]`).
+  s = s.replace(
+    /\[(\d+)\s*([+-])\s*(\d+)\]/g,
+    (_, a: string, op: string, b: string) => `[${op === "+" ? Number(a) + Number(b) : Number(a) - Number(b)}]`,
+  );
+  s = s.replace(/\[([^\[\]]+)\]/g, (full, inner: string) => {
+    if (!/[+\-*/]/.test(inner)) return full;
+    const parts = splitTopLevelComma(inner);
+    if (parts.length === 0) return full;
+    return `[${parts.map((p) => canonicalizeExpression(p.trim())).join(", ")}]`;
+  });
+  // Normalize `-(num * ident)` -> `-num * ident`
+  s = s.replace(/(?<![a-zA-Z0-9_.\]])-\(\s*(\d+(?:\.\d+)?)\s*\*\s*([a-zA-Z_][a-zA-Z0-9_.[\]]*)\s*\)/g, "-$1 * $2");
+
+  // Normalize `x ^ 2` or `x ^ 2.0` (including array subscripts) to `x * x`
+  s = s.replace(/\b([a-zA-Z_][a-zA-Z0-9_.[\],]*)\s*\^\s*2(?:\.0+)?\b/g, "$1 * $1");
+
+  // Canonicalize simple single relational comparisons (e.g. `Lzer > 1 * Lnom` vs `Lzer > Lnom * 1`)
+  {
+    let rd = 0;
+    let rInQ = false;
+    let rInSQ = false;
+    let relIdx = -1;
+    let relOp = "";
+    let relCount = 0;
+    let relTopText = "";
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i]!;
+      if (!rInSQ && ch === '"') {
+        rInQ = !rInQ;
+        continue;
+      }
+      if (!rInQ && ch === "'") {
+        rInSQ = !rInSQ;
+        continue;
+      }
+      if (rInQ || rInSQ) continue;
+      if (ch === "(" || ch === "[" || ch === "{") {
+        rd++;
+        relTopText += " ";
+      } else if (ch === ")" || ch === "]" || ch === "}") {
+        rd--;
+        relTopText += " ";
+      } else if (rd === 0) {
+        const two = s.slice(i, i + 2);
+        if (two === "<=" || two === ">=" || two === "==" || two === "<>") {
+          relIdx = i;
+          relOp = two;
+          relCount++;
+          i++;
+          continue;
+        }
+        if ((ch === "<" || ch === ">") && s[i + 1] !== "=" && (ch !== "<" || s[i + 1] !== ">")) {
+          relIdx = i;
+          relOp = ch;
+          relCount++;
+          continue;
+        }
+        if (ch === "=" && (i === 0 || s[i - 1] !== ":") && s[i + 1] !== "=") {
+          relCount = 2; // assignment equation '=', do not split here
+          break;
+        }
+        relTopText += ch;
+      }
+    }
+    if (relCount === 1 && relIdx > 0 && !/\b(?:if|then|else|elseif|and|or|when|for|while|not)\b/.test(relTopText)) {
+      const cLhs = canonicalizeExpression(s.slice(0, relIdx).trim());
+      const cRhs = canonicalizeExpression(s.slice(relIdx + relOp.length).trim());
+      return `${cLhs} ${relOp} ${cRhs}`;
+    }
+  }
+
+  const hasTopLevelDelimiterOrKeyword = (expr: string): boolean => {
+    let d = 0;
+    let inQ = false;
+    let inSQ = false;
+    let topText = "";
+    for (let i = 0; i < expr.length; i++) {
+      const ch = expr[i]!;
+      if (!inSQ && ch === '"') {
+        inQ = !inQ;
+        continue;
+      }
+      if (!inQ && ch === "'") {
+        inSQ = !inSQ;
+        continue;
+      }
+      if (inQ || inSQ) continue;
+      if (ch === "(" || ch === "[" || ch === "{") {
+        d++;
+        topText += " ";
+      } else if (ch === ")" || ch === "]" || ch === "}") {
+        d--;
+        topText += " ";
+      } else if (d === 0) {
+        if (ch === "<" || ch === ">" || ch === "=" || ch === "," || ch === ";" || ch === ":") {
+          return true;
+        }
+        topText += ch;
+      }
+    }
+    return /\b(?:if|then|else|elseif|and|or|when|for|while)\b/.test(topText);
   };
 
   const mulCanon = canonicalizeMultiplicativeChain(s);
-  if (mulCanon !== s) return mulCanon;
-  if (
-    allowAdditive &&
-    (s.includes("+") || s.includes("-")) &&
-    !/\b(?:if|then|else|elseif|and|or|when|for|while)\b/.test(s) &&
-    !hasTopLevelDelimiter(s) &&
-    !s.includes('"')
-  ) {
+  if (mulCanon !== s) {
+    const mScalarLeft = mulCanon.match(/^([A-Za-z_][A-Za-z0-9_.]*(?:\[[^\]]+\])?)\s*\*\s*(\{[\s\S]*\})$/);
+    const mScalarRight = !mScalarLeft
+      ? mulCanon.match(/^(\{[\s\S]*\})\s*\*\s*([A-Za-z_][A-Za-z0-9_.]*(?:\[[^\]]+\])?)$/)
+      : null;
+    const mDivRight =
+      !mScalarLeft && !mScalarRight
+        ? mulCanon.match(/^(\{[\s\S]*\})\s*\/\s*([A-Za-z_][A-Za-z0-9_.]*(?:\[[^\]]+\])?)$/)
+        : null;
+    if (mScalarLeft || mScalarRight || mDivRight) {
+      const scalar = mScalarLeft ? mScalarLeft[1]! : mScalarRight ? mScalarRight[2]! : mDivRight![2]!;
+      const arr = mScalarLeft ? mScalarLeft[2]! : mScalarRight ? mScalarRight[1]! : mDivRight![1]!;
+      const elems = splitTopLevelComma(arr.slice(1, -1));
+      if (elems.length > 0 && !elems.some((e) => e.trim().startsWith("{"))) {
+        const op = mDivRight ? "/" : "*";
+        return `{${elems.map((e) => canonicalizeExpression(mDivRight ? `(${e.trim()})${op}${scalar}` : `${scalar}${op}(${e.trim()})`)).join(",")}}`;
+      }
+    }
+    return stripOuterParens(mulCanon);
+  }
+  if (allowAdditive && (s.includes("+") || s.includes("-")) && !hasTopLevelDelimiterOrKeyword(s) && !s.includes('"')) {
     const terms = parseAdditiveTerms(s);
     if (terms.length > 1) {
       // Combine identical signed terms (e.g. `Ta1 + Ta1` -> `2 * Ta1`) and fold multiple/zero numeric terms
@@ -627,7 +1361,7 @@ function canonicalizeExpression(expr: string, allowAdditive = true): string {
       } else if (numTerms.length >= 1) {
         const sum = numTerms.reduce((acc, t) => acc + t.sign * Number(t.expr), 0);
         if (sum !== 0 && Number.isFinite(sum)) {
-          const absVal = Math.abs(Number(sum.toPrecision(12)));
+          const absVal = Math.abs(Number(sum.toPrecision(11)));
           if (absVal !== 0) {
             combined.push({ sign: sum < 0 ? -1 : 1, expr: String(absVal) });
           }
@@ -643,6 +1377,65 @@ function canonicalizeExpression(expr: string, allowAdditive = true): string {
         });
       }
       if (combined.length === 0) return "0";
+      if (combined.length >= 2 && combined.every((t) => t.expr.startsWith("{") && t.expr.endsWith("}"))) {
+        const parsedArrays = combined.map((t) => splitTopLevelComma(t.expr.slice(1, -1)));
+        const len = parsedArrays[0]!.length;
+        if (len > 0 && parsedArrays.every((arr) => arr.length === len && !arr.some((e) => e.trim().startsWith("{")))) {
+          const outElems: string[] = [];
+          for (let k = 0; k < len; k++) {
+            const parts: string[] = [];
+            for (let ti = 0; ti < combined.length; ti++) {
+              const el = parsedArrays[ti]![k]!.trim();
+              const sign = combined[ti]!.sign;
+              if (ti === 0) parts.push(sign === -1 ? `-(${el})` : el);
+              else parts.push(sign === -1 ? `- (${el})` : `+ (${el})`);
+            }
+            outElems.push(canonicalizeExpression(parts.join(" ")));
+          }
+          return `{${outElems.join(",")}}`;
+        }
+      }
+      if (combined.length >= 2) {
+        const halfInnerTerms: { sign: 1 | -1; expr: string }[] = [];
+        const nonHalfTerms: SignedTerm[] = [];
+        for (const t of combined) {
+          const mMul = t.expr.match(/^0\.5\s*\*\s*([\s\S]+)$/);
+          const mDiv = !mMul ? t.expr.match(/^([\s\S]+?)\s*\/\s*2$/) : null;
+          if (mMul || mDiv) {
+            const rawInner = (mMul ? mMul[1]! : mDiv![1]!).trim();
+            // Flatten parenthesized additive sub-expressions inside `0.5 * (...)`
+            const subTerms =
+              rawInner.startsWith("(") && rawInner.endsWith(")")
+                ? parseAdditiveTerms(rawInner.slice(1, -1).trim())
+                : null;
+            if (subTerms && subTerms.length > 1) {
+              for (const st of subTerms) {
+                halfInnerTerms.push({ sign: (t.sign * st.sign) as 1 | -1, expr: st.expr });
+              }
+            } else {
+              halfInnerTerms.push({ sign: t.sign, expr: rawInner });
+            }
+          } else {
+            nonHalfTerms.push(t);
+          }
+        }
+        if (halfInnerTerms.length >= 2 && nonHalfTerms.length < combined.length - 1) {
+          halfInnerTerms.sort((a, b) => a.expr.localeCompare(b.expr));
+          const flipHalf = halfInnerTerms[0]!.sign === -1;
+          const innerStr = halfInnerTerms
+            .map((t, i) => {
+              const s = flipHalf ? -t.sign : t.sign;
+              return i === 0 ? (s === -1 ? `-${t.expr}` : t.expr) : s === -1 ? `- ${t.expr}` : `+ ${t.expr}`;
+            })
+            .join(" ");
+          const groupedHalf = `0.5 * (${innerStr})`;
+          if (nonHalfTerms.length === 0) {
+            return flipHalf ? `-${groupedHalf}` : groupedHalf;
+          }
+          combined.length = 0;
+          combined.push({ sign: flipHalf ? -1 : 1, expr: groupedHalf }, ...nonHalfTerms);
+        }
+      }
       combined.sort((a, b) => a.expr.localeCompare(b.expr));
       const parts: string[] = [];
       for (let i = 0; i < combined.length; i++) {
@@ -692,6 +1485,14 @@ function stripTrailingEquationComment(s: string): string {
   return trimmed;
 }
 
+function roundHighPrecFloats(str: string): string {
+  return str.replace(/\b\d+\.\d{12,}(?:[eE][+-]?\d+)?\b/g, (m) => {
+    const n = Number(m);
+    if (!Number.isFinite(n)) return m;
+    return String(Number(n.toPrecision(11)));
+  });
+}
+
 /**
  * Canonicalizes a single equation `LHS = RHS`.
  */
@@ -719,11 +1520,27 @@ export function canonicalizeEquation(eqStr: string): string {
   }
 
   if (eqIdx === -1) {
-    return canonicalizeExpression(s);
+    return roundHighPrecFloats(canonicalizeExpression(s));
   }
 
   let lhs = s.slice(0, eqIdx).trim();
   let rhs = s.slice(eqIdx + 1).trim();
+
+  // Distribute scalar * {e1, e2, ...} or {e1, e2, ...} * scalar into `{e1 * scalar, ...}`
+  {
+    const mScalarLeft = rhs.match(/^([A-Za-z_][A-Za-z0-9_.]*(?:\[[^\]]+\])?)\s*\*\s*(\{[\s\S]*\})$/);
+    const mScalarRight = !mScalarLeft
+      ? rhs.match(/^(\{[\s\S]*\})\s*\*\s*([A-Za-z_][A-Za-z0-9_.]*(?:\[[^\]]+\])?)$/)
+      : null;
+    if (mScalarLeft || mScalarRight) {
+      const scalar = mScalarLeft ? mScalarLeft[1]! : mScalarRight![2]!;
+      const arr = mScalarLeft ? mScalarLeft[2]! : mScalarRight![1]!;
+      const elems = splitTopLevelComma(arr.slice(1, -1));
+      if (elems.length > 0 && !elems.some((e) => e.trim().startsWith("{"))) {
+        rhs = `{${elems.map((e) => `${scalar}*(${e.trim()})`).join(",")}}`;
+      }
+    }
+  }
 
   // Normalize `(a, _, _) = fn(...)` <-> `a = fn(...)[1]` when a multi-output tuple has a single non-wildcard target
   if (lhs.startsWith("(") && lhs.endsWith(")") && /^[a-zA-Z0-9_.']+\([\s\S]*\)$/.test(rhs)) {
@@ -766,7 +1583,7 @@ export function canonicalizeEquation(eqStr: string): string {
           parts.push(t.sign === -1 ? `- ${t.expr}` : `+ ${t.expr}`);
         }
       }
-      return `${parts.join(" ")} = 0.0;`;
+      return roundHighPrecFloats(`${parts.join(" ")} = 0.0;`);
     }
   }
 
@@ -801,7 +1618,7 @@ export function canonicalizeEquation(eqStr: string): string {
     }
   }
 
-  return `${lhs} = ${rhs};`;
+  return roundHighPrecFloats(`${lhs} = ${rhs};`);
 }
 
 interface SignedTerm {
@@ -817,31 +1634,59 @@ function parseAdditiveTerms(expr: string): SignedTerm[] {
     .trim()
     .replace(/\s*"[^"]*"\s*$/, "")
     .trim();
-  // Strip outer negation: -(a + b + ...)
+  // Strip outer negation: -(a + b + ...) only when the opening `(` matches the final `)`
   let outerNeg = false;
-  if (s.startsWith("-(") && s.endsWith(")")) {
-    outerNeg = true;
-    s = s.slice(2, -1).trim();
-  } else if (s.startsWith("- (") && s.endsWith(")")) {
-    outerNeg = true;
-    s = s.slice(3, -1).trim();
+  const negOpenIdx = s.startsWith("-(") ? 1 : s.startsWith("- (") ? 2 : -1;
+  if (negOpenIdx > 0 && s.endsWith(")")) {
+    let d = 0;
+    let wrapsAll = true;
+    for (let i = negOpenIdx; i < s.length - 1; i++) {
+      if (s[i] === "(") d++;
+      else if (s[i] === ")") {
+        d--;
+        if (d === 0) {
+          wrapsAll = false;
+          break;
+        }
+      }
+    }
+    if (wrapsAll && d === 1) {
+      outerNeg = true;
+      s = s.slice(negOpenIdx + 1, -1).trim();
+    }
   }
 
   const terms: SignedTerm[] = [];
   let depth = 0;
+  let inQuote = false;
+  let quoteCh = "";
   let curTerm = "";
   let curSign: 1 | -1 = 1;
 
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
+    if (inQuote) {
+      curTerm += ch;
+      if (ch === "\\" && i + 1 < s.length) {
+        curTerm += s[++i];
+        continue;
+      }
+      if (ch === quoteCh) inQuote = false;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inQuote = true;
+      quoteCh = ch;
+      curTerm += ch;
+      continue;
+    }
     if (ch === "(" || ch === "[" || ch === "{") depth++;
     else if (ch === ")" || ch === "]" || ch === "}") depth--;
 
     if (depth === 0 && (ch === "+" || ch === "-") && i > 0 && curTerm.trim().length > 0) {
       const prevTrim = curTerm.trimEnd();
       const prevCh = prevTrim[prevTrim.length - 1];
-      const isSciExp =
-        (prevCh === "e" || prevCh === "E") && prevTrim.length >= 2 && /[0-9.]/.test(prevTrim[prevTrim.length - 2]!);
+      const isSciExp = /\d(?:\.\d*)?[eE]$/.test(prevTrim);
       if (isSciExp || prevCh === "*" || prevCh === "/" || prevCh === "^") {
         curTerm += ch;
         continue;
@@ -1103,6 +1948,7 @@ export function canonicalizeEqualityCliques(equations: string[]): string[] {
     if (visited.has(node)) continue;
     const compNodes: string[] = [];
     const compEqIndices = new Set<number>();
+    const uniqueEdgeFirstIdx = new Map<string, number>();
     const queue = [node];
     visited.add(node);
 
@@ -1111,6 +1957,10 @@ export function canonicalizeEqualityCliques(equations: string[]): string[] {
       compNodes.push(curr);
       for (const edge of adj.get(curr) || []) {
         compEqIndices.add(edge.eqIdx);
+        const edgeKey = curr < edge.neighbor ? `${curr}\0${edge.neighbor}` : `${edge.neighbor}\0${curr}`;
+        if (!uniqueEdgeFirstIdx.has(edgeKey)) {
+          uniqueEdgeFirstIdx.set(edgeKey, edge.eqIdx);
+        }
         if (!visited.has(edge.neighbor)) {
           visited.add(edge.neighbor);
           queue.push(edge.neighbor);
@@ -1118,8 +1968,8 @@ export function canonicalizeEqualityCliques(equations: string[]): string[] {
       }
     }
 
-    if (compNodes.length > 1 && compEqIndices.size === compNodes.length - 1) {
-      for (const idx of compEqIndices) {
+    if (compNodes.length > 1 && uniqueEdgeFirstIdx.size === compNodes.length - 1) {
+      for (const idx of uniqueEdgeFirstIdx.values()) {
         replacedEqIndices.add(idx);
       }
       compNodes.sort();

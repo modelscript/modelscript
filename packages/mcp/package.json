@@ -95,16 +95,22 @@
     "typescript": "^5.9.3"
   },
   "optionalDependencies": {
+    "@modelscript/a2l": "workspace:*",
     "@modelscript/asm": "workspace:*",
     "@modelscript/atopile": "workspace:*",
     "@modelscript/atp": "workspace:*",
     "@modelscript/automationml": "workspace:*",
+    "@modelscript/autosar": "workspace:*",
+    "@modelscript/c": "workspace:*",
+    "@modelscript/can-dbc": "workspace:*",
     "@modelscript/cellml": "workspace:*",
     "@modelscript/comtrade": "workspace:*",
     "@modelscript/dicom-rt": "workspace:*",
     "@modelscript/fiber": "workspace:*",
     "@modelscript/hec-hms": "workspace:*",
     "@modelscript/igtl": "workspace:*",
+    "@modelscript/kbl": "workspace:*",
+    "@modelscript/lin-ldf": "workspace:*",
     "@modelscript/magicdraw": "workspace:*",
     "@modelscript/oneliner": "workspace:*",
     "@modelscript/opendss": "workspace:*",
@@ -115,7 +121,9 @@
     "@modelscript/sel": "workspace:*",
     "@modelscript/swmm": "workspace:*",
     "@modelscript/three-mf": "workspace:*",
+    "@modelscript/vec": "workspace:*",
     "@modelscript/waterml": "workspace:*",
+    "@modelscript/wireviz": "workspace:*",
     "@modelscript/zener": "workspace:*"
   },
   "engines": {

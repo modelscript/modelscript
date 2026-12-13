@@ -16,6 +16,7 @@ import {
   uriBasename,
 } from "../utils/lexical-utils.js";
 import { getAlmExternalHover } from "./almHover.js";
+import { ClaimDiagnosticsProvider } from "./claimDiagnosticsProvider.js";
 import { getHoverThreadSensitivities } from "./threads-language-support.js";
 import { getWasmCstHover } from "./wasm-cst-intelligence.js";
 
@@ -1061,6 +1062,22 @@ export function registerHoverProvider(
       }
     }
     hoverContent = enhanceWithCadLink(hoverContent, hoveredToken, text, offset, allowDemo);
+
+    if (hoveredToken) {
+      const claimStore = await ClaimDiagnosticsProvider.loadStoreForDocument(document.uri, documents);
+      if (claimStore) {
+        const claimMd = ClaimDiagnosticsProvider.getHoverMarkdown(document.uri, hoveredToken, claimStore);
+        if (claimMd) {
+          hoverContent = hoverContent.trim() ? `${hoverContent.trim()}\n\n---\n\n${claimMd}` : claimMd;
+          if (!hoverRange) {
+            hoverRange = {
+              start: document.positionAt(activeWord.start),
+              end: document.positionAt(activeWord.end),
+            };
+          }
+        }
+      }
+    }
 
     if (!hoverContent.trim()) return null;
 

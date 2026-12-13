@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { extractParamList, extractParamString, parseSpfArgs } from "./ifc-utils.js";
+import { extractEntitiesFromCst, extractHeaderFromCst } from "./cst-walker.js";
 import type { IfcEntityRecord, IfcHeaderMetadata } from "./types.js";
+import { parseIfcCst } from "./wasm-parser.js";
 
 export interface IfcSchemaAttribute {
   name: string;
@@ -2953,6 +2954,149 @@ export const IFC_QTO_CATALOG: Record<string, Array<{ name: string; kind: string;
   ],
 };
 
+const extendedSchemaEntities: Record<string, IfcSchemaEntityDef> = {};
+
+/**
+ * Registers complementary IFC4 / IFC4X3_ADD2 entities into the unified lookup table
+ * while keeping `IFC_SCHEMA_ENTITIES` and `IFC4X3_EXTENDED_ENTITIES` disjoint.
+ */
+export function registerExtendedSchemaEntities(entities: Record<string, IfcSchemaEntityDef>): void {
+  Object.assign(extendedSchemaEntities, entities);
+}
+
+export type IfcSchemaVersionKey = "IFC2X3" | "IFC4" | "IFC4X3";
+
+/**
+ * Normalizes a raw `FILE_SCHEMA` identifier (e.g. `'IFC2X3'`, `'IFC4'`, `'IFC4X3_ADD2'`)
+ * to its canonical schema family key.
+ */
+export function normalizeIfcSchemaVersion(schema?: string): IfcSchemaVersionKey {
+  const upper = (schema ?? "IFC4").trim().toUpperCase();
+  if (upper.startsWith("IFC2X3")) return "IFC2X3";
+  if (upper.startsWith("IFC4X3") || upper.startsWith("IFC4X2") || upper.startsWith("IFC4X1")) return "IFC4X3";
+  return "IFC4";
+}
+
+const VERSIONED_ARITY_OVERRIDES: Record<IfcSchemaVersionKey, Record<string, [number, number]>> = {
+  IFC2X3: {
+    IFCWALL: [8, 8],
+    IFCWALLSTANDARDCASE: [8, 8],
+    IFCSLAB: [8, 8],
+    IFCSLABSTANDARDCASE: [8, 8],
+    IFCBEAM: [8, 8],
+    IFCCOLUMN: [8, 8],
+    IFCMEMBER: [8, 8],
+    IFCPLATE: [8, 8],
+    IFCCURTAINWALL: [8, 8],
+    IFCROOF: [8, 8],
+    IFCOPENINGELEMENT: [8, 8],
+    IFCSPACE: [10, 10],
+    IFCDOOR: [10, 10],
+    IFCWINDOW: [10, 10],
+    IFCDUCTSEGMENT: [8, 8],
+    IFCDUCTFITTING: [8, 8],
+    IFCPIPESEGMENT: [8, 8],
+    IFCPIPEFITTING: [8, 8],
+    IFCDISTRIBUTIONPORT: [9, 9],
+    IFCDISTRIBUTIONSYSTEM: [6, 6],
+    IFCELEMENTQUANTITY: [5, 5],
+    IFCQUANTITYLENGTH: [4, 4],
+    IFCQUANTITYAREA: [4, 4],
+    IFCQUANTITYVOLUME: [4, 4],
+    IFCQUANTITYCOUNT: [4, 4],
+    IFCQUANTITYWEIGHT: [4, 4],
+    IFCQUANTITYTIME: [4, 4],
+    IFCRELSPACEBOUNDARY: [9, 9],
+    IFCTASK: [11, 11],
+  },
+  IFC4: {
+    IFCWALL: [8, 9],
+    IFCWALLSTANDARDCASE: [8, 9],
+    IFCSLAB: [8, 9],
+    IFCSLABSTANDARDCASE: [8, 9],
+    IFCBEAM: [8, 9],
+    IFCCOLUMN: [8, 9],
+    IFCDOOR: [10, 13],
+    IFCWINDOW: [10, 13],
+    IFCSPACE: [10, 11],
+    IFCROOF: [8, 9],
+    IFCOPENINGELEMENT: [8, 9],
+    IFCDISTRIBUTIONPORT: [9, 10],
+    IFCDISTRIBUTIONSYSTEM: [6, 7],
+    IFCELEMENTQUANTITY: [5, 6],
+    IFCQUANTITYLENGTH: [4, 5],
+    IFCQUANTITYAREA: [4, 5],
+    IFCQUANTITYVOLUME: [4, 5],
+    IFCQUANTITYCOUNT: [4, 5],
+    IFCQUANTITYWEIGHT: [4, 5],
+    IFCQUANTITYTIME: [4, 5],
+    IFCRELSPACEBOUNDARY: [9, 11],
+  },
+  IFC4X3: {
+    IFCWALL: [8, 9],
+    IFCSLAB: [8, 9],
+    IFCBEAM: [8, 9],
+    IFCCOLUMN: [8, 9],
+    IFCDOOR: [10, 13],
+    IFCWINDOW: [10, 13],
+    IFCSPACE: [10, 11],
+    IFCROOF: [8, 9],
+    IFCOPENINGELEMENT: [8, 9],
+    IFCDISTRIBUTIONPORT: [9, 10],
+    IFCDISTRIBUTIONSYSTEM: [6, 7],
+    IFCELEMENTQUANTITY: [5, 6],
+    IFCQUANTITYLENGTH: [4, 5],
+    IFCQUANTITYAREA: [4, 5],
+    IFCQUANTITYVOLUME: [4, 5],
+    IFCQUANTITYCOUNT: [4, 5],
+    IFCQUANTITYWEIGHT: [4, 5],
+    IFCQUANTITYTIME: [4, 5],
+    IFCRELSPACEBOUNDARY: [9, 11],
+  },
+};
+
+/**
+ * Looks up an EXPRESS entity definition across core `IFC_SCHEMA_ENTITIES` and
+ * any registered extended catalog (`IFC4X3_EXTENDED_ENTITIES`), adapting attribute
+ * counts when targeting `IFC2X3`.
+ */
+export function getSchemaEntityDef(entityType: string, schemaVersion?: string): IfcSchemaEntityDef | undefined {
+  const key = entityType.trim().toUpperCase();
+  const base = IFC_SCHEMA_ENTITIES[key] ?? extendedSchemaEntities[key];
+  if (!base) return undefined;
+  const ver = normalizeIfcSchemaVersion(schemaVersion);
+  if (ver === "IFC2X3") {
+    const override = VERSIONED_ARITY_OVERRIDES.IFC2X3[key];
+    if (override) {
+      const all = getAllAttributes(key);
+      const targetLen = override[1];
+      if (targetLen < all.length) {
+        const diff = all.length - targetLen;
+        return {
+          ...base,
+          attributes: base.attributes.slice(0, Math.max(0, base.attributes.length - diff)),
+        };
+      }
+    }
+  }
+  return base;
+}
+
+/**
+ * Returns the expected `[minArgs, maxArgs]` attribute arity range for `entityType`
+ * under the requested IFC schema version (`IFC2X3`, `IFC4`, `IFC4X3`).
+ */
+export function getEntityArityRange(entityType: string, schemaVersion?: string): [number, number] | undefined {
+  const key = entityType.trim().toUpperCase();
+  const ver = normalizeIfcSchemaVersion(schemaVersion);
+  const override = VERSIONED_ARITY_OVERRIDES[ver][key];
+  if (override) return override;
+  const def = IFC_SCHEMA_ENTITIES[key] ?? extendedSchemaEntities[key];
+  if (!def) return undefined;
+  const attrs = getAllAttributes(key);
+  return [attrs.length, attrs.length];
+}
+
 /**
  * Returns `true` if `entityType` equals `ancestorType` or inherits from `ancestorType`
  * in the IFC EXPRESS type hierarchy (case-insensitive).
@@ -2967,7 +3111,7 @@ export function isSubtypeOf(entityType: string, ancestorType: string): boolean {
     if (current === target) return true;
     if (visited.has(current)) break;
     visited.add(current);
-    const def: IfcSchemaEntityDef | undefined = IFC_SCHEMA_ENTITIES[current];
+    const def: IfcSchemaEntityDef | undefined = IFC_SCHEMA_ENTITIES[current] ?? extendedSchemaEntities[current];
     if (!def) break;
     current = def.supertype?.toUpperCase();
   }
@@ -2987,7 +3131,7 @@ export function getAllAttributes(entityType: string): IfcSchemaAttribute[] {
   while (current) {
     if (visited.has(current)) break;
     visited.add(current);
-    const def: IfcSchemaEntityDef | undefined = IFC_SCHEMA_ENTITIES[current];
+    const def: IfcSchemaEntityDef | undefined = IFC_SCHEMA_ENTITIES[current] ?? extendedSchemaEntities[current];
     if (!def) break;
     chain.push(def);
     current = def.supertype?.toUpperCase();
@@ -3004,259 +3148,28 @@ export function getAllAttributes(entityType: string): IfcSchemaAttribute[] {
  * Returns the concise IFC schema documentation string for `entityType` (case-insensitive).
  */
 export function getEntityDoc(entityType: string): string | undefined {
-  return IFC_SCHEMA_ENTITIES[entityType.trim().toUpperCase()]?.doc;
+  const key = entityType.trim().toUpperCase();
+  return (IFC_SCHEMA_ENTITIES[key] ?? extendedSchemaEntities[key])?.doc;
 }
 
 /**
- * Zero-backtracking linear scanner extracting all `#ID = TYPE(ARGS);` entity records
- * from an ISO 10303-21 IFC SPF document, respecting block comments and string literals.
+ * Extracts all `#ID = TYPE(ARGS);` entity records from an ISO 10303-21 IFC SPF
+ * document via the canonical WASM GLR concrete syntax tree (`cst-walker`).
  */
 export function scanIfcEntities(text: string): IfcEntityRecord[] {
-  const entities: IfcEntityRecord[] = [];
-  const len = text.length;
-  let i = 0;
-  let line = 1;
-  let inGlobalString = false;
-
-  while (i < len) {
-    const ch = text.charCodeAt(i);
-
-    if (ch === 10 /* \n */) {
-      line++;
-      i++;
-      continue;
-    }
-
-    // Skip /* ... */ block comments outside strings
-    if (!inGlobalString && ch === 47 /* / */ && i + 1 < len && text.charCodeAt(i + 1) === 42 /* * */) {
-      i += 2;
-      while (i < len) {
-        if (text.charCodeAt(i) === 10) line++;
-        if (text.charCodeAt(i) === 42 && i + 1 < len && text.charCodeAt(i + 1) === 47) {
-          i += 2;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-
-    // Track single-quoted strings outside entity bodies (e.g. HEADER strings)
-    if (ch === 39 /* ' */) {
-      if (inGlobalString && i + 1 < len && text.charCodeAt(i + 1) === 39) {
-        i += 2;
-        continue;
-      }
-      inGlobalString = !inGlobalString;
-      i++;
-      continue;
-    }
-
-    if (!inGlobalString && ch === 35 /* # */) {
-      const startOffset = i;
-      const entityLine = line;
-      i++;
-      const numStart = i;
-      while (i < len && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) i++;
-      if (i === numStart) continue;
-
-      const numStr = text.slice(numStart, i);
-      const rawId = `#${numStr}`;
-      const id = Number.parseInt(numStr, 10);
-
-      // Skip whitespace/comments to '='
-      while (i < len && text.charCodeAt(i) <= 32) {
-        if (text.charCodeAt(i) === 10) line++;
-        i++;
-      }
-      if (i >= len || text.charCodeAt(i) !== 61 /* = */) continue;
-      i++; // skip '='
-
-      while (i < len && text.charCodeAt(i) <= 32) {
-        if (text.charCodeAt(i) === 10) line++;
-        i++;
-      }
-      if (i >= len) break;
-
-      let type = "";
-      if (text.charCodeAt(i) === 40 /* ( */) {
-        type = "COMPLEX_ENTITY";
-      } else {
-        const typeStart = i;
-        while (i < len) {
-          const tc = text.charCodeAt(i);
-          if ((tc >= 65 && tc <= 90) || (tc >= 97 && tc <= 122) || (tc >= 48 && tc <= 57) || tc === 95) {
-            i++;
-          } else {
-            break;
-          }
-        }
-        type = text.slice(typeStart, i).toUpperCase();
-      }
-
-      while (i < len && text.charCodeAt(i) <= 32) {
-        if (text.charCodeAt(i) === 10) line++;
-        i++;
-      }
-      if (i >= len || text.charCodeAt(i) !== 40 /* ( */) continue;
-      i++; // skip '('
-
-      const argsStart = i;
-      let depth = 1;
-      let inStr = false;
-      while (i < len && depth > 0) {
-        const ac = text.charCodeAt(i);
-        if (ac === 10) line++;
-        if (ac === 39 /* ' */) {
-          if (inStr && i + 1 < len && text.charCodeAt(i + 1) === 39) {
-            i += 2;
-            continue;
-          }
-          inStr = !inStr;
-        } else if (!inStr) {
-          if (ac === 40 /* ( */) {
-            depth++;
-          } else if (ac === 41 /* ) */) {
-            depth--;
-            if (depth === 0) break;
-          } else if (ac === 59 /* ; */) {
-            break;
-          }
-        }
-        i++;
-      }
-
-      const argsRaw = text.slice(argsStart, i);
-      if (i < len && text.charCodeAt(i) === 41 /* ) */) i++;
-
-      while (i < len && text.charCodeAt(i) <= 32) {
-        if (text.charCodeAt(i) === 10) line++;
-        i++;
-      }
-      if (i < len && text.charCodeAt(i) === 59 /* ; */) i++;
-      const endOffset = i;
-
-      entities.push({
-        id,
-        rawId,
-        type,
-        argsRaw,
-        args: parseSpfArgs(argsRaw),
-        startOffset,
-        endOffset,
-        line: entityLine,
-      });
-      continue;
-    }
-
-    i++;
-  }
-
-  return entities;
-}
-
-function joinStringList(val: ReturnType<typeof parseSpfArgs>[number] | undefined): string | undefined {
-  if (!val) return undefined;
-  if (val.kind === "string") return val.value || undefined;
-  const items = extractParamList(val)
-    .map((item) => extractParamString(item))
-    .filter((s): s is string => typeof s === "string" && s.length > 0);
-  return items.length > 0 ? items.join(", ") : undefined;
+  if (text.trim().length === 0) return [];
+  const tree = parseIfcCst(text);
+  return tree?.rootNode ? extractEntitiesFromCst(tree.rootNode, text) : [];
 }
 
 /**
- * Parses ISO 10303-21 `HEADER; ... ENDSEC;` metadata (`FILE_DESCRIPTION`, `FILE_NAME`, `FILE_SCHEMA`).
+ * Parses ISO 10303-21 `HEADER; ... ENDSEC;` metadata (`FILE_DESCRIPTION`, `FILE_NAME`, `FILE_SCHEMA`)
+ * via the canonical WASM GLR concrete syntax tree (`cst-walker`).
  */
 export function parseIfcHeader(text: string): IfcHeaderMetadata {
-  const metadata: IfcHeaderMetadata = {
-    descriptions: [],
-    schemas: [],
-  };
-
-  const upper = text.toUpperCase();
-  const headerIdx = upper.indexOf("HEADER;");
-  if (headerIdx === -1) return metadata;
-  const endSecIdx = upper.indexOf("ENDSEC;", headerIdx);
-  const headerBody = endSecIdx !== -1 ? text.slice(headerIdx + 7, endSecIdx) : text.slice(headerIdx + 7);
-
-  let i = 0;
-  const len = headerBody.length;
-  while (i < len) {
-    while (i < len && headerBody.charCodeAt(i) <= 32) i++;
-    if (i >= len) break;
-
-    if (headerBody.charCodeAt(i) === 47 && headerBody.charCodeAt(i + 1) === 42) {
-      i += 2;
-      while (i < len && !(headerBody.charCodeAt(i) === 42 && headerBody.charCodeAt(i + 1) === 47)) i++;
-      i += 2;
-      continue;
-    }
-
-    const kwStart = i;
-    while (i < len) {
-      const c = headerBody.charCodeAt(i);
-      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) {
-        i++;
-      } else {
-        break;
-      }
-    }
-    const keyword = headerBody.slice(kwStart, i).toUpperCase();
-    while (i < len && headerBody.charCodeAt(i) <= 32) i++;
-    if (keyword.length === 0 || i >= len || headerBody.charCodeAt(i) !== 40) {
-      i++;
-      continue;
-    }
-    i++; // skip '('
-
-    const argsStart = i;
-    let depth = 1;
-    let inStr = false;
-    while (i < len && depth > 0) {
-      const ch = headerBody.charCodeAt(i);
-      if (ch === 39) {
-        if (inStr && i + 1 < len && headerBody.charCodeAt(i + 1) === 39) {
-          i += 2;
-          continue;
-        }
-        inStr = !inStr;
-      } else if (!inStr) {
-        if (ch === 40) depth++;
-        else if (ch === 41) {
-          depth--;
-          if (depth === 0) break;
-        }
-      }
-      i++;
-    }
-    const argsRaw = headerBody.slice(argsStart, i);
-    if (i < len && headerBody.charCodeAt(i) === 41) i++;
-    while (i < len && headerBody.charCodeAt(i) <= 32) i++;
-    if (i < len && headerBody.charCodeAt(i) === 59) i++;
-
-    const args = parseSpfArgs(argsRaw);
-    if (keyword === "FILE_DESCRIPTION") {
-      const descs = extractParamList(args[0])
-        .map((item) => extractParamString(item))
-        .filter((s): s is string => typeof s === "string");
-      metadata.descriptions.push(...descs);
-      const impl = extractParamString(args[1]);
-      if (impl !== undefined) metadata.implementationLevel = impl;
-    } else if (keyword === "FILE_NAME") {
-      metadata.fileName = extractParamString(args[0]);
-      metadata.timeStamp = extractParamString(args[1]);
-      metadata.author = joinStringList(args[2]);
-      metadata.organization = joinStringList(args[3]);
-      metadata.preprocessorVersion = extractParamString(args[4]);
-      metadata.originatingSystem = extractParamString(args[5]);
-      metadata.authorization = extractParamString(args[6]);
-    } else if (keyword === "FILE_SCHEMA") {
-      const schemas = extractParamList(args[0])
-        .map((item) => extractParamString(item))
-        .filter((s): s is string => typeof s === "string");
-      metadata.schemas.push(...schemas);
-    }
+  if (text.trim().length === 0) {
+    return { descriptions: [], schemas: [] };
   }
-
-  return metadata;
+  const tree = parseIfcCst(text);
+  return tree?.rootNode ? extractHeaderFromCst(tree.rootNode, text) : { descriptions: [], schemas: [] };
 }

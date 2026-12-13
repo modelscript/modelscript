@@ -1578,9 +1578,137 @@ function executeFlattenStage(context: Context, task: WorkerTask): FlattenResult 
   }
   const varNamesMatch = unmatchedVarNames === 0;
 
+  const expand1DVectorEq = (rawEq: string): string[] => {
+    const eqNoSemi = rawEq.replace(/;$/, "").trim();
+    const eqPos = eqNoSemi.indexOf("=");
+    if (eqPos > 0 && eqNoSemi[eqPos - 1] !== ":" && eqNoSemi[eqPos + 1] !== "=") {
+      const lhs = eqNoSemi.slice(0, eqPos).trim();
+      const rhs = eqNoSemi.slice(eqPos + 1).trim();
+      const idxListMatch = lhs.match(/^([A-Za-z_][A-Za-z0-9_.]*)\[\{([0-9,\s]+)\}\]$/);
+      const isSimpleLhs = /^[A-Za-z_][A-Za-z0-9_.\[\],]*$/.test(lhs) && !lhs.includes(":");
+      const splitTopLevelBrace = (arrStr: string): string[] | null => {
+        let depth = 0;
+        let inQ = false;
+        let inSQ = false;
+        const out: string[] = [];
+        let start = 1;
+        for (let i = 0; i < arrStr.length; i++) {
+          const ch = arrStr[i]!;
+          if (!inSQ && ch === '"') {
+            inQ = !inQ;
+            continue;
+          }
+          if (!inQ && ch === "'") {
+            inSQ = !inSQ;
+            continue;
+          }
+          if (inQ || inSQ) continue;
+          if (ch === "{" || ch === "(" || ch === "[") depth++;
+          else if (ch === "}" || ch === ")" || ch === "]") {
+            depth--;
+            if (depth === 0 && i < arrStr.length - 1) return null;
+          } else if (ch === "," && depth === 1) {
+            out.push(arrStr.slice(start, i).trim());
+            start = i + 1;
+          }
+        }
+        if (depth !== 0) return null;
+        const last = arrStr.slice(start, arrStr.length - 1).trim();
+        if (last) out.push(last);
+        return out;
+      };
+      if (isSimpleLhs && !lhs.includes("[") && /\.\s*\*/.test(rhs) && rhs.includes("{")) {
+        const mPrefixElem = rhs.match(/^(?:(.+?)\s*\+\s*)?(.+?)\s*\.\s*\*\s*(\{[\s\S]*\})$/) ?? null;
+        const mElemPrefix = !mPrefixElem ? rhs.match(/^(?:(.+?)\s*\+\s*)?(\{[\s\S]*\})\s*\.\s*\*\s*(.+)$/) : null;
+        const mMatch = mPrefixElem ?? mElemPrefix;
+        if (mMatch) {
+          const prefixTerm = mMatch[1]?.trim();
+          const factor = (mPrefixElem ? mMatch[2] : mMatch[3])!.trim();
+          const arrStr = (mPrefixElem ? mMatch[3] : mMatch[2])!.trim();
+          if (!factor.includes("{")) {
+            const elems = splitTopLevelBrace(arrStr);
+            if (elems && elems.length > 0 && elems.every((e) => !e.startsWith("{"))) {
+              return elems.map((el, k) => {
+                const prod = mPrefixElem ? `${factor} * (${el})` : `(${el}) * ${factor}`;
+                return prefixTerm ? `${lhs}[${k + 1}] = ${prefixTerm} + ${prod}` : `${lhs}[${k + 1}] = ${prod}`;
+              });
+            }
+          }
+        }
+      }
+      if (
+        (idxListMatch || (lhs.startsWith("{") && lhs.endsWith("}")) || isSimpleLhs) &&
+        rhs.startsWith("{") &&
+        rhs.endsWith("}")
+      ) {
+        const elems = splitTopLevelBrace(rhs);
+        if (elems && elems.length > 0 && elems.every((e) => !e.startsWith("{"))) {
+          if (lhs.startsWith("{") && lhs.endsWith("}")) {
+            const lhsElems = splitTopLevelBrace(lhs);
+            if (lhsElems && lhsElems.length === elems.length && lhsElems.every((e) => !e.startsWith("{"))) {
+              return elems.map((el, k) => `${lhsElems[k]} = ${el}`);
+            }
+          } else if (idxListMatch) {
+            const idxs = idxListMatch[2]!
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
+            if (idxs.length === elems.length) {
+              return elems.map((el, k) => `${idxListMatch[1]}[${idxs[k]}] = ${el}`);
+            }
+          } else {
+            return elems.map((el, k) => `${lhs}[${k + 1}] = ${el}`);
+          }
+        }
+      }
+    }
+    return [rawEq];
+  };
+  const expandRecordEq = (rawEq: string, varSet: Set<string>): string[] => {
+    const eqNoSemi = rawEq.replace(/;$/, "").trim();
+    const eqPos = eqNoSemi.indexOf("=");
+    if (eqPos > 0 && eqNoSemi[eqPos - 1] !== ":" && eqNoSemi[eqPos + 1] !== "=") {
+      const lhs = eqNoSemi.slice(0, eqPos).trim();
+      const rhs = eqNoSemi.slice(eqPos + 1).trim();
+      const pathRe = /^[A-Za-z_][A-Za-z0-9_.\[\],]*$/;
+      if (pathRe.test(lhs) && pathRe.test(rhs) && !varSet.has(lhs) && !varSet.has(rhs)) {
+        const lhsPrefix = `${lhs}.`;
+        const fields: string[] = [];
+        for (const v of varSet) {
+          if (v.startsWith(lhsPrefix)) {
+            const rest = v.slice(lhsPrefix.length);
+            if (rest && !rest.includes(".") && varSet.has(`${rhs}.${rest}`)) {
+              fields.push(rest);
+            }
+          }
+        }
+        if (fields.length > 0) {
+          fields.sort();
+          return fields.map((f) => `${lhs}.${f} = ${rhs}.${f}`);
+        }
+      }
+    }
+    return [rawEq];
+  };
   const normEq = (e: string) => canonicalizeEquation(e).replace(/\s+/g, "").replace(/;$/, "");
-  const omcEqSet = new Set(canonicalizeEqualityCliques(omcParsed.eqs).map(normEq).filter(Boolean));
-  const msEqSet = new Set(canonicalizeEqualityCliques(msParsed.eqs).map(normEq).filter(Boolean));
+  const omcExpanded = canonicalizeEqualityCliques(
+    omcParsed.eqs
+      .map((e) => canonicalizeEquation(e))
+      .flatMap(expand1DVectorEq)
+      .flatMap((e) => expandRecordEq(e, omcVarNameSet)),
+  )
+    .map(normEq)
+    .filter(Boolean);
+  const msExpanded = canonicalizeEqualityCliques(
+    msParsed.eqs
+      .map((e) => canonicalizeEquation(e))
+      .flatMap(expand1DVectorEq)
+      .flatMap((e) => expandRecordEq(e, msVarNameSet)),
+  )
+    .map(normEq)
+    .filter(Boolean);
+  const omcEqSet = new Set(omcExpanded);
+  const msEqSet = new Set(msExpanded);
   let unmatchedEquations = 0;
   for (const e of omcEqSet) {
     if (!msEqSet.has(e)) unmatchedEquations++;
@@ -1590,9 +1718,9 @@ function executeFlattenStage(context: Context, task: WorkerTask): FlattenResult 
   }
 
   const varCountMatch = omcParsed.vars.length === msParsed.vars.length;
-  const eqCountMatch = omcParsed.eqs.length === msParsed.eqs.length;
+  const eqCountMatch = omcExpanded.length === msExpanded.length;
   const diffLines =
-    Math.abs(omcParsed.vars.length - msParsed.vars.length) + Math.abs(omcParsed.eqs.length - msParsed.eqs.length);
+    Math.abs(omcParsed.vars.length - msParsed.vars.length) + Math.abs(omcExpanded.length - msExpanded.length);
   const diffParts: string[] = [];
   if (diffLines > 0) {
     diffParts.push(
@@ -1758,6 +1886,27 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
         matchedVariables: 0,
         maxRelativeError: 0,
         rmse: 0,
+      },
+    };
+  }
+  if (getOmcStepCount() === 0) {
+    return {
+      omc: {
+        success: false,
+        cached: omcSim.cached,
+        durationMs: omcSim.durationMs,
+        cpuMs: omcSim.cpuMs,
+        peakMemoryMB: omcSim.peakMemoryMB,
+        stepCount: 0,
+        error: "OMC_ERROR: OMC simulation produced 0 data rows",
+      },
+      modelscript: { success: false, durationMs: 0, stepCount: 0 },
+      comparison: {
+        pass: false,
+        matchedVariables: 0,
+        maxRelativeError: 1.0,
+        rmse: 1.0,
+        errorSummary: "OMC_ERROR: OMC simulation produced 0 data rows",
       },
     };
   }
@@ -1968,6 +2117,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
       stopTime,
       numberOfIntervals: intervals,
       outputStringIds: outIds,
+      maxWallMs: 8000,
     };
     const simSpan = Math.abs(stopTime - startTime);
     const expectedEndTime = stopTime - Math.max(1e-9, simSpan * 1e-4);
@@ -2032,11 +2182,12 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
     if (!isCompleteTrajectory(msRes) && arena.varCount <= 500) {
       try {
         const stiffTol = Math.min(tolerance * 1e-4, 1e-7);
-        const radauRes = simulateArena(arena as any, {
+        const radauRes = await simulateArenaAsync(arena as any, {
           ...baseSimOpts,
           solver: "radau5",
           atol: stiffTol,
           rtol: stiffTol,
+          signal: AbortSignal.timeout(8000),
         });
         if (isCompleteTrajectory(radauRes)) {
           msRes = radauRes;
@@ -2046,7 +2197,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
       }
     }
     if (!isCompleteTrajectory(msRes)) {
-      msRes = simulateArena(arena as any, baseSimOpts);
+      msRes = await simulateArenaAsync(arena as any, { ...baseSimOpts, signal: AbortSignal.timeout(8000) });
     }
     msSuccess = true;
   } catch (err: any) {

@@ -283,9 +283,14 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       "http://localhost";
 
     const trySpawn = async (basePath: string, useEsm = true, initTimeoutMs = 20_000): Promise<LspConnectionLike> => {
+      const lspBuildId =
+        typeof (globalThis as { __MODELSCRIPT_LSP_BUILD_ID__?: unknown }).__MODELSCRIPT_LSP_BUILD_ID__ === "string"
+          ? ((globalThis as { __MODELSCRIPT_LSP_BUILD_ID__?: string }).__MODELSCRIPT_LSP_BUILD_ID__ ?? "").trim()
+          : "";
+      const buildQuery = lspBuildId ? `?v=${encodeURIComponent(lspBuildId)}` : "";
       const workerPath = useEsm
-        ? `${basePath}/server/dist/esm/browserServerMain.js`
-        : `${basePath}/server/dist/browserServerMain.js`;
+        ? `${basePath}/server/dist/esm/browserServerMain.js${buildQuery}`
+        : `${basePath}/server/dist/browserServerMain.js${buildQuery}`;
       const workerUrl = new URL(workerPath, origin);
       const prewarmSlot = globalThis as {
         __MODELSCRIPT_PREWARMED_LSP_WORKER__?: {

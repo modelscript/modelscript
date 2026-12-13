@@ -366,4 +366,35 @@ describe("CLI IfcCommand & `msx lint` IFC Integration", () => {
     assert.ok(whereFailData.violationCount >= 1);
     assert.ok(whereFailData.violations.some((v) => v.message.includes("IfcRectangleProfileDef.PositiveDimensions")));
   });
+
+  it("runs `pr-gate` CI check passing simple-building.ifc and failing noncompliant-clash.ifc with BCF 3.0 output", async () => {
+    const passGate = await runIfcCliAction("pr-gate", simpleBuildingIfcPath, {
+      ids: sampleIdsPath,
+      compare: simpleBuildingIfcPath,
+      json: true,
+    });
+    assert.equal(passGate.passed, true);
+    const passData = JSON.parse(passGate.text) as {
+      passed: boolean;
+      lintErrors: number;
+      clashErrors: number;
+      failedCodeRules: number;
+      diff?: { added: number; removed: number; modified: number };
+    };
+    assert.equal(passData.passed, true);
+    assert.equal(passData.lintErrors, 0);
+    assert.equal(passData.clashErrors, 0);
+    assert.equal(passData.failedCodeRules, 0);
+    assert.equal(passData.diff?.added, 0);
+
+    const prBcfPath = path.join(scratchDir, "pr-gate.bcfzip");
+    const failGate = await runIfcCliAction("pr-gate", noncompliantClashIfcPath, {
+      out: prBcfPath,
+      json: false,
+    });
+    assert.equal(failGate.passed, false);
+    assert.ok(failGate.text.includes("IFC PR Gate: FAIL"));
+    assert.ok(fs.existsSync(prBcfPath));
+    assert.ok(fs.readFileSync(prBcfPath).subarray(0, 2).toString("ascii") === "PK");
+  });
 });

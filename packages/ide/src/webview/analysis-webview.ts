@@ -12,7 +12,7 @@ declare function acquireVsCodeApi(): {
 import DOMPurify from "dompurify";
 
 (function () {
-  const _vscode = acquireVsCodeApi();
+  acquireVsCodeApi();
 
   const contentEl = document.getElementById("content") as HTMLElement;
   const placeholderEl = document.getElementById("placeholder") as HTMLElement;

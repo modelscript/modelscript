@@ -2,6 +2,7 @@
 
 import type { DslIndexFileContext } from "@modelscript/dsl";
 import type { SymbolEntry, SymbolIndex } from "@modelscript/runtime";
+import { extractEntitiesFromCst, extractHeaderFromCst } from "./cst-walker.js";
 import {
   extractParamList,
   extractParamNumber,
@@ -9,10 +10,12 @@ import {
   extractParamString,
   extractPropertyScalar,
 } from "./ifc-utils.js";
-import { isSubtypeOf, parseIfcHeader, scanIfcEntities } from "./schema.js";
+import { getAllAttributes, isSubtypeOf } from "./schema.js";
 import type {
   IfcDocumentIndex,
   IfcEntityRecord,
+  IfcGeoreferencingInfo,
+  IfcHeaderMetadata,
   IfcMepPortConnection,
   IfcParamValue,
   IfcPropertySet,
@@ -23,6 +26,7 @@ import type {
   IfcSpatialNode,
   IfcUnitScale,
 } from "./types.js";
+import { type IfcSyntaxNode, parseIfcCst } from "./wasm-parser.js";
 
 const SI_PREFIX_FACTORS: Record<string, number> = {
   EXA: 1e18,
@@ -164,6 +168,111 @@ function extractUnits(
     scale.volumeToCubicMeter = scale.lengthToMeter * scale.lengthToMeter * scale.lengthToMeter;
   }
   return scale;
+}
+
+function extractGeoreferencing(
+  entitiesById: Map<number, IfcEntityRecord>,
+  entitiesByType: Map<string, IfcEntityRecord[]>,
+): IfcGeoreferencingInfo | undefined {
+  const mapConv =
+    (entitiesByType.get("IFCMAPCONVERSION") ?? [])[0] ?? (entitiesByType.get("IFCMAPCONVERSIONSCALED") ?? [])[0];
+  if (!mapConv) return undefined;
+
+  const eastings = extractParamNumber(mapConv.args[2]);
+  const northings = extractParamNumber(mapConv.args[3]);
+  const orthogonalHeight = extractParamNumber(mapConv.args[4]);
+  if (eastings === undefined || northings === undefined || orthogonalHeight === undefined) {
+    return undefined;
+  }
+
+  const xAxisAbscissa = extractParamNumber(mapConv.args[5]);
+  const xAxisOrdinate = extractParamNumber(mapConv.args[6]);
+  const scale = extractParamNumber(mapConv.args[7]) ?? 1;
+  const scaleZ = mapConv.type === "IFCMAPCONVERSIONSCALED" ? extractParamNumber(mapConv.args[10]) : undefined;
+
+  const targetRef = extractParamRef(mapConv.args[1]);
+  const targetCrs =
+    targetRef !== undefined ? entitiesById.get(targetRef) : (entitiesByType.get("IFCPROJECTEDCRS") ?? [])[0];
+
+  const crsName = targetCrs ? extractParamString(targetCrs.args[0]) : undefined;
+  const crsDescription = targetCrs ? extractParamString(targetCrs.args[1]) : undefined;
+  const geodeticDatum = targetCrs ? extractParamString(targetCrs.args[2]) : undefined;
+  const verticalDatum = targetCrs ? extractParamString(targetCrs.args[3]) : undefined;
+  const mapProjection = targetCrs ? extractParamString(targetCrs.args[4]) : undefined;
+  const mapZone = targetCrs ? extractParamString(targetCrs.args[5]) : undefined;
+  const mapUnitRef = targetCrs ? extractParamRef(targetCrs.args[6]) : undefined;
+  const mapUnitToMeter =
+    mapUnitRef !== undefined ? resolveUnitFactor(entitiesById.get(mapUnitRef), entitiesById).factor : 1;
+
+  return {
+    ...(crsName !== undefined ? { crsName } : {}),
+    ...(crsDescription !== undefined ? { crsDescription } : {}),
+    ...(geodeticDatum !== undefined ? { geodeticDatum } : {}),
+    ...(verticalDatum !== undefined ? { verticalDatum } : {}),
+    ...(mapProjection !== undefined ? { mapProjection } : {}),
+    ...(mapZone !== undefined ? { mapZone } : {}),
+    mapUnitToMeter,
+    eastings,
+    northings,
+    orthogonalHeight,
+    ...(xAxisAbscissa !== undefined ? { xAxisAbscissa } : {}),
+    ...(xAxisOrdinate !== undefined ? { xAxisOrdinate } : {}),
+    scale,
+    ...(scaleZ !== undefined ? { scaleZ } : {}),
+  };
+}
+
+function resolveMapTrig(geo: IfcGeoreferencingInfo): { cos: number; sin: number } {
+  const ax = geo.xAxisAbscissa;
+  const ay = geo.xAxisOrdinate;
+  if (ax === undefined && ay === undefined) return { cos: 1, sin: 0 };
+  const ux = ax ?? 0;
+  const uy = ay ?? 0;
+  const norm = Math.hypot(ux, uy);
+  if (norm <= 1e-12) return { cos: 1, sin: 0 };
+  return { cos: ux / norm, sin: uy / norm };
+}
+
+/**
+ * Converts a local engineering 3D point `[xM, yM, zM]` (in metres) to projected CRS
+ * `[Eastings, Northings, OrthogonalHeight]` coordinates using `IFCMAPCONVERSION` / `IFCPROJECTEDCRS`.
+ */
+export function localToMapCoordinates(
+  index: Pick<IfcDocumentIndex, "georeferencing">,
+  pointM: readonly [number, number, number],
+): [number, number, number] {
+  const geo = index.georeferencing;
+  if (!geo) return [pointM[0], pointM[1], pointM[2]];
+  const { cos, sin } = resolveMapTrig(geo);
+  const unitInv = 1 / (geo.mapUnitToMeter || 1);
+  const sxy = geo.scale * unitInv;
+  const sz = (geo.scaleZ ?? 1) * unitInv;
+  const [x, y, z] = pointM;
+  return [
+    geo.eastings + sxy * (x * cos - y * sin),
+    geo.northings + sxy * (x * sin + y * cos),
+    geo.orthogonalHeight + sz * z,
+  ];
+}
+
+/**
+ * Inverse of `localToMapCoordinates`: converts projected CRS `[Eastings, Northings, OrthogonalHeight]`
+ * back to local engineering coordinates `[xM, yM, zM]` in metres.
+ */
+export function mapToLocalCoordinates(
+  index: Pick<IfcDocumentIndex, "georeferencing">,
+  mapPoint: readonly [number, number, number],
+): [number, number, number] {
+  const geo = index.georeferencing;
+  if (!geo) return [mapPoint[0], mapPoint[1], mapPoint[2]];
+  const { cos, sin } = resolveMapTrig(geo);
+  const unitInv = 1 / (geo.mapUnitToMeter || 1);
+  const sxy = geo.scale * unitInv || 1;
+  const sz = (geo.scaleZ ?? 1) * unitInv || 1;
+  const de = (mapPoint[0] - geo.eastings) / sxy;
+  const dn = (mapPoint[1] - geo.northings) / sxy;
+  const dh = (mapPoint[2] - geo.orthogonalHeight) / sz;
+  return [de * cos + dn * sin, -de * sin + dn * cos, dh];
 }
 
 function extractEntityElevationM(ent: IfcEntityRecord, lengthToMeter: number): number | undefined {
@@ -393,9 +502,26 @@ function pushMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
  * MEP port networks, materials, classifications, and SI unit scaling.
  */
 export function indexIfcDocument(text: string): IfcDocumentIndex {
-  const header = parseIfcHeader(text);
+  if (text.trim().length === 0) {
+    return buildIndexFromParts({ descriptions: [], schemas: [] }, []);
+  }
+  const tree = parseIfcCst(text);
+  return tree?.rootNode
+    ? indexIfcFromCst(tree.rootNode, text)
+    : buildIndexFromParts({ descriptions: [], schemas: [] }, []);
+}
+
+/**
+ * Indexes an IFC document directly from an already-parsed `@modelscript/dsl` WASM CST root node.
+ */
+export function indexIfcFromCst(rootNode: IfcSyntaxNode, text: string): IfcDocumentIndex {
+  const header = extractHeaderFromCst(rootNode, text);
+  const entities = extractEntitiesFromCst(rootNode, text);
+  return buildIndexFromParts(header, entities);
+}
+
+function buildIndexFromParts(header: IfcHeaderMetadata, entities: IfcEntityRecord[]): IfcDocumentIndex {
   const schema = header.schemas[0] ?? "IFC4";
-  const entities = scanIfcEntities(text);
 
   const entitiesById = new Map<number, IfcEntityRecord>();
   const entitiesByGuid = new Map<string, IfcEntityRecord[]>();
@@ -416,6 +542,7 @@ export function indexIfcDocument(text: string): IfcDocumentIndex {
   }
 
   const units = extractUnits(entitiesById, entitiesByType);
+  const georeferencing = extractGeoreferencing(entitiesById, entitiesByType);
 
   // Build aggregation & containment graphs
   const aggregatesChildren = new Map<number, number[]>();
@@ -579,6 +706,52 @@ export function indexIfcDocument(text: string): IfcDocumentIndex {
     }
   }
 
+  // Type-level inheritance via IFCRELDEFINESBYTYPE (Psets, Qtos, PredefinedType, and materials)
+  const typeByElementId = new Map<number, number>();
+  for (const rel of entitiesByType.get("IFCRELDEFINESBYTYPE") ?? []) {
+    const relatingTypeId = extractParamRef(rel.args[5]);
+    if (relatingTypeId === undefined) continue;
+    const typeEnt = entitiesById.get(relatingTypeId);
+    const typePsetRefs = typeEnt ? collectRefsFromParam(typeEnt.args[5]) : [];
+
+    for (const elemId of collectRefsFromParam(rel.args[4])) {
+      if (!typeByElementId.has(elemId)) {
+        typeByElementId.set(elemId, relatingTypeId);
+      }
+      for (const defId of typePsetRefs) {
+        const defEnt = entitiesById.get(defId);
+        if (!defEnt) continue;
+        if (defEnt.type === "IFCPROPERTYSET") {
+          const typePset = getOrBuildPset(defEnt);
+          const existingList = propertySetsByElementId.get(elemId);
+          const existingIdx = existingList?.findIndex((p) => p.name === typePset.name) ?? -1;
+          if (existingList && existingIdx >= 0) {
+            const occPset = existingList[existingIdx]!;
+            existingList[existingIdx] = {
+              ...occPset,
+              properties: { ...typePset.properties, ...occPset.properties },
+            };
+          } else {
+            pushMapArray(propertySetsByElementId, elemId, typePset);
+          }
+        } else if (defEnt.type === "IFCELEMENTQUANTITY") {
+          const typeQto = getOrBuildQto(defEnt);
+          const existingList = quantitiesByElementId.get(elemId);
+          const existingIdx = existingList?.findIndex((q) => q.name === typeQto.name) ?? -1;
+          if (existingList && existingIdx >= 0) {
+            const occQto = existingList[existingIdx]!;
+            existingList[existingIdx] = {
+              ...occQto,
+              quantities: { ...typeQto.quantities, ...occQto.quantities },
+            };
+          } else {
+            pushMapArray(quantitiesByElementId, elemId, typeQto);
+          }
+        }
+      }
+    }
+  }
+
   // Voids and fills
   const voidsByElementId = new Map<number, number[]>();
   const voidToHost = new Map<number, number>();
@@ -689,7 +862,7 @@ export function indexIfcDocument(text: string): IfcDocumentIndex {
     });
   }
 
-  // Materials
+  // Materials (including inheritance from RelatingType via IFCRELDEFINESBYTYPE)
   const materialsByElementId = new Map<number, string[]>();
   for (const rel of entitiesByType.get("IFCRELASSOCIATESMATERIAL") ?? []) {
     const matRef = extractParamRef(rel.args[5]);
@@ -704,6 +877,47 @@ export function indexIfcDocument(text: string): IfcDocumentIndex {
         if (!existing.includes(n)) existing.push(n);
       }
       materialsByElementId.set(objId, existing);
+    }
+  }
+  for (const [elemId, typeId] of typeByElementId) {
+    const typeMats = materialsByElementId.get(typeId);
+    if (!typeMats || typeMats.length === 0) continue;
+    const existing = materialsByElementId.get(elemId) ?? [];
+    for (const n of typeMats) {
+      if (!existing.includes(n)) existing.push(n);
+    }
+    materialsByElementId.set(elemId, existing);
+  }
+
+  // Effective PredefinedType resolution (occurrence overrides RelatingType)
+  const extractOwnPredefinedType = (ent: IfcEntityRecord): string | undefined => {
+    const attrs = getAllAttributes(ent.type);
+    const ptIdx = attrs.findIndex((attr) => attr.name === "PredefinedType");
+    if (ptIdx >= 0) {
+      const val = ent.args[ptIdx];
+      if (val && val.kind === "enum") return val.value;
+    }
+    const last = ent.args[ent.args.length - 1];
+    if (last && last.kind === "enum" && isSubtypeOf(ent.type, "IFCTYPEOBJECT")) {
+      return last.value;
+    }
+    return undefined;
+  };
+
+  const predefinedTypeByElementId = new Map<number, string>();
+  for (const ent of entities) {
+    const ownPt = extractOwnPredefinedType(ent);
+    if (ownPt && ownPt !== "NOTDEFINED") {
+      predefinedTypeByElementId.set(ent.id, ownPt);
+    } else {
+      const typeId = typeByElementId.get(ent.id);
+      const typeEnt = typeId !== undefined ? entitiesById.get(typeId) : undefined;
+      const typePt = typeEnt ? extractOwnPredefinedType(typeEnt) : undefined;
+      if (typePt && typePt !== "NOTDEFINED") {
+        predefinedTypeByElementId.set(ent.id, typePt);
+      } else if (ownPt) {
+        predefinedTypeByElementId.set(ent.id, ownPt);
+      }
     }
   }
 
@@ -775,7 +989,10 @@ export function indexIfcDocument(text: string): IfcDocumentIndex {
     systemsByElementId,
     materialsByElementId,
     classificationsByElementId,
+    typeByElementId,
+    predefinedTypeByElementId,
     units,
+    ...(georeferencing !== undefined ? { georeferencing } : {}),
   };
 }
 
@@ -798,7 +1015,8 @@ function findNameRangeInEntity(
  * emits `SymbolEntry` symbols for spatial nodes, building/MEP elements, property sets, and `#id` entities.
  */
 export function indexIfcFileSync(ctx: DslIndexFileContext): SymbolEntry[] {
-  const docIndex = indexIfcDocument(ctx.text);
+  const cstRoot = (ctx.tree as { rootNode?: IfcSyntaxNode } | undefined)?.rootNode;
+  const docIndex = cstRoot ? indexIfcFromCst(cstRoot, ctx.text) : indexIfcDocument(ctx.text);
   ctx.setParsedModel(docIndex, "ifc");
   ctx.setParsedModel(docIndex);
 

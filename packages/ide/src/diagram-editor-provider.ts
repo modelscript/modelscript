@@ -982,7 +982,7 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
             if (!cancelToken?.isCanceled()) {
               this.requestDiagramData(webviewPanel, uri, diagramType, className, cancelToken);
             }
-          }, 1500);
+          }, 350);
           return;
         }
         const isDark =

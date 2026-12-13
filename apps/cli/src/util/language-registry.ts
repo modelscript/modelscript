@@ -139,6 +139,11 @@ export const BUILT_IN_LANGUAGES: LanguageManifest[] = [
   { id: "atopile", name: "atopile", extensions: [".ato"], isBuiltIn: true },
   { id: "autosar", name: "AUTOSAR-compat", extensions: [".arxml"], isBuiltIn: true },
   { id: "can-dbc", name: "CAN DBC-compat", extensions: [".dbc"], isBuiltIn: true },
+  { id: "lin-ldf", name: "LIN LDF", extensions: [".ldf"], isBuiltIn: true },
+  { id: "a2l", name: "ASAM A2L", extensions: [".a2l"], isBuiltIn: true },
+  { id: "wireviz", name: "WireViz Harness", extensions: [".wireviz.yml", ".wv.yml"], isBuiltIn: true },
+  { id: "kbl", name: "KBL Harness", extensions: [".kbl"], isBuiltIn: true },
+  { id: "vec", name: "VEC Harness", extensions: [".vec"], isBuiltIn: true },
   { id: "ccsds", name: "CCSDS", extensions: [".oem", ".opm", ".omm", ".tdm", ".xtce"], isBuiltIn: true },
   { id: "eclipse", name: "ECLIPSE-compat", extensions: [".data", ".ecl", ".inc"], isBuiltIn: true },
   { id: "energyplus", name: "EnergyPlus", extensions: [".idf", ".epJSON"], isBuiltIn: true },
@@ -515,12 +520,18 @@ export function sniffLanguageByContent(fileOrExt: string, textContent?: string):
   } else if (ext === ".xml") {
     if (/<REQ-IF\b/i.test(header)) return "reqif";
     if (/<AUTOSAR\b/i.test(header)) return "autosar";
+    if (/<kbl:KBL\b|KBL_container/i.test(header)) return "kbl";
+    if (/<vec:VecContent\b|VecContent/i.test(header)) return "vec";
     if (/<OpenDRIVE\b/i.test(header)) return "opendrive";
     if (/<OpenSCENARIO\b/i.test(header)) return "openscenario";
     if (/<sbml\b|sbml\.org/i.test(header)) return "sbml";
     if (/<(?:Dicom|NativeDicomModel|RTPlan|RTStruct|RTDose)\b/i.test(header)) return "dicom-rt";
     if (/<fdm_config\b/i.test(header)) return "jsbsim";
     if (/<project\b[^>]*plcopen/i.test(header)) return "plcopen";
+  } else if (ext === ".yml" || ext === ".yaml") {
+    if (/^connectors:/m.test(header) && /^cables:/m.test(header) && /^connections:/m.test(header)) {
+      return "wireviz";
+    }
   } else if (ext === ".dat") {
     if (/\b(?:SOL\s+\d+|BEGIN\s+BULK|CEND)\b/i.test(header)) {
       return "fea";

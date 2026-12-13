@@ -5,6 +5,7 @@ import { AlertIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import styledImport from "styled-components";
+import { getWebErrorMessages } from "../../util/error-i18n";
 
 const styled: typeof styledImport =
   (styledImport as unknown as { default?: typeof styledImport }).default ?? styledImport;
@@ -65,19 +66,20 @@ export class ViewerErrorBoundary extends Component<Props, State> {
 
   public override render() {
     if (this.state.hasError) {
+      const { isRtl, t } = getWebErrorMessages();
       return (
-        <ErrorContainer>
+        <ErrorContainer dir={isRtl ? "rtl" : undefined}>
           <Box p={2} bg="rgba(239, 68, 68, 0.15)" borderRadius="50%">
             <AlertIcon size={24} fill="var(--color-danger-fg, #f85149)" />
           </Box>
           <Text fontWeight="bold" fontSize="13.5px" color="var(--color-fg-default)">
-            {this.props.viewerTitle ? `${this.props.viewerTitle} Render Error` : "Artifact Viewer Render Error"}
+            {this.props.viewerTitle ? `${this.props.viewerTitle} — ${t.viewerErrorSuffix}` : t.viewerErrorTitle}
           </Text>
           <Text fontSize="12px" color="var(--color-fg-muted)" maxWidth="400px">
-            {this.state.error?.message || "An unexpected error occurred while rendering this artifact."}
+            {this.state.error?.message || t.viewerErrorFallback}
           </Text>
           <Button size="small" leadingVisual={SyncIcon} onClick={this.handleReset}>
-            Reload Viewer
+            {t.reloadViewer}
           </Button>
         </ErrorContainer>
       );

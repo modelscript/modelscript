@@ -386,6 +386,31 @@ function parseSwComponent(elem: XmlElement, lineStarts: number[]): AutosarSwComp
   };
 }
 
+function parseSignal(elem: XmlElement, lineStarts: number[]): AutosarSignal {
+  const shortName = parseShortName(elem);
+  const lenStr = getChildText(elem, "LENGTH") ?? "8";
+  const length = Number(lenStr);
+  const startBitStr = getChildText(elem, "START-POSITION") ?? "0";
+  const startBit = Number(startBitStr);
+  const dataType = getChildText(elem, "DATA-TYPE-POLICY") ?? getChildText(elem, "BASE-TYPE-REF");
+  const byteOrderStr = getChildText(elem, "PACKING-BYTE-ORDER");
+  const byteOrder =
+    byteOrderStr === "MOST-SIGNIFICANT-BYTE-FIRST"
+      ? "MOST-SIGNIFICANT-BYTE-FIRST"
+      : byteOrderStr === "LEAST-SIGNIFICANT-BYTE-FIRST"
+        ? "LEAST-SIGNIFICANT-BYTE-FIRST"
+        : undefined;
+
+  return {
+    shortName,
+    length: !Number.isNaN(length) ? length : 8,
+    startBit: !Number.isNaN(startBit) ? startBit : 0,
+    ...(dataType ? { dataType } : {}),
+    ...(byteOrder ? { byteOrder } : {}),
+    range: elementRange(elem, lineStarts),
+  };
+}
+
 function parsePdu(elem: XmlElement, lineStarts: number[]): AutosarPdu {
   const shortName = parseShortName(elem);
   const lenStr = getChildText(elem, "LENGTH");
@@ -494,6 +519,10 @@ function parseArPackage(elem: XmlElement, lineStarts: number[], model: AutosarMo
         const iface = parsePortInterface(child, lineStarts);
         elements.set(iface.shortName, iface);
         model.interfaces.set(iface.shortName, iface);
+      } else if (child.name === "I-SIGNAL") {
+        const sig = parseSignal(child, lineStarts);
+        elements.set(sig.shortName, sig);
+        model.signals?.set(sig.shortName, sig);
       } else if (child.name === "I-SIGNAL-I-PDU" || child.name === "I-PDU") {
         const pdu = parsePdu(child, lineStarts);
         elements.set(pdu.shortName, pdu);
@@ -554,6 +583,7 @@ export function parseArxml(
     interfaces: new Map(),
     pdus: new Map(),
     frames: new Map(),
+    signals: new Map(),
   };
 
   const root = doc.root;

@@ -11,6 +11,15 @@ import {
   type ResolvedRemoteSpec,
 } from "@modelscript/exchange";
 import {
+  computeStableClaimId,
+  createEmptyClaimStore,
+  parseClaimStoreJsonLd,
+  serializeClaimStoreJsonLd,
+  shardFilenameForSource,
+  upsertClaimRecords,
+  type ClaimRecord,
+} from "@modelscript/ontology";
+import {
   isRemoteDependency,
   MANIFEST_FILENAME,
   normalizeRemoteDependency,
@@ -23,6 +32,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { getHostAuth } from "../util/auth.js";
+import { writeFileAtomicSync } from "../util/claim-store-io.js";
 import { readLockfile, updateLockfilePackage } from "../util/lockfile.js";
 
 function detectGitBranch(cwd: string): string | undefined {
@@ -73,6 +83,7 @@ function loadRemoteSpecs(cwd: string, filterName?: string): ResolvedRemoteSpec[]
 interface SyncPullArgs {
   name?: string | undefined;
   conflict: "fail" | "theirs" | "ours";
+  claims?: boolean | undefined;
 }
 
 interface SyncStatusArgs {
@@ -115,6 +126,7 @@ export async function syncPullRemoteSpecs(
   cwd: string,
   specs: ResolvedRemoteSpec[],
   conflictStrategy: "fail" | "theirs" | "ours" = "fail",
+  emitClaims = false,
 ): Promise<void> {
   const lockfile = readLockfile(cwd);
 
@@ -153,11 +165,27 @@ export async function syncPullRemoteSpecs(
       }
     }
 
-    const result = await pullRemotePackage(connector, spec, getHostAuth(spec.parsed.host), prevEntry?.remote, {
-      conflictStrategy,
-      existingLocalContent,
-      previousArtifacts,
-    });
+    let result;
+    try {
+      result = await pullRemotePackage(connector, spec, getHostAuth(spec.parsed.host), prevEntry?.remote, {
+        conflictStrategy,
+        existingLocalContent,
+        previousArtifacts,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/conflict/i.test(msg) && conflictStrategy === "fail") {
+        const baseDirHint = path.join(".modelscript", "cache", "alm-base", spec.packageName.replace(/[/@]/g, "_"));
+        throw new Error(
+          `${msg}\n` +
+            `  Base snapshot: ${baseDirHint}/\n` +
+            `  Resolve with: msx sync resolve ${spec.packageName} --strategy theirs  (accept upstream)\n` +
+            `             or msx sync resolve ${spec.packageName} --strategy ours    (keep local edits)`,
+          { cause: err },
+        );
+      }
+      throw err;
+    }
 
     mkdirSync(outDir, { recursive: true });
     const writtenFiles: string[] = [];
@@ -166,9 +194,15 @@ export async function syncPullRemoteSpecs(
       writtenFiles.push(file.filename);
     }
 
-    // Persist artifact cache for future incremental delta merges
+    // Persist artifact cache and base snapshot for future 3-way conflict diffs
     mkdirSync(path.dirname(cacheMetaPath), { recursive: true });
     writeFileSync(cacheMetaPath, JSON.stringify(result.artifacts, null, 2), "utf-8");
+
+    const baseDir = path.join(cwd, ".modelscript", "cache", "alm-base", spec.packageName.replace(/[/@]/g, "_"));
+    mkdirSync(baseDir, { recursive: true });
+    for (const file of result.snapshot.files) {
+      writeFileSync(path.join(baseDir, file.filename), file.content, "utf-8");
+    }
 
     updateLockfilePackage(cwd, spec.packageName, {
       version: result.snapshotVersion,
@@ -185,6 +219,48 @@ export async function syncPullRemoteSpecs(
     });
 
     const relOut = path.relative(cwd, outDir) || ".";
+    if (emitClaims && result.artifacts.length > 0) {
+      const shardDir = path.join(cwd, ".modelscript", "claims");
+      mkdirSync(shardDir, { recursive: true });
+      const shardPath = path.join(shardDir, shardFilenameForSource(`alm_${spec.packageName}`));
+      const existingStore = existsSync(shardPath)
+        ? parseClaimStoreJsonLd(readFileSync(shardPath, "utf-8"))
+        : createEmptyClaimStore();
+      const now = new Date().toISOString();
+      const almClaims: ClaimRecord[] = result.artifacts.map((art: AlmArtifact) => {
+        const text = (art.text || art.title || art.externalId).trim();
+        const sourceUri = `${relOut}/${writtenFiles[0] ?? `${spec.packageName}.reqif`}`;
+        return {
+          id: computeStableClaimId(sourceUri, text),
+          source: {
+            uri: sourceUri,
+            sha256: result.snapshot.integrity,
+            mimeType: "text/plain",
+            title: art.title,
+            almRemote: {
+              provider: connector.protocol,
+              externalId: art.externalId,
+              ...(art.webUrl ? { url: art.webUrl } : {}),
+            },
+          },
+          anchor: { quote: text },
+          claim: {
+            kind: "regulatory",
+            statement: art.title || text,
+            subjectHint: art.title || art.externalId,
+            confidence: 1.0,
+          },
+          verification: {
+            status: "ungrounded",
+            lastCheckedHash: result.snapshot.integrity,
+            lastCheckedAt: now,
+          },
+        };
+      });
+      const mergedStore = upsertClaimRecords(existingStore, almClaims, now);
+      writeFileAtomicSync(shardPath, serializeClaimStoreJsonLd(mergedStore));
+    }
+
     console.log(
       `✓ Synced ${spec.packageName} [${connector.protocol}] → ${relOut}/ (${result.artifacts.length} items, +${result.addedIds.length} ~${result.updatedIds.length} -${result.deletedIds.length})`,
     );
@@ -204,6 +280,11 @@ const SyncPullCommand: CommandModule<{}, SyncPullArgs> = {
         description: "3-way conflict resolution strategy",
         choices: ["fail", "theirs", "ours"] as const,
         default: "fail" as const,
+      })
+      .option("claims", {
+        description: "Project pulled PLM/ALM artifacts into sharded BFO/IOF claims under .modelscript/claims/",
+        type: "boolean",
+        default: false,
       }) as unknown as Argv<SyncPullArgs>;
   },
   handler: async (args) => {
@@ -213,7 +294,7 @@ const SyncPullCommand: CommandModule<{}, SyncPullArgs> = {
       console.log(`No matching remote dependencies found in ${MANIFEST_FILENAME}.`);
       return;
     }
-    await syncPullRemoteSpecs(cwd, specs, args.conflict);
+    await syncPullRemoteSpecs(cwd, specs, args.conflict, Boolean(args.claims));
   },
 };
 
@@ -366,15 +447,103 @@ const SyncPushCommand: CommandModule<{}, SyncPushArgs> = {
   },
 };
 
+interface SyncResolveArgs {
+  name: string;
+  strategy: "theirs" | "ours";
+}
+
+const SyncResolveCommand: CommandModule<{}, SyncResolveArgs> = {
+  command: "resolve <name>",
+  describe: "Resolve 3-way ALM sync conflicts for a remote dependency using 'theirs' or 'ours'",
+  builder: (yargs) => {
+    return yargs
+      .positional("name", {
+        description: "Remote dependency name to resolve",
+        type: "string",
+        demandOption: true,
+      })
+      .option("strategy", {
+        description: "Conflict resolution strategy",
+        choices: ["theirs", "ours"] as const,
+        demandOption: true,
+      }) as unknown as Argv<SyncResolveArgs>;
+  },
+  handler: async (args) => {
+    const cwd = process.cwd();
+    const specs = loadRemoteSpecs(cwd, args.name);
+    if (specs.length === 0) {
+      throw new Error(`Remote dependency '${args.name}' not found in ${MANIFEST_FILENAME}.`);
+    }
+    await syncPullRemoteSpecs(cwd, specs, args.strategy);
+  },
+};
+
+interface SyncConsumersArgs {
+  target: string;
+  index: string;
+  json: boolean;
+}
+
+const SyncConsumersCommand: CommandModule<{}, SyncConsumersArgs> = {
+  command: "consumers <target>",
+  describe: "Query cross-repo lockfile index for all repositories consuming a package or requirement target",
+  builder: (yargs) => {
+    return yargs
+      .positional("target", {
+        description: "Package name, requirement module, or remote source URI substring to look up",
+        type: "string",
+        demandOption: true,
+      })
+      .option("index", {
+        description: "Base URL of the ModelScript API / lockfile dependency index",
+        type: "string",
+        default: process.env["MODELSCRIPT_API_URL"] ?? "http://localhost:3001",
+      })
+      .option("json", {
+        description: "Output consumer records as JSON",
+        type: "boolean",
+        default: false,
+      }) as unknown as Argv<SyncConsumersArgs>;
+  },
+  handler: async (args) => {
+    const baseUrl = args.index.replace(/\/+$/, "");
+    const token = process.env["MODELSCRIPT_TOKEN"];
+    const res = await fetch(`${baseUrl}/api/v1/alm/deps-consumers?target=${encodeURIComponent(args.target)}`, {
+      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+    });
+    if (!res.ok) {
+      throw new Error(`Dependency index query failed (${res.status} ${res.statusText}).`);
+    }
+    const data = (await res.json()) as {
+      target: string;
+      consumers: Array<{ repo: string; packageName: string; version: string; resolved: string; updatedAt: string }>;
+    };
+    if (args.json) {
+      console.log(JSON.stringify(data, null, 2));
+      return;
+    }
+    if (data.consumers.length === 0) {
+      console.log(`No indexed repositories found consuming '${args.target}'.`);
+      return;
+    }
+    console.log(`Found ${data.consumers.length} consumer(s) for '${args.target}':`);
+    for (const c of data.consumers) {
+      console.log(`  - ${c.repo}: ${c.packageName}@${c.version} (${c.resolved})`);
+    }
+  },
+};
+
 export const Sync: CommandModule = {
   command: "sync <subcommand>",
-  describe: "Synchronize protocol/API ALM dependencies (pull, status, push)",
+  describe: "Synchronize protocol/API ALM dependencies (pull, status, push, resolve, consumers)",
   builder: (yargs) => {
     return yargs
       .command(SyncPullCommand)
       .command(SyncStatusCommand)
       .command(SyncPushCommand)
-      .demandCommand(1, "Please specify a sync subcommand: pull, status, or push");
+      .command(SyncResolveCommand)
+      .command(SyncConsumersCommand)
+      .demandCommand(1, "Please specify a sync subcommand: pull, status, push, resolve, or consumers");
   },
   handler: () => {},
 };

@@ -5,6 +5,7 @@
  */
 
 import { type IfcScannedEntity, scanIfcEntities, unquoteIfcString } from "./lsp-providers.js";
+import { parseIfcHeader } from "./schema.js";
 
 export type IfcDiagramMode = "spatial" | "floorplan" | "mep";
 
@@ -254,7 +255,10 @@ function parseNumberArg(raw: string | undefined): number | undefined {
 
 function parseNumberTuple(raw: string | undefined): number[] {
   if (!raw) return [];
-  const inner = raw.trim().replace(/^\(/, "").replace(/\)$/, "");
+  let inner = raw.trim();
+  if (inner.startsWith("(") && inner.endsWith(")")) {
+    inner = inner.slice(1, -1);
+  }
   return inner
     .split(",")
     .map((s) => Number.parseFloat(s.trim()))
@@ -288,26 +292,12 @@ function formatTypedNominalValue(raw: string | undefined): { value: string; valu
 }
 
 function parseHeaderMetadata(content: string): { schema: string; fileName: string; originatingSystem: string } {
-  let schema = "IFC4";
-  let fileName = "model.ifc";
-  let originatingSystem = "Unknown";
-
-  const headerEnd = content.toUpperCase().indexOf("DATA;");
-  const headerSlice = headerEnd !== -1 ? content.slice(0, headerEnd) : content.slice(0, 2000);
-
-  const schemaMatch = headerSlice.match(/FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/i);
-  if (schemaMatch?.[1]) schema = schemaMatch[1];
-
-  const fileMatch = headerSlice.match(/FILE_NAME\s*\(\s*'([^']*)'([^;]*)\)/i);
-  if (fileMatch?.[1]) {
-    fileName = fileMatch[1];
-    const parts = fileMatch[2]?.match(/'([^']*)'/g);
-    if (parts && parts.length >= 4) {
-      originatingSystem = parts[3]!.slice(1, -1) || originatingSystem;
-    }
-  }
-
-  return { schema, fileName, originatingSystem };
+  const header = parseIfcHeader(content);
+  return {
+    schema: header.schemas[0] || "IFC4",
+    fileName: header.fileName || "model.ifc",
+    originatingSystem: header.originatingSystem || "Unknown",
+  };
 }
 
 interface ParsedModelGraph {
@@ -1619,9 +1609,9 @@ export function buildIfcDiagram(content: string, mode: IfcDiagramMode = "spatial
     },
     diagramBackground: null,
     availableViews: [
-      { id: "spatial", label: "Spatial Hierarchy", description: "Project -> Site -> Building -> Storey -> Space tree" },
       { id: "floorplan", label: "2D Floorplan", description: "Storey-by-storey 2D architectural plan" },
       { id: "mep", label: "MEP Schematic", description: "Distribution systems, equipment, and port connections" },
+      { id: "spatial", label: "Spatial Hierarchy", description: "Project -> Site -> Building -> Storey -> Space tree" },
     ],
     activeView: mode,
     nodes: built.nodes,

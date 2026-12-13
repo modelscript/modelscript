@@ -3,7 +3,7 @@
 import { ExprKind } from "@modelscript/dsl";
 import { type SyntaxNode } from "../../../../src-gen/bindings.js";
 
-import { DAEBuilder, type SymbolEntry, type SymbolId } from "@modelscript/runtime";
+import { DAEBuilder, Variability, type SymbolEntry, type SymbolId } from "@modelscript/runtime";
 import { ModelicaErrorCode } from "../../../errors.js";
 import {
   containsWholeWordOutsideStrings,
@@ -1255,6 +1255,21 @@ export function evaluateInnerOuterAndCondition(
           range: diagRange,
         });
         return { action: "return", isStateOutput };
+      }
+      if (condVal === true && condText) {
+        const condRefs = condText.match(/[A-Za-z_][A-Za-z0-9_.]*/g);
+        if (condRefs) {
+          for (const ref of condRefs) {
+            const candName = prefix ? `${prefix}.${ref}` : ref;
+            let pIdx = dae.getVarIdxByName(candName);
+            if (pIdx < 0 && prefix) {
+              pIdx = dae.getVarIdxByName(ref);
+            }
+            if (pIdx >= 0 && dae.getVarVariability(pIdx) === Variability.Parameter && !dae.isVarEvaluate(pIdx)) {
+              dae.setVarEvaluate(pIdx, true);
+            }
+          }
+        }
       }
       if (condVal === false) {
         flattener.disabledComponents.add(fullCompName);

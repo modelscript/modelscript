@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { parseXmlSync } from "@modelscript/dsl/xml";
-import { runModelicaFastStaticLints } from "@modelscript/modelica";
+import { runModelicaFastStaticLints, runModelicaPedanticSotaLints } from "@modelscript/modelica";
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import { QueryEngine, type SymbolIndex, type WorkspaceCstTree } from "@modelscript/runtime";
 import { Connection, Diagnostic, DiagnosticSeverity, Range } from "vscode-languageserver";
@@ -40,6 +40,7 @@ export interface DiagnosticsFilterConfig {
   daeSingularityCheck?: boolean | undefined;
   showInformationalBadges?: boolean | undefined;
   lintProfile?: "default" | "relaxed" | "strict" | "misra" | undefined;
+  pedantic?: boolean | undefined;
   unnecessaryAsHint?: boolean | undefined;
   shaclProfile?: "off" | "advisory" | "strict" | undefined;
   languageAuthorityOrder?: readonly string[] | undefined;
@@ -686,6 +687,36 @@ function resolveFastStaticRange(
   return Range.create(0, 0, 0, 1);
 }
 
+export interface CollectFastStaticOptions {
+  pedantic?: boolean | undefined;
+  diagnosticsConfig?: DiagnosticsFilterConfig | undefined;
+  existingDiagnostics?: readonly Diagnostic[] | undefined;
+}
+
+function normalizeFastStaticCodeKey(code: string | number | undefined, prefix: "M" | "S"): string {
+  if (code === undefined || code === null) return "";
+  const raw = String(code).trim().toUpperCase();
+  return /^\d{4}$/.test(raw) ? `${prefix}${raw}` : raw;
+}
+
+function cstRootHasSyntaxError(cstRoot: unknown): boolean {
+  if (!cstRoot || typeof cstRoot !== "object") return false;
+  const node = cstRoot as {
+    isError?: boolean | undefined;
+    type?: string | undefined;
+    hasError?: boolean | (() => boolean) | undefined;
+  };
+  if (node.isError || node.type === "ERROR") return true;
+  if (typeof node.hasError === "function") {
+    try {
+      return Boolean(node.hasError());
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(node.hasError);
+}
+
 /**
  * Runs zero-allocation fast static lints for Modelica and SysML v2 documents so
  * immediate diagnostics are published on keystroke before the async semantic pipeline completes.
@@ -697,6 +728,7 @@ export async function collectFastStaticDiagnostics(
   text: string,
   cstRoot?: unknown,
   textDocument?: TextDocument,
+  options?: CollectFastStaticOptions,
 ): Promise<Diagnostic[]> {
   const fastStaticDiags: Diagnostic[] = [];
   let cachedDoc: TextDocument | undefined = textDocument;
@@ -715,14 +747,58 @@ export async function collectFastStaticDiagnostics(
           ? DiagnosticSeverity.Information
           : DiagnosticSeverity.Hint;
   if (isModelica) {
+    const seenCodeLines = new Set<string>();
+    const recordSeen = (d: Diagnostic) => {
+      const normCode = normalizeFastStaticCodeKey(d.code, "M");
+      if (normCode) {
+        seenCodeLines.add(`${normCode}:${d.range.start.line}`);
+      }
+    };
+    if (options?.existingDiagnostics) {
+      for (const ed of options.existingDiagnostics) {
+        recordSeen(ed);
+      }
+    }
     for (const fd of runModelicaFastStaticLints(text, cstRoot as Parameters<typeof runModelicaFastStaticLints>[1])) {
-      fastStaticDiags.push({
+      const diag: Diagnostic = {
         severity: mapSev(fd.severity),
         range: resolveFastStaticRange(fd, text, getDoc),
         code: `M${fd.code}`,
         source: "modelscript-fast-static",
         message: fd.message,
-      });
+      };
+      recordSeen(diag);
+      fastStaticDiags.push(diag);
+    }
+    const pedanticFlag = options?.pedantic ?? options?.diagnosticsConfig?.pedantic;
+    const lintProfile = options?.diagnosticsConfig?.lintProfile;
+    const shouldRunPedantic =
+      pedanticFlag === true ||
+      (pedanticFlag !== false && (lintProfile === "strict" || lintProfile === "misra" || lintProfile === undefined));
+    if (shouldRunPedantic && text.length <= 200_000 && !cstRootHasSyntaxError(cstRoot)) {
+      try {
+        const pedanticDiags = runModelicaPedanticSotaLints(
+          text,
+          (cstRoot ?? null) as Parameters<typeof runModelicaPedanticSotaLints>[1],
+        );
+        for (const pd of pedanticDiags) {
+          const range = resolveFastStaticRange(pd, text, getDoc);
+          const normCode = `M${pd.code}`;
+          const dedupKey = `${normCode}:${range.start.line}`;
+          if (seenCodeLines.has(dedupKey)) continue;
+          seenCodeLines.add(dedupKey);
+          fastStaticDiags.push({
+            severity: mapSev(pd.severity),
+            range,
+            code: normCode,
+            source: "modelscript-fast-static",
+            message: pd.message,
+            ...(pd.rule ? { data: { rule: pd.rule, langId: "modelica" } } : {}),
+          });
+        }
+      } catch {
+        // Guard against incomplete buffers during rapid keystrokes
+      }
     }
   } else if (langId === "sysml2" || langId === "sysml" || /\.(sysml|kerml)($|\?|#)/i.test(uri)) {
     const { runSysML2FastStaticLints } = await import("@modelscript/sysml2/static-formal-checks");

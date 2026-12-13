@@ -1752,7 +1752,7 @@ function evalComplexInitCall(cleanName: string, args: ArenaValue[]): ArenaValue 
   }
   if (cleanName === "Modelica.ComplexMath.arg" && args.length >= 1) {
     const [re, im] = toComplexParts(args[0]!);
-    return Math.atan2(im, re);
+    return Math.atan2(im + 0, re + 0);
   }
   if (cleanName === "Modelica.ComplexMath.exp" && args.length >= 1) {
     const [re, im] = toComplexParts(args[0]!);

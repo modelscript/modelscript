@@ -50,6 +50,10 @@ interface LintArgs {
   strict?: boolean | undefined;
   /** Whether to run on-demand M7xxx formal verification checks for Modelica models. */
   formal?: boolean | undefined;
+  /** Whether to run SOTA pedantic, annotation, and physical modeling lints (M4160–M4169) for Modelica models. */
+  pedantic?: boolean | undefined;
+  /** Optional path to BFO/IOF claims JSON-LD store (defaults to .modelscript/claims.jsonld if present). */
+  claims?: string | undefined;
 }
 
 interface LintDiagnosticItem {
@@ -489,7 +493,19 @@ function findPolyglotFiles(dir: string, fileList: string[] = [], recognizedExts:
   const stat = fs.statSync(dir);
   if (stat.isFile()) {
     const ext = path.extname(dir).toLowerCase();
-    if (recognizedExts.has(ext)) {
+    const lowerDir = dir.toLowerCase().replace(/\\/g, "/");
+    if (
+      recognizedExts.has(ext) ||
+      lowerDir.endsWith(".wireviz.yml") ||
+      lowerDir.endsWith(".wv.yml") ||
+      lowerDir.endsWith(".kbl") ||
+      lowerDir.endsWith(".vec") ||
+      lowerDir.endsWith(".ldf") ||
+      lowerDir.endsWith(".a2l") ||
+      lowerDir.endsWith(".variants.json") ||
+      lowerDir.endsWith("/bom_variants.json") ||
+      lowerDir === "bom_variants.json"
+    ) {
       fileList.push(dir);
     }
   } else if (stat.isDirectory()) {
@@ -906,6 +922,15 @@ export const Lint: CommandModule<{}, LintArgs> = {
         description: "Run on-demand deep formal verification checks (Modelica M7xxx & SysML v2 S7xxx)",
         type: "boolean",
         default: false,
+      })
+      .option("pedantic", {
+        description: "Run SOTA pedantic, annotation, and physical modeling lints (Modelica M4160–M4169)",
+        type: "boolean",
+        default: false,
+      })
+      .option("claims", {
+        description: "Path to BFO/IOF claims JSON-LD store (defaults to .modelscript/claims.jsonld if present)",
+        type: "string",
       }) as unknown as Argv<LintArgs>;
   },
   handler: async (args) => {
@@ -949,6 +974,52 @@ export const Lint: CommandModule<{}, LintArgs> = {
         lowerFile.endsWith(".sys2")
       ) {
         sysmlItems.push({ uri: `file://${file}`, text: content });
+      } else if (lowerFile.endsWith(".wireviz.yml") || lowerFile.endsWith(".wv.yml")) {
+        genericItems.push({
+          uri: `file://${file}`,
+          text: content,
+          langId: "wireviz",
+          langName: "WireViz",
+        });
+      } else if (lowerFile.endsWith(".kbl")) {
+        genericItems.push({
+          uri: `file://${file}`,
+          text: content,
+          langId: "kbl",
+          langName: "KBL",
+        });
+      } else if (lowerFile.endsWith(".vec")) {
+        genericItems.push({
+          uri: `file://${file}`,
+          text: content,
+          langId: "vec",
+          langName: "VEC",
+        });
+      } else if (lowerFile.endsWith(".ldf")) {
+        genericItems.push({
+          uri: `file://${file}`,
+          text: content,
+          langId: "lin-ldf",
+          langName: "LIN LDF",
+        });
+      } else if (lowerFile.endsWith(".a2l")) {
+        genericItems.push({
+          uri: `file://${file}`,
+          text: content,
+          langId: "a2l",
+          langName: "ASAM A2L",
+        });
+      } else if (
+        lowerFile.endsWith(".variants.json") ||
+        lowerFile.replace(/\\/g, "/").endsWith("/bom_variants.json") ||
+        lowerFile === "bom_variants.json"
+      ) {
+        genericItems.push({
+          uri: `file://${file}`,
+          text: content,
+          langId: "bom-variants",
+          langName: "BOM Variants",
+        });
       } else if (lowerFile.endsWith(".ifc") || lowerFile.endsWith(".ifcspf")) {
         genericItems.push({
           uri: `file://${file}`,
@@ -1232,9 +1303,10 @@ export const Lint: CommandModule<{}, LintArgs> = {
         } catch {}
       }
 
-      // Tier 1 (< 10 ms) fast static checks (M7801-M7804)
+      // Tier 1 (< 10 ms) fast static checks (M7801-M7804) & SOTA pedantic checks (M4160-M4169)
       try {
-        const { runModelicaFastStaticLints, runModelicaFormalLints } = await import("@modelscript/modelica");
+        const { runModelicaFastStaticLints, runModelicaFormalLints, runModelicaPedanticSotaLints } =
+          await import("@modelscript/modelica");
         for (const item of modelicaItems) {
           for (const d of runModelicaFastStaticLints(item.text)) {
             diagnostics.push({
@@ -1248,6 +1320,54 @@ export const Lint: CommandModule<{}, LintArgs> = {
               startOffset: 0,
               endOffset: 1,
             });
+          }
+          if (args.pedantic || args.formal) {
+            const existingPedanticKeys = new Set<string>();
+            for (const existing of diagnostics) {
+              if (existing.resourceId !== item.uri) continue;
+              const rawCode = String(existing.code ?? "")
+                .trim()
+                .toUpperCase();
+              const normCode = /^\d{4}$/.test(rawCode) ? `M${rawCode}` : rawCode;
+              if (/^M416\d$/.test(normCode)) {
+                const lineNum = byteToLineCol(item.text, existing.startOffset ?? 0).line;
+                existingPedanticKeys.add(`${normCode}:${lineNum}`);
+              }
+            }
+            const cstRoot = astMap.get(item.uri);
+            for (const d of runModelicaPedanticSotaLints(
+              item.text,
+              (cstRoot ?? null) as Parameters<typeof runModelicaPedanticSotaLints>[1],
+            )) {
+              const startOffset =
+                typeof d.range?.startIndex === "number"
+                  ? d.range.startIndex
+                  : d.range?.startPosition
+                    ? lineColToByte(item.text, d.range.startPosition.row + 1, d.range.startPosition.column + 1)
+                    : 0;
+              const endOffset =
+                typeof d.range?.endIndex === "number"
+                  ? d.range.endIndex
+                  : d.range?.endPosition
+                    ? lineColToByte(item.text, d.range.endPosition.row + 1, d.range.endPosition.column + 1)
+                    : startOffset + 1;
+              const normCode = `M${d.code}`;
+              const lineNum = byteToLineCol(item.text, startOffset).line;
+              const dedupKey = `${normCode}:${lineNum}`;
+              if (existingPedanticKeys.has(dedupKey)) continue;
+              existingPedanticKeys.add(dedupKey);
+              diagnostics.push({
+                severity: d.severity,
+                lintName: d.rule,
+                code: normCode,
+                domain: "modelica",
+                message: `[${normCode}] ${d.message}`,
+                symbolId: null,
+                resourceId: item.uri,
+                startOffset,
+                endOffset,
+              });
+            }
           }
           if (args.formal) {
             for (const d of runModelicaFormalLints(item.text)) {
@@ -2267,6 +2387,17 @@ export const Lint: CommandModule<{}, LintArgs> = {
           continue;
         }
 
+        if (
+          langId === "wireviz" ||
+          langId === "kbl" ||
+          langId === "vec" ||
+          langId === "lin-ldf" ||
+          langId === "a2l" ||
+          langId === "bom-variants"
+        ) {
+          continue;
+        }
+
         // Generic / user-registered DSL fallback
         const lang = await LanguageResolver.resolve(item.uri, args.language);
         const { parser } = await lang.loadParser();
@@ -2370,6 +2501,114 @@ export const Lint: CommandModule<{}, LintArgs> = {
           // Non-fatal workspace linter error
         }
       }
+    }
+
+    // Evaluate BFO/IOF claim triples from .modelscript/claims.jsonld + .modelscript/claims/*.jsonld (or --claims)
+    const { loadWorkspaceClaimStore } = await import("../util/claim-store-io.js");
+    const { store: claimStore, errors: claimStoreErrors } = loadWorkspaceClaimStore(process.cwd(), args.claims);
+    for (const err of claimStoreErrors) {
+      diagnostics.push({
+        severity: "error",
+        lintName: "claim-store-corrupt",
+        code: "M9003",
+        domain: "claims",
+        message: `Corrupt claim store: ${err.message}`,
+        symbolId: null,
+        resourceId: err.file,
+        startOffset: 0,
+        endOffset: 1,
+      });
+    }
+    if (claimStore) {
+      const { ClaimDiagnosticsProvider } = await import("@modelscript/lsp");
+      const crypto = await import("node:crypto");
+      const currentSourceHashes: Record<string, string> = {};
+      for (const rec of claimStore.claims) {
+        const srcUri = rec.source.uri;
+        if (currentSourceHashes[srcUri] !== undefined) continue;
+        const candidatePath = path.resolve(process.cwd(), srcUri);
+        if (fs.existsSync(candidatePath) && fs.statSync(candidatePath).isFile()) {
+          const st = fs.statSync(candidatePath);
+          if (
+            rec.source.size !== undefined &&
+            rec.source.mtimeMs !== undefined &&
+            st.size === rec.source.size &&
+            Math.floor(st.mtimeMs) === Math.floor(rec.source.mtimeMs)
+          ) {
+            currentSourceHashes[srcUri] = rec.source.sha256;
+          } else {
+            currentSourceHashes[srcUri] = crypto
+              .createHash("sha256")
+              .update(fs.readFileSync(candidatePath))
+              .digest("hex");
+          }
+        }
+      }
+      for (const item of [...modelicaItems, ...sysmlItems, ...genericItems]) {
+        const filePath = item.uri.replace(/^file:\/\//, "");
+        const claimDiags = ClaimDiagnosticsProvider.evaluateDocument(filePath, item.text, claimStore, {
+          currentSourceHashes,
+        });
+        for (const cd of claimDiags) {
+          const startOffset = lineColToByte(item.text, cd.line, cd.column);
+          diagnostics.push({
+            severity: cd.severity,
+            lintName: cd.code === "M9002" ? "claim-stale" : "claim-conflict",
+            code: cd.code,
+            domain: "claims",
+            message: cd.message,
+            symbolId: null,
+            resourceId: filePath,
+            startOffset,
+            endOffset: startOffset + cd.length,
+          });
+        }
+      }
+    }
+
+    // Evaluate cross-language correspondence checks via UnifiedWorkspace + language indexers
+    try {
+      const { collectEeWorkspaceFiles, isEeWorkspaceFile } = await import("./thread.js");
+      const hasEeTargets = [...genericItems].some((item) => isEeWorkspaceFile(item.uri));
+      if (hasEeTargets) {
+        const { evaluateFilesWithLanguageIndexers } = await import("../util/correspondence-workspace.js");
+        const byPath = new Map<string, { path: string; content: string }>();
+        for (const p of allPaths) {
+          const absP = path.resolve(p);
+          const scanDir = fs.existsSync(absP) && fs.statSync(absP).isFile() ? path.dirname(absP) : absP;
+          for (const ef of collectEeWorkspaceFiles(scanDir)) {
+            byPath.set(path.resolve(process.cwd(), ef.path), ef);
+          }
+        }
+        for (const item of genericItems) {
+          const absFile = item.uri.replace(/^file:\/\//, "");
+          if (isEeWorkspaceFile(absFile)) {
+            byPath.set(absFile, {
+              path: path.relative(process.cwd(), absFile) || path.basename(absFile),
+              content: item.text,
+            });
+          }
+        }
+        const eeReport = await evaluateFilesWithLanguageIndexers(Array.from(byPath.values()));
+        for (const ed of eeReport.diagnostics) {
+          const absRes = ed.filePath ? path.resolve(process.cwd(), ed.filePath) : "unknown";
+          const matchedDoc = genericItems.find((g) => g.uri.replace(/^file:\/\//, "") === absRes);
+          const startOffset = matchedDoc && ed.line ? lineColToByte(matchedDoc.text, ed.line, 1) : 0;
+          diagnostics.push({
+            severity: ed.severity,
+            lintName: ed.code.toLowerCase(),
+            code: ed.code,
+            domain: "ee",
+            message: ed.message,
+            symbolId: null,
+            resourceId: matchedDoc ? absRes : (ed.filePath ?? "unknown"),
+            startOffset,
+            endOffset: startOffset + Math.max(1, ed.symbol?.length ?? 1),
+          });
+        }
+      }
+    } catch {
+      // Non-fatal E/E coordinator diagnostic error
     }
 
     const writeOutput = (content: string) => {

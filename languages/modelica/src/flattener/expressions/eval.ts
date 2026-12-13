@@ -815,6 +815,15 @@ export function isRealNameExpr(symId: number, dae: DAEBuilder): boolean {
           break;
         }
       }
+      if (syms.length === 0 && currentClassId !== undefined) {
+        const curResolver =
+          activeDb.query<SimpleNameResolver | null>("resolveSimpleName", currentClassId) ??
+          activeDb.query<SimpleNameResolver | null>("resolveName", currentClassId);
+        const curMatch = curResolver?.(cleanLastPart);
+        if (curMatch && curMatch.kind === "Component") {
+          syms = [curMatch];
+        }
+      }
       if (syms.length === 0) {
         const parentRaw = parts[parts.length - 2] ?? "";
         const parentSeg = parentRaw.includes("[") ? parentRaw.split("[")[0]! : parentRaw;
@@ -1149,14 +1158,31 @@ export function inferArenaExprShapeAndType(dae: DAEBuilder, exprId: number): { s
     }
   }
   if (exprKind === ExprKind.Binary) {
+    const op = dae.getExprData1(exprId);
     const lInfo = inferArenaExprShapeAndType(dae, dae.getExprLeft(exprId));
     const rInfo = inferArenaExprShapeAndType(dae, dae.getExprRight(exprId));
     const shape = lInfo.shape.length > 0 ? lInfo.shape : rInfo.shape;
+    if (
+      op === BinOp.Eq ||
+      op === BinOp.Neq ||
+      op === BinOp.Lt ||
+      op === BinOp.Lte ||
+      op === BinOp.Gt ||
+      op === BinOp.Gte ||
+      op === BinOp.And ||
+      op === BinOp.Or
+    ) {
+      return { shape, typeName: "Boolean" };
+    }
     const typeName = lInfo.typeName === "Real" || rInfo.typeName === "Real" ? "Real" : lInfo.typeName;
     return { shape, typeName };
   }
   if (exprKind === ExprKind.Unary || exprKind === ExprKind.Negate) {
-    return inferArenaExprShapeAndType(dae, dae.getExprLeft(exprId));
+    const subInfo = inferArenaExprShapeAndType(dae, dae.getExprLeft(exprId));
+    if (exprKind === ExprKind.Unary && dae.getExprData1(exprId) === UnaryOp.Not) {
+      return { shape: subInfo.shape, typeName: "Boolean" };
+    }
+    return subInfo;
   }
   const shape: number[] = [];
   let curr = exprId;
@@ -1830,7 +1856,7 @@ export function getExprDims(
         const aId = dae.getExprLeft(exprId + i);
         const val = evalDaeExpr(aId, dae);
         if (typeof val === "number") dims.push(val);
-        else return null;
+        else dims.push(-1);
       }
       return dims.length > 0 ? dims : null;
     }
@@ -1889,6 +1915,44 @@ export function getExprDims(
         const subDims = getExprDims(aId, dae, db, flattener) ?? [];
         const res = [...subDims];
         while (res.length < nVal) res.push(1);
+        return res;
+      }
+      return null;
+    }
+    // `cat(k, A1, A2, ...)` concatenates arrays along 1-based dimension `k`
+    if ((fnName === "cat" || cleanCallFn === "cat") && dae.getExprRight(exprId) >= 2) {
+      const argCount = dae.getExprRight(exprId);
+      const kId = dae.getExprLeft(exprId);
+      const kVal = evalDaeExpr(kId, dae);
+      if (typeof kVal === "number" && Number.isInteger(kVal) && kVal >= 1) {
+        const argDimsList: (number[] | null)[] = [];
+        let maxRank = kVal;
+        for (let ai = 1; ai < argCount; ai++) {
+          const d = getExprDims(dae.getExprLeft(exprId + ai), dae, db, flattener);
+          argDimsList.push(d);
+          if (d && d.length > maxRank) maxRank = d.length;
+        }
+        const res = new Array<number>(maxRank).fill(-1);
+        let sumAxis = 0;
+        let allAxisKnown = true;
+        for (const d of argDimsList) {
+          if (!d) {
+            allAxisKnown = false;
+            continue;
+          }
+          const axisSize = kVal - 1 < d.length ? d[kVal - 1]! : 1;
+          if (axisSize < 0) {
+            allAxisKnown = false;
+          } else {
+            sumAxis += axisSize;
+          }
+          for (let r = 0; r < d.length; r++) {
+            if (r !== kVal - 1 && res[r] === -1 && d[r]! >= 0) {
+              res[r] = d[r]!;
+            }
+          }
+        }
+        res[kVal - 1] = allAxisKnown ? sumAxis : -1;
         return res;
       }
       return null;
@@ -2317,7 +2381,9 @@ export function getExprDims(
           let rStart = evalDaeExpr(startId, dae);
           let rEnd = evalDaeExpr(stopId, dae);
           const rStep = stepId !== -1 && stepId !== 0xffffffff ? (evalDaeExpr(stepId, dae) ?? 1) : 1;
+          let dummyUsed = false;
           if (typeof rStart !== "number" || typeof rEnd !== "number") {
+            dummyUsed = true;
             const evalWithDummy = (id: number, dummy: number): number | null => {
               if (id < 0) return null;
               const v = evalDaeExpr(id, dae);
@@ -2340,13 +2406,28 @@ export function getExprDims(
               }
               return null;
             };
-            if (typeof rStart !== "number") rStart = evalWithDummy(startId, 1);
-            if (typeof rEnd !== "number") rEnd = evalWithDummy(stopId, 1);
+            const s1 = typeof rStart === "number" ? rStart : evalWithDummy(startId, 1);
+            const e1 = typeof rEnd === "number" ? rEnd : evalWithDummy(stopId, 1);
+            const s10 = typeof rStart === "number" ? rStart : evalWithDummy(startId, 10);
+            const e10 = typeof rEnd === "number" ? rEnd : evalWithDummy(stopId, 10);
+            if (
+              typeof s1 === "number" &&
+              typeof e1 === "number" &&
+              typeof s10 === "number" &&
+              typeof e10 === "number"
+            ) {
+              const len1 = Math.max(0, Math.floor((e1 - s1) / (typeof rStep === "number" ? rStep : 1) + 1e-9) + 1);
+              const len10 = Math.max(0, Math.floor((e10 - s10) / (typeof rStep === "number" ? rStep : 1) + 1e-9) + 1);
+              if (len1 > 0 && len1 === len10) {
+                rStart = s1;
+                rEnd = e1;
+              }
+            }
           }
           if (typeof rStart === "number" && typeof rEnd === "number" && typeof rStep === "number" && rStep !== 0) {
             remainingDims.push(Math.max(0, Math.floor((rEnd - rStart) / rStep + 1e-9) + 1));
           } else {
-            remainingDims.push(i < baseDims.length ? baseDims[i]! : 1);
+            remainingDims.push(dummyUsed ? -1 : i < baseDims.length ? baseDims[i]! : 1);
           }
         }
       }

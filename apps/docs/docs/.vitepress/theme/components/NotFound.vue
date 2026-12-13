@@ -1,9 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { withBase } from "vitepress";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import type { IconName } from "../data/icons";
+import { useI18n } from "../i18n";
 import MsIcon from "./MsIcon.vue";
+
+const { t } = useI18n();
 
 const path = ref("");
 const isMac = ref(false);
@@ -12,17 +15,17 @@ onMounted(() => {
   isMac.value = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 });
 
-const links: { icon: IconName; title: string; detail: string; href: string }[] = [
+const links = computed<{ icon: IconName; title: string; detail: string; href: string }[]>(() => [
   {
     icon: "sparkles",
-    title: "Getting Started",
-    detail: "Install and run your first model",
+    title: t("nf.gettingStarted"),
+    detail: t("nf.gettingStartedDetail"),
     href: "/guide/getting-started",
   },
-  { icon: "terminal", title: "CLI Reference", detail: "Every msx command and option", href: "/cli/commands" },
-  { icon: "code", title: "Languages", detail: "All supported formats and dialects", href: "/languages/overview" },
-  { icon: "layers", title: "Industries", detail: "Workflows by engineering domain", href: "/industries/" },
-];
+  { icon: "terminal", title: t("nf.cliReference"), detail: t("nf.cliReferenceDetail"), href: "/cli/commands" },
+  { icon: "code", title: t("nf.languages"), detail: t("nf.languagesDetail"), href: "/languages/overview" },
+  { icon: "layers", title: t("nf.industries"), detail: t("nf.industriesDetail"), href: "/industries/" },
+]);
 
 function openSearch(): void {
   // VitePress local search listens for Ctrl/Cmd+K on the window.
@@ -33,25 +36,25 @@ function openSearch(): void {
 <template>
   <main class="nf" aria-labelledby="nf-title">
     <p class="nf-code">404</p>
-    <h1 id="nf-title" class="nf-title">This page doesn’t exist</h1>
+    <h1 id="nf-title" class="nf-title">{{ t("nf.title") }}</h1>
     <p class="nf-lead">
       <template v-if="path">
-        Nothing is published at <code>{{ path }}</code
+        {{ t("nf.nothingAt") }} <code dir="ltr">{{ path }}</code
         >.
       </template>
-      It may have moved during a docs reorganization. Try searching, or start from one of these sections.
+      {{ t("nf.lead") }}
     </p>
 
     <div class="nf-actions">
       <button id="nf-search" type="button" class="nf-btn nf-btn-primary" @click="openSearch">
         <MsIcon name="search" :size="16" />
-        Search the docs
-        <kbd>{{ isMac ? "⌘K" : "Ctrl K" }}</kbd>
+        {{ t("nf.search") }}
+        <kbd dir="ltr">{{ isMac ? "⌘K" : "Ctrl K" }}</kbd>
       </button>
-      <a id="nf-home" class="nf-btn" :href="withBase('/')">Back to home</a>
+      <a id="nf-home" class="nf-btn" :href="withBase('/')">{{ t("nf.backHome") }}</a>
     </div>
 
-    <nav class="nf-grid" aria-label="Popular sections">
+    <nav class="nf-grid" :aria-label="t('nf.popularSections')">
       <a v-for="l in links" :key="l.href" class="nf-card" :href="withBase(l.href)">
         <MsIcon :name="l.icon" :size="20" class="nf-card-icon" />
         <span class="nf-card-title">{{ l.title }}</span>
@@ -60,9 +63,10 @@ function openSearch(): void {
     </nav>
 
     <p class="nf-foot">
-      Followed a broken link?
-      <a href="https://github.com/modelscript/modelscript/issues/new" target="_blank" rel="noopener"
-        >Report it on GitHub</a
+      {{ t("nf.brokenLink") }}
+      <a href="https://github.com/modelscript/modelscript/issues/new" target="_blank" rel="noopener">{{
+        t("nf.reportGithub")
+      }}</a
       >.
     </p>
   </main>
@@ -159,7 +163,7 @@ function openSearch(): void {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-top: 56px;
-  text-align: left;
+  text-align: start;
 }
 .nf-card {
   display: grid;

@@ -66,6 +66,7 @@
     "@modelscript/gensys": "workspace:*",
     "@modelscript/ifc": "workspace:*",
     "@modelscript/lps": "workspace:*",
+    "@modelscript/lsp": "workspace:*",
     "@modelscript/manufacturing": "workspace:*",
     "@modelscript/mcp": "workspace:*",
     "@modelscript/ml": "workspace:*",

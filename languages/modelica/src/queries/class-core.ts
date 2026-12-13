@@ -926,14 +926,14 @@ export const classCoreQueries: ModelicaQueryHooks = {
         }
       }
 
-      // Also handle extends in LongClassSpecifier
+      // Also handle extends in LongClassSpecifier or ShortClassSpecifier aliases (`=`)
       let mayBeClassExtends = self.parentId !== null;
       if (mayBeClassExtends && self.startOffset != null && self.endOffset != null) {
         const queryDbWithCst = db as QueryDBWithCstText;
         if (typeof queryDbWithCst.cstText === "function") {
           const hdr = queryDbWithCst.cstText(self.startOffset, Math.min(self.endOffset, self.startOffset + 160), self);
           if (typeof hdr === "string" && hdr.length > 0) {
-            mayBeClassExtends = containsWord(hdr, "extends");
+            mayBeClassExtends = containsWord(hdr, "extends") || hdr.includes("=");
           }
         }
       }
@@ -985,6 +985,41 @@ export const classCoreQueries: ModelicaQueryHooks = {
                 mergeInto(result, baseInherited);
               }
             }
+          }
+        }
+      }
+
+      // Handle ShortClassSpecifier aliases (e.g. `package StandardWater = WaterIF97_ph`)
+      const specShort = getShortClassSpecifierNode(selfCst);
+      if (specShort) {
+        const typeSpec =
+          Cst.ShortClassSpecifier.typeSpecifier(specShort) ??
+          specShort.children?.find((c: SyntaxNode) => c.type === "type_specifier" || c.type === "TypeSpecifier");
+        const typeName = typeSpec?.text?.trim();
+        if (typeName) {
+          let resolved: SymbolEntry | null = null;
+          let scopeParentId = self.parentId;
+          if (scopeParentId !== null && db.symbol(scopeParentId)?.kind === "Extends") {
+            scopeParentId = db.symbol(scopeParentId)?.parentId ?? scopeParentId;
+          }
+          if (scopeParentId !== null) {
+            const parentResolver = db.query<ResolveNameFn | null>("resolveName", scopeParentId);
+            if (parentResolver) {
+              resolved = parentResolver(typeName);
+            }
+          }
+          if (!resolved && !isScopeEncapsulated(db, self.id)) {
+            resolved = resolveQualified(db, typeName);
+          }
+          if (resolved && resolved.id !== self.id && resolved.kind !== "Reference") {
+            const resolvedUnspecializedId = db.baseOf(resolved.id) ?? resolved.id;
+            const baseScope = db.query<ScopeData>("scopeData", resolvedUnspecializedId);
+            if (baseScope) {
+              mergeInto(result, baseScope.directByName);
+            }
+            const baseInherited =
+              db.query<Record<string, SymbolId>>("inheritedSymbolsMap", resolvedUnspecializedId) || {};
+            mergeInto(result, baseInherited);
           }
         }
       }

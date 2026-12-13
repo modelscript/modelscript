@@ -362,6 +362,7 @@ export function arrayValueToArenaExpr(arena: DAEBuilder, val: ArenaConstantValue
     return arena.addArrayCtorExpr(elemIds);
   }
   if (typeof val === "number") {
+    if (varType === VarType.Boolean) return arena.addBoolLiteral(val !== 0);
     return varType === VarType.Integer ? arena.addIntLiteral(Math.trunc(val)) : arena.addRealLiteral(val);
   }
   if (typeof val === "boolean") {

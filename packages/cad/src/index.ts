@@ -592,3 +592,99 @@ export {
   type UmpOperationSummary,
 } from "./ump-astm-e3012.js";
 export * from "./usd-simready.js";
+
+// Differentiable & Interval AssemblyScript SDF Kernel
+export {
+  BidirectionalCadSession,
+  type AddFeature3DAction,
+  type Drag3DOptions,
+  type Drag3DSyncResult,
+  type SurfacePickResult,
+} from "./kernel/bidirectional-sync.js";
+export { CadCommandBus, type CadCommand, type CadCommandResult } from "./kernel/cad-command-bus.js";
+export {
+  compileCadIrToTape,
+  evalCadCompare,
+  evalCadNumericExpr,
+  parseCadScript,
+  type CadCompareOp,
+  type CadExpr,
+  type CadFeatureDecl,
+  type CadFeatureNode,
+  type CadFnDecl,
+  type CadParamDecl,
+  type CadProgramIR,
+  type CadSketchConstraintDecl,
+  type CadSketchDecl,
+  type CadSketchPointDecl,
+  type CadTransform,
+  type CompiledCadTape,
+  type ProvenanceRecord,
+  type SourceSpan,
+} from "./kernel/cad-ir.js";
+export {
+  classifyCadIrTrack,
+  exportCadSessionToStep,
+  exportCadSessionToStl,
+  lowerCadIrToAnalyticSolid,
+  type CadGeometryTrack,
+  type CadStepExportResult,
+  type CadStlExportResult,
+  type CadTrackClassification,
+} from "./kernel/cad-step-bridge.js";
+export {
+  IncrementalCadGraph,
+  type DagSurfaceDragResult,
+  type FeatureDagEvalResult,
+  type FeatureDagStats,
+  type FeatureEvalContext,
+} from "./kernel/feature-dag.js";
+export {
+  solveAssemblyMatesWasm,
+  solveSketchWasm,
+  type GcsSolveStatus,
+  type WasmAssemblyBody,
+  type WasmAssemblyMate,
+  type WasmAssemblyMatesResult,
+  type WasmAssemblyMatesSpec,
+  type WasmBodyPose,
+  type WasmLineRef,
+  type WasmSketchCircle,
+  type WasmSketchConstraint,
+  type WasmSketchLine,
+  type WasmSketchPoint,
+  type WasmSketchSolveOptions,
+  type WasmSketchSolveResult,
+  type WasmSketchSpec,
+} from "./kernel/gcs-wasm.js";
+export {
+  SdfTapeBuilder,
+  createSdfKernel,
+  isSdfNodeId,
+  type DualContourMeshResult,
+  type DualContourStats,
+  type IntervalBoxClassification,
+  type Point3Tuple,
+  type SdfGradResult,
+  type SdfIntervalResult,
+  type SdfNodeId,
+  type SdfVal,
+  type SdfVec3,
+  type SdfWasmExports,
+  type SurfaceDragOptions,
+  type SurfaceDragResult,
+} from "./kernel/sdf-tape.js";
+export {
+  optimizeCadShape,
+  type KeepoutClearanceConstraint,
+  type ShapeOptimizationResult,
+  type ShapeOptimizationSpec,
+  type SurfaceTargetConstraint,
+} from "./kernel/shape-optimizer.js";
+export { CadViewportBridge, type CadViewportMessage, type CadViewportResponse } from "./kernel/viewport-bridge.js";
+export {
+  compileSdfTapeToWgsl,
+  packSdfParamsBuffer,
+  type WgslCodegenOptions,
+  type WgslShaderBundle,
+} from "./kernel/wgsl-codegen.js";

@@ -907,7 +907,7 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
       const aid = argExprIds[0]!;
       const k = dae.getExprKind(aid);
       let isArray = false;
-      if (k === ExprKind.ArrayCtor) {
+      if (k === ExprKind.ArrayCtor || k === ExprKind.Comprehension || k === ExprKind.Range) {
         isArray = true;
       } else if (k === ExprKind.Name) {
         const vName = dae.interner.resolve(dae.getExprData1(aid));
@@ -1308,11 +1308,17 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
                       db?.byName(meta.typeSpecifier.split(".").pop()!)[0])
                     : ((db ? resolveQualified(db, meta.typeSpecifier) : null) ??
                       db?.byName(meta.typeSpecifier.split(".").pop()!)[0]);
+                const typeMeta = typeSym?.metadata as SymbolMetaLike | undefined;
+                const typeKindStr = String(
+                  typeMeta?.classKind ?? typeMeta?.restriction ?? typeMeta?.classPrefixes ?? "",
+                ).toLowerCase();
                 const isTypeAliasOrEnum =
                   typeSym &&
                   (typeSym.kind === "type" ||
-                    (typeSym.metadata as SymbolMetaLike | undefined)?.restriction === "type" ||
-                    (typeSym.metadata as SymbolMetaLike | undefined)?.isEnumeration);
+                    typeSym.kind === "Type" ||
+                    typeKindStr.includes("type") ||
+                    typeKindStr.includes("enumeration") ||
+                    typeMeta?.isEnumeration);
                 if (!isTypeAliasOrEnum) {
                   isInvalidStringCall = true;
                 }
@@ -1732,6 +1738,37 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
         range: diagRange,
       });
       return -1;
+    }
+
+    const distributePrevious = (exprId: number): number => {
+      if (exprId < 0) return dae.addCallExpr("previous", [exprId]);
+      const k = dae.getExprKind(exprId);
+      if (k === ExprKind.ArrayCtor) {
+        const elems = getArrayCtorElements(exprId, dae);
+        return dae.addArrayCtorExpr(elems.map((e) => distributePrevious(e)));
+      }
+      if (k === ExprKind.Name) {
+        const vName = dae.interner.resolve(dae.getExprData1(exprId));
+        if (vName && dae.hasArrayElements(vName)) {
+          const ctor = expandVarToArrayCtor(vName, dae);
+          if (ctor !== null) return distributePrevious(ctor);
+        }
+      }
+      return dae.addCallExpr("previous", [exprId]);
+    };
+
+    const prevArgId = argExprIds[0]!;
+    if (prevArgId >= 0) {
+      const prevKind = dae.getExprKind(prevArgId);
+      if (prevKind === ExprKind.ArrayCtor) {
+        return distributePrevious(prevArgId);
+      }
+      if (prevKind === ExprKind.Name) {
+        const vName = dae.interner.resolve(dae.getExprData1(prevArgId));
+        if (vName && dae.hasArrayElements(vName)) {
+          return distributePrevious(prevArgId);
+        }
+      }
     }
   }
 
@@ -2269,7 +2306,7 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
       return resId;
     }
     if (!allStatic && argExprIds.length > 0) {
-      const valLit = fnName === "ones" || cleanFnName === "ones" ? dae.addRealLiteral(1.0) : dae.addRealLiteral(0.0);
+      const valLit = fnName === "ones" || cleanFnName === "ones" ? dae.addIntLiteral(1) : dae.addRealLiteral(0.0);
       return dae.addCallExpr("fill", [valLit, ...argExprIds]);
     }
   }
@@ -2587,6 +2624,8 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
         }
         return res;
       }
+      const isSum = fnName === "sum" || cleanFnName === "sum";
+      return dae.addCallExpr(dae.interner.intern(isSum ? "sum" : "product"), [arrArg]);
     }
   }
 
@@ -3308,6 +3347,47 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
     if (argExprIds.length >= 2) {
       const catDim = evalDaeExpr(argExprIds[0]!, dae);
       const arrs = argExprIds.slice(1).map((a) => {
+        if (
+          dae.getExprKind(a) === ExprKind.Call &&
+          dae.interner.resolve(dae.getExprData1(a)) === "promote" &&
+          dae.getExprRight(a) === 2
+        ) {
+          const inner = dae.getExprLeft(a);
+          const rankExpr = dae.getExprLeft(a + 1);
+          const targetRank = evalDaeExpr(rankExpr, dae);
+          let resolvedInner = inner;
+          if (dae.getExprKind(inner) === ExprKind.Name) {
+            const vn = dae.interner.resolve(dae.getExprData1(inner));
+            const ctor = vn ? expandVarToArrayCtor(vn, dae) : null;
+            if (ctor !== null) resolvedInner = ctor;
+          }
+          const innerDims = getExprDims(resolvedInner, dae, db);
+          if (
+            typeof targetRank === "number" &&
+            Number.isInteger(targetRank) &&
+            innerDims &&
+            innerDims.length > 0 &&
+            targetRank > innerDims.length &&
+            dae.getExprKind(resolvedInner) === ExprKind.ArrayCtor
+          ) {
+            const extraDims = targetRank - innerDims.length;
+            const wrapPromote = (eid: number, curDepth: number): number => {
+              if (curDepth === innerDims.length) {
+                let wrapped = eid;
+                for (let k = 0; k < extraDims; k++) {
+                  wrapped = dae.addArrayCtorExpr([wrapped]);
+                }
+                return wrapped;
+              }
+              if (dae.getExprKind(eid) === ExprKind.ArrayCtor) {
+                const elems = getArrayCtorElements(eid, dae);
+                return dae.addArrayCtorExpr(elems.map((el) => wrapPromote(el, curDepth + 1)));
+              }
+              return eid;
+            };
+            return wrapPromote(resolvedInner, 0);
+          }
+        }
         if (dae.getExprKind(a) === ExprKind.Name) {
           const vName = dae.interner.resolve(dae.getExprData1(a));
           if (vName) {

@@ -176,9 +176,15 @@ export function resolveSiblingFieldInDb(
     const cleanBind = rawBind ? stripLeadingEquals(rawBind).trim() : null;
 
     if (i === parts.length - 1) {
-      if (cleanBind && isDottedIdentifierChain(cleanBind) && cleanBind.includes(".")) {
-        const chained = resolveSiblingFieldInDb(flattener, scopeId, cleanBind, depth + 1);
-        if (chained) return chained;
+      if (cleanBind && isDottedIdentifierChain(cleanBind)) {
+        if (cleanBind.includes(".")) {
+          const chained = resolveSiblingFieldInDb(flattener, scopeId, cleanBind, depth + 1);
+          if (chained) return chained;
+        } else if (cleanBind === seg && i > 0) {
+          const parentPath = [...parts.slice(0, i - 1), cleanBind].join(".");
+          const chained = resolveSiblingFieldInDb(flattener, scopeId, parentPath, depth + 1);
+          if (chained) return chained;
+        }
       }
       const rawDims = compSym ? flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", compSym.id) : null;
       const ownerPrefix = parts.slice(0, i).join(".");

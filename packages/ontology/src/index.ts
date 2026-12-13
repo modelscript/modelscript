@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export * from "./anatomy_packs.js";
 export * from "./bfo_vocabulary.js";
 export { bgpIndexRemoveFact, compactBgpIndex } from "./bgp-engine.js";
-export * from "./biochem_packs.js";
 export * from "./bisimulation_checker.js";
+export * from "./claim_store.js";
 export * from "./component_catalog.js";
 export * from "./conformance_suite.js";
-export * from "./domain_packs.js";
 export * from "./dred_engine.js";
-export * from "./engineering_domain_packs.js";
 export * from "./engineering_rules.js";
 export * from "./federated_dossier.js";
 export * from "./hypergraph_bridge.js";

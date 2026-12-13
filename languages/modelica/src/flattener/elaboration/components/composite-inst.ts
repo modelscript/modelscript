@@ -8,9 +8,11 @@ import {
   Causality,
   DAEBuilder,
   evaluateArenaFunctionCall,
+  evaluateConstantArenaExpression,
   UnaryOp,
   Variability,
   VarType,
+  type ArenaConstantValue,
   type SymbolEntry,
   type SymbolId,
 } from "@modelscript/runtime";
@@ -540,7 +542,9 @@ export function elaborateCompositeClass(
       let hasPartialErr = false;
       for (const nc of nestedClasses) {
         const ncCst = getCstNode(flattener.db, nc.id);
-        const isPartialClass = hasClassHeaderKeywordCst(ncCst, "partial");
+        const isPartialClass =
+          hasClassHeaderKeywordCst(ncCst, "partial") &&
+          (hasClassHeaderKeywordCst(ncCst, "package") || hasClassHeaderKeywordCst(ncCst, "replaceable"));
         if (isPartialClass) {
           const isRedeclared = parentMods?.args?.some(
             (a) => a.name === nc.name && (a.kind === "redeclare" || a.isRedeclare),
@@ -1069,9 +1073,7 @@ export function elaborateCompositeClass(
             if (
               prelimEvalArgs &&
               !prelimEvalArgs.every((a) => a !== null) &&
-              !matchingParentArg?.value &&
-              !matchingClassArg?.value &&
-              compInst.modification?.bindingExpression &&
+              (matchingParentArg?.value || matchingClassArg?.value || compInst.modification?.bindingExpression) &&
               compInst.variability !== "parameter" &&
               compInst.variability !== "constant" &&
               parentMods?.parentVariability !== Variability.Parameter &&
@@ -1347,11 +1349,16 @@ export function elaborateCompositeClass(
       ? { kind: "expression", text: `${parentMods!.bindingExpression!.text!.trim()}.${compInst.name}` }
       : null;
 
-    const bindingScope = matchingParentArg?.value
-      ? prefix.includes(".")
-        ? prefix.split(".").slice(0, -1).join(".")
-        : ""
-      : (parentMods?.bindingScope ?? prefix);
+    const bindingScope =
+      matchingParentArg?.value && (!matchingParentArg?.isExtendsMod || matchingParentArg?.isFromParentExtends)
+        ? prefix.includes(".")
+          ? prefix.split(".").slice(0, -1).join(".")
+          : ""
+        : matchingParentArg?.value
+          ? prefix
+          : parentBoundRecordField
+            ? (parentMods?.bindingScope ?? prefix)
+            : prefix;
 
     let compClauseNode: SyntaxNode | null = elemCst;
     while (compClauseNode && compClauseNode.type !== "component_clause") {
@@ -1744,6 +1751,9 @@ export function elaborateCompositeClass(
             parentMods?.parentFlowPrefix)
           : undefined,
       isFinal: compInst?.isFinal || meta.isFinal || parentMods?.isFinal,
+      isEvaluate: Boolean(
+        flattener.db.query<boolean>("isEvaluate", elemId) || (parentMods?.isRecord && parentMods?.isEvaluate),
+      ),
     };
     const childEnvPtr = wasmEnv ? wasmEnv.lookupNested(dae.interner.intern(compInst.name)) : 0;
     if (childEnvPtr !== 0) {
@@ -1768,6 +1778,24 @@ export function elaborateCompositeClass(
       }
       const resolvedDims = [...arrayDims];
       for (let i = 0; i < resolvedDims.length; i++) {
+        const dName0 = dimNames[i]?.trim();
+        if (
+          dName0 &&
+          /^[A-Za-z_][A-Za-z0-9_]*$/.test(dName0) &&
+          flattener.options.omcCompatibility &&
+          flattener.options.arrayMode !== "preserve"
+        ) {
+          const prefixedDim0 = prefix ? `${prefix}.${dName0}` : dName0;
+          if (prefixedDim0) {
+            const extMeta = (dae.extensionMetadata ??= {});
+            let evalSet = extMeta["evaluateParamNames"] as Set<string> | undefined;
+            if (!evalSet) {
+              evalSet = new Set<string>();
+              extMeta["evaluateParamNames"] = evalSet;
+            }
+            evalSet.add(prefixedDim0);
+          }
+        }
         if (resolvedDims[i]! <= 0 || rawDims?.[i]?.kind === "expression") {
           const dimName = dimNames[i];
           if ((rawDims?.[i]?.kind === "flexible" || dimName === ":") && resolvedDims[i]! <= 0) {
@@ -2460,7 +2488,28 @@ export function elaborateCompositeClass(
               if (fillCall && fillCall.callee === "fill") {
                 const fillArgs = splitTopLevelArgs(fillCall.argsText);
                 const fillDimCount = fillArgs.length - 1;
-                if (fillDimCount >= arrayDims.length && fillDimCount >= 1) {
+                let leadingDimsMatch = fillDimCount >= arrayDims.length && fillDimCount >= 1;
+                if (leadingDimsMatch) {
+                  const fillOrigin = arg.originPrefix || prefix;
+                  for (let di = 0; di < arrayDims.length; di++) {
+                    const fillDimText = fillArgs[1 + di]!.trim();
+                    const rawDimText = rawDimsComp?.[di]?.text?.trim();
+                    if (rawDimText && fillDimText === rawDimText) continue;
+                    const dimVal = evaluateCSTNumber(
+                      fillDimText,
+                      undefined,
+                      flattener.currentClassId ?? classTargetId ?? undefined,
+                      flattener.db,
+                      dae,
+                      fillOrigin,
+                    );
+                    if (dimVal !== arrayDims[di]) {
+                      leadingDimsMatch = false;
+                      break;
+                    }
+                  }
+                }
+                if (leadingDimsMatch) {
                   const valText = fillArgs[0]!.trim();
                   const itemText =
                     fillDimCount === arrayDims.length
@@ -2498,7 +2547,16 @@ export function elaborateCompositeClass(
               cstBytes: undefined,
             },
           };
-        } else if (arrayCtorElements && idxNum < arrayCtorElements.length) {
+        } else if (
+          arrayCtorElements &&
+          idxNum < arrayCtorElements.length &&
+          !(
+            bExprText &&
+            (bExprText.startsWith("{") || bExprText.startsWith("array(")) &&
+            bExprText.includes(" for ") &&
+            arrayDims.length === 2
+          )
+        ) {
           const elemText = arrayCtorElements[idxNum]!.trim();
           const ctorCallMatch = parseNamedCallArgsFromText(elemText);
           if (!ctorCallMatch && isDottedIdentifierChain(elemText)) {
@@ -2622,6 +2680,68 @@ export function elaborateCompositeClass(
               }
             }
           }
+        } else if (
+          bExprText &&
+          (bExprText.startsWith("{") || bExprText.startsWith("array(")) &&
+          bExprText.includes(" for ") &&
+          arrayDims.length === 2
+        ) {
+          const outerComp = parseArrayComprehension(bExprText);
+          const innerComp = outerComp ? parseArrayComprehension(outerComp.body) : null;
+          if (outerComp && innerComp) {
+            const rawTuple = generateArrayTuples(arrayDims)[idxNum];
+            if (rawTuple && rawTuple.length === 2) {
+              let bodyText = replaceWordOutsideStrings(innerComp.body, outerComp.iter, String(rawTuple[0]!), true);
+              bodyText = replaceWordOutsideStrings(bodyText, innerComp.iter, String(rawTuple[1]!), true).trim();
+              const ifMatch = bodyText.match(/^if\s+([\s\S]+?)\s+then\s+([\s\S]+?)\s+else\s+([\s\S]+)$/);
+              if (ifMatch) {
+                const condStr = ifMatch[1]!.trim();
+                const thenStr = ifMatch[2]!.trim();
+                const elseStr = ifMatch[3]!.trim();
+                let condVal: boolean | null = null;
+                const anyTrueMatch = condStr.match(
+                  /^anyTrue\s*\(\s*\{\s*(\d+)\s*==\s*([A-Za-z_][A-Za-z0-9_.]*)\[([A-Za-z_]\w*)\s*,\s*1\]\s+and\s+(\d+)\s*==\s*\2\[\3\s*,\s*2\]\s+for\s+\3\s+in\s+1\s*:\s*size\s*\(\s*\2\s*,\s*1\s*\)\s*\}\s*\)$/,
+                );
+                if (anyTrueMatch) {
+                  const target1 = Number(anyTrueMatch[1]!);
+                  const arrRawName = anyTrueMatch[2]!;
+                  const target2 = Number(anyTrueMatch[4]!);
+                  const resolvedArrName =
+                    prefix && dae.getVarIdxByName(`${prefix}.${arrRawName}[1,1]`) >= 0
+                      ? `${prefix}.${arrRawName}`
+                      : arrRawName;
+                  let matched = false;
+                  for (let row = 1; ; row++) {
+                    const idx1 = dae.getVarIdxByName(`${resolvedArrName}[${row},1]`);
+                    const idx2 = dae.getVarIdxByName(`${resolvedArrName}[${row},2]`);
+                    if (idx1 < 0 || idx2 < 0) break;
+                    const e1 = dae.getVarExpression(idx1);
+                    const e2 = dae.getVarExpression(idx2);
+                    const v1 = e1 !== undefined && e1 >= 0 ? evalDaeExpr(e1, dae) : dae.getVarStartValue(idx1);
+                    const v2 = e2 !== undefined && e2 >= 0 ? evalDaeExpr(e2, dae) : dae.getVarStartValue(idx2);
+                    if (v1 === target1 && v2 === target2) {
+                      matched = true;
+                      break;
+                    }
+                  }
+                  condVal = matched;
+                }
+                if (condVal !== null) {
+                  const chosen = condVal ? thenStr : elseStr;
+                  if (isDottedIdentifierChain(chosen)) {
+                    elemSubMod = {
+                      ...elemSubMod,
+                      bindingExpression: {
+                        kind: "expression",
+                        text: chosen,
+                        evaluationScopeId: elemSubMod.bindingExpression?.evaluationScopeId,
+                      },
+                    };
+                  }
+                }
+              }
+            }
+          }
         }
         if (subElements && subElements.length > 0) {
           if (tryLowerForeignComponent(flattener, classTarget, arrVarName, dae, elemSubMod, bindingScope)) {
@@ -2670,6 +2790,61 @@ export function elaborateCompositeClass(
         }
       }
       if (hasOpRecBinding) {
+        const tryBindComplexRecordVar = (targetName: string, rawRhsId: number): boolean => {
+          const reIdx = dae.getVarIdxByName(`${targetName}.re`);
+          const imIdx = dae.getVarIdxByName(`${targetName}.im`);
+          if (reIdx < 0 || imIdx < 0) return false;
+          const evalBoolCond = (cid: number): boolean | null => {
+            if (cid < 0) return null;
+            const ck = dae.getExprKind(cid);
+            if (ck === ExprKind.BoolLiteral) return dae.getExprData1(cid) !== 0;
+            if (ck === ExprKind.Name) {
+              const cname = dae.interner.resolve(dae.getExprData1(cid)) || "";
+              const vIdx = dae.getVarIdxByName(cname);
+              if (
+                vIdx >= 0 &&
+                dae.getVarType(vIdx) === VarType.Boolean &&
+                dae.getVarVariability(vIdx) === Variability.Parameter
+              ) {
+                const bExpr = dae.getVarExpression(vIdx);
+                if (bExpr !== undefined && bExpr >= 0 && dae.getExprKind(bExpr) === ExprKind.BoolLiteral) {
+                  return dae.getExprData1(bExpr) !== 0;
+                }
+              }
+            }
+            return null;
+          };
+          let rhs = rawRhsId;
+          while (rhs >= 0 && dae.getExprKind(rhs) === ExprKind.IfElse) {
+            const condVal = evalBoolCond(dae.getExprData1(rhs));
+            if (condVal === null) break;
+            rhs = condVal ? dae.getExprLeft(rhs) : dae.getExprRight(rhs);
+          }
+          if (rhs < 0) return false;
+          const rk = dae.getExprKind(rhs);
+          if (rk === ExprKind.Name) {
+            const srcName = dae.interner.resolve(dae.getExprData1(rhs)) || "";
+            if (dae.getVarIdxByName(`${srcName}.re`) >= 0 && dae.getVarIdxByName(`${srcName}.im`) >= 0) {
+              dae.setVarExpression(reIdx, dae.addNameExpr(`${srcName}.re`));
+              dae.setVarExpression(imIdx, dae.addNameExpr(`${srcName}.im`));
+              return true;
+            }
+          } else if (rk === ExprKind.Call && dae.getExprRight(rhs) === 1) {
+            const fn = dae.interner.resolve(dae.getExprData1(rhs)) || "";
+            if (fn === "Modelica.ComplexMath.conj" || fn === "Complex.conj") {
+              const argId = dae.getExprLeft(rhs);
+              if (argId >= 0 && dae.getExprKind(argId) === ExprKind.Name) {
+                const srcName = dae.interner.resolve(dae.getExprData1(argId)) || "";
+                if (dae.getVarIdxByName(`${srcName}.re`) >= 0 && dae.getVarIdxByName(`${srcName}.im`) >= 0) {
+                  dae.setVarExpression(reIdx, dae.addNameExpr(`${srcName}.re`));
+                  dae.setVarExpression(imIdx, dae.addExpression(ExprKind.Negate, 0, dae.addNameExpr(`${srcName}.im`)));
+                  return true;
+                }
+              }
+            }
+          }
+          return false;
+        };
         const exprCst = resolveDeclBindingExprCst(
           compInst.modification?.bindingExpression,
           compInst.modification?.bindingExpression?.evaluationScopeId ??
@@ -2681,11 +2856,11 @@ export function elaborateCompositeClass(
           if (rhsExprId >= 0) {
             if (dae.getExprKind(rhsExprId) === ExprKind.ArrayCtor && dae.getExprData1(rhsExprId) === indices.length) {
               for (let k = 0; k < indices.length; k++) {
-                dae.addEquation(
-                  EqKind.Simple,
-                  dae.addNameExpr(`${name}${indices[k]!}`),
-                  dae.getExprLeft(rhsExprId + k),
-                );
+                const elemTarget = `${name}${indices[k]!}`;
+                const elemRhs = dae.getExprLeft(rhsExprId + k);
+                if (!tryBindComplexRecordVar(elemTarget, elemRhs)) {
+                  dae.addEquation(EqKind.Simple, dae.addNameExpr(elemTarget), elemRhs);
+                }
               }
             } else {
               dae.addEquation(EqKind.Simple, dae.addNameExpr(name), rhsExprId);
@@ -2739,7 +2914,45 @@ export function elaborateCompositeClass(
           if (exprCst) {
             const rhsExprId = flattener.lowerExpr(exprCst, dae, prefix);
             if (rhsExprId >= 0) {
-              dae.addEquation(EqKind.Simple, dae.addNameExpr(name), rhsExprId);
+              const reIdx = dae.getVarIdxByName(`${name}.re`);
+              const imIdx = dae.getVarIdxByName(`${name}.im`);
+              let boundScalar = false;
+              if (reIdx >= 0 && imIdx >= 0) {
+                let rhs = rhsExprId;
+                while (rhs >= 0 && dae.getExprKind(rhs) === ExprKind.IfElse) {
+                  const cid = dae.getExprData1(rhs);
+                  let condVal: boolean | null = null;
+                  if (cid >= 0 && dae.getExprKind(cid) === ExprKind.BoolLiteral) {
+                    condVal = dae.getExprData1(cid) !== 0;
+                  } else if (cid >= 0 && dae.getExprKind(cid) === ExprKind.Name) {
+                    const cname = dae.interner.resolve(dae.getExprData1(cid)) || "";
+                    const vIdx = dae.getVarIdxByName(cname);
+                    if (
+                      vIdx >= 0 &&
+                      dae.getVarType(vIdx) === VarType.Boolean &&
+                      dae.getVarVariability(vIdx) === Variability.Parameter
+                    ) {
+                      const bExpr = dae.getVarExpression(vIdx);
+                      if (bExpr !== undefined && bExpr >= 0 && dae.getExprKind(bExpr) === ExprKind.BoolLiteral) {
+                        condVal = dae.getExprData1(bExpr) !== 0;
+                      }
+                    }
+                  }
+                  if (condVal === null) break;
+                  rhs = condVal ? dae.getExprLeft(rhs) : dae.getExprRight(rhs);
+                }
+                if (rhs >= 0 && dae.getExprKind(rhs) === ExprKind.Name) {
+                  const srcName = dae.interner.resolve(dae.getExprData1(rhs)) || "";
+                  if (dae.getVarIdxByName(`${srcName}.re`) >= 0 && dae.getVarIdxByName(`${srcName}.im`) >= 0) {
+                    dae.setVarExpression(reIdx, dae.addNameExpr(`${srcName}.re`));
+                    dae.setVarExpression(imIdx, dae.addNameExpr(`${srcName}.im`));
+                    boundScalar = true;
+                  }
+                }
+              }
+              if (!boundScalar) {
+                dae.addEquation(EqKind.Simple, dae.addNameExpr(name), rhsExprId);
+              }
             }
           }
         }
@@ -2761,14 +2974,15 @@ export function elaborateCompositeClass(
             }
           }
           try {
+            const recordEvalPrefix = matchingParentArg?.value && modScopeId !== prevClassId ? bindingScope : prefix;
             const rhsExprId = exprCst
-              ? flattener.lowerExpr(exprCst, dae, prefix)
+              ? flattener.lowerExpr(exprCst, dae, recordEvalPrefix)
               : recordBindingSource?.text
                 ? (lowerStandaloneExpression(
                     flattener,
                     recordBindingSource.text,
                     dae,
-                    prefix,
+                    recordEvalPrefix,
                     compInst.name,
                     VarType.Real,
                   ) ?? -1)
@@ -3037,6 +3251,40 @@ export function elaborateCompositeClass(
               if (
                 isParameterRecordInitEq &&
                 !decomposedComplex &&
+                !flattener.isOldFrontend &&
+                !dae.extensionMetadata?.["isOldFrontend"] &&
+                flattener.db.query<boolean>("isEvaluate", elemId)
+              ) {
+                const markArgEval = (eid: number, d = 0): void => {
+                  if (eid < 0 || d > 24) return;
+                  const ek = dae.getExprKind(eid);
+                  if (ek === ExprKind.Name) {
+                    const rn = dae.interner.resolve(dae.getExprData1(eid));
+                    const rIdx = rn ? dae.getVarIdxByName(rn) : -1;
+                    if (rIdx >= 0 && dae.getVarVariability(rIdx) === Variability.Parameter && dae.isVarFixed(rIdx)) {
+                      if (!dae.isVarEvaluate(rIdx)) dae.setVarEvaluate(rIdx, true);
+                      if (!dae.isVarFinal(rIdx)) dae.setVarFinal(rIdx, true);
+                    }
+                    return;
+                  }
+                  if (ek === ExprKind.Call) {
+                    const argc = dae.getExprRight(eid);
+                    for (let ai = 0; ai < argc; ai++) markArgEval(dae.getExprLeft(eid + ai), d + 1);
+                  } else if (ek === ExprKind.Binary) {
+                    markArgEval(dae.getExprLeft(eid), d + 1);
+                    markArgEval(dae.getExprRight(eid), d + 1);
+                  } else if (ek === ExprKind.Unary || ek === ExprKind.Negate) {
+                    markArgEval(dae.getExprLeft(eid), d + 1);
+                  } else if (ek === ExprKind.ArrayCtor) {
+                    const cnt = dae.getExprData1(eid);
+                    for (let ai = 0; ai < cnt; ai++) markArgEval(dae.getExprLeft(eid + ai), d + 1);
+                  }
+                };
+                markArgEval(rhsExprId);
+              }
+              if (
+                isParameterRecordInitEq &&
+                !decomposedComplex &&
                 flattener.options.omcCompatibility &&
                 (compInst.isFinal || parentMods?.isFinal || matchingParentArg?.final || matchingClassArg?.final)
               ) {
@@ -3050,9 +3298,36 @@ export function elaborateCompositeClass(
                       getSymMeta(s).variability !== "constant",
                     ),
                   );
-                const evalVal = evalDaeExpr(rhsExprId, dae);
+                let evalVal: unknown = evalDaeExpr(rhsExprId, dae);
+                if (evalVal === null) {
+                  const isElemEval = Boolean(flattener.db.query<boolean>("isEvaluate", elemId));
+                  const pmap = new Map<string, ArenaConstantValue>();
+                  for (let vi = 0; vi < dae.varCount; vi++) {
+                    if (dae.isVarRemoved(vi)) continue;
+                    const v = dae.getVarVariability(vi);
+                    if (
+                      v === Variability.Constant ||
+                      (v === Variability.Parameter && dae.isVarFixed(vi) && (isElemEval || dae.isVarEvaluate(vi)))
+                    ) {
+                      if ((dae.getVarShape(vi)?.length ?? 0) === 0 && dae.getVarType(vi) !== VarType.String) {
+                        const ex = dae.getVarExpression(vi);
+                        if (ex !== undefined && ex >= 0) {
+                          const vEv = evaluateConstantArenaExpression(dae, ex, pmap);
+                          if (typeof vEv === "number" || typeof vEv === "boolean" || typeof vEv === "string") {
+                            pmap.set(dae.getVarName(vi), vEv);
+                          }
+                          continue;
+                        }
+                        if (dae.hasExplicitVarExpression(vi)) {
+                          pmap.set(dae.getVarName(vi), dae.getVarStartValue(vi));
+                        }
+                      }
+                    }
+                  }
+                  evalVal = evaluateConstantArenaExpression(dae, rhsExprId, pmap);
+                }
                 if (Array.isArray(evalVal) && evalVal.length === subSyms.length && subSyms.length > 0) {
-                  const pendingBinds: [number, number][] = [];
+                  const pendingBinds: [number, number, number | boolean | null][] = [];
                   let allOk = true;
                   const collectLeaf = (baseName: string, val: unknown, idxPath: number[]): void => {
                     if (!allOk) return;
@@ -3070,13 +3345,17 @@ export function elaborateCompositeClass(
                     }
                     const vType = dae.getVarType(vIdx);
                     let litId = -1;
+                    let scalarVal: number | boolean | null = null;
                     if (typeof val === "number" && Number.isFinite(val)) {
+                      const cleanVal = Math.abs(val) === 0 ? 0 : val;
                       litId =
-                        vType === VarType.Integer && Number.isInteger(val)
-                          ? dae.addIntLiteral(val)
-                          : dae.addRealLiteral(Math.abs(val) === 0 ? 0 : val);
+                        vType === VarType.Integer && Number.isInteger(cleanVal)
+                          ? dae.addIntLiteral(cleanVal)
+                          : dae.addRealLiteral(cleanVal);
+                      scalarVal = cleanVal;
                     } else if (typeof val === "boolean") {
                       litId = dae.addBoolLiteral(val);
+                      scalarVal = val;
                     } else if (typeof val === "string") {
                       litId = dae.addStringLiteral(val);
                     }
@@ -3084,14 +3363,19 @@ export function elaborateCompositeClass(
                       allOk = false;
                       return;
                     }
-                    pendingBinds.push([vIdx, litId]);
+                    pendingBinds.push([vIdx, litId, scalarVal]);
                   };
                   for (let fi = 0; fi < subSyms.length && allOk; fi++) {
                     collectLeaf(`${name}.${subSyms[fi]!.name}`, evalVal[fi], []);
                   }
                   if (allOk && pendingBinds.length > 0) {
-                    for (const [vIdx, litId] of pendingBinds) {
+                    for (const [vIdx, litId, scalarVal] of pendingBinds) {
                       dae.setVarExpression(vIdx, litId);
+                      if (dae.getVarVariability(vIdx) === Variability.Parameter && !dae.isVarFixed(vIdx)) {
+                        dae.setVarFixed(vIdx, true);
+                      }
+                      if (typeof scalarVal === "number") dae.setVarStartValue(vIdx, scalarVal);
+                      else if (typeof scalarVal === "boolean") dae.setVarStartValue(vIdx, scalarVal ? 1 : 0);
                       dae.removeVarAttr(vIdx, "fixed");
                     }
                     decomposedFinalRecord = true;

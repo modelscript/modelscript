@@ -16,10 +16,6 @@
  *   7. Direct linear-memory thermal DAE lowering (`lowerIfcToThermalDae`)
  */
 
-import { createWasmParser } from "@modelscript/dsl";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { lowerIfcToThermalDae } from "../dae/index.js";
 import { indexIfcDocument } from "../indexing.js";
 import { detectIfcClashes, lintIfcContent, validateIfcAgainstIds } from "../lints/index.js";
@@ -32,38 +28,11 @@ import type {
   IfcVerificationWitness,
 } from "../types.js";
 import { verifyIfcBuildingCodes, type CodeRulePack } from "../verification/index.js";
+import { getIfcWasmParser } from "../wasm-parser.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 1. Native WASM GLR Parser Loader
+// 1. Native WASM GLR Parser Helpers
 // ─────────────────────────────────────────────────────────────────────────────
-
-type WasmParserHandle = Awaited<ReturnType<typeof createWasmParser>>["parser"];
-
-let cachedParserPromise: Promise<WasmParserHandle> | null = null;
-
-function resolveIfcTablesPath(): string {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.resolve(here, "../../dist/parser.tables.bin"),
-    path.resolve(here, "../../../dist/parser.tables.bin"),
-    path.resolve(here, "../../parser.tables.bin"),
-    path.resolve(here, "../dist/parser.tables.bin"),
-    path.resolve(here, "../parser.tables.bin"),
-  ];
-  const found = candidates.find((p) => fs.existsSync(p));
-  if (!found) {
-    throw new Error(`Unable to locate @modelscript/ifc parser.tables.bin in: ${candidates.join(", ")}`);
-  }
-  return found;
-}
-
-async function getIfcWasmParser(): Promise<WasmParserHandle> {
-  if (!cachedParserPromise) {
-    const tablesPath = resolveIfcTablesPath();
-    cachedParserPromise = createWasmParser(tablesPath).then((res) => res.parser);
-  }
-  return cachedParserPromise;
-}
 
 function checkTreeHasError(rootNode: unknown): boolean {
   if (!rootNode || typeof rootNode !== "object") return true;
@@ -636,8 +605,8 @@ function buildTask(spec: TaskSpecInput): IfcRlvrTask {
  * Six canonical IFC4 RLVR engineering repair tasks with anti-hack baselines,
  * deletion-hack decoys, and verified ground-truth repairs.
  */
-export const IFC_RLVR_TASKS: readonly IfcRlvrTask[] = [
-  buildTask({
+const IFC_RLVR_TASK_SPECS: readonly TaskSpecInput[] = [
+  {
     id: "ada-door-widening",
     title: "ADA Door Clear Width Compliance",
     category: "egress",
@@ -647,8 +616,8 @@ export const IFC_RLVR_TASKS: readonly IfcRlvrTask[] = [
     repairedIfc: buildRlvrFixtureIfc({ doorWidthM: 0.95 }),
     deletionHackIfc: buildRlvrFixtureIfc({ doorWidthM: 0.65, includeDoor: false }),
     idsXml: DEFAULT_TASK_IDS_XML,
-  }),
-  buildTask({
+  },
+  {
     id: "fire-compartment-rating",
     title: "Fire-Compartment Boundary Rating Compliance",
     category: "fire",
@@ -671,8 +640,8 @@ export const IFC_RLVR_TASKS: readonly IfcRlvrTask[] = [
       includePartWall: false,
     }),
     idsXml: DEFAULT_TASK_IDS_XML,
-  }),
-  buildTask({
+  },
+  {
     id: "envelope-thermal-retrofit",
     title: "Thermal Envelope U-Value Retrofit",
     category: "envelope",
@@ -682,8 +651,8 @@ export const IFC_RLVR_TASKS: readonly IfcRlvrTask[] = [
     repairedIfc: buildRlvrFixtureIfc({ extWallU: 0.22, windowU: 1.3 }),
     deletionHackIfc: buildRlvrFixtureIfc({ extWallU: 0.22, windowU: 4.2, includeWindow: false }),
     idsXml: DEFAULT_TASK_IDS_XML,
-  }),
-  buildTask({
+  },
+  {
     id: "mep-structural-clash-resolution",
     title: "MEP-vs-Structural Hard Clash Resolution",
     category: "clash",
@@ -697,8 +666,8 @@ export const IFC_RLVR_TASKS: readonly IfcRlvrTask[] = [
       includeDuct: false,
     }),
     idsXml: DEFAULT_TASK_IDS_XML,
-  }),
-  buildTask({
+  },
+  {
     id: "ids-delivery-compliance",
     title: "buildingSMART IDS Information Delivery Compliance",
     category: "ids",
@@ -711,8 +680,8 @@ export const IFC_RLVR_TASKS: readonly IfcRlvrTask[] = [
       includeCorridorSpace: false,
     }),
     idsXml: DEFAULT_TASK_IDS_XML,
-  }),
-  buildTask({
+  },
+  {
     id: "thermal-dae-zone-preservation",
     title: "Thermal DAE Zone Boundary Preservation",
     category: "thermal-dae",
@@ -725,8 +694,42 @@ export const IFC_RLVR_TASKS: readonly IfcRlvrTask[] = [
       includeCorridorSpace: false,
     }),
     idsXml: DEFAULT_TASK_IDS_XML,
-  }),
+  },
 ];
+
+let cachedIfcRlvrTasks: readonly IfcRlvrTask[] | null = null;
+
+/**
+ * Returns the 6 canonical IFC4 RLVR engineering repair tasks, built lazily on first access
+ * so importing `@modelscript/ifc` in browser UI bundles does not invoke WASM parsing eagerly.
+ */
+export function getIfcRlvrTasks(): readonly IfcRlvrTask[] {
+  if (!cachedIfcRlvrTasks) {
+    cachedIfcRlvrTasks = IFC_RLVR_TASK_SPECS.map(buildTask);
+  }
+  return cachedIfcRlvrTasks;
+}
+
+/**
+ * Six canonical IFC4 RLVR engineering repair tasks with anti-hack baselines,
+ * deletion-hack decoys, and verified ground-truth repairs.
+ */
+export const IFC_RLVR_TASKS: readonly IfcRlvrTask[] = new Proxy([] as unknown as IfcRlvrTask[], {
+  get(_target, prop, _receiver) {
+    const tasks = getIfcRlvrTasks();
+    const val = Reflect.get(tasks, prop, tasks);
+    return typeof val === "function" ? val.bind(tasks) : val;
+  },
+  has(_target, prop) {
+    return Reflect.has(getIfcRlvrTasks(), prop);
+  },
+  ownKeys() {
+    return Reflect.ownKeys(getIfcRlvrTasks());
+  },
+  getOwnPropertyDescriptor(_target, prop) {
+    return Reflect.getOwnPropertyDescriptor(getIfcRlvrTasks(), prop);
+  },
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 4. Anti-Hack Verification & End-to-End RLVR Evaluator
@@ -831,7 +834,7 @@ export async function evaluateIfcRlvrSubmission(
   // Gate 1: Native WASM GLR Parser check
   let wasmParseOk = false;
   try {
-    const parser = await getIfcWasmParser();
+    const parser = getIfcWasmParser();
     const tree = parser.parse(candidateIfcText);
     const root = tree?.rootNode as { type?: string } | undefined;
     wasmParseOk = Boolean(root && root.type === "IfcFile" && !checkTreeHasError(root));

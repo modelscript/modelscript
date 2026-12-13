@@ -6,8 +6,10 @@ import { createSysml2LintFilter } from "@modelscript/sysml2";
 import { Connection, Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge, PositionIndex } from "../../lsp-bridge.js";
+import { ClaimDiagnosticsProvider } from "../../providers/claimDiagnosticsProvider.js";
 import type { LanguagePlugin } from "../../registry/LanguageRegistry.js";
 import { computeTreeEdit } from "../../utils/ast-utils.js";
+import { evaluateFilesWithLanguageIndexers, isCorrespondenceWorkspaceFile } from "../correspondence-workspace.js";
 import {
   deduplicateAllDiagnostics,
   normalizeModelicaDiagnosticCode,
@@ -86,6 +88,7 @@ export interface SemanticPipelineContext {
   digitalThreadDiagnosticsByUri: Map<string, Diagnostic[]>;
   verifierDiagnosticsByUri?: Map<string, { text: string; diagnostics: Diagnostic[] }>;
   isCascadeRevalidationActive(): boolean;
+  isDiagramRequestActive?: (() => boolean) | undefined;
   clearRevalidationTimer(): void;
   indexNativeDslDocument(uri: string, text: string, langId: string, languageDef?: unknown): boolean;
   createDefaultQueryEngine(langId: string, unifiedIndex: SymbolIndex, cstTreeWrapper: unknown): QueryEngine;
@@ -326,6 +329,10 @@ export async function finalizeCrossLanguageValidationImpl(
     diagnostics.push(...threadDiags);
   }
 
+  await collectClaimStoreDiagnosticsImpl(ctx.documentManager, effectiveUri, text, diagnostics);
+
+  await collectEeCoordinatorDiagnosticsImpl(ctx.documentManager, effectiveUri, text, diagnostics);
+
   ctx.collectDroneSimulationParityDiagnostics(uri, langId, text, textDocument, diagnostics);
 
   await collectWorkspaceLinterDiagnosticsImpl(
@@ -359,6 +366,135 @@ export async function finalizeCrossLanguageValidationImpl(
   }
 
   return finalDiags;
+}
+
+async function collectClaimStoreDiagnosticsImpl(
+  documentManager: DocumentManager,
+  uri: string,
+  text: string,
+  diagnostics: Diagnostic[],
+): Promise<void> {
+  try {
+    const { store, workspaceDir, errors } = await ClaimDiagnosticsProvider.loadStoreWithErrorsForDocument(
+      uri,
+      documentManager.documents,
+    );
+
+    for (const err of errors) {
+      diagnostics.push({
+        severity: DiagnosticSeverity.Error,
+        code: "M9003",
+        source: "modelscript-claims",
+        message: `Corrupt claim store '${err.file}': ${err.message}`,
+        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+      });
+    }
+
+    if (!store) return;
+
+    const currentSourceHashes = await ClaimDiagnosticsProvider.computeCurrentSourceHashes(store, workspaceDir);
+    const claimDiags = ClaimDiagnosticsProvider.evaluateDocument(uri, text, store, { currentSourceHashes });
+    for (const cd of claimDiags) {
+      const line0 = Math.max(0, cd.line - 1);
+      const col0 = Math.max(0, cd.column - 1);
+      diagnostics.push({
+        severity:
+          cd.severity === "error"
+            ? DiagnosticSeverity.Error
+            : cd.severity === "warning"
+              ? DiagnosticSeverity.Warning
+              : DiagnosticSeverity.Information,
+        code: cd.code,
+        source: cd.source,
+        message: cd.message,
+        range: {
+          start: { line: line0, character: col0 },
+          end: { line: line0, character: col0 + Math.max(1, cd.length) },
+        },
+        relatedInformation: cd.relatedInformation,
+      });
+    }
+  } catch {
+    // Non-fatal claim-store diagnostic error
+  }
+}
+
+async function collectEeCoordinatorDiagnosticsImpl(
+  documentManager: DocumentManager,
+  uri: string,
+  text: string,
+  diagnostics: Diagnostic[],
+): Promise<void> {
+  if (!isCorrespondenceWorkspaceFile(uri)) return;
+  try {
+    const norm = (p: string): string => p.replace(/^file:\/\//, "").replace(/\\/g, "/");
+    const fileMap = new Map<string, string>();
+    const seenNorm = new Set<string>();
+
+    if (documentManager?.documents && typeof documentManager.documents.all === "function") {
+      for (const d of documentManager.documents.all()) {
+        if (!isCorrespondenceWorkspaceFile(d.uri)) continue;
+        const docPath = d.uri.replace(/^file:\/\//, "");
+        fileMap.set(docPath, d.getText());
+        seenNorm.add(norm(d.uri));
+      }
+    }
+
+    const currentPath = uri.replace(/^file:\/\//, "");
+    fileMap.set(currentPath, text);
+    seenNorm.add(norm(uri));
+
+    if (typeof process !== "undefined" && process.versions?.node) {
+      try {
+        const fs = await import("node:fs");
+        const path = await import("node:path");
+        const dir = path.dirname(currentPath);
+        if (dir && fs.existsSync(dir)) {
+          for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (!entry.isFile()) continue;
+            if (!isCorrespondenceWorkspaceFile(entry.name)) continue;
+            const fullPath = path.join(dir, entry.name);
+            if (!fileMap.has(fullPath) && !seenNorm.has(norm(fullPath))) {
+              try {
+                fileMap.set(fullPath, fs.readFileSync(fullPath, "utf-8"));
+                seenNorm.add(norm(fullPath));
+              } catch {
+                // Skip unreadable sibling file
+              }
+            }
+          }
+        }
+      } catch {
+        // Non-fatal on virtual/untitled URIs or unreadable directories
+      }
+    }
+
+    const files = Array.from(fileMap.entries(), ([filePath, content]) => ({ path: filePath, content }));
+    const report = await evaluateFilesWithLanguageIndexers(files);
+    const targetNorm = norm(uri);
+
+    for (const ed of report.diagnostics) {
+      if (ed.filePath && norm(ed.filePath) !== targetNorm) continue;
+      const line0 = Math.max(0, (ed.line ?? 1) - 1);
+      diagnostics.push({
+        source: "modelscript-ee",
+        code: ed.code,
+        severity:
+          ed.severity === "error"
+            ? DiagnosticSeverity.Error
+            : ed.severity === "warning"
+              ? DiagnosticSeverity.Warning
+              : DiagnosticSeverity.Information,
+        message: ed.message,
+        range: {
+          start: { line: line0, character: 0 },
+          end: { line: line0, character: Math.max(1, ed.symbol?.length ?? 1) },
+        },
+      });
+    }
+  } catch {
+    // Non-fatal E/E coordinator diagnostic error
+  }
 }
 
 /**
@@ -402,7 +538,7 @@ export async function runUnifiedSemanticPipelineImpl(
   const yieldAndCheckStale = async () => {
     if (isStale()) return true;
     const now = performance.now();
-    if (now - lastYieldAt >= YIELD_BUDGET_MS) {
+    if (ctx.isDiagramRequestActive?.() || now - lastYieldAt >= YIELD_BUDGET_MS) {
       await yieldToEventLoop();
       lastYieldAt = performance.now();
       return isStale();

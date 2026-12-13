@@ -115,6 +115,12 @@ export const UNIQUE_EXT_TO_SLUG: Record<string, string> = {
   ".loa": "plscadd",
   ".plscadd": "plscadd",
   ".dbc": "can-dbc",
+  ".ldf": "lin-ldf",
+  ".a2l": "a2l",
+  ".wireviz.yml": "wireviz",
+  ".wv.yml": "wireviz",
+  ".kbl": "kbl",
+  ".vec": "vec",
   ".mf4": "mdf4",
   ".mdf": "mdf4",
   ".mcap": "mcap",
@@ -134,6 +140,14 @@ const CONTENT_PATTERNS: ReadonlyArray<{
   {
     test: (_s, l) => l.includes("<autosar") || l.includes("ar-package"),
     match: { slug: "autosar", reason: "AUTOSAR ARXML root" },
+  },
+  {
+    test: (_s, l) => l.includes("<kbl:kbl") || l.includes("kbl_container"),
+    match: { slug: "kbl", reason: "VDA 4964 / KBL harness XML" },
+  },
+  {
+    test: (_s, l) => l.includes("<vec:veccontent") || l.includes("veccontent"),
+    match: { slug: "vec", reason: "VEC harness XML container" },
   },
   {
     test: (_s, l) => l.includes("<robot") && (l.includes("<link") || l.includes("<joint")),
@@ -291,6 +305,18 @@ const CONTENT_PATTERNS: ReadonlyArray<{
   {
     test: (s) => /(?:^|\s)BO_\s+\d+/.test(s) && /(?:^|\s)SG_\s+/.test(s),
     match: { slug: "can-dbc", reason: "Vector CAN DBC message & signal definitions" },
+  },
+  {
+    test: (s) => /\bLIN_description_file\s*;/.test(s) && /\bSignals\s*\{/.test(s),
+    match: { slug: "lin-ldf", reason: "LIN Description File (LDF) network definition" },
+  },
+  {
+    test: (s) => /\/begin\s+PROJECT\b/.test(s) && /\/begin\s+(?:MODULE|MEASUREMENT|CHARACTERISTIC)\b/.test(s),
+    match: { slug: "a2l", reason: "ASAM MCD-2 MC (A2L) ASAP2 calibration file" },
+  },
+  {
+    test: (s) => /^connectors:/m.test(s) && /^cables:/m.test(s) && /^connections:/m.test(s),
+    match: { slug: "wireviz", reason: "WireViz harness YAML definition" },
   },
   {
     test: (s) => s.includes("hostVehicleId") && s.includes("movingObjects"),

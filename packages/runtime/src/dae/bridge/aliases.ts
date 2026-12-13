@@ -8,6 +8,7 @@ import type { WasmDaeEquations } from "./equations.js";
 import {
   type ArenaStateMachine,
   BinOp,
+  Causality,
   EqKind,
   ExprKind,
   StmtKind,
@@ -298,15 +299,18 @@ export function eliminateArenaAliases(dae: WasmDaeEquations): void {
       }
     }
 
-    const elimStartVal = dae.getVarStartValue(vElim);
-    if (elimStartVal !== 0 && dae.getVarStartValue(vRoot) === 0) {
-      dae.setVarStartValue(vRoot, isNegated ? -elimStartVal : elimStartVal);
-    }
+    const isTopLevelInputRoot = dae.getVarCausality(vRoot) === Causality.Input && !dae.getVarName(vRoot).includes(".");
+    if (!isTopLevelInputRoot) {
+      const elimStartVal = dae.getVarStartValue(vElim);
+      if (elimStartVal !== 0 && dae.getVarStartValue(vRoot) === 0) {
+        dae.setVarStartValue(vRoot, isNegated ? -elimStartVal : elimStartVal);
+      }
 
-    const elimStartAttr = dae.getVarAttrExprId(vElim, "start");
-    if (elimStartAttr !== undefined && dae.getVarAttrExprId(vRoot, "start") === undefined) {
-      const targetStartAttr = isNegated ? negateAttrExpr(dae, elimStartAttr) : elimStartAttr;
-      dae.setVarAttr(vRoot, "start", targetStartAttr);
+      const elimStartAttr = dae.getVarAttrExprId(vElim, "start");
+      if (elimStartAttr !== undefined && dae.getVarAttrExprId(vRoot, "start") === undefined) {
+        const targetStartAttr = isNegated ? negateAttrExpr(dae, elimStartAttr) : elimStartAttr;
+        dae.setVarAttr(vRoot, "start", targetStartAttr);
+      }
     }
 
     const elimMin = dae.getVarAttrExprId(vElim, "min");

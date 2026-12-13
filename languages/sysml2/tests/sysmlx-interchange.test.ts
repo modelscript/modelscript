@@ -221,4 +221,116 @@ describe("OMG SysML v2 Standard Model Interchange (.sysmlx / .kermlx) (Phase 6)"
       typeof tree.rootNode.hasError === "function" ? tree.rootNode.hasError() : Boolean(tree.rootNode.hasError);
     assert.strictEqual(hasErr, false, "Third-party imported model must parse cleanly");
   });
+
+  it("round-trips extended SysML v2 metaclasses (allocations, interfaces, flows, enums, cases, views, metadata)", async () => {
+    const extendedSysml = `
+      library package ExtendedMetaclasses {
+        enum def OperatingMode {
+          enum standby;
+          enum active;
+        }
+        metadata def SafetyTag;
+        viewpoint def ArchitectViewpoint;
+        view def SystemView;
+        interface def PowerBus;
+        allocation def LogicalToPhysical;
+        analysis def ThermalAnalysis;
+        verification def ThermalVerify {
+          verify ThermalAnalysis;
+        }
+        use case def OperateSystem;
+        part def Controller;
+        part def Actuator;
+        part ctrl : Controller;
+        part act : Actuator;
+        allocation ctrlAlloc allocate ctrl to act;
+        interface busLink connect ctrl to act;
+        flow cmdFlow from ctrl to act;
+      }
+    `;
+
+    const doc = await SysML2ModelInterchange.exportToSysmlx(extendedSysml);
+    const elements = doc["@graph"].filter((e): e is SysmlxElement => !("relationshipType" in e));
+
+    assert.ok(elements.some((e) => e["@type"] === "LibraryPackage" && e.name === "ExtendedMetaclasses"));
+    assert.ok(elements.some((e) => e["@type"] === "EnumerationDefinition" && e.name === "OperatingMode"));
+    assert.ok(elements.some((e) => e["@type"] === "MetadataDefinition" && e.name === "SafetyTag"));
+    assert.ok(elements.some((e) => e["@type"] === "ViewpointDefinition" && e.name === "ArchitectViewpoint"));
+    assert.ok(elements.some((e) => e["@type"] === "ViewDefinition" && e.name === "SystemView"));
+    assert.ok(elements.some((e) => e["@type"] === "InterfaceDefinition" && e.name === "PowerBus"));
+    assert.ok(elements.some((e) => e["@type"] === "AllocationDefinition" && e.name === "LogicalToPhysical"));
+    assert.ok(elements.some((e) => e["@type"] === "AnalysisCaseDefinition" && e.name === "ThermalAnalysis"));
+    assert.ok(elements.some((e) => e["@type"] === "VerificationCaseDefinition" && e.name === "ThermalVerify"));
+    assert.ok(elements.some((e) => e["@type"] === "UseCaseDefinition" && e.name === "OperateSystem"));
+    assert.ok(elements.some((e) => e["@type"] === "AllocationUsage" && e.attributes?.source === "ctrl"));
+    assert.ok(elements.some((e) => e["@type"] === "InterfaceUsage" && e.attributes?.target === "act"));
+    assert.ok(elements.some((e) => e["@type"] === "FlowUsage" && e.attributes?.source === "ctrl"));
+
+    const reconstructed = SysML2ModelInterchange.importFromSysmlx(doc);
+    assert.ok(reconstructed.includes("library package ExtendedMetaclasses"));
+    assert.ok(reconstructed.includes("enum def OperatingMode"));
+    assert.ok(reconstructed.includes("metadata def SafetyTag;"));
+    assert.ok(reconstructed.includes("viewpoint def ArchitectViewpoint;"));
+    assert.ok(reconstructed.includes("view def SystemView;"));
+    assert.ok(reconstructed.includes("interface def PowerBus;"));
+    assert.ok(reconstructed.includes("allocation def LogicalToPhysical;"));
+    assert.ok(reconstructed.includes("analysis def ThermalAnalysis;"));
+    assert.ok(reconstructed.includes("verification def ThermalVerify"));
+    assert.ok(reconstructed.includes("use case def OperateSystem;"));
+    assert.ok(reconstructed.includes("allocate ctrl to act;"));
+    assert.ok(reconstructed.includes("interface busLink connect ctrl to act;"));
+    assert.ok(reconstructed.includes("flow cmdFlow from ctrl to act;"));
+
+    const relationships = doc["@graph"].filter((e) => "relationshipType" in e);
+    assert.ok(relationships.some((r: any) => r.relationshipType === "featureTyping"));
+    assert.ok(relationships.some((r: any) => r.relationshipType === "connector"));
+  });
+
+  it("round-trips behavioral transitions, requirement constraints, calc returns, and parameter directions", async () => {
+    const behavioralSysml = `
+      package BehavioralInterchange {
+        calc def ComputeForce {
+          in attribute mass : Real;
+          in attribute accel : Real;
+          return : Real = mass * accel;
+        }
+        requirement def MassLimit {
+          require constraint { mass <= 500 }
+        }
+        state def ModeMachine {
+          state idle;
+          state running;
+          transition t1 first idle accept startSig if ready == true do logStart then running;
+        }
+      }
+    `;
+
+    const doc = await SysML2ModelInterchange.exportToSysmlx(behavioralSysml);
+    const elements = doc["@graph"].filter((e): e is SysmlxElement => !("relationshipType" in e));
+
+    const massAttr = elements.find((e) => e["@type"] === "AttributeUsage" && e.name === "mass");
+    assert.strictEqual(massAttr?.attributes?.direction, "in");
+
+    const calcDef = elements.find((e) => e["@type"] === "CalculationDefinition" && e.name === "ComputeForce");
+    assert.strictEqual(calcDef?.attributes?.returnExpression, "mass * accel");
+
+    const reqConstraint = elements.find((e) => e["@type"] === "RequirementConstraintUsage");
+    assert.strictEqual(reqConstraint?.attributes?.constraintKind, "require");
+    assert.strictEqual(reqConstraint?.attributes?.expression, "mass <= 500");
+
+    const trans = elements.find((e) => e["@type"] === "TransitionUsage");
+    assert.strictEqual(trans?.attributes?.source, "idle");
+    assert.strictEqual(trans?.attributes?.target, "running");
+    assert.strictEqual(trans?.attributes?.trigger, "startSig");
+    assert.strictEqual(trans?.attributes?.guard, "ready == true");
+    assert.strictEqual(trans?.attributes?.effect, "logStart");
+
+    const reconstructed = SysML2ModelInterchange.importFromSysmlx(doc);
+    assert.ok(reconstructed.includes("in attribute mass : Real;"));
+    assert.ok(reconstructed.includes("return : Real = mass * accel;"));
+    assert.ok(reconstructed.includes("require constraint { mass <= 500 }"));
+    assert.ok(
+      reconstructed.includes("transition first idle accept startSig if ready == true do logStart then running;"),
+    );
+  });
 });

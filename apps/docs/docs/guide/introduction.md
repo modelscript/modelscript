@@ -1,20 +1,21 @@
 ---
 title: Introduction
-description: "Overview of ModelScript's clean-room WebAssembly compiler, {{metrics.cleanroomStdlibs}} built-in standard libraries, {{metrics.theoryOracles}} Nelson-Oppen theory oracles, computable digital thread, and Physical AI RLVR & dataset infrastructure."
+description: "Overview of ModelScript's Web-native neuro-symbolic engineering intelligence platform: compilation, simulation, {{metrics.theoryOracles}}-oracle formal verification, and computable digital thread across {{metrics.languages}} formats and unstructured data."
 ---
 
 # Introduction
 
-> **Democratizing digital engineering and trustworthy Physical AI — from requirements to hardware.**
+> **Web-native, open-source neuro-symbolic engineering intelligence — compilation, simulation, formal verification, and a computable digital thread.**
 
-Welcome to **ModelScript**—the open-core, clean-room polyglot compiler, **computable digital thread**, and **Physical AI verification & dataset engine** spanning **{{metrics.languages}} documented engineering formats**—from browser tabs and campus research labs to zero-egress corporate and government enclaves.
+Welcome to **ModelScript**—a **Web-native, open-source neuro-symbolic engineering intelligence** platform unifying **{{metrics.languages}} documented engineering formats**, **{{metrics.cleanroomStdlibs}} clean-room standard libraries**, **cross-language links**, and **unstructured engineering data**. It runs locally in your **IDE** and **CLI** with **zero middleware required**, and scales cleanly to **API** middleware when teams need shared knowledge graphs or multi-worker orchestration.
 
-### Two Tracks, One Engine
+### One Engine, Three Surfaces
 
-| Track                   | Lifecycle Scope                                     | Key Capabilities & Guides                                                                                                                                                                      |
-| :---------------------- | :-------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Digital Engineering** | Requirements → Multiphysics → CAD/ECAD → Hardware   | [Clean-Room Standard Libraries](./cleanroom-standard-libraries.md), [Getting Started](./getting-started.md), [CI/CD Gates](./ci-cd.md), [Air-Gapped Appliance](./air-gapped-appliance.md)      |
-| **Physical AI**         | Formal Verification → RLVR → 4-Gate Datasets → SLMs | [RLVR, Datasets & SLMs](./rlvr-and-slm.md), [AI Agents & MCP ({{metrics.mcpTools}} tools)](./ai-agents.md), [Nelson-Oppen {{metrics.theoryOracles}} Oracles](/architecture/theory-coordinator) |
+| Surface                         | Deployment         | What It Covers                                                                                                                                                                                                  |
+| :------------------------------ | :----------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **IDE** _(Browser & VS Code)_   | Web-native / Local | Author models, inspect schematics and 3D CAD, trace **cross-language links**, debug simulations, and work with compiler-grounded AI—zero server setup.                                                          |
+| **CLI** _(`msx` & CI/CD)_       | Local / Git CI     | Compile, simulate, run **formal verification** gates, check **digital thread** consistency on PRs, export FMU/STEP/SARIF, and drive 4-gate datasets and RLVR pipelines.                                         |
+| **API** _(Optional Middleware)_ | Team / Server      | Scale local workflows into shared middleware: **GraphQL & SPARQL 1.1** digital-thread graphs, OWL 2 / SHACL reasoning, SysML v2 REST, unstructured-to-formal ingestion, and **{{metrics.mcpTools}} MCP tools**. |
 
 ---
 
@@ -50,7 +51,7 @@ flowchart LR
 | :--------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
 | **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                                                            |
 | **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)                                               |
-| **Static Analysis**          | Checked manually during design reviews                      | **{{metrics.lintRules}} static lint rules** across **{{metrics.lintedLanguages}} formats** evaluated on every keystroke and CI push |
+| **Static Analysis**          | Checked manually during design reviews                      | **{{metrics.lintRules}} static lint rules** across **{{metrics.lintedLanguages}}** formats evaluated on every keystroke and CI push |
 | **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs                                             |
 | **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                                                              |
 | **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples                                      |

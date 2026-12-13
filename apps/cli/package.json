@@ -105,6 +105,7 @@
     "express": "^5.1.0",
     "jiti": "^2.6.1",
     "lz-string": "^1.5.0",
+    "pdfjs-dist": "^6.5.438",
     "semver": "^7.7.1",
     "wabt": "^1.0.39",
     "xml-formatter": "^3.6.7",
@@ -127,6 +128,7 @@
     "typescript-eslint": "^8.74.0"
   },
   "optionalDependencies": {
+    "@modelscript/a2l": "workspace:*",
     "@modelscript/acsl": "workspace:*",
     "@modelscript/apdl": "workspace:*",
     "@modelscript/apt": "workspace:*",
@@ -185,7 +187,9 @@
     "@modelscript/jcamp-dx": "workspace:*",
     "@modelscript/jedec": "workspace:*",
     "@modelscript/jsbsim": "workspace:*",
+    "@modelscript/kbl": "workspace:*",
     "@modelscript/landgem": "workspace:*",
+    "@modelscript/lin-ldf": "workspace:*",
     "@modelscript/lsdyna": "workspace:*",
     "@modelscript/lustre": "workspace:*",
     "@modelscript/magicdraw": "workspace:*",
@@ -239,8 +243,10 @@
     "@modelscript/trnsys": "workspace:*",
     "@modelscript/twentysim": "workspace:*",
     "@modelscript/usgs-dem": "workspace:*",
+    "@modelscript/vec": "workspace:*",
     "@modelscript/verilog-a": "workspace:*",
     "@modelscript/waterml": "workspace:*",
+    "@modelscript/wireviz": "workspace:*",
     "better-sqlite3": "^13.2.0"
   },
   "engines": {

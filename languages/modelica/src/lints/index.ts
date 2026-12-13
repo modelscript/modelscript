@@ -12,6 +12,7 @@ import type { CompilerLint } from "@modelscript/dsl";
 import { modelicaConnectionLints } from "./connections-streams.js";
 import { modelicaDocResourceLints } from "./documentation-resources.js";
 import { modelicaHierarchyLints } from "./hierarchy-variability.js";
+import { modelicaPedanticAnnotationLints, runModelicaPedanticSotaLints } from "./pedantic-annotations.js";
 import { modelicaSyncLints } from "./synchronous-clocks.js";
 import { modelicaSyntaxLints } from "./syntax-placement.js";
 import { modelicaTypeLints } from "./types-expressions.js";
@@ -50,11 +51,13 @@ export {
   modelicaConnectionLints,
   modelicaDocResourceLints,
   modelicaHierarchyLints,
+  modelicaPedanticAnnotationLints,
   modelicaSyncLints,
   modelicaSyntaxLints,
   modelicaTypeLints,
   resolveComplexName,
   resolveComponentClassDefinition,
+  runModelicaPedanticSotaLints,
   type ModelicaGrammarSymbols,
 };
 
@@ -77,4 +80,5 @@ export const allModelicaLints: Record<string, CompilerLint> = {
   ...modelicaConnectionLints,
   ...modelicaSyncLints,
   ...modelicaDocResourceLints,
+  ...modelicaPedanticAnnotationLints,
 };

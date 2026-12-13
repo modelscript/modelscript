@@ -15,6 +15,7 @@ import {
 import { getElementDiagRange } from "../../support/range-utils.js";
 import { isNamedFunctionCallCst } from "./cst-helpers.js";
 import { emitFunctionCallEquation } from "./function-call-eq.js";
+import { lowerIfBodyEquationNode } from "./if-eq.js";
 import { extractSimpleEquationSides } from "./simple-eq.js";
 import type { EquationCstNode, EquationWalkContext } from "./types.js";
 
@@ -322,6 +323,18 @@ export function lowerWhenEquation(
 
     if (n.type === "function_call") {
       emitFunctionCallEquation(flattener, n, dae, prefix, substitutions, false, whenIdx, currentElseWhenClause);
+      return;
+    }
+
+    if (n.type === "if_equation") {
+      const lowered = lowerIfBodyEquationNode(flattener, dae, prefix, n as EquationCstNode, substitutions, false);
+      if (lowered.length > 0) {
+        if (currentElseWhenClause) {
+          currentElseWhenClause.bodyEquations.push(...lowered);
+        } else if (whenMeta) {
+          whenMeta.bodyEquations.push(...lowered);
+        }
+      }
       return;
     }
 

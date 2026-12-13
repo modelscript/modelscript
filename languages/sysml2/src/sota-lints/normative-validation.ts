@@ -1608,11 +1608,217 @@ export const checkFlowItemTypeConformance: SysML2LintFn = (db: QueryDB, self: Sy
 };
 
 // ---------------------------------------------------------------------------
+// 8. validate-specialization-kind-compatibility (4030)
+// ---------------------------------------------------------------------------
+
+/**
+ * Allowed specialization super-definition kinds for each SysML v2 definition metaclass,
+ * following the SysML v2 abstract syntax metamodel hierarchy.
+ */
+const COMPATIBLE_SUPER_DEF_KINDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  AttributeDefinition: new Set(["AttributeDefinition", "DataType"]),
+  EnumerationDefinition: new Set(["EnumerationDefinition", "AttributeDefinition", "DataType"]),
+  OccurrenceDefinition: new Set(["OccurrenceDefinition", "Class"]),
+  ItemDefinition: new Set(["ItemDefinition", "OccurrenceDefinition", "Class"]),
+  PartDefinition: new Set(["PartDefinition", "ItemDefinition", "OccurrenceDefinition", "Class"]),
+  PortDefinition: new Set(["PortDefinition", "OccurrenceDefinition", "Class"]),
+  ConnectionDefinition: new Set([
+    "ConnectionDefinition",
+    "AssociationStructure",
+    "Association",
+    "PartDefinition",
+    "ItemDefinition",
+  ]),
+  FlowDefinition: new Set(["FlowDefinition", "ConnectionDefinition", "Association"]),
+  InterfaceDefinition: new Set(["InterfaceDefinition", "ConnectionDefinition", "AssociationStructure"]),
+  AllocationDefinition: new Set(["AllocationDefinition", "ConnectionDefinition", "Association"]),
+  ActionDefinition: new Set(["ActionDefinition", "Behavior", "OccurrenceDefinition"]),
+  CalculationDefinition: new Set(["CalculationDefinition", "ActionDefinition", "Function", "Behavior"]),
+  StateDefinition: new Set(["StateDefinition", "ActionDefinition", "Behavior"]),
+  ConstraintDefinition: new Set(["ConstraintDefinition", "Predicate", "Function", "OccurrenceDefinition"]),
+  RequirementDefinition: new Set(["RequirementDefinition", "ConstraintDefinition", "Predicate"]),
+  ConcernDefinition: new Set(["ConcernDefinition", "RequirementDefinition", "ConstraintDefinition"]),
+  CaseDefinition: new Set(["CaseDefinition", "CalculationDefinition", "ActionDefinition"]),
+  AnalysisCaseDefinition: new Set([
+    "AnalysisCaseDefinition",
+    "CaseDefinition",
+    "CalculationDefinition",
+    "ActionDefinition",
+  ]),
+  VerificationCaseDefinition: new Set([
+    "VerificationCaseDefinition",
+    "CaseDefinition",
+    "CalculationDefinition",
+    "ActionDefinition",
+  ]),
+  UseCaseDefinition: new Set(["UseCaseDefinition", "CaseDefinition", "CalculationDefinition", "ActionDefinition"]),
+  ViewDefinition: new Set(["ViewDefinition", "PartDefinition", "ItemDefinition"]),
+  ViewpointDefinition: new Set(["ViewpointDefinition", "RequirementDefinition", "ConstraintDefinition"]),
+  RenderingDefinition: new Set(["RenderingDefinition", "PartDefinition", "ItemDefinition"]),
+  MetadataDefinition: new Set(["MetadataDefinition", "Metaclass", "ItemDefinition"]),
+};
+
+export const checkSpecializationKindCompatibility: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
+  if (!isUserWorkspaceEntry(self)) return null;
+  const allowedSupers = COMPATIBLE_SUPER_DEF_KINDS[self.ruleName];
+  if (!allowedSupers) return null;
+
+  const superNames: string[] = [];
+  for (const child of db.childrenOf(self.id)) {
+    if ((child.ruleName === "OwnedSubclassification" || child.ruleName === "Subclassification") && child.name) {
+      superNames.push(child.name);
+    }
+  }
+  for (const clause of extractSpecializationClauses(db, self)) {
+    if (clause.targetPath) superNames.push(clause.targetPath);
+  }
+  if (superNames.length === 0) return null;
+
+  for (const supName of superNames) {
+    const supSym = resolveTypeOrClassifierByName(db, self.parentId ?? self.id, supName);
+    if (!supSym || !isUserWorkspaceEntry(supSym) || isStdlibOrBuiltinSymbol(supName)) continue;
+    if (!(supSym.ruleName in COMPATIBLE_SUPER_DEF_KINDS)) continue;
+
+    if (!allowedSupers.has(supSym.ruleName)) {
+      return emitDiag(db, self, SysML2ErrorCode.SPECIALIZATION_KIND_INCOMPATIBLE, [
+        self.name || self.ruleName,
+        self.ruleName,
+        supSym.name || supName,
+        supSym.ruleName,
+      ]);
+    }
+  }
+
+  return null;
+};
+
+// ---------------------------------------------------------------------------
+// 9. validate-conjugation-target (4031)
+// ---------------------------------------------------------------------------
+
+const VALID_CONJUGATION_TARGET_RULES = new Set<string>([
+  "PortDefinition",
+  "ConjugatedPortDefinition",
+  "InterfaceDefinition",
+]);
+
+export const checkConjugationTarget: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
+  if (!isUserWorkspaceEntry(self)) return null;
+  if (self.ruleName !== "PortUsage" && self.ruleName !== "ReferenceUsage") return null;
+
+  const hasConjChild = db.childrenOf(self.id).some((c) => c.ruleName === "ConjugatedPortTyping");
+  const hasTildeLeaf = hasConjChild || getHeaderLeavesBeforeBody(db, self).leaves.some((l) => l.text === "~");
+  if (!hasTildeLeaf) return null;
+
+  const rawTypeInfo = getFeatureDeclaredTypeRaw(db, self);
+  if (!rawTypeInfo) return null;
+
+  const targetName = stripLeadingTilde(rawTypeInfo.raw).trim();
+  if (!targetName) return null;
+
+  const targetSym = resolveTypeOrClassifierByName(db, self.parentId ?? self.id, targetName);
+  if (!targetSym || !isUserWorkspaceEntry(targetSym) || isStdlibOrBuiltinSymbol(targetName)) return null;
+  if (!targetSym.ruleName.endsWith("Definition")) return null;
+
+  if (!VALID_CONJUGATION_TARGET_RULES.has(targetSym.ruleName)) {
+    return emitDiag(db, self, SysML2ErrorCode.INVALID_CONJUGATION_TARGET, [
+      getEffectiveFeatureName(db, self),
+      targetName,
+      targetSym.ruleName,
+    ]);
+  }
+
+  return null;
+};
+
+// ---------------------------------------------------------------------------
+// 10. validate-cyclic-subsetting-redefinition (4032)
+// ---------------------------------------------------------------------------
+
+export const checkCyclicSubsettingRedefinition: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
+  if (!isUserWorkspaceEntry(self)) return null;
+  if (self.kind !== "Usage" && !self.ruleName.endsWith("Usage")) return null;
+
+  // Mutual subsetting (:>) is valid in KerML to assert equivalence (e.g. Circular.kerml);
+  // cyclic redefinition (:>> / redefines) is always invalid.
+  const clauses = extractSpecializationClauses(db, self).filter((c) => c.ruleName === "OwnedRedefinition");
+  if (clauses.length === 0) return null;
+
+  const visited = new Set<number>([self.id]);
+  const trail: string[] = [getEffectiveFeatureName(db, self)];
+  const queue: Array<{ sym: SymbolEntry; path: string[] }> = [];
+
+  for (const c of clauses) {
+    if (!c.targetPath || c.targetPath.includes(".")) continue;
+    const target = resolveFeatureInScope(db, self.parentId ?? self.id, c.targetPath);
+    if (target && target.id !== self.id) {
+      queue.push({ sym: target, path: [...trail, getEffectiveFeatureName(db, target)] });
+    }
+  }
+
+  while (queue.length > 0) {
+    const { sym, path } = queue.shift()!;
+    if (sym.id === self.id) {
+      return emitDiag(db, self, SysML2ErrorCode.CYCLIC_SUBSETTING_REDEFINITION, [
+        getEffectiveFeatureName(db, self),
+        path.join(" :>> "),
+      ]);
+    }
+    if (visited.has(sym.id)) continue;
+    visited.add(sym.id);
+
+    const nextClauses = extractSpecializationClauses(db, sym).filter((c) => c.ruleName === "OwnedRedefinition");
+    for (const nc of nextClauses) {
+      if (!nc.targetPath || nc.targetPath.includes(".")) continue;
+      const nextTarget = resolveFeatureInScope(db, sym.parentId ?? sym.id, nc.targetPath);
+      if (nextTarget) {
+        queue.push({ sym: nextTarget, path: [...path, getEffectiveFeatureName(db, nextTarget)] });
+      }
+    }
+  }
+
+  return null;
+};
+
+// ---------------------------------------------------------------------------
+// 11. validate-readonly-reassignment (4033)
+// ---------------------------------------------------------------------------
+
+export const checkReadonlyReassignment: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
+  if (!isUserWorkspaceEntry(self)) return null;
+  if (self.kind !== "Usage" && !self.ruleName.endsWith("Usage")) return null;
+  if (!hasFeatureValueInfo(db, self)) return null;
+
+  const redefClauses = extractSpecializationClauses(db, self).filter((c) => c.ruleName === "OwnedRedefinition");
+  if (redefClauses.length === 0) return null;
+
+  const parentSym = self.parentId !== null ? db.symbol(self.parentId) : null;
+  if (!parentSym) return null;
+
+  for (const clause of redefClauses) {
+    if (!clause.targetPath) continue;
+    const inherited = findInheritedMemberOnSymbol(db, parentSym, clause.targetPath, self.id);
+    const target = inherited ?? resolveFeatureInScope(db, self.parentId ?? self.id, clause.targetPath);
+    if (!target || target.id === self.id || !isUserWorkspaceEntry(target)) continue;
+
+    const isTargetReadonly = isTruthyMeta(target, "isReadOnly") || hasHeaderKeyword(db, target, "readonly");
+    if (isTargetReadonly && hasFeatureValueInfo(db, target)) {
+      return emitDiag(db, self, SysML2ErrorCode.READONLY_FEATURE_REASSIGNMENT, [
+        getEffectiveFeatureName(db, self),
+        getEffectiveFeatureName(db, target),
+      ]);
+    }
+  }
+
+  return null;
+};
+
+// ---------------------------------------------------------------------------
 // Standalone Normative Validation Runner
 // ---------------------------------------------------------------------------
 
 /**
- * Runs all 7 OMG SysML v2 / KerML normative validation checks across every user symbol in `db`.
+ * Runs all 11 OMG SysML v2 / KerML normative validation checks across every user symbol in `db`.
  */
 export function runNormativeValidationChecks(db: QueryDB): LintResult[] {
   const checks: readonly SysML2LintFn[] = [
@@ -1623,6 +1829,10 @@ export function runNormativeValidationChecks(db: QueryDB): LintResult[] {
     checkBodyContextLegality,
     checkRedefinitionMultiplicityNarrowing,
     checkFlowItemTypeConformance,
+    checkSpecializationKindCompatibility,
+    checkConjugationTarget,
+    checkCyclicSubsettingRedefinition,
+    checkReadonlyReassignment,
   ];
 
   // Filter allEntries() once, skipping stdlib and non-SysML entries before dispatching checks.

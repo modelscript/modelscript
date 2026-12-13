@@ -49,6 +49,11 @@ export function collectFunctionCallArgs(
     (fnName.startsWith("Connections.") ||
       fnName === "equalityConstraint" ||
       fnName.endsWith(".equalityConstraint") ||
+      ((fnName === "Modelica.Math.Vectors.interpolate" ||
+        fnName === "Vectors.interpolate" ||
+        fnName === "interpolate") &&
+        Boolean(flattener?.options?.omcCompatibility) &&
+        !getDaeExtMeta(dae)?.["isOldFrontend"]) ||
       ((fnName === "min" || fnName === "max") &&
         Boolean(flattener?.options?.omcCompatibility) &&
         !getDaeExtMeta(dae)?.["scalarizeMinMax"] &&

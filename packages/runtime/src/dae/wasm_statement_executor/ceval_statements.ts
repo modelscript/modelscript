@@ -334,7 +334,7 @@ export function executeArenaCEvalStatements(
           );
           let executed = false;
 
-          if (condVal === true) {
+          if (condVal === true || (typeof condVal === "number" && condVal !== 0)) {
             executeArenaCEvalStatements(arena, blockStartIdx, thenSlots, env, functionLookup, db, scopeId);
             executed = true;
           }
@@ -363,7 +363,7 @@ export function executeArenaCEvalStatements(
                   false,
                   functionLookup,
                 );
-                if (elseIfCondVal === true) {
+                if (elseIfCondVal === true || (typeof elseIfCondVal === "number" && elseIfCondVal !== 0)) {
                   executeArenaCEvalStatements(arena, branchStmtIdx + 1, branchSlots, env, functionLookup, db, scopeId);
                   executed = true;
                 }

@@ -118,30 +118,62 @@ export function ensureFQNIndexedOnEngine(
     if (hadChanges && typeof ws.getIndex === "function" && index) {
       const newIdx = ws.getIndex();
       if (newIdx && newIdx !== index) {
-        if (newIdx.symbols && index.symbols) {
-          for (const [id, entry] of newIdx.symbols.entries()) {
-            index.symbols.set(id, entry);
-          }
-        }
-        if (newIdx.byName && index.byName) {
-          for (const [name, ids] of newIdx.byName.entries()) {
-            const existing = index.byName.get(name);
-            if (existing) {
-              const merged = Array.from(new Set([...existing, ...ids]));
-              index.byName.set(name, merged);
-            } else {
-              index.byName.set(name, ids);
+        if (lazyChanges && lazyChanges.changedIds.size > 0) {
+          for (const id of lazyChanges.changedIds) {
+            const entry = newIdx.symbols?.get(id);
+            if (!entry) continue;
+            index.symbols?.set(id, entry);
+            if (index.byName && entry.name) {
+              const arr = index.byName.get(entry.name);
+              if (arr) {
+                if (!arr.includes(id)) arr.push(id);
+              } else {
+                index.byName.set(entry.name, [id]);
+              }
+            }
+            if (index.childrenOf) {
+              const pArr = index.childrenOf.get(entry.parentId ?? null);
+              if (pArr) {
+                if (!pArr.includes(id)) pArr.push(id);
+              } else {
+                index.childrenOf.set(entry.parentId ?? null, [id]);
+              }
+            }
+            if (index.symbolsByResource && entry.resourceId) {
+              const rArr = index.symbolsByResource.get(entry.resourceId);
+              if (rArr) {
+                if (!rArr.includes(id)) rArr.push(id);
+              } else {
+                index.symbolsByResource.set(entry.resourceId, [id]);
+              }
             }
           }
-        }
-        if (newIdx.childrenOf && index.childrenOf) {
-          for (const [parentId, childIds] of newIdx.childrenOf.entries()) {
-            const existing = index.childrenOf.get(parentId);
-            if (existing) {
-              const merged = Array.from(new Set([...existing, ...childIds]));
-              index.childrenOf.set(parentId, merged);
-            } else {
-              index.childrenOf.set(parentId, childIds);
+        } else {
+          if (newIdx.symbols && index.symbols) {
+            for (const [id, entry] of newIdx.symbols.entries()) {
+              index.symbols.set(id, entry);
+            }
+          }
+          if (newIdx.byName && index.byName) {
+            for (const [name, ids] of newIdx.byName.entries()) {
+              const existing = index.byName.get(name);
+              if (existing) {
+                const merged = Array.from(new Set([...existing, ...ids]));
+                index.byName.set(name, merged);
+              } else {
+                index.byName.set(name, ids);
+              }
+            }
+          }
+          if (newIdx.childrenOf && index.childrenOf) {
+            for (const [parentId, childIds] of newIdx.childrenOf.entries()) {
+              const existing = index.childrenOf.get(parentId);
+              if (existing) {
+                const merged = Array.from(new Set([...existing, ...childIds]));
+                index.childrenOf.set(parentId, merged);
+              } else {
+                index.childrenOf.set(parentId, childIds);
+              }
             }
           }
         }

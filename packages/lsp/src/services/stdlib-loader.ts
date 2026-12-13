@@ -608,8 +608,9 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
     }
     return;
   }
+  let sysmlSnapshotPromise: Promise<void> | null = null;
   if (norm === "sysml2" || norm === "sysml") {
-    await ensureSysml2SnapshotHydrated(host);
+    sysmlSnapshotPromise = ensureSysml2SnapshotHydrated(host);
   }
   if (norm === "c") {
     const { C_STD_LIB_NAME, ensureBuiltInCLibraryRegistered } = await import("@modelscript/c/stdlib");
@@ -857,7 +858,10 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
           skipRegistryRetry: Boolean(host.isDisableRemoteLookups?.()),
         });
       } else if (host.isUseLocalMsl() && dep.name === "SysML" && dep.version === "2026.3.0") {
-        await loadSysML2StandardLibrary(serverDistBase, loaderCtx);
+        await Promise.all([
+          sysmlSnapshotPromise ?? ensureSysml2SnapshotHydrated(host),
+          loadSysML2StandardLibrary(serverDistBase, loaderCtx),
+        ]);
       } else if (!host.isDisableRemoteLookups?.()) {
         try {
           await loadDependencyFromRegistry(dep, loaderCtx);
@@ -876,6 +880,9 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
             throw regErr;
           }
         }
+      }
+      if (sysmlSnapshotPromise) {
+        await sysmlSnapshotPromise;
       }
       if (validationServiceRef) {
         validationServiceRef.markDependencyLoaded(dep.name, dep.version);
@@ -1175,7 +1182,7 @@ export async function initWasmParsersImpl(
       await Promise.all(
         Array.from(initialTargets).map(async (langId) => {
           const entry = manifest.find((m) => m.id.toLowerCase() === langId.toLowerCase());
-          if (entry && entry.wasm) {
+          if (entry && (entry.wasm || entry.tables)) {
             await loadSingleWasmEntryImpl(host, entry);
           }
         }),
@@ -1238,26 +1245,32 @@ export async function initWasmParsersImpl(
     const isNodeRuntime = typeof process !== "undefined" && Boolean(process.versions?.node);
     const MAX_MEMOS = isNodeRuntime ? 2_000_000 : 200_000;
 
-    try {
-      const modelicaWs = host.workspaceManager.getWorkspaceIndex("modelica") as
-        { getIndex?: (opts?: { eager?: boolean }) => SymbolIndex } | undefined;
-      const unified = modelicaWs?.getIndex?.({ eager: true }) ?? host.workspaceManager.unifiedWorkspace?.getIndex?.();
-      if (unified) {
-        host.workspaceManager.setQueryEngine(
-          "modelica",
-          createModelicaQueryEngine(unified, { getText: () => null, getNode: () => null }, cacheStore, MAX_MEMOS),
-        );
+    const shouldInitModelicaEngine =
+      !host.isLazyLoadParsers() ||
+      !options?.initialLanguageId ||
+      ["modelica", "modelscript"].includes(host.resolveNormalizedLanguageId(options.initialLanguageId));
+    if (shouldInitModelicaEngine) {
+      try {
+        const modelicaWs = host.workspaceManager.getWorkspaceIndex("modelica") as
+          { getIndex?: (opts?: { eager?: boolean }) => SymbolIndex } | undefined;
+        const unified = modelicaWs?.getIndex?.({ eager: true }) ?? host.workspaceManager.unifiedWorkspace?.getIndex?.();
+        if (unified) {
+          host.workspaceManager.setQueryEngine(
+            "modelica",
+            createModelicaQueryEngine(unified, { getText: () => null, getNode: () => null }, cacheStore, MAX_MEMOS),
+          );
+        }
+      } catch (qeErr: unknown) {
+        const msg = qeErr instanceof Error ? qeErr.message : String(qeErr);
+        host.connection.console.warn(`[lsp] Failed to initialize Modelica QueryEngine: ${msg}`);
       }
-    } catch (qeErr: unknown) {
-      const msg = qeErr instanceof Error ? qeErr.message : String(qeErr);
-      host.connection.console.warn(`[lsp] Failed to initialize Modelica QueryEngine: ${msg}`);
+      const modelicaEngine = host.workspaceManager.getQueryEngine("modelica");
+      const sharedContext = host.getSharedContext();
+      if (sharedContext) {
+        sharedContext.queryEngine = modelicaEngine;
+      }
+      modelicaEngine?.updateTree(host.getSharedCstTreeWrapper());
     }
-    const modelicaEngine = host.workspaceManager.getQueryEngine("modelica");
-    const sharedContext = host.getSharedContext();
-    if (sharedContext) {
-      sharedContext.queryEngine = modelicaEngine;
-    }
-    modelicaEngine?.updateTree(host.getSharedCstTreeWrapper());
 
     if (typeof onParsersReady === "function") {
       try {
@@ -1267,6 +1280,7 @@ export async function initWasmParsersImpl(
       }
     }
 
+    const sharedContext = host.getSharedContext();
     loaderCtx.globalWorkspaceIndex = host.workspaceManager.getWorkspaceIndex("modelica") ?? null;
     loaderCtx.sysml2WorkspaceIndex = host.workspaceManager.getWorkspaceIndex("sysml2") ?? null;
     loaderCtx.sysml2Parser = host.getParser("sysml2");

@@ -177,6 +177,7 @@ for (const zipName of [
 }
 for (const catalogName of [
   "msl-icons.json.gz",
+  "msl-4.1.0-symbol-index.json.gz",
   "sysml2-kerml-snapshot.json.gz",
   "pscad-master-lib-symbols.json.gz",
   "pscad-master-lib-diagrams.json.gz",

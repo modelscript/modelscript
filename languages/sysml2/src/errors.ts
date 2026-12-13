@@ -751,6 +751,34 @@ export const SysML2ErrorCode = {
     message: (itemKind: string, containerKind: string, detail: string) =>
       `'${itemKind}' is not legal inside '${containerKind}': ${detail}.`,
   },
+  SPECIALIZATION_KIND_INCOMPATIBLE: {
+    code: 4030,
+    rule: "validate-specialization-kind-compatibility",
+    severity: "error" as DiagnosticSeverity,
+    message: (subName: string, subKind: string, superName: string, superKind: string) =>
+      `Definition '${subName}' (${subKind}) cannot specialize incompatible '${superName}' (${superKind}).`,
+  },
+  INVALID_CONJUGATION_TARGET: {
+    code: 4031,
+    rule: "validate-conjugation-target",
+    severity: "error" as DiagnosticSeverity,
+    message: (usageName: string, targetName: string, targetKind: string) =>
+      `Conjugated type '~${targetName}' on '${usageName}' must reference a PortDefinition, not '${targetKind}'.`,
+  },
+  CYCLIC_SUBSETTING_REDEFINITION: {
+    code: 4032,
+    rule: "validate-cyclic-subsetting-redefinition",
+    severity: "error" as DiagnosticSeverity,
+    message: (featureName: string, cyclePath: string) =>
+      `Feature '${featureName}' has a cyclic subsetting/redefinition chain: ${cyclePath}.`,
+  },
+  READONLY_FEATURE_REASSIGNMENT: {
+    code: 4033,
+    rule: "validate-readonly-reassignment",
+    severity: "error" as DiagnosticSeverity,
+    message: (featureName: string, targetName: string) =>
+      `Readonly feature '${targetName}' cannot be reassigned a new value in '${featureName}'.`,
+  },
 
   // ── 6xxx: Live Fast Formal Verification & Reasoner Lints (<10ms) ───────
   CONTRACT_REFINEMENT_VIOLATION: {
@@ -946,6 +974,167 @@ export const SysML2ErrorCode = {
     severity: "warning" as DiagnosticSeverity,
     message: (calcName: string, detail: string) =>
       `[Star-Set] Piecewise-linear calc/decision table '${calcName}' violates output envelope: ${detail}.`,
+  },
+
+  // ── 5101-5109: KerML 1.0 / SysML v2.0 Normative & INCOSE GtWR Extended ─
+  FEATURE_CHAINING_INVALID: {
+    code: 5101,
+    rule: "feature-chaining-invalid",
+    severity: "error" as DiagnosticSeverity,
+    message: (chainText: string, detail: string) => `Invalid feature chaining '${chainText}': ${detail}.`,
+  },
+  FEATURE_MODIFIER_ILLEGAL: {
+    code: 5102,
+    rule: "feature-modifier-illegal",
+    severity: "error" as DiagnosticSeverity,
+    message: (featureName: string, detail: string) => `Illegal feature modifier on '${featureName}': ${detail}.`,
+  },
+  ACTION_CONTROL_NODE_INVALID: {
+    code: 5103,
+    rule: "action-control-node-invalid",
+    severity: "error" as DiagnosticSeverity,
+    message: (nodeName: string, detail: string) =>
+      `Invalid action control node or succession '${nodeName}': ${detail}.`,
+  },
+  ACTION_PAYLOAD_OR_TARGET_INVALID: {
+    code: 5104,
+    rule: "action-payload-or-target-invalid",
+    severity: "error" as DiagnosticSeverity,
+    message: (actionName: string, detail: string) => `Invalid send/accept/assign action '${actionName}': ${detail}.`,
+  },
+  FLOW_DIRECTION_MULTIPLICITY_MISMATCH: {
+    code: 5105,
+    rule: "flow-direction-multiplicity-mismatch",
+    severity: "error" as DiagnosticSeverity,
+    message: (flowName: string, detail: string) =>
+      `Flow direction or multiplicity mismatch on '${flowName}': ${detail}.`,
+  },
+  VERIFICATION_VERDICT_TYPE_MISMATCH: {
+    code: 5106,
+    rule: "verification-verdict-type-mismatch",
+    severity: "error" as DiagnosticSeverity,
+    message: (caseName: string, detail: string) =>
+      `Verification case / stakeholder typing violation in '${caseName}': ${detail}.`,
+  },
+  METADATA_TARGET_METACLASS_MISMATCH: {
+    code: 5107,
+    rule: "metadata-target-metaclass-mismatch",
+    severity: "error" as DiagnosticSeverity,
+    message: (metaName: string, targetName: string, detail: string) =>
+      `Metadata '${metaName}' cannot annotate '${targetName}': ${detail}.`,
+  },
+  ISQ_DIMENSIONLESS_LITERAL: {
+    code: 5108,
+    rule: "isq-dimensionless-literal",
+    severity: "warning" as DiagnosticSeverity,
+    message: (attrName: string, detail: string) =>
+      `ISQ quantity attribute '${attrName}' uses bare dimensionless literal: ${detail}.`,
+  },
+  INCOSE_GTWR_EXTENDED: {
+    code: 5109,
+    rule: "incose-gtwr-extended",
+    severity: "warning" as DiagnosticSeverity,
+    message: (reqName: string, detail: string) => `[INCOSE GtWR] Requirement '${reqName}' quality issue: ${detail}.`,
+  },
+
+  // ── 7014-7027: Extended Formal Verification Engines ───────────────────
+  FORMAL_CALC_FLOAT_PRECISION: {
+    code: 7014,
+    rule: "formal-calc-float-precision",
+    severity: "warning" as DiagnosticSeverity,
+    message: (calcName: string, detail: string) =>
+      `[FloatError] Quantization/rounding error in '${calcName}' exceeds tolerance: ${detail}.`,
+  },
+  FORMAL_ANALYSIS_UNIDENTIFIABLE: {
+    code: 7015,
+    rule: "formal-analysis-unidentifiable",
+    severity: "warning" as DiagnosticSeverity,
+    message: (analysisName: string, detail: string) =>
+      `[Identifiability] Parameter(s) in '${analysisName}' are unidentifiable or collinear: ${detail}.`,
+  },
+  FORMAL_SAFETY_TAINT_FLOW: {
+    code: 7016,
+    rule: "formal-safety-taint-flow",
+    severity: "error" as DiagnosticSeverity,
+    message: (targetName: string, detail: string) =>
+      `[Taint] Untrusted/QM information flow reaches safety-critical '${targetName}': ${detail}.`,
+  },
+  FORMAL_PROTOCOL_TYPESTATE: {
+    code: 7017,
+    rule: "formal-protocol-typestate",
+    severity: "error" as DiagnosticSeverity,
+    message: (partName: string, detail: string) =>
+      `[Typestate] Operational lifecycle protocol violation on '${partName}': ${detail}.`,
+  },
+  FORMAL_TVPI_TRADEOFF_INFEASIBLE: {
+    code: 7018,
+    rule: "formal-tvpi-tradeoff-infeasible",
+    severity: "error" as DiagnosticSeverity,
+    message: (scopeName: string, detail: string) =>
+      `[TVPI] Two-variable linear trade-off invariant infeasible in '${scopeName}': ${detail}.`,
+  },
+  FORMAL_BITFIELD_LAYOUT_CONFLICT: {
+    code: 7019,
+    rule: "formal-bitfield-layout-conflict",
+    severity: "error" as DiagnosticSeverity,
+    message: (itemName: string, detail: string) =>
+      `[KnownBits] Bit-field layout overlap or truncation in '${itemName}': ${detail}.`,
+  },
+  FORMAL_BDD_FAULT_TREE_UNRELIABLE: {
+    code: 7020,
+    rule: "formal-bdd-fault-tree-unreliable",
+    severity: "error" as DiagnosticSeverity,
+    message: (hazardName: string, detail: string) =>
+      `[BDD FTA] Exact fault-tree top-event probability breach for '${hazardName}': ${detail}.`,
+  },
+  FORMAL_CTMC_MISSION_AVAILABILITY: {
+    code: 7021,
+    rule: "formal-ctmc-mission-availability",
+    severity: "error" as DiagnosticSeverity,
+    message: (partName: string, detail: string) =>
+      `[CTMC PMC] Time-bounded mission availability/reliability violation in '${partName}': ${detail}.`,
+  },
+  FORMAL_NN_CONTROLLER_SAFETY: {
+    code: 7022,
+    rule: "formal-nn-controller-safety",
+    severity: "error" as DiagnosticSeverity,
+    message: (ctrlName: string, detail: string) =>
+      `[LGG09/StarSet] Neural/piecewise-linear controller '${ctrlName}' violates safety envelope: ${detail}.`,
+  },
+  FORMAL_GR1_SPEC_UNREALIZABLE: {
+    code: 7023,
+    rule: "formal-gr1-spec-unrealizable",
+    severity: "error" as DiagnosticSeverity,
+    message: (specName: string, detail: string) =>
+      `[GR(1)] Reactive contract '${specName}' is unrealizable: ${detail}.`,
+  },
+  FORMAL_CAUSAL_CONFOUNDING: {
+    code: 7024,
+    rule: "formal-causal-confounding",
+    severity: "warning" as DiagnosticSeverity,
+    message: (analysisName: string, detail: string) =>
+      `[SCM] Cyclic or confounded causal structure in '${analysisName}': ${detail}.`,
+  },
+  FORMAL_CONTRACT_REPAIR_SUGGESTION: {
+    code: 7025,
+    rule: "formal-contract-repair-suggestion",
+    severity: "info" as DiagnosticSeverity,
+    message: (targetName: string, detail: string) =>
+      `[Interpolant/CEGIS] Suggested minimal contract repair for '${targetName}': ${detail}.`,
+  },
+  FORMAL_DL_ONTOLOGY_INCONSISTENT: {
+    code: 7026,
+    rule: "formal-dl-ontology-inconsistent",
+    severity: "error" as DiagnosticSeverity,
+    message: (classifierName: string, detail: string) =>
+      `[DL Ontology] Unsatisfiable classifier or disjointness contradiction on '${classifierName}': ${detail}.`,
+  },
+  FORMAL_TGG_CONFLUENCE_CONFLICT: {
+    code: 7027,
+    rule: "formal-tgg-confluence-conflict",
+    severity: "warning" as DiagnosticSeverity,
+    message: (ruleName: string, detail: string) =>
+      `[CPA/TGG] Non-confluent bidirectional Modelica<->SysML2 sync conflict in '${ruleName}': ${detail}.`,
   },
 } as const;
 

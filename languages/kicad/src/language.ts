@@ -4,12 +4,25 @@
  * @modelscript/kicad — Language Definition & Registration.
  */
 
-import { language } from "@modelscript/dsl";
+import { IOF_IRIS, language, PHYSICAL_DOMAIN_IRIS } from "@modelscript/dsl";
 import { kicadGrammar } from "./grammar/kicad-grammar.js";
 import { canIndexKiCadFile, indexKiCadFile } from "./indexing.js";
 import { registerBuiltInKiCadLibrarySync } from "./stdlib/kicad-std-lib.js";
 
 export const kicadLanguage = language({
+  ontology: {
+    classes: {
+      SymbolInstance: IOF_IRIS.Component,
+      Footprint: IOF_IRIS.Component,
+      KiCadSchematic: IOF_IRIS.Assembly,
+      KiCadBoard: IOF_IRIS.Assembly,
+      Net: IOF_IRIS.SystemInterface,
+    },
+    ports: {
+      Pin: { portClass: IOF_IRIS.Pin, physicalDomain: PHYSICAL_DOMAIN_IRIS.ElectricalPort },
+      Pad: { portClass: IOF_IRIS.Pin, physicalDomain: PHYSICAL_DOMAIN_IRIS.ElectricalPort },
+    },
+  },
   name: "kicad",
   fileExtensions: [".kicad_pcb", ".kicad_sch", ".kicad_sym", ".kicad_mod"],
   maturity: "beta",

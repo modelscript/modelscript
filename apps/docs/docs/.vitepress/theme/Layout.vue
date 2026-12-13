@@ -8,7 +8,7 @@ import LanguageHeader from "./components/LanguageHeader.vue";
 import PostFooter from "./components/PostFooter.vue";
 import PostHeader from "./components/PostHeader.vue";
 import SiteFooter from "./components/SiteFooter.vue";
-import { applyDocumentDirection, initI18n, useI18n } from "./i18n";
+import { applyDocumentDirection, initI18n, syncLocaleWithRoute, useI18n } from "./i18n";
 import { isModelScriptPlatformUrl, useNetworkOrigin, useWorkbenchUrls, withThemeParam } from "./util/network";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
@@ -197,8 +197,8 @@ function syncNavTranslations(): void {
 }
 
 onMounted(() => {
-  initI18n();
-  applyDocumentDirection(locale.value);
+  initI18n(route.path);
+  syncLocaleWithRoute(route.path);
   syncLocalOriginLinks();
   syncNavTranslations();
   recordDocsPageView(route.path);
@@ -213,6 +213,14 @@ onUnmounted(() => {
     window.removeEventListener("scroll", syncNavScrollState);
   }
 });
+
+watch(
+  () => route.path,
+  (nextPath) => {
+    syncLocaleWithRoute(nextPath);
+  },
+  { flush: "sync" },
+);
 
 watch(
   [() => route.path, locale, editorUrl, studioUrl, isDark, networkOrigin],

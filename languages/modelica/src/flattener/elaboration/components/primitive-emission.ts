@@ -214,10 +214,21 @@ export function elaboratePrimitiveAndArray(
         ? extDae.specializedPrefix &&
           extDae.enclosingScopeId &&
           (classTarget.parentId === extDae.enclosingScopeId ||
-            flattener.db.query<(n: string) => SymbolEntry | null>(
-              "resolveName",
-              extDae.enclosingScopeId,
-            )?.(classTarget.name)?.id === classTarget.id)
+            (() => {
+              const encRec = flattener.db.query<(n: string) => SymbolEntry | null>(
+                "resolveName",
+                extDae.enclosingScopeId,
+              )?.(classTarget.name);
+              return (
+                encRec?.id === classTarget.id ||
+                Boolean(
+                  encRec &&
+                  classTarget.parentId &&
+                  flattener.isClassPartial?.(classTarget.parentId) &&
+                  flattener.isRecordSym?.(encRec),
+                )
+              );
+            })())
           ? `${extDae.specializedPrefix}.${classTarget.name}`
           : dae.extensionMetadata?.["isOldFrontend"] && classTarget.parentId
             ? getSymbolQualifiedName(flattener.db, classTarget.id) || (effectiveType ?? classTarget.name)
@@ -432,7 +443,9 @@ export function elaboratePrimitiveAndArray(
     }
   }
   // Allow constants inside components to be instantiated in DAE
-  const isEvaluated = flattener.db.query<boolean>("isEvaluate", elemId);
+  const isEvaluated = Boolean(
+    flattener.db.query<boolean>("isEvaluate", elemId) || (parentMods?.isRecord && parentMods?.isEvaluate),
+  );
   if (!flattener.options.omcCompatibility && isEvaluated && variability === Variability.Parameter) {
     variability = Variability.Constant;
   } else if (
@@ -901,6 +914,8 @@ export function elaboratePrimitiveAndArray(
         collectDaeNameRefs(dae.getExprRight(eId), out, depth + 1);
         break;
       case ExprKind.Call: {
+        const fnName = dae.interner.resolve(dae.getExprData1(eId));
+        if (fnName === "size" || fnName === "ndims") break;
         const argc = dae.getExprRight(eId);
         for (let ai = 0; ai < argc; ai++) {
           const argId = ai === 0 ? dae.getExprLeft(eId) : dae.getExprLeft(eId + ai);
@@ -1077,6 +1092,28 @@ export function elaboratePrimitiveAndArray(
       }
       if (effectiveBinding?.text) {
         let bText = effectiveBinding.text.trim();
+        if (isEvaluated && variability === Variability.Parameter && bText) {
+          const vName = dae.getVarName(varIdx);
+          const depPrefix = (effectiveBinding as { originPrefix?: string }).originPrefix ?? prefix;
+          const strippedForDeps = bText.replace(/\b(?:size|ndims)\s*\([^()]*\)/g, "");
+          const ids = extractAsciiIdentifiers(strippedForDeps);
+          if (ids.length > 0 && vName) {
+            const extMeta = (dae.extensionMetadata ??= {});
+            let depMap = extMeta["paramBindingDeps"] as Map<string, Set<string>> | undefined;
+            if (!depMap) {
+              depMap = new Map<string, Set<string>>();
+              extMeta["paramBindingDeps"] = depMap;
+            }
+            let set = depMap.get(vName);
+            if (!set) {
+              set = new Set<string>();
+              depMap.set(vName, set);
+            }
+            for (const id of ids) {
+              set.add(depPrefix ? `${depPrefix}.${id}` : id);
+            }
+          }
+        }
         let exprId: number | null = null;
         let slicedFromArrayLiteral = false;
         const preFoldDeps = new Set<string>();
@@ -2130,6 +2167,25 @@ export function elaboratePrimitiveAndArray(
           }
           if (exprId !== null) {
             dae.setVarExpression(varIdx, exprId);
+            if (variability === Variability.Parameter && isEvaluated && /\bif\b/.test(bText)) {
+              const varFullName = dae.getVarName(varIdx);
+              const extMeta = (dae.extensionMetadata ??= {});
+              let ifDepMap = extMeta["rawParamIfDeps"] as Map<string, Set<string>> | undefined;
+              if (!ifDepMap) {
+                ifDepMap = new Map<string, Set<string>>();
+                extMeta["rawParamIfDeps"] = ifDepMap;
+              }
+              let ifDeps = ifDepMap.get(varFullName);
+              if (!ifDeps) {
+                ifDeps = new Set<string>();
+                ifDepMap.set(varFullName, ifDeps);
+              }
+              for (const ident of extractAsciiIdentifiers(bText)) {
+                if (ident === "if" || ident === "then" || ident === "else" || ident === "elseif") continue;
+                const cand = bindingPrefix ? `${bindingPrefix}.${ident}` : ident;
+                if (cand !== varFullName) ifDeps.add(cand);
+              }
+            }
             if (variability === Variability.Parameter && !exprContainsNameRef(exprId, dae)) {
               if (preFoldDeps.size === 0) {
                 const rawSrc = effectiveBinding?.text?.trim() ?? "";
@@ -2141,7 +2197,7 @@ export function elaboratePrimitiveAndArray(
                     scanSrc.includes("*") &&
                     !/[+\-/({]/.test(scanSrc);
                   const mulCandidates: string[] = [];
-                  for (const ident of extractAsciiIdentifiers(scanSrc)) {
+                  for (const ident of extractAsciiIdentifiers(scanSrc.replace(/\b(?:size|ndims)\s*\([^()]*\)/g, ""))) {
                     const cand = resolveScopedName(ident, bindingPrefix, dae);
                     if (dae.getVarIdxByName(cand) >= 0 || dae.hasArrayElements(cand)) {
                       mulCandidates.push(cand);
@@ -2825,6 +2881,20 @@ export function elaboratePrimitiveAndArray(
           }
           if (attrExprId !== null) {
             dae.setVarAttr(varIdx, arg.name, attrExprId);
+            if ((arg.name === "min" || arg.name === "max") && arg.value?.kind === "expression" && arg.value.text) {
+              const rawAttrText = arg.value.text.trim();
+              const isSimpleNumLit = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(rawAttrText);
+              if (!isSimpleNumLit) {
+                const extMeta = (dae.extensionMetadata ??= {});
+                const key = arg.name === "min" ? "paramDerivedMinVars" : "paramDerivedMaxVars";
+                let set = extMeta[key] as Set<number> | undefined;
+                if (!set) {
+                  set = new Set<number>();
+                  extMeta[key] = set;
+                }
+                set.add(varIdx);
+              }
+            }
             if (arg.name === "fixed") {
               const isFixed =
                 arg.value?.kind === "literal" && typeof arg.value.value === "boolean"

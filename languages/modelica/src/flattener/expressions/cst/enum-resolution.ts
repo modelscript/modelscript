@@ -86,7 +86,6 @@ const NON_ENUM_CLASS_KINDS = new Set([
   "model",
   "block",
   "record",
-  "connector",
   "function",
   "operator",
   "operator function",

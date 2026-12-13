@@ -713,10 +713,186 @@ export function evaluateArenaFunctionCall(
   if (isMslCFunction(funcName)) {
     return evaluateMslCFunction(funcName, argValues);
   }
+  if (
+    funcName === "Modelica.Math.Nonlinear.solveOneNonlinearEquation" ||
+    funcName.endsWith(".solveOneNonlinearEquation")
+  ) {
+    // Cannot dispatch replaceable function arguments in compile-time constant evaluation;
+    // bail out immediately instead of spinning to MAX_WHILE_ITERATIONS.
+    return null;
+  }
 
   const baseFn = funcName.replace(/^Modelica\.Math\./, "");
   if (BUILTIN_MATH[baseFn] && argValues.every((a) => typeof a === "number")) {
     return BUILTIN_MATH[baseFn]!(...(argValues as number[]));
+  }
+  if (
+    (funcName === "Modelica.Math.Matrices.solve" || funcName.endsWith(".Matrices.solve")) &&
+    argValues.length === 2 &&
+    Array.isArray(argValues[0]) &&
+    Array.isArray(argValues[1])
+  ) {
+    const rawA = argValues[0] as unknown[];
+    const rawB = argValues[1] as unknown[];
+    const n = rawA.length;
+    if (
+      n > 0 &&
+      rawB.length === n &&
+      rawB.every((x) => typeof x === "number" && Number.isFinite(x)) &&
+      rawA.every(
+        (row) =>
+          Array.isArray(row) && row.length === n && row.every((x) => typeof x === "number" && Number.isFinite(x)),
+      )
+    ) {
+      const A = (rawA as number[][]).map((row) => row.slice());
+      const b = (rawB as number[]).slice();
+      let singular = false;
+      for (let col = 0; col < n; col++) {
+        let pivotRow = col;
+        let maxVal = Math.abs(A[col]![col]!);
+        for (let r = col + 1; r < n; r++) {
+          const v = Math.abs(A[r]![col]!);
+          if (v > maxVal) {
+            maxVal = v;
+            pivotRow = r;
+          }
+        }
+        if (maxVal === 0 || !Number.isFinite(maxVal)) {
+          singular = true;
+          break;
+        }
+        if (pivotRow !== col) {
+          const tmpRow = A[col]!;
+          A[col] = A[pivotRow]!;
+          A[pivotRow] = tmpRow;
+          const tmpB = b[col]!;
+          b[col] = b[pivotRow]!;
+          b[pivotRow] = tmpB;
+        }
+        const pivot = A[col]![col]!;
+        for (let r = col + 1; r < n; r++) {
+          const factor = A[r]![col]! / pivot;
+          for (let c = col + 1; c < n; c++) {
+            A[r]![c] = A[r]![c]! - factor * A[col]![c]!;
+          }
+          b[r] = b[r]! - factor * b[col]!;
+        }
+      }
+      if (!singular) {
+        const x = new Array<number>(n).fill(0);
+        for (let r = n - 1; r >= 0; r--) {
+          let sum = b[r]!;
+          for (let c = r + 1; c < n; c++) {
+            sum -= A[r]![c]! * x[c]!;
+          }
+          x[r] = sum / A[r]![r]!;
+        }
+        if (x.every((v) => Number.isFinite(v))) return x;
+      }
+    }
+  }
+  const solveLeastSquaresQR = (rawA: number[][], rawB: number[]): number[] | null => {
+    const m = rawA.length;
+    if (m === 0 || rawB.length !== m) return null;
+    const p = rawA[0]!.length;
+    if (p === 0 || m < p) return null;
+    const A = rawA.map((row) => row.slice());
+    const b = rawB.slice();
+    for (let col = 0; col < p; col++) {
+      let normSq = 0;
+      for (let r = col; r < m; r++) {
+        const v = A[r]![col]!;
+        normSq += v * v;
+      }
+      const norm = Math.sqrt(normSq);
+      if (norm === 0 || !Number.isFinite(norm)) return null;
+      const sign = A[col]![col]! >= 0 ? 1 : -1;
+      const u0 = A[col]![col]! + sign * norm;
+      const vLen = m - col;
+      const v = new Array<number>(vLen);
+      v[0] = 1;
+      let vNormSq = 1;
+      for (let k = 1; k < vLen; k++) {
+        const vk = A[col + k]![col]! / u0;
+        v[k] = vk;
+        vNormSq += vk * vk;
+      }
+      const beta = 2 / vNormSq;
+      for (let c = col; c < p; c++) {
+        let dot = 0;
+        for (let k = 0; k < vLen; k++) dot += v[k]! * A[col + k]![c]!;
+        const scale = beta * dot;
+        for (let k = 0; k < vLen; k++) A[col + k]![c] = A[col + k]![c]! - scale * v[k]!;
+      }
+      let dotB = 0;
+      for (let k = 0; k < vLen; k++) dotB += v[k]! * b[col + k]!;
+      const scaleB = beta * dotB;
+      for (let k = 0; k < vLen; k++) b[col + k] = b[col + k]! - scaleB * v[k]!;
+    }
+    const x = new Array<number>(p).fill(0);
+    for (let r = p - 1; r >= 0; r--) {
+      let sum = b[r]!;
+      for (let c = r + 1; c < p; c++) sum -= A[r]![c]! * x[c]!;
+      const diag = A[r]![r]!;
+      if (diag === 0 || !Number.isFinite(diag)) return null;
+      x[r] = sum / diag;
+    }
+    return x.every((v) => Number.isFinite(v)) ? x : null;
+  };
+  if (
+    (funcName === "Modelica.Math.Matrices.leastSquares" || funcName.endsWith(".Matrices.leastSquares")) &&
+    argValues.length === 2 &&
+    Array.isArray(argValues[0]) &&
+    Array.isArray(argValues[1])
+  ) {
+    const rawA = argValues[0] as unknown[];
+    const rawB = argValues[1] as unknown[];
+    const m = rawA.length;
+    const p = m > 0 && Array.isArray(rawA[0]) ? (rawA[0] as unknown[]).length : 0;
+    if (
+      m > 0 &&
+      p > 0 &&
+      rawB.length === m &&
+      rawB.every((x) => typeof x === "number" && Number.isFinite(x)) &&
+      rawA.every(
+        (row) =>
+          Array.isArray(row) && row.length === p && row.every((x) => typeof x === "number" && Number.isFinite(x)),
+      )
+    ) {
+      const sol = solveLeastSquaresQR(rawA as number[][], rawB as number[]);
+      if (sol) return sol;
+    }
+  }
+  if (
+    (funcName === "Modelica.Math.Polynomials.fitting" || funcName.endsWith(".Polynomials.fitting")) &&
+    argValues.length === 3 &&
+    Array.isArray(argValues[0]) &&
+    Array.isArray(argValues[1]) &&
+    typeof argValues[2] === "number"
+  ) {
+    const u = argValues[0] as unknown[];
+    const y = argValues[1] as unknown[];
+    const deg = Math.trunc(argValues[2]);
+    if (
+      deg >= 1 &&
+      u.length > 0 &&
+      y.length === u.length &&
+      u.every((x) => typeof x === "number" && Number.isFinite(x)) &&
+      y.every((x) => typeof x === "number" && Number.isFinite(x))
+    ) {
+      const V: number[][] = [];
+      for (let i = 0; i < u.length; i++) {
+        const ui = u[i] as number;
+        const row = new Array<number>(deg + 1);
+        row[deg] = 1;
+        for (let j = deg - 1; j >= 0; j--) {
+          row[j] = ui * row[j + 1]!;
+        }
+        V.push(row);
+      }
+      const sol = solveLeastSquaresQR(V, y as number[]);
+      if (sol) return sol;
+    }
   }
 
   let funcArena =

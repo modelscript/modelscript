@@ -47,7 +47,19 @@ export interface MmsConfig {
   fetchFn?: typeof fetch | undefined;
 }
 
-export type EnterpriseConfig = ({ type: "twc" } & TwcConfig) | ({ type: "mms" } & MmsConfig);
+export interface OmgApiConfig {
+  baseUrl: string;
+  projectId: string;
+  branchId?: string | undefined;
+  authToken?: string | undefined;
+  username?: string | undefined;
+  password?: string | undefined;
+  timeoutMs?: number | undefined;
+  fetchFn?: typeof fetch | undefined;
+}
+
+export type EnterpriseConfig =
+  ({ type: "twc" } & TwcConfig) | ({ type: "mms" } & MmsConfig) | ({ type: "omg-api" } & OmgApiConfig);
 
 export interface SyncPullOptions {
   revision?: string | undefined;
@@ -83,7 +95,7 @@ export interface SyncDiffResult {
 }
 
 export interface SyncPullResult {
-  target: "twc" | "mms";
+  target: "twc" | "mms" | "omg-api";
   remoteRevision: string;
   elementCount: number;
   sysmlxDocument: SysmlxDocument;
@@ -92,7 +104,7 @@ export interface SyncPullResult {
 
 export interface SyncPushResult {
   success: boolean;
-  target: "twc" | "mms";
+  target: "twc" | "mms" | "omg-api";
   newRevision: string;
   elementsCommitted: number;
   commitMessage: string;
@@ -432,6 +444,260 @@ export class OpenMbeeMmsClient {
   }
 }
 
+// --- OMG Systems Modeling API & Services (REST API v2) Client ---
+
+interface OmgBranchRef {
+  "@id"?: string | undefined;
+  id?: string | undefined;
+  name?: string | undefined;
+  head?: { "@id"?: string | undefined } | undefined;
+}
+
+interface OmgProjectRef {
+  "@id"?: string | undefined;
+  id?: string | undefined;
+  name?: string | undefined;
+  defaultBranch?: { "@id"?: string | undefined } | undefined;
+}
+
+interface OmgCommitResponse {
+  "@id"?: string | undefined;
+  id?: string | undefined;
+}
+
+export class OmgSysmlV2ApiClient {
+  constructor(private config: OmgApiConfig) {}
+
+  private get fetchFn(): typeof fetch {
+    return this.config.fetchFn ?? globalThis.fetch;
+  }
+
+  private getHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      Accept: "application/ld+json, application/json",
+      "Content-Type": "application/json",
+    };
+    if (this.config.authToken) {
+      headers["Authorization"] = `Bearer ${this.config.authToken}`;
+    } else if (this.config.username && this.config.password) {
+      const cred = Buffer.from(`${this.config.username}:${this.config.password}`).toString("base64");
+      headers["Authorization"] = `Basic ${cred}`;
+    }
+    return headers;
+  }
+
+  private cleanBaseUrl(): string {
+    let url = this.config.baseUrl;
+    while (url.endsWith("/")) url = url.slice(0, -1);
+    return url;
+  }
+
+  async listProjects(): Promise<OmgProjectRef[]> {
+    const url = `${this.cleanBaseUrl()}/projects`;
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers: this.getHeaders(),
+      signal: AbortSignal.timeout(this.config.timeoutMs ?? 30000),
+    });
+    if (!resp.ok) {
+      throw new Error(`OMG SysML v2 API listProjects failed (${resp.status} ${resp.statusText})`);
+    }
+    const body = (await resp.json()) as OmgProjectRef[] | { members?: OmgProjectRef[] };
+    return Array.isArray(body) ? body : (body.members ?? []);
+  }
+
+  async listBranches(): Promise<OmgBranchRef[]> {
+    const base = this.cleanBaseUrl();
+    const url = `${base}/projects/${encodeURIComponent(this.config.projectId)}/branches`;
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers: this.getHeaders(),
+      signal: AbortSignal.timeout(this.config.timeoutMs ?? 30000),
+    });
+    if (!resp.ok) {
+      throw new Error(`OMG SysML v2 API listBranches failed (${resp.status} ${resp.statusText})`);
+    }
+    const body = (await resp.json()) as OmgBranchRef[] | { members?: OmgBranchRef[] };
+    return Array.isArray(body) ? body : (body.members ?? []);
+  }
+
+  async resolveCommitId(options: SyncPullOptions = {}): Promise<string> {
+    if (options.revision) return options.revision;
+    const base = this.cleanBaseUrl();
+    const projId = encodeURIComponent(this.config.projectId);
+
+    if (this.config.branchId) {
+      const branchResp = await this.fetchFn(
+        `${base}/projects/${projId}/branches/${encodeURIComponent(this.config.branchId)}`,
+        {
+          method: "GET",
+          headers: this.getHeaders(),
+          signal: AbortSignal.timeout(this.config.timeoutMs ?? 30000),
+        },
+      );
+      if (branchResp.ok) {
+        const branch = (await branchResp.json()) as OmgBranchRef;
+        if (branch.head?.["@id"]) return branch.head["@id"];
+      }
+    }
+
+    const branches = await this.listBranches();
+    const targetBranch = this.config.branchId
+      ? branches.find(
+          (b) => b["@id"] === this.config.branchId || b.id === this.config.branchId || b.name === this.config.branchId,
+        )
+      : branches[0];
+    const headId = targetBranch?.head?.["@id"];
+    if (!headId) {
+      throw new Error(`OMG SysML v2 API: could not resolve head commit for project '${this.config.projectId}'`);
+    }
+    return headId;
+  }
+
+  async fetchElements(options: SyncPullOptions = {}): Promise<{ revision: string; document: SysmlxDocument }> {
+    const base = this.cleanBaseUrl();
+    const commitId = await this.resolveCommitId(options);
+    const url = `${base}/projects/${encodeURIComponent(this.config.projectId)}/commits/${encodeURIComponent(commitId)}/elements`;
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers: this.getHeaders(),
+      signal: AbortSignal.timeout(this.config.timeoutMs ?? 30000),
+    });
+
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => "");
+      const detail = errBody ? `: ${errBody.slice(0, 300)}` : "";
+      throw new Error(`OMG SysML v2 API fetchElements failed (${resp.status} ${resp.statusText})${detail}`);
+    }
+
+    const raw = (await resp.json()) as
+      | RawRemoteElement[]
+      | { "@graph"?: SysmlxDocument["@graph"]; elements?: RawRemoteElement[]; members?: RawRemoteElement[] };
+    const graph: SysmlxDocument["@graph"] = Array.isArray(raw)
+      ? raw.map((el) => this.normalizeElement(el))
+      : raw["@graph"]
+        ? raw["@graph"]
+        : (raw.elements ?? raw.members ?? []).map((el) => this.normalizeElement(el));
+
+    return {
+      revision: commitId,
+      document: {
+        "@context": OMG_SYSML2_CONTEXT,
+        "@graph": graph,
+      },
+    };
+  }
+
+  async queryElements(queryBody: Record<string, unknown>): Promise<SysmlxElement[]> {
+    const base = this.cleanBaseUrl();
+    const url = `${base}/projects/${encodeURIComponent(this.config.projectId)}/query-results`;
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify(queryBody),
+      signal: AbortSignal.timeout(this.config.timeoutMs ?? 30000),
+    });
+    if (!resp.ok) {
+      throw new Error(`OMG SysML v2 API queryElements failed (${resp.status} ${resp.statusText})`);
+    }
+    const raw = (await resp.json()) as RawRemoteElement[];
+    return raw.map((el) => this.normalizeElement(el));
+  }
+
+  async commitChanges(
+    diff: SyncDiffResult,
+    localDoc: SysmlxDocument,
+    options: SyncPushOptions,
+  ): Promise<{ newRevision: string; committedCount: number }> {
+    const base = this.cleanBaseUrl();
+    const branchParam = this.config.branchId ? `?branchId=${encodeURIComponent(this.config.branchId)}` : "";
+    const url = `${base}/projects/${encodeURIComponent(this.config.projectId)}/commits${branchParam}`;
+
+    const changePayload = diff.diffs
+      .filter((d) => d.changeType !== "unchanged")
+      .map((d) => {
+        if (d.changeType === "deleted") {
+          return {
+            "@type": "DataVersion",
+            identity: { "@id": d.elementId },
+            payload: null,
+          };
+        }
+        const elem = d.local ?? localDoc["@graph"].find((g) => g["@id"] === d.elementId);
+        return {
+          "@type": "DataVersion",
+          identity: { "@id": d.elementId },
+          payload: elem
+            ? {
+                ...elem,
+                declaredName: (elem as SysmlxElement).name,
+              }
+            : null,
+        };
+      });
+
+    const body = {
+      "@type": "Commit",
+      description: options.commitMessage,
+      ...(options.baseRevision ? { previousCommit: [{ "@id": options.baseRevision }] } : {}),
+      change: changePayload,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(this.config.timeoutMs ?? 30000),
+    });
+
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => "");
+      const detail = errBody ? `: ${errBody.slice(0, 300)}` : "";
+      throw new Error(`OMG SysML v2 API commit failed (${resp.status} ${resp.statusText})${detail}`);
+    }
+
+    const resJson = (await resp.json().catch(() => ({}))) as OmgCommitResponse;
+    const newRevision = resJson["@id"] || resJson.id || `omg-commit-${Date.now()}`;
+    return { newRevision, committedCount: changePayload.length };
+  }
+
+  private normalizeElement(
+    el: RawRemoteElement & { declaredName?: string; owningNamespace?: { "@id"?: string } },
+  ): SysmlxElement {
+    const id = el["@id"] || el.id || `urn:uuid:${randomUUID()}`;
+    const type = el["@type"] || el.type || "Element";
+    const ownerRef =
+      typeof el.owner === "object" && el.owner !== null
+        ? { "@id": el.owner["@id"] || el.owner.id || "" }
+        : el.owningNamespace?.["@id"]
+          ? { "@id": el.owningNamespace["@id"] }
+          : typeof el.owner === "string"
+            ? { "@id": el.owner }
+            : el.ownerId
+              ? { "@id": el.ownerId }
+              : null;
+
+    const ownedElement = el.ownedElement
+      ? el.ownedElement.map((o) => ({
+          "@id": typeof o === "string" ? o : o["@id"] || o.id || "",
+        }))
+      : undefined;
+
+    return {
+      "@id": id,
+      "@type": type,
+      name: el.name ?? el.declaredName,
+      qualifiedName: el.qualifiedName,
+      isAbstract: el.isAbstract,
+      owner: ownerRef && ownerRef["@id"] ? ownerRef : null,
+      ownedElement,
+      superclasses: el.superclasses,
+      attributes: el.attributes,
+    };
+  }
+}
+
 // --- Enterprise Sync Gateway Facade ---
 
 export class SysML2EnterpriseSyncGateway {
@@ -549,6 +815,61 @@ export class SysML2EnterpriseSyncGateway {
     return {
       success: true,
       target: "mms",
+      newRevision,
+      elementsCommitted: committedCount,
+      commitMessage: options.commitMessage,
+      diffSummary: {
+        added: diff.addedCount,
+        modified: diff.modifiedCount,
+        deleted: diff.deletedCount,
+      },
+    };
+  }
+
+  /**
+   * Pulls remote model from an OMG Systems Modeling API v2 (REST) server and synthesizes SysML v2 source code.
+   */
+  public static async pullFromOmgApi(config: OmgApiConfig, options: SyncPullOptions = {}): Promise<SyncPullResult> {
+    const client = new OmgSysmlV2ApiClient(config);
+    const { revision, document } = await client.fetchElements(options);
+    const sysmlSource = SysML2ModelInterchange.importFromSysmlx(document);
+
+    return {
+      target: "omg-api",
+      remoteRevision: revision,
+      elementCount: document["@graph"].length,
+      sysmlxDocument: document,
+      sysmlSource,
+    };
+  }
+
+  /**
+   * Pushes local SysML v2 source model to an OMG Systems Modeling API v2 server with change detection and conflict guards.
+   */
+  public static async pushToOmgApi(
+    config: OmgApiConfig,
+    sysmlSource: string,
+    options: SyncPushOptions,
+  ): Promise<SyncPushResult> {
+    const client = new OmgSysmlV2ApiClient(config);
+    const { revision: remoteRev, document: remoteDoc } = await client.fetchElements({
+      revision: options.baseRevision,
+    });
+    const localDoc = await SysML2ModelInterchange.exportToSysmlx(sysmlSource);
+    const diff = this.computeSyncDiff(localDoc, remoteDoc);
+
+    if (diff.hasConflicts && !options.force) {
+      throw new Error(`Merge conflict detected with remote OMG API commit ${remoteRev}. Use --force to override.`);
+    }
+
+    const { newRevision, committedCount } = await client.commitChanges(diff, localDoc, {
+      ...options,
+      baseRevision: remoteRev,
+    });
+
+    return {
+      success: true,
+      target: "omg-api",
       newRevision,
       elementsCommitted: committedCount,
       commitMessage: options.commitMessage,

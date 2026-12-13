@@ -29,7 +29,7 @@ import {
   getExprDims,
   isRealExpr,
 } from "../../eval.js";
-import { vectorizeFunctionCall } from "../../functions.js";
+import { SCALAR_VECTORIZABLE_FUNCTIONS, vectorizeFunctionCall } from "../../functions.js";
 import { asDaeExt, extractExternalBuiltinCall, getDaeExtMeta } from "../helpers.js";
 import type { EvalErrorLike, NameResolver, SymbolMetaLike } from "../types.js";
 import { getClauseOrCallDiagRange, getStmtOrEqDiagRange } from "./diag-range.js";
@@ -176,7 +176,8 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
           for (const next of neighbors) {
             if (next === curr) continue;
             const rawCallPrefix = cleanFnName.includes(".") ? cleanFnName.slice(0, cleanFnName.lastIndexOf(".")) : "";
-            const callPrefix = rawCallPrefix && prefix ? resolveScopedName(rawCallPrefix, prefix, dae) : rawCallPrefix;
+            const callPrefix =
+              rawCallPrefix && prefix ? resolveScopedName(rawCallPrefix, prefix, dae) : rawCallPrefix || prefix;
             const isOuterVar =
               (callPrefix &&
                 (dae.getVarIdxByName(`${callPrefix}.${next}`) >= 0 ||
@@ -288,13 +289,14 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
         aid = positionalArgs[posIdx];
         argNode = argNodes[posIdx];
         posIdx++;
-      } else if (flattener?.options?.omcCompatibility) {
+      } else if (flattener?.options?.omcCompatibility || namedArgs.size > 0) {
         const defExprId = fnDae.getVarExpression(i);
         if (typeof defExprId === "number" && defExprId >= 0) {
           const compPfx = asDaeExt(fnDae).componentPrefix;
           const rawCallPrefix =
             compPfx ?? (cleanFnName.includes(".") ? cleanFnName.slice(0, cleanFnName.lastIndexOf(".")) : "");
-          const callPrefix = rawCallPrefix && prefix ? resolveScopedName(rawCallPrefix, prefix, dae) : rawCallPrefix;
+          const callPrefix =
+            rawCallPrefix && prefix ? resolveScopedName(rawCallPrefix, prefix, dae) : rawCallPrefix || prefix;
           const defId = copyExprBetweenDaes(fnDae, defExprId, dae, inputSubstitutions, callPrefix);
           if (defId >= 0) {
             aid = defId;
@@ -302,6 +304,7 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
           }
         }
         if (
+          flattener?.options?.omcCompatibility &&
           aid === undefined &&
           !asDaeExt(fnDae).isOperatorRecord &&
           !fnDae.description?.includes("record constructor") &&
@@ -388,6 +391,38 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
                 sym = walkSegments(rId, rawSegs.slice(drop));
               }
               if (sym) break;
+            }
+            if (!sym && rawSegs.length >= 2) {
+              const baseVarIdx = dae.getVarIdxByName(rawSegs[0]!);
+              if (baseVarIdx >= 0) {
+                const customType = dae.getVarCustomType(baseVarIdx);
+                if (customType) {
+                  const fnParentScopeId = flattener.currentFlatteningFunctionId
+                    ? (fDb.symbol(flattener.currentFlatteningFunctionId)?.parentId ?? undefined)
+                    : undefined;
+                  const recScopes = [
+                    asDaeExt(dae).enclosingScopeId,
+                    (flattener as { currentFunctionEnclosingScope?: SymbolId | null }).currentFunctionEnclosingScope ??
+                      undefined,
+                    fnParentScopeId,
+                    scopeId,
+                    flattener.currentRootClassId,
+                  ].filter((r, idx, arr): r is SymbolId => r !== undefined && arr.indexOf(r) === idx);
+                  const shortCustomType = customType.includes(".") ? customType.split(".").pop()! : customType;
+                  for (const rSc of recScopes) {
+                    const recSym =
+                      fDb.query<NameResolver | null>("resolveName", rSc)?.(customType) ??
+                      fDb.query<NameResolver | null>("resolveSimpleName", rSc)?.(customType) ??
+                      (shortCustomType !== customType
+                        ? (fDb.query<NameResolver | null>("resolveSimpleName", rSc)?.(shortCustomType) ?? null)
+                        : null);
+                    if (recSym) {
+                      sym = walkSegments(recSym.id, rawSegs.slice(1));
+                      if (sym) break;
+                    }
+                  }
+                }
+              }
             }
           }
           if (!sym && !vName.includes(".")) {
@@ -658,7 +693,15 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
     }
   }
   if (emitShapeMismatchDiag) {
-    const vecId = vectorizeFunctionCall(cleanFnName || fnName, newArgExprIds, dae, flattener, db, fnDae);
+    let vecFnName =
+      flattener?.options?.omcCompatibility && fnDae.name.includes(".") ? fnDae.name : cleanFnName || fnName;
+    if (vecFnName.startsWith("Modelica.Math.")) {
+      const shortMath = vecFnName.slice("Modelica.Math.".length);
+      if (SCALAR_VECTORIZABLE_FUNCTIONS.has(shortMath)) {
+        vecFnName = shortMath;
+      }
+    }
+    const vecId = vectorizeFunctionCall(vecFnName, newArgExprIds, dae, flattener, db, fnDae);
     if (vecId !== null) {
       asDaeExt(fnDae).wasCalled = true;
       return vecId;
@@ -810,7 +853,29 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
     }
 
     if (
+      (fnDae.name === "Modelica.ComplexMath.fromPolar" || cleanFnName === "Modelica.ComplexMath.fromPolar") &&
       allConstant &&
+      constArgs.length >= 2 &&
+      typeof constArgs[0] === "number" &&
+      typeof constArgs[1] === "number"
+    ) {
+      asDaeExt(fnDae).wasCalled = true;
+      const len = constArgs[0];
+      const phi = constArgs[1];
+      return dae.addCallExpr("Complex", [
+        dae.addRealLiteral(len * Math.cos(phi)),
+        dae.addRealLiteral(len * Math.sin(phi)),
+      ]);
+    }
+
+    const isFramesNullRotation =
+      Boolean(flattener?.options?.omcCompatibility) &&
+      !getDaeExtMeta(dae)?.["isOldFrontend"] &&
+      (fnDae.name === "Modelica.Mechanics.MultiBody.Frames.nullRotation" ||
+        fnDae.name.endsWith(".Frames.nullRotation"));
+    if (
+      allConstant &&
+      !isFramesNullRotation &&
       !asDaeExt(fnDae).isExplicitImpure &&
       !asDaeExt(fnDae).isBeingFlattened &&
       (!asDaeExt(fnDae).symId || !flattener?.activeFlatteningFunctionIds?.has(asDaeExt(fnDae).symId!))

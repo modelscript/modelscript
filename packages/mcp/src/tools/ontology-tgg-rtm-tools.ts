@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { RtmIndexEngine } from "@modelscript/lsp";
+import { evaluateFilesWithLanguageIndexers, RtmIndexEngine } from "@modelscript/lsp";
 import {
+  type ClaimRecord,
+  createEmptyClaimStore,
   executeBgpQuery,
   executeQueryString,
   formatBgpQueryResult,
@@ -12,18 +14,27 @@ import {
   mergeWorkspaceShaclShapes,
   type OntologySymbolEntry,
   type OntologySymbolIndex,
+  parseClaimStoreJsonLd,
   parseWorkspaceShaclPolicies,
+  projectClaimStoreToOwl2Axioms,
   projectVerificationVerdictsToAxioms,
   queryVerificationKnowledgeGraph,
   runBfoIofConformanceSuite,
   runPolyglotOntologyAudit,
   SemanticComponentCatalog,
+  serializeClaimStoreJsonLd,
   serializeWorkspaceShaclPolicies,
   TableauReasoner,
+  upsertClaimRecords,
   type VerificationVerdictInput,
   type WorkspaceShaclPolicyDocument,
 } from "@modelscript/ontology";
-import { UnifiedWorkspace } from "@modelscript/runtime";
+import {
+  computeCorrespondenceImpact,
+  renderCorrespondenceMermaid,
+  traceCorrespondenceSymbol,
+  UnifiedWorkspace,
+} from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -37,6 +48,63 @@ import {
   resolveWorkspacePath,
   type WorkspaceHolder,
 } from "./shared.js";
+
+const EE_WORKSPACE_SKIP_DIRS = new Set(["node_modules", "dist", ".git", "build", "coverage", "testsuite"]);
+const EE_WORKSPACE_SUFFIXES = [
+  ".dbc",
+  ".arxml",
+  ".c",
+  ".h",
+  ".kicad_sch",
+  ".wireviz.yml",
+  ".wv.yml",
+  ".kbl",
+  ".vec",
+  ".ldf",
+  ".a2l",
+  ".variants.json",
+] as const;
+
+function isEeWorkspaceFile(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  if (lower === "bom_variants.json") return true;
+  return EE_WORKSPACE_SUFFIXES.some((ext) => lower.endsWith(ext));
+}
+
+function collectEeFilesInWorkspace(rootDir: string): Array<{ path: string; content: string }> {
+  const out: Array<{ path: string; content: string }> = [];
+  if (!fs.existsSync(rootDir)) return out;
+
+  const walk = (dir: string): void => {
+    const stat = fs.statSync(dir);
+    if (stat.isFile()) {
+      if (isEeWorkspaceFile(path.basename(dir))) {
+        out.push({
+          path: (path.relative(rootDir, dir) || path.basename(dir)).replace(/\\/g, "/"),
+          content: fs.readFileSync(dir, "utf-8"),
+        });
+      }
+      return;
+    }
+    if (!stat.isDirectory()) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (EE_WORKSPACE_SKIP_DIRS.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile() && isEeWorkspaceFile(entry.name)) {
+        out.push({
+          path: (path.relative(rootDir, full) || entry.name).replace(/\\/g, "/"),
+          content: fs.readFileSync(full, "utf-8"),
+        });
+      }
+    }
+  };
+
+  walk(rootDir);
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+
 export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContext): void {
   server.tool(
     "validate_system_consistency",
@@ -1035,5 +1103,157 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
     },
   );
 
-  // ── modelscript_closed_loop_synthesize ─────────────────────────────────
+  // ── query_claim_conflicts & upsert_bfo_claim ─────────────────────────────
+
+  server.tool(
+    "query_claim_conflicts",
+    "Queries `.modelscript/claims.jsonld` for BFO/IOF claim triples extracted from unstructured documents, filtering by status or source URI.",
+    {
+      storePath: z.string().default(".modelscript/claims.jsonld").describe("Path to BFO/IOF claims JSON-LD store"),
+      status: z.enum(["all", "pass", "conflict", "stale", "ungrounded", "waived"]).default("all"),
+      sourceUri: z.string().optional().describe("Optional source document URI filter"),
+    },
+    async ({ storePath, status, sourceUri }) => {
+      const resolved = resolveWorkspacePath(storePath);
+      if (!fs.existsSync(resolved)) {
+        return jsonToolResult({ storePath, claimCount: 0, claims: [], owl2AxiomCount: 0 });
+      }
+      const store = parseClaimStoreJsonLd(fs.readFileSync(resolved, "utf-8"));
+      const filtered = store.claims.filter((c) => {
+        if (status !== "all" && c.verification.status !== status) return false;
+        if (sourceUri && c.source.uri !== sourceUri) return false;
+        return true;
+      });
+      const axioms = projectClaimStoreToOwl2Axioms({ ...store, claims: filtered });
+      return jsonToolResult({
+        storePath,
+        claimCount: filtered.length,
+        owl2AxiomCount: axioms.length,
+        claims: filtered,
+      });
+    },
+  );
+
+  server.tool(
+    "upsert_bfo_claim",
+    "Upserts a provenance-annotated BFO/IOF claim triple into `.modelscript/claims.jsonld` linking an unstructured source span to a formal engineering symbol.",
+    {
+      storePath: z.string().default(".modelscript/claims.jsonld"),
+      id: z.string(),
+      sourceUri: z.string(),
+      sourceSha256: z.string(),
+      quote: z.string(),
+      statement: z.string(),
+      subjectHint: z.string(),
+      targetSymbolUri: z.string().optional(),
+      targetSymbolName: z.string().optional(),
+      targetDomain: z.string().default("modelica"),
+      status: z.enum(["pass", "conflict", "stale", "ungrounded", "waived"]).default("ungrounded"),
+      conflictSummary: z.string().optional(),
+    },
+    async (input) => {
+      const resolved = resolveWorkspacePath(input.storePath);
+      const existing = fs.existsSync(resolved)
+        ? parseClaimStoreJsonLd(fs.readFileSync(resolved, "utf-8"))
+        : createEmptyClaimStore();
+      const record: ClaimRecord = {
+        id: input.id,
+        source: { uri: input.sourceUri, sha256: input.sourceSha256, mimeType: "text/markdown" },
+        anchor: { quote: input.quote },
+        claim: {
+          kind: "bound",
+          statement: input.statement,
+          subjectHint: input.subjectHint,
+          confidence: 0.9,
+        },
+        ...(input.targetSymbolUri && input.targetSymbolName
+          ? {
+              target: {
+                symbolUri: input.targetSymbolUri,
+                symbolName: input.targetSymbolName,
+                domain: input.targetDomain,
+              },
+            }
+          : {}),
+        verification: {
+          status: input.status,
+          lastCheckedHash: input.sourceSha256,
+          ...(input.conflictSummary ? { conflictSummary: input.conflictSummary } : {}),
+        },
+      };
+      const updated = upsertClaimRecords(existing, [record]);
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+      fs.writeFileSync(resolved, serializeClaimStoreJsonLd(updated), "utf-8");
+      return jsonToolResult({ storePath: input.storePath, totalClaims: updated.claims.length, record });
+    },
+  );
+
+  // ── trace_ee_signal & query_ee_impact ────────────────────────────────────
+
+  server.tool(
+    "trace_ee_signal",
+    "Traces a signal, variable, connector, pin, or wire across C, AUTOSAR, CAN-DBC, LIN-LDF, ASAM A2L, KiCad, WireViz, KBL, and VEC E/E engineering layers.",
+    {
+      symbol: z.string().describe("Signal, variable, connector, pin, or wire name to trace across E/E layers"),
+      workspaceDir: z.string().optional().describe("Workspace directory to scan (defaults to project root)"),
+      format: z.enum(["json", "mermaid"]).optional().describe("Output format: json (default) or mermaid"),
+    },
+    async ({ symbol, workspaceDir, format }) => {
+      let resolvedDir: string;
+      try {
+        resolvedDir = resolveWorkspacePath(workspaceDir ?? ".");
+      } catch (err: unknown) {
+        return {
+          content: [{ type: "text" as const, text: getErrorMessage(err) }],
+          isError: true,
+        };
+      }
+      const eeFiles = collectEeFilesInWorkspace(resolvedDir);
+      const report = await evaluateFilesWithLanguageIndexers(eeFiles);
+      const chains = traceCorrespondenceSymbol(report, symbol);
+      const needle = symbol.trim().toLowerCase();
+      const relatedDiagnostics = report.diagnostics.filter(
+        (d) =>
+          d.symbol?.toLowerCase().includes(needle) ||
+          d.relatedSymbols?.some((s) => s.toLowerCase().includes(needle)) ||
+          chains.some((ch) => ch.hops.some((h) => h.name === d.symbol)),
+      );
+      return jsonToolResult({
+        symbol,
+        workspaceDir: resolvedDir,
+        fileCount: eeFiles.length,
+        chainCount: chains.length,
+        chains,
+        diagnostics: relatedDiagnostics,
+        coordinatorSat: report.coordinatorSat,
+        axiomsCount: report.axiomsCount,
+        tggSlotsCount: report.tggSlotsCount,
+        ...(format === "mermaid" ? { mermaid: renderCorrespondenceMermaid(chains, symbol) } : {}),
+      });
+    },
+  );
+
+  server.tool(
+    "query_ee_impact",
+    "Computes downstream and upstream cross-layer blast-radius impact across E/E artifacts for a symbol, connector, fuse, net, or filename.",
+    {
+      target: z.string().describe("Symbol, connector, fuse, net, or filename to compute blast radius for"),
+      workspaceDir: z.string().optional().describe("Workspace directory to scan"),
+    },
+    async ({ target, workspaceDir }) => {
+      let resolvedDir: string;
+      try {
+        resolvedDir = resolveWorkspacePath(workspaceDir ?? ".");
+      } catch (err: unknown) {
+        return {
+          content: [{ type: "text" as const, text: getErrorMessage(err) }],
+          isError: true,
+        };
+      }
+      const eeFiles = collectEeFilesInWorkspace(resolvedDir);
+      const report = await evaluateFilesWithLanguageIndexers(eeFiles);
+      const impact = computeCorrespondenceImpact(report, target);
+      return jsonToolResult({ ...impact });
+    },
+  );
 }

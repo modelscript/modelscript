@@ -9,6 +9,11 @@
 
 import {
   type CompileIfcOptions,
+  type IfcInstancedBatchLike,
+  type IfcInstancedSceneLike,
+  type IfcMappedInstanceLike,
+  type IfcTypedMeshLike,
+  compileIfcToInstancedScene,
   compileIfcToMeshes,
   evaluateIfcProfile,
   resolvePlacementMatrix,
@@ -16,8 +21,21 @@ import {
 import { sliceAllIfcFloorplans, sliceIfcFloorplan } from "@modelscript/cad/ifc-floorplan";
 import type { IfcDocumentIndex, IfcFloorplanSlice, IfcSerializedMesh } from "./types.js";
 
-export { compileIfcToMeshes, evaluateIfcProfile, resolvePlacementMatrix, sliceAllIfcFloorplans, sliceIfcFloorplan };
-export type { CompileIfcOptions };
+export {
+  compileIfcToInstancedScene,
+  compileIfcToMeshes,
+  evaluateIfcProfile,
+  resolvePlacementMatrix,
+  sliceAllIfcFloorplans,
+  sliceIfcFloorplan,
+};
+export type {
+  CompileIfcOptions,
+  IfcInstancedBatchLike,
+  IfcInstancedSceneLike,
+  IfcMappedInstanceLike,
+  IfcTypedMeshLike,
+};
 
 /**
  * Compiles all physical building/MEP elements in an `IfcDocumentIndex` into

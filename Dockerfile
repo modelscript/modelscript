@@ -66,6 +66,7 @@ COPY packages/solve/package.json packages/solve/
 COPY packages/wasm-core/package.json packages/wasm-core/
 
 # Languages manifests
+COPY languages/a2l/package.json languages/a2l/
 COPY languages/adams/package.json languages/adams/
 COPY languages/ampl/package.json languages/ampl/
 COPY languages/antimony/package.json languages/antimony/
@@ -112,11 +113,13 @@ COPY languages/iec104/package.json languages/iec104/
 COPY languages/ifc/package.json languages/ifc/
 COPY languages/igtl/package.json languages/igtl/
 COPY languages/jsbsim/package.json languages/jsbsim/
+COPY languages/kbl/package.json languages/kbl/
 COPY languages/kicad/package.json languages/kicad/
 COPY languages/atopile/package.json languages/atopile/
 COPY languages/landgem/package.json languages/landgem/
 COPY languages/lammps/package.json languages/lammps/
 COPY languages/las/package.json languages/las/
+COPY languages/lin-ldf/package.json languages/lin-ldf/
 COPY languages/lps/package.json languages/lps/
 COPY languages/magicdraw/package.json languages/magicdraw/
 COPY languages/matpower/package.json languages/matpower/
@@ -180,8 +183,10 @@ COPY languages/tough/package.json languages/tough/
 COPY languages/twentysim/package.json languages/twentysim/
 COPY languages/urdf/package.json languages/urdf/
 COPY languages/usd/package.json languages/usd/
+COPY languages/vec/package.json languages/vec/
 COPY languages/verilog-a/package.json languages/verilog-a/
 COPY languages/waterml/package.json languages/waterml/
+COPY languages/wireviz/package.json languages/wireviz/
 COPY languages/allotrope/package.json languages/allotrope/
 COPY languages/autoprotocol/package.json languages/autoprotocol/
 COPY languages/cobra/package.json languages/cobra/

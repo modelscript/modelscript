@@ -1048,10 +1048,11 @@ export function finishBinaryCSTExpression(
 
           if (matchLeftIdx >= 0 && matchRightIdx >= 0) {
             let commonFactorId = leftFactors[matchLeftIdx]!;
+            const eitherIsReal = isRealExpr(leftId, dae) || isRealExpr(rightId, dae);
             const remLeft = leftFactors.filter((_, idx) => idx !== matchLeftIdx);
             const remRight = rightFactors.filter((_, idx) => idx !== matchRightIdx);
             const rebuildMul = (factors: number[]): number => {
-              if (factors.length === 0) return dae.addRealLiteral(1.0);
+              if (factors.length === 0) return eitherIsReal ? dae.addRealLiteral(1.0) : dae.addIntLiteral(1);
               let res = factors[0]!;
               for (let i = 1; i < factors.length; i++) {
                 res = dae.addBinaryExpr(BinOp.Mul, res, factors[i]!);

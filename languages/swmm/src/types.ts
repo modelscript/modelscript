@@ -43,6 +43,11 @@ export interface SwmmStorage {
   maxDepth: number;
   initDepth?: number | undefined;
   shape: string; // 'TABULAR' | 'FUNCTIONAL' | 'CYLINDRICAL'
+  funcA?: number | undefined;
+  funcB?: number | undefined;
+  funcC?: number | undefined;
+  curveName?: string | undefined;
+  aPond?: number | undefined;
   range: SwmmRange;
 }
 
@@ -67,6 +72,7 @@ export interface SwmmPump {
   initStatus?: "ON" | "OFF" | undefined;
   startupDepth?: number | undefined;
   shutoffDepth?: number | undefined;
+  setting?: number | undefined;
   range: SwmmRange;
 }
 
@@ -77,6 +83,9 @@ export interface SwmmOrifice {
   type: "SIDE" | "BOTTOM";
   offset: number;
   dischargeCoeff: number;
+  flapGate?: boolean | undefined;
+  orate?: number | undefined;
+  setting?: number | undefined;
   range: SwmmRange;
 }
 
@@ -97,9 +106,42 @@ export interface SwmmWeir {
   range: SwmmRange;
 }
 
+export interface SwmmOutlet {
+  id: string;
+  inletNode: string;
+  outletNode: string;
+  offset: number;
+  type: "FUNCTIONAL/DEPTH" | "FUNCTIONAL/HEAD" | "TABULAR/DEPTH" | "TABULAR/HEAD";
+  coeff?: number | undefined;
+  expon?: number | undefined;
+  curveName?: string | undefined;
+  flapGate?: boolean | undefined;
+  range: SwmmRange;
+}
+
+export interface SwmmLidUsage {
+  subcatchmentId: string;
+  lidProcess: string;
+  number: number;
+  area: number;
+  width: number;
+  initSat: number;
+  fromImp: number;
+  toPerv: number;
+}
+
 export interface SwmmCrossSection {
   linkId: string;
-  shape: "CIRCULAR" | "RECT_CLOSED" | "RECT_OPEN" | "TRAPEZOIDAL" | "TRIANGULAR" | "PARABOLIC" | "CUSTOM";
+  shape:
+    | "CIRCULAR"
+    | "RECT_CLOSED"
+    | "RECT_OPEN"
+    | "TRAPEZOIDAL"
+    | "TRIANGULAR"
+    | "PARABOLIC"
+    | "ARCH"
+    | "HORSESHOE"
+    | "CUSTOM";
   geom1: number; // Max depth or diameter
   geom2?: number | undefined; // Bottom width
   geom3?: number | undefined; // Side slope
@@ -146,6 +188,43 @@ export interface SwmmInflow {
   range?: SwmmRange | undefined;
 }
 
+export interface SwmmCoordinate {
+  nodeId: string;
+  x: number;
+  y: number;
+}
+
+export interface SwmmRainGage {
+  id: string;
+  format: string;
+  intervalHours: number;
+  scf: number;
+  sourceType: string;
+  tseries?: string | undefined;
+  range?: SwmmRange | undefined;
+}
+
+export interface SwmmTimeSeriesPoint {
+  timeHours: number;
+  value: number;
+}
+
+export interface SwmmInfiltration {
+  subcatchmentId: string;
+  maxRate: number;
+  minRate: number;
+  decay: number;
+  dryTime: number;
+  maxInfil: number;
+  range?: SwmmRange | undefined;
+}
+
+export interface SwmmCurve {
+  id: string;
+  type?: string | undefined;
+  points: Array<{ x: number; y: number }>;
+}
+
 export interface SwmmDeck {
   title?: string | undefined;
   flowUnits: SwmmFlowUnits;
@@ -158,10 +237,19 @@ export interface SwmmDeck {
   pumps: Map<string, SwmmPump>;
   orifices: Map<string, SwmmOrifice>;
   weirs: Map<string, SwmmWeir>;
+  outlets?: Map<string, SwmmOutlet> | undefined;
   crossSections: Map<string, SwmmCrossSection>;
   subcatchments: Map<string, SwmmSubcatchment>;
+  lidUsage?: SwmmLidUsage[] | undefined;
   inflows?: Map<string, SwmmInflow> | undefined;
   controls?: SwmmControlRule[] | undefined;
+  rainGages?: Map<string, SwmmRainGage> | undefined;
+  timeSeries?: Map<string, SwmmTimeSeriesPoint[]> | undefined;
+  infiltration?: Map<string, SwmmInfiltration> | undefined;
+  curves?: Map<string, SwmmCurve> | undefined;
+  coordinates?: Map<string, SwmmCoordinate> | undefined;
+  polygons?: Map<string, Array<{ x: number; y: number }>> | undefined;
+  vertices?: Map<string, Array<{ x: number; y: number }>> | undefined;
   duplicateNodes?: { id: string; range: SwmmRange }[] | undefined;
   duplicateLinks?: { id: string; range: SwmmRange }[] | undefined;
   range?: SwmmRange | undefined;

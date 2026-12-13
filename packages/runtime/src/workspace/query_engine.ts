@@ -565,7 +565,9 @@ export class WasmQueryEngine {
     for (const [id, entry] of this.index.symbols.entries()) {
       this.revisionStore.setRevision(id, 0);
       this.symbolNames.set(id, entry.name);
-      this.symbolFingerprints.set(id, computeSymbolFingerprint(entry));
+      if (!entry.resourceId || !isStdlibResourceId(entry.resourceId)) {
+        this.symbolFingerprints.set(id, computeSymbolFingerprint(entry));
+      }
       this.registerSymbolDomain(id);
     }
   }

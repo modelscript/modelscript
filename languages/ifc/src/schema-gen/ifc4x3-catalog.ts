@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { IfcErrorCode, formatIfcErrorCode } from "../errors.js";
-import { IFC_SCHEMA_ENTITIES, type IfcSchemaAttribute, type IfcSchemaEntityDef } from "../schema.js";
+import {
+  IFC_SCHEMA_ENTITIES,
+  registerExtendedSchemaEntities,
+  type IfcSchemaAttribute,
+  type IfcSchemaEntityDef,
+} from "../schema.js";
 import type { IfcDiagnostic, IfcDocumentIndex, IfcEntityRecord, IfcParamValue } from "../types.js";
 
 const a = (name: string, type: string, optional = false, isList = false): IfcSchemaAttribute =>
@@ -1890,6 +1895,8 @@ export const IFC_COMBINED_SCHEMA_ENTITIES: Record<string, IfcSchemaEntityDef> = 
   ...IFC_SCHEMA_ENTITIES,
   ...IFC4X3_EXTENDED_ENTITIES,
 };
+
+registerExtendedSchemaEntities(IFC4X3_EXTENDED_ENTITIES);
 
 /**
  * Returns `true` if `entityType` equals `ancestorType` or inherits from `ancestorType`

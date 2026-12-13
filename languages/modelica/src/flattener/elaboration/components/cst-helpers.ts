@@ -559,6 +559,9 @@ export function parseBraceComprehension(text: string): { body: string; iter: str
 }
 
 export function parseArrayComprehension(text: string): { body: string; iter: string; range: string } | null {
+  if (text.startsWith("{") && text.endsWith("}")) {
+    return parseComprehensionInner(text.slice(1, -1).trim());
+  }
   if (!text.startsWith("array")) return null;
   let openParen = 5;
   while (openParen < text.length && isAsciiWhitespaceCode(text.charCodeAt(openParen))) openParen++;

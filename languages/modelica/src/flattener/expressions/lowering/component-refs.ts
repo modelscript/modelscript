@@ -4,6 +4,7 @@ import { ExprKind } from "@modelscript/dsl";
 import {
   ArenaDAEPrinter,
   DAEBuilder,
+  evaluateConstantArenaExpression,
   inferArenaExprVarType,
   matchVarPath,
   Variability,
@@ -32,6 +33,7 @@ import {
   isAsciiIdentifier,
   lookupDbConstant,
   parseEnumLiteralsText,
+  parseStandaloneExpressionCst,
   resolveEnumType,
   resolveScopedName,
   stripArraySubscripts,
@@ -39,13 +41,12 @@ import {
   stripOuterDoubleQuotes,
   stripOuterSingleQuotes,
 } from "../cst-utils.js";
-import { evalDaeExpr } from "../eval.js";
+import { addArenaValueAsExpr, evalDaeExpr } from "../eval.js";
 import { getSymbolQualifiedName } from "../functions.js";
 
 import {
   asDaeExt,
   asFlattenerExt,
-  collectCstIdentifiers,
   cstHasTokenText,
   findLastItem,
   getDaeExtMeta,
@@ -63,6 +64,18 @@ export function lowerComponentRefCSTExpression(
   lowerExpr: LowerExprFn,
 ): number | null {
   const { prefix = "", substitutions, imports, db, flattener, noArrayExpand, isAssignmentLhs } = ctx;
+  const isLocalComponentIdent = (ident: string): boolean => {
+    if (substitutions?.has(ident)) return true;
+    const curClassId = flattener?.currentClassId;
+    if (curClassId == null || !db) return false;
+    const instIds = db.query<SymbolId[]>("instantiate", curClassId);
+    return (
+      instIds?.some((id) => {
+        const s = db.symbol(id);
+        return s && (s.kind === "Component" || s.kind === "Variable") && s.name === ident;
+      }) ?? false
+    );
+  };
   const type = node.type;
   // ============================================================================
   // Identifier, Name & Multi-Dimensional Component Reference Lowering
@@ -176,7 +189,37 @@ export function lowerComponentRefCSTExpression(
               }
 
               if (isConnRef) {
-                const idMatches = collectCstIdentifiers(expr ?? sub);
+                const collectConnSubscriptRefs = (rootNode: SyntaxNode): string[] => {
+                  const refs: string[] = [];
+                  const stack: SyntaxNode[] = [rootNode];
+                  while (stack.length > 0) {
+                    const cur = stack.pop()!;
+                    if (cur.type === "function_call") {
+                      const argsNode = cur.children?.find((c) => c.type === "function_call_args");
+                      if (argsNode) stack.push(argsNode);
+                      continue;
+                    }
+                    if (cur.type === "component_reference") {
+                      const fullText = stripArraySubscripts(cur.text?.trim() ?? "").replace(/\s+/g, "");
+                      if (fullText) refs.push(fullText);
+                      for (const ch of cur.children || []) {
+                        if (ch.type === "array_subscripts") stack.push(ch);
+                      }
+                      continue;
+                    }
+                    if (cur.type === "identifier" || (cur.childCount === 0 && isAsciiIdentifier(cur.text))) {
+                      const t = cur.text.trim();
+                      if (t) refs.push(t);
+                      continue;
+                    }
+                    for (let i = cur.childCount - 1; i >= 0; i--) {
+                      const ch = cur.child(i);
+                      if (ch) stack.push(ch);
+                    }
+                  }
+                  return refs;
+                };
+                const idMatches = collectConnSubscriptRefs(expr ?? sub);
                 if (idMatches.length > 0) {
                   for (const idm of idMatches) {
                     if (
@@ -247,13 +290,14 @@ export function lowerComponentRefCSTExpression(
                         }
                       }
                     } else if (db) {
+                      const rootIdent = idm.includes(".") ? idm.split(".")[0]! : idm;
                       for (const classId of candidateClassIds) {
                         const els = db.query<SymbolId[]>("instantiate", classId);
                         const instSym = els
                           ?.map((eid) => db.symbol(eid))
-                          .find((s) => s?.name === idm && s.kind === "Component");
+                          .find((s) => s?.name === rootIdent && s.kind === "Component");
                         const resolver = db.query<(n: string) => SymbolEntry | null>("resolveSimpleName", classId);
-                        const sym = instSym ?? (resolver ? resolver(idm) : null);
+                        const sym = instSym ?? (resolver ? resolver(rootIdent) : null);
                         if (sym) {
                           const symVari = db.query<string | null>("variability", sym.id);
                           if (symVari === "parameter" || symVari === "constant") {
@@ -502,7 +546,7 @@ export function lowerComponentRefCSTExpression(
               const evaluatedNum =
                 isLoopVar || isRealSub || isBoolLiteralSub
                   ? null
-                  : (evaluateCSTNumber(expr, subsWithEnd, undefined, undefined, dae, prefix) ??
+                  : (evaluateCSTNumber(expr, subsWithEnd, undefined, undefined, dae, prefix, true) ??
                     evalArithmeticText(subText, subsWithEnd));
               if (evaluatedNum !== null) {
                 if (db && !isLoopVar) {
@@ -929,10 +973,18 @@ export function lowerComponentRefCSTExpression(
       }
 
       const hasSlice = rawParts.some((p) => p.subscripts.some((s) => s.isSlice));
-      if (hasSlice) {
-        if (isAssignmentLhs && rawParts.length === 1) {
-          const p = rawParts[0]!;
-          const baseName = resolveScopedName(p.ident, prefix, dae, state.innerOuterComponents);
+      const isPkgConstSliceFallback =
+        hasSlice &&
+        rawParts.length === 1 &&
+        Boolean((flattener as { _pkgConstCallDepth?: number } | null | undefined)?._pkgConstCallDepth) &&
+        !dae.hasArrayElements(rawParts[0]!.ident) &&
+        dae.getVarIdxByName(rawParts[0]!.ident) < 0;
+      if (hasSlice && !isPkgConstSliceFallback) {
+        const hasColonSlice = rawParts.some((p) => p.subscripts.some((s) => s.text === ":"));
+        if ((isAssignmentLhs && rawParts.length === 1) || (noArrayExpand && hasColonSlice)) {
+          const p = rawParts[rawParts.length - 1]!;
+          const rawPrefixIdents = rawParts.map((rp) => rp.ident).join(".");
+          const baseName = resolveScopedName(rawPrefixIdents, prefix, dae, state.innerOuterComponents);
           const baseId = dae.addExpression(ExprKind.Name, dae.interner.intern(baseName));
           const subExprs = p.subscripts.map((s) => {
             if (s.text === ":") {
@@ -961,6 +1013,46 @@ export function lowerComponentRefCSTExpression(
         }
 
         const makeScalarExpr = (chosenSliceIndices: number[]): number => {
+          const lastPart = rawParts.length >= 1 ? rawParts[rawParts.length - 1]! : undefined;
+          const hasRuntimeNonSliceSub =
+            rawParts.length >= 1 &&
+            rawParts.slice(0, -1).every((p) => !p.hasSubscripts) &&
+            Boolean(lastPart?.subscripts.some((s) => !s.isSlice && s.values.length === 0));
+          if (hasRuntimeNonSliceSub && lastPart) {
+            let sIdx = 0;
+            const basePath = rawParts
+              .map((p) => {
+                let pIdent = p.ident;
+                if (substitutions && substitutions.has(p.ident)) {
+                  const sv = substitutions.get(p.ident);
+                  if (typeof sv === "string") pIdent = sv;
+                }
+                return pIdent;
+              })
+              .join(".");
+            const baseCandidate = resolveScopedName(basePath, prefix, dae, state.innerOuterComponents);
+            const baseId = dae.addExpression(ExprKind.Name, dae.interner.intern(baseCandidate));
+            const subExprIds: number[] = [];
+            for (const s of lastPart.subscripts) {
+              if (s.isSlice) {
+                subExprIds.push(dae.addIntLiteral(chosenSliceIndices[sIdx++]!));
+              } else if (s.values.length > 0) {
+                subExprIds.push(dae.addIntLiteral(s.values[0]!));
+              } else if (s.node) {
+                const exprNode = s.node.children?.find((k) => k.type === "expression") ?? s.node;
+                const loweredSub = lowerExpr(exprNode, dae, prefix, substitutions, imports, db, flattener);
+                subExprIds.push(
+                  loweredSub >= 0
+                    ? loweredSub
+                    : dae.addExpression(ExprKind.Name, dae.interner.intern(s.scalarText ?? s.text)),
+                );
+              } else {
+                subExprIds.push(dae.addExpression(ExprKind.Name, dae.interner.intern(s.scalarText ?? s.text)));
+              }
+            }
+            return dae.addSubscriptExpr(baseId, subExprIds);
+          }
+
           let sIdx = 0;
           const concreteParts: string[] = [];
           for (const p of rawParts) {
@@ -988,6 +1080,7 @@ export function lowerComponentRefCSTExpression(
           if (
             imports &&
             imports.has(rawParts[0]!.ident) &&
+            !isLocalComponentIdent(rawParts[0]!.ident) &&
             dae.getVarIdxByName(localConcreteCand) < 0 &&
             !dae.hasArrayElements(localConcreteCand)
           ) {
@@ -1026,9 +1119,43 @@ export function lowerComponentRefCSTExpression(
             if (baseName.startsWith(".")) baseName = baseName.slice(1);
             const subStr = candidate.slice(candidate.indexOf("[") + 1, candidate.indexOf("]"));
             const subIndices = subStr.split(",").map((s) => parseInt(s.trim(), 10));
-            const pkgScopeId = flattener?.currentParentMods?.packageScopeId;
+            let pkgScopeId = flattener?.currentParentMods?.packageScopeId;
+            if (!pkgScopeId && dae.classKind !== "package" && dae.name.includes(".")) {
+              const encPkgName = dae.name.split(".").slice(0, -1).join(".");
+              const encPkgShort = encPkgName.split(".").pop()!;
+              const encPkgSym = db
+                .byName(encPkgShort)
+                .find((s) => s.kind === "Package" && getSymbolQualifiedName(db, s.id) === encPkgName);
+              if (encPkgSym) pkgScopeId = encPkgSym.id;
+            }
             const scopeId = flattener?.currentClassId ?? flattener?.currentRootClassId;
+            const rootScopeId = flattener?.currentRootClassId;
+            const strippedBaseName =
+              prefix && baseName.startsWith(`${prefix}.`) ? baseName.slice(prefix.length + 1) : baseName;
+            const bParts = strippedBaseName.split(".");
+            const pkgRedeclSlice =
+              bParts.length >= 2
+                ? findLastItem(
+                    getModArgs(flattener?.currentParentMods),
+                    (a) =>
+                      !a.isBreak &&
+                      a.name === bParts[0] &&
+                      Boolean(
+                        (a.isRedeclaration || a.isRedeclare || a.redeclaredTypeSpecifier) && a.redeclaredTypeSpecifier,
+                      ),
+                  )
+                : null;
+            const redeclSliceName = pkgRedeclSlice?.redeclaredTypeSpecifier
+              ? [stripLeadingDots(String(pkgRedeclSlice.redeclaredTypeSpecifier)), ...bParts.slice(1)].join(".")
+              : null;
+            const redeclSliceScope = pkgRedeclSlice?.evaluationScopeId ?? pkgRedeclSlice?.ownerClassId ?? scopeId;
             const constRes =
+              (redeclSliceName
+                ? (lookupDbConstant(redeclSliceName, db, redeclSliceScope) ??
+                  (rootScopeId && rootScopeId !== redeclSliceScope
+                    ? lookupDbConstant(redeclSliceName, db, rootScopeId)
+                    : null))
+                : null) ??
               (pkgScopeId ? lookupDbConstant(baseName, db, pkgScopeId) : null) ??
               lookupDbConstant(baseName, db, scopeId);
             if (constRes && Array.isArray(constRes.value)) {
@@ -1125,7 +1252,7 @@ export function lowerComponentRefCSTExpression(
           parts.push(pIdent);
         } else {
           const subStrs = p.subscripts.map(
-            (s) => s.scalarText ?? (s.values[0] !== undefined ? String(s.values[0]) : ""),
+            (s) => s.scalarText ?? (s.values[0] !== undefined ? String(s.values[0]) : s.text === ":" ? ":" : ""),
           );
           parts.push(`${pIdent}[${subStrs.join(",")}]`);
         }
@@ -1136,6 +1263,7 @@ export function lowerComponentRefCSTExpression(
         if (
           imports &&
           imports.has(parts[0]!) &&
+          !isLocalComponentIdent(parts[0]!) &&
           dae.getVarIdxByName(localJoinedCand) < 0 &&
           !dae.hasArrayElements(localJoinedCand)
         ) {
@@ -1251,6 +1379,7 @@ export function lowerComponentRefCSTExpression(
           if (
             imports &&
             imports.has(baseParts[0]!) &&
+            !isLocalComponentIdent(baseParts[0]!) &&
             dae.getVarIdxByName(localBaseCand) < 0 &&
             !dae.hasArrayElements(localBaseCand)
           ) {
@@ -1425,8 +1554,17 @@ export function lowerComponentRefCSTExpression(
         } else {
           return dae.addExpression(ExprKind.Name, dae.interner.intern(candidate));
         }
-        if (db) {
-          const pkgScopeId = flattener?.currentParentMods?.packageScopeId;
+        const isLocalRecordField = parts.length >= 2 && dae.getVarIdxByName(parts[0]!) >= 0;
+        if (db && !isLocalRecordField) {
+          let pkgScopeId = flattener?.currentParentMods?.packageScopeId;
+          if (!pkgScopeId && dae.classKind !== "package" && dae.name.includes(".")) {
+            const encPkgName = dae.name.split(".").slice(0, -1).join(".");
+            const encPkgShort = encPkgName.split(".").pop()!;
+            const encPkgSym = db
+              .byName(encPkgShort)
+              .find((s) => s.kind === "Package" && getSymbolQualifiedName(db, s.id) === encPkgName);
+            if (encPkgSym) pkgScopeId = encPkgSym.id;
+          }
           const scopeId =
             asDaeExt(dae).enclosingScopeId ??
             flattener?.currentClassId ??
@@ -1449,19 +1587,377 @@ export function lowerComponentRefCSTExpression(
             ? [stripLeadingDots(String(pkgRedeclForConst.redeclaredTypeSpecifier)), ...parts.slice(1)].join(".")
             : null;
           const redeclScopeId = pkgRedeclForConst?.evaluationScopeId ?? pkgRedeclForConst?.ownerClassId ?? scopeId;
-          const constRes =
-            (redeclJoined
-              ? (lookupDbConstant(redeclJoined, db, redeclScopeId) ??
-                (rootScopeId && rootScopeId !== redeclScopeId ? lookupDbConstant(redeclJoined, db, rootScopeId) : null))
-              : null) ??
-            (pkgScopeId && pkgScopeId !== scopeId
-              ? (lookupDbConstant(candidate, db, pkgScopeId) ?? lookupDbConstant(joined, db, pkgScopeId))
-              : null) ??
-            lookupDbConstant(candidate, db, scopeId) ??
-            lookupDbConstant(joined, db, scopeId) ??
-            (rootScopeId && rootScopeId !== scopeId
-              ? (lookupDbConstant(candidate, db, rootScopeId) ?? lookupDbConstant(joined, db, rootScopeId))
-              : null);
+          let constRes = redeclJoined
+            ? (lookupDbConstant(redeclJoined, db, redeclScopeId) ??
+              (rootScopeId && rootScopeId !== redeclScopeId ? lookupDbConstant(redeclJoined, db, rootScopeId) : null))
+            : ((pkgScopeId && pkgScopeId !== scopeId
+                ? (lookupDbConstant(candidate, db, pkgScopeId) ?? lookupDbConstant(joined, db, pkgScopeId))
+                : null) ??
+              lookupDbConstant(candidate, db, scopeId) ??
+              lookupDbConstant(joined, db, scopeId) ??
+              (rootScopeId && rootScopeId !== scopeId
+                ? (lookupDbConstant(candidate, db, rootScopeId) ?? lookupDbConstant(joined, db, rootScopeId))
+                : null));
+          if (constRes === null && flattener && dae.classKind !== "function") {
+            const hDefPath = redeclJoined?.endsWith(".h_default")
+              ? redeclJoined
+              : candidate.endsWith(".h_default")
+                ? candidate
+                : joined.endsWith(".h_default")
+                  ? joined
+                  : null;
+            if (hDefPath) {
+              const pkgPath = stripLeadingDots(hDefPath.slice(0, -".h_default".length));
+              const lookupSc = redeclJoined
+                ? (redeclScopeId ?? rootScopeId ?? scopeId)
+                : (pkgScopeId ?? scopeId ?? rootScopeId);
+              const pkgSym =
+                (lookupSc ? db.query<(n: string) => SymbolEntry | null>("resolveName", lookupSc)?.(pkgPath) : null) ??
+                (rootScopeId && rootScopeId !== lookupSc
+                  ? db.query<(n: string) => SymbolEntry | null>("resolveName", rootScopeId)?.(pkgPath)
+                  : null);
+              if (pkgSym && (pkgSym.kind === "Class" || pkgSym.kind === "Package")) {
+                const hCache = ((
+                  flattener as { _mediumHDefaultCache?: Map<SymbolId, { val: number | null; pSize: number }> }
+                )._mediumHDefaultCache ??= new Map<SymbolId, { val: number | null; pSize: number }>());
+                const curPSize =
+                  (flattener as { _pkgConstCallCache?: Map<string, number | null> })._pkgConstCallCache?.size ?? 0;
+                const cachedEntry = hCache.get(pkgSym.id);
+                if (cachedEntry && (typeof cachedEntry.val === "number" || cachedEntry.pSize === curPSize)) {
+                  if (typeof cachedEntry.val === "number") {
+                    constRes = { value: cachedEntry.val, isInteger: false };
+                  }
+                } else {
+                  hCache.set(pkgSym.id, { val: null, pSize: curPSize });
+                  const queue: SymbolId[] = [pkgSym.id];
+                  const seen = new Set<SymbolId>();
+                  let fnSym: SymbolEntry | null = null;
+                  let fnSymPtx: SymbolEntry | null = null;
+                  while (queue.length > 0 && (!fnSym || !fnSymPtx)) {
+                    const curId = queue.shift()!;
+                    if (seen.has(curId)) continue;
+                    seen.add(curId);
+                    for (const ch of db.childrenOf(curId)) {
+                      if (
+                        (ch.name === "specificEnthalpy_pT" || ch.name === "specificEnthalpy_pTX") &&
+                        (ch.kind === "Function" || ch.kind === "Class") &&
+                        flattener.isFunctionSym?.(ch)
+                      ) {
+                        const txt = (db.cstNode(ch.id) as { text?: string } | null)?.text ?? "";
+                        if (!/^\s*(?:redeclare\s+)?(?:replaceable\s+)?partial\b/.test(txt)) {
+                          if (ch.name === "specificEnthalpy_pT" && !fnSym) {
+                            fnSym = ch;
+                          } else if (ch.name === "specificEnthalpy_pTX" && !fnSymPtx) {
+                            fnSymPtx = ch;
+                          }
+                        }
+                      }
+                    }
+                    if (fnSym && fnSymPtx) break;
+                    const baseCls: SymbolEntry | null = db.query<SymbolEntry | null>("resolvedBaseClass", curId);
+                    if (baseCls && !seen.has(baseCls.id)) queue.push(baseCls.id);
+                    for (const ch of db.childrenOf(curId)) {
+                      if (ch.kind === "Extends") {
+                        const extBase: SymbolEntry | null = db.query<SymbolEntry | null>("resolvedBaseClass", ch.id);
+                        if (extBase && !seen.has(extBase.id)) queue.push(extBase.id);
+                      }
+                    }
+                  }
+                  const candidateFns = [fnSym, fnSymPtx].filter((s): s is SymbolEntry => Boolean(s));
+                  for (const targetFnSym of candidateFns) {
+                    const pDefRes = lookupDbConstant("p_default", db, pkgSym.id);
+                    const tDefRes = lookupDbConstant("T_default", db, pkgSym.id);
+                    const pVal = typeof pDefRes?.value === "number" ? pDefRes.value : 101325;
+                    const tVal = typeof tDefRes?.value === "number" ? tDefRes.value : 293.15;
+                    const qualFnName =
+                      targetFnSym.parentId !== pkgSym.id
+                        ? `${getSymbolQualifiedName(db, pkgSym.id)}.${targetFnSym.name}`
+                        : getSymbolQualifiedName(db, targetFnSym.id);
+                    const flatFnCache = (flattener as { _flattenedFunctionCache?: Map<string, DAEBuilder> })
+                      ._flattenedFunctionCache;
+                    if (
+                      ((flattener as { _pkgConstCallCache?: Map<string, number | null> })._pkgConstCallCache?.size ??
+                        0) > 0
+                    ) {
+                      const pkgQual = getSymbolQualifiedName(db, pkgSym.id);
+                      if (flatFnCache) {
+                        for (const ck of Array.from(flatFnCache.keys())) {
+                          if (
+                            ck.includes(`:${pkgSym.id}:`) ||
+                            ck.endsWith(`:${pkgSym.id}`) ||
+                            (pkgQual && ck.includes(`:${pkgQual}.`))
+                          ) {
+                            flatFnCache.delete(ck);
+                          }
+                        }
+                      }
+                      if (pkgQual) {
+                        for (const fnSuffix of ["specificEnthalpy", "specificEnthalpy_pTX", "specificEnthalpy_pT"]) {
+                          dae.functions.delete(`${pkgQual}.${fnSuffix}`);
+                        }
+                      }
+                    }
+                    const flatFn = flattener.flattenFunction?.(targetFnSym.id, qualFnName, undefined, dae, pkgSym.id);
+                    const hadFn = dae.functions.has(qualFnName);
+                    if (flatFn && !hadFn) {
+                      dae.addFunction(qualFnName, flatFn);
+                    }
+                    const callArgs: number[] = [dae.addRealLiteral(pVal), dae.addRealLiteral(tVal)];
+                    if (targetFnSym.name === "specificEnthalpy_pTX" || targetFnSym.name === "h_pTX") {
+                      const xDefRes =
+                        lookupDbConstant("X_default", db, pkgSym.id) ?? lookupDbConstant("reference_X", db, pkgSym.id);
+                      if (
+                        xDefRes &&
+                        Array.isArray(xDefRes.value) &&
+                        xDefRes.value.every((v) => typeof v === "number")
+                      ) {
+                        callArgs.push(
+                          dae.addArrayCtorExpr((xDefRes.value as number[]).map((v) => dae.addRealLiteral(v))),
+                        );
+                      } else {
+                        callArgs.push(dae.addArrayCtorExpr([dae.addRealLiteral(1)]));
+                      }
+                    }
+                    const callId = dae.addCallExpr(qualFnName, callArgs);
+                    const val = evaluateConstantArenaExpression(dae, callId, undefined, undefined, 0, db, pkgSym.id);
+                    if (flatFn && !hadFn) {
+                      dae.functions.delete(qualFnName);
+                    }
+                    if (typeof val === "number" && Number.isFinite(val)) {
+                      hCache.set(pkgSym.id, { val, pSize: curPSize });
+                      constRes = { value: val, isInteger: false };
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+          }
+          const effPkgConstScopeId =
+            dae.classKind === "function"
+              ? (asDaeExt(dae).enclosingScopeId ??
+                (flattener as { currentFunctionEnclosingScope?: SymbolId | null }).currentFunctionEnclosingScope ??
+                pkgScopeId)
+              : pkgScopeId;
+          if (constRes === null && flattener && parts.length === 1 && effPkgConstScopeId) {
+            const rawPart0 = parts[0]!;
+            const subMatch = rawPart0.match(/^([A-Za-z_][A-Za-z0-9_]*)\[([\s\S]+)\]$/);
+            const pkgConstName = subMatch ? subMatch[1]! : rawPart0;
+            const pkgConstSubText = subMatch ? subMatch[2]! : null;
+            const resolvedConstSym =
+              db.query<(n: string) => SymbolEntry | null>("resolveName", effPkgConstScopeId)?.(pkgConstName) ??
+              db.query<(n: string) => SymbolEntry | null>("resolveSimpleName", effPkgConstScopeId)?.(pkgConstName);
+            const isPkgConstant =
+              resolvedConstSym?.kind === "Component" &&
+              db.query<string | null>("variability", resolvedConstSym.id) === "constant";
+            if (isPkgConstant) {
+              const extFlat = flattener as {
+                _pkgConstCallCache?: Map<string, number | boolean | unknown[] | null>;
+                _pkgConstCallDepth?: number;
+              };
+              const pCache = (extFlat._pkgConstCallCache ??= new Map<string, number | boolean | unknown[] | null>());
+              let cachePkgId = effPkgConstScopeId;
+              for (let step = 0; step < 5; step++) {
+                const hasExtendsChild = db.childrenOf(cachePkgId).some((ch) => ch.kind === "Extends");
+                if (hasExtendsChild) break;
+                const b = db.query<SymbolEntry | null>("resolvedBaseClass", cachePkgId);
+                const hasOwnMods = Boolean(
+                  db.query<EffectiveModLike | null>("effectiveModification", cachePkgId)?.args?.length,
+                );
+                if (b && b.id !== cachePkgId && !hasOwnMods) {
+                  cachePkgId = b.id;
+                } else {
+                  break;
+                }
+              }
+              const cacheKey = `${cachePkgId}:${pkgConstName}`;
+              const depth = extFlat._pkgConstCallDepth ?? 0;
+              if (pCache.has(cacheKey) && !pkgConstSubText) {
+                const cachedVal = pCache.get(cacheKey);
+                if (typeof cachedVal === "number") {
+                  constRes = { value: cachedVal, isInteger: false };
+                } else if (typeof cachedVal === "boolean") {
+                  constRes = { value: cachedVal ? 1 : 0, isInteger: false, isBoolean: true };
+                } else if (Array.isArray(cachedVal) && cachedVal.length > 0) {
+                  const is1DNum = cachedVal.every((x) => typeof x === "number");
+                  if (is1DNum) {
+                    constRes = { value: cachedVal as number[], isInteger: false };
+                  } else {
+                    const arrId = addArenaValueAsExpr(dae, cachedVal);
+                    if (arrId >= 0) return arrId;
+                  }
+                }
+              } else if (dae.classKind !== "function" && depth < 4 && (depth > 0 || !pCache.has(cacheKey))) {
+                if (depth === 0 && !pkgConstSubText) pCache.set(cacheKey, null);
+                let foundExprText: string | null = null;
+                let foundOwnerScope: SymbolId = effPkgConstScopeId;
+                const q: SymbolId[] = [effPkgConstScopeId];
+                const seenPkg = new Set<SymbolId>();
+                while (q.length > 0 && !foundExprText) {
+                  const curId = q.shift()!;
+                  if (seenPkg.has(curId)) continue;
+                  seenPkg.add(curId);
+                  for (const ch of db.childrenOf(curId)) {
+                    if (ch.kind === "Extends") {
+                      const extMod = db.query<{ args?: readonly ModArgLike[] } | readonly ModArgLike[] | null>(
+                        "extendsModificationParsed",
+                        ch.id,
+                      );
+                      const extArgs: readonly ModArgLike[] = Array.isArray(extMod)
+                        ? extMod
+                        : ((extMod as { args?: readonly ModArgLike[] } | null)?.args ?? []);
+                      const matchArg = [...extArgs]
+                        .reverse()
+                        .find((a) => a && !a.isBreak && a.name === pkgConstName && (a.value || a.bindingExpression));
+                      if (matchArg) {
+                        const vObj = matchArg.value ?? matchArg.bindingExpression;
+                        const rawTxt = (
+                          typeof vObj === "string"
+                            ? vObj
+                            : (vObj?.text ?? (typeof vObj?.value === "number" ? String(vObj.value) : ""))
+                        )
+                          .replace(/^=\s*/, "")
+                          .trim();
+                        if (rawTxt.includes("(") || rawTxt.startsWith("[") || rawTxt.startsWith("{")) {
+                          foundExprText = rawTxt;
+                          foundOwnerScope = curId;
+                          break;
+                        }
+                      }
+                      const eb = db.query<SymbolEntry | null>("resolvedBaseClass", ch.id);
+                      if (eb && !seenPkg.has(eb.id)) q.push(eb.id);
+                    } else if (
+                      ch.kind === "Component" &&
+                      ch.name === pkgConstName &&
+                      db.query<string | null>("variability", ch.id) === "constant"
+                    ) {
+                      const compMod = db.query<EffectiveModLike | null>("effectiveModification", ch.id);
+                      const bTxt = (compMod?.bindingExpression?.text ?? "").replace(/^=\s*/, "").trim();
+                      if (bTxt.includes("(") || bTxt.startsWith("[") || bTxt.startsWith("{")) {
+                        foundExprText = bTxt;
+                        foundOwnerScope = curId;
+                        break;
+                      }
+                    }
+                  }
+                  const baseCls = db.query<SymbolEntry | null>("resolvedBaseClass", curId);
+                  if (baseCls && !seenPkg.has(baseCls.id)) q.push(baseCls.id);
+                }
+                if (foundExprText) {
+                  const exprCst = parseStandaloneExpressionCst(foundExprText);
+                  if (exprCst) {
+                    const evalDae = dae.classKind === "function" ? (flattener.currentRootDae ?? dae) : dae;
+                    const savedDiagLen = evalDae.diagnostics.length;
+                    const prevClsId = flattener.currentClassId;
+                    const prevPMods = flattener.currentParentMods;
+                    const prevFnEncScope = flattener.currentFunctionEnclosingScope;
+                    const prevFlatFnId = flattener.currentFlatteningFunctionId;
+                    const prevImports = flattener.currentImports;
+                    flattener.currentClassId = foundOwnerScope;
+                    flattener.currentParentMods = { packageScopeId: effPkgConstScopeId };
+                    flattener.currentFunctionEnclosingScope = null;
+                    flattener.currentFlatteningFunctionId = null;
+                    const collectClassImports = (
+                      flattener as { collectClassImports?: (id: SymbolId) => Map<string, string> }
+                    ).collectClassImports?.bind(flattener);
+                    if (collectClassImports) {
+                      const ownerImports = collectClassImports(foundOwnerScope);
+                      const effImports =
+                        effPkgConstScopeId !== foundOwnerScope ? collectClassImports(effPkgConstScopeId) : null;
+                      flattener.currentImports = new Map([
+                        ...(prevImports ?? []),
+                        ...(ownerImports ?? []),
+                        ...(effImports ?? []),
+                      ]);
+                    }
+                    extFlat._pkgConstCallDepth = depth + 1;
+                    let loweredExprId = -1;
+                    try {
+                      loweredExprId = lowerExpr(exprCst, evalDae, {
+                        ...ctx,
+                        prefix: "",
+                        noArrayExpand: true,
+                        imports: flattener.currentImports ?? ctx.imports,
+                      });
+                    } finally {
+                      extFlat._pkgConstCallDepth = depth;
+                      flattener.currentClassId = prevClsId;
+                      flattener.currentParentMods = prevPMods;
+                      flattener.currentFunctionEnclosingScope = prevFnEncScope;
+                      flattener.currentFlatteningFunctionId = prevFlatFnId;
+                      flattener.currentImports = prevImports;
+                      evalDae.diagnostics.length = savedDiagLen;
+                    }
+                    if (loweredExprId >= 0) {
+                      if (pkgConstSubText) {
+                        const subParts = pkgConstSubText.split(",").map((s) => s.trim());
+                        const subIds: number[] = [];
+                        for (const sp of subParts) {
+                          if (sp === ":") {
+                            subIds.push(evalDae.addColonExpr());
+                          } else if (/^\d+$/.test(sp)) {
+                            subIds.push(evalDae.addIntLiteral(parseInt(sp, 10)));
+                          } else {
+                            const spCst = parseStandaloneExpressionCst(sp);
+                            const spId = spCst ? lowerExpr(spCst, evalDae, { ...ctx, prefix: "" }) : -1;
+                            if (spId >= 0) subIds.push(spId);
+                          }
+                        }
+                        if (subIds.length === subParts.length) {
+                          loweredExprId = evalDae.addSubscriptExpr(loweredExprId, subIds);
+                          const slicedVal = evaluateConstantArenaExpression(
+                            evalDae,
+                            loweredExprId,
+                            undefined,
+                            undefined,
+                            0,
+                            db,
+                            effPkgConstScopeId,
+                          );
+                          if (slicedVal !== null) {
+                            const matId = addArenaValueAsExpr(evalDae, slicedVal);
+                            if (matId >= 0) loweredExprId = matId;
+                          }
+                        }
+                      }
+                      if (depth > 0) {
+                        return loweredExprId;
+                      }
+                      const evalVal = evaluateConstantArenaExpression(
+                        evalDae,
+                        loweredExprId,
+                        undefined,
+                        undefined,
+                        0,
+                        db,
+                        effPkgConstScopeId,
+                      );
+                      if (typeof evalVal === "number" && Number.isFinite(evalVal)) {
+                        pCache.set(cacheKey, evalVal);
+                        constRes = { value: evalVal, isInteger: false };
+                      } else if (typeof evalVal === "boolean") {
+                        pCache.set(cacheKey, evalVal);
+                        constRes = { value: evalVal ? 1 : 0, isInteger: false, isBoolean: true };
+                      } else if (Array.isArray(evalVal) && evalVal.length > 0) {
+                        pCache.set(cacheKey, evalVal);
+                        const is1DNum = evalVal.every((x) => typeof x === "number");
+                        if (is1DNum) {
+                          constRes = { value: evalVal as number[], isInteger: false };
+                        } else {
+                          const arrId = addArenaValueAsExpr(dae, evalVal);
+                          if (arrId >= 0) return arrId;
+                        }
+                      } else if (dae.classKind === "function") {
+                        pCache.delete(cacheKey);
+                      }
+                    } else if (dae.classKind === "function") {
+                      pCache.delete(cacheKey);
+                    }
+                  }
+                }
+              }
+            }
+          }
           if (constRes !== null && !(Array.isArray(constRes.value) && constRes.value.length === 0)) {
             if (
               dae.extensionMetadata?.["isOldFrontend"] &&
@@ -1483,6 +1979,50 @@ export function lowerComponentRefCSTExpression(
               }
             }
             if (Array.isArray(constRes.value)) {
+              const tailAnyBracket = candidate.match(/\[([^\]]+)\]$/);
+              if (tailAnyBracket) {
+                const subTexts = tailAnyBracket[1]!.split(",").map((s: string) => s.trim());
+                const subIndices = subTexts.map((t) => {
+                  const subVal = substitutions?.get(t);
+                  if (typeof subVal === "number") return Math.trunc(subVal);
+                  return /^\d+$/.test(t) ? parseInt(t, 10) : NaN;
+                });
+                if (subIndices.every((idx) => Number.isInteger(idx))) {
+                  let indexed: unknown = constRes.value;
+                  for (const idx of subIndices) {
+                    if (Array.isArray(indexed) && idx >= 1 && idx <= indexed.length) {
+                      indexed = indexed[idx - 1];
+                    } else {
+                      indexed = null;
+                      break;
+                    }
+                  }
+                  if (typeof indexed === "string") {
+                    return dae.addStringLiteral(indexed);
+                  }
+                  if (typeof indexed === "number") {
+                    if (constRes.isBoolean) return dae.addBoolLiteral(indexed !== 0);
+                    return constRes.isInteger ? dae.addIntLiteral(Math.round(indexed)) : dae.addRealLiteral(indexed);
+                  }
+                } else {
+                  const elemIds = constRes.value.map((v) =>
+                    typeof v === "string"
+                      ? dae.addStringLiteral(v)
+                      : constRes.isBoolean
+                        ? dae.addBoolLiteral(v !== 0)
+                        : constRes.isInteger
+                          ? dae.addIntLiteral(v)
+                          : dae.addRealLiteral(v),
+                  );
+                  const arrCtorId = dae.addArrayCtorExpr(elemIds);
+                  const subExprIds = subTexts.map((t) =>
+                    /^\d+$/.test(t)
+                      ? dae.addIntLiteral(parseInt(t, 10))
+                      : dae.addExpression(ExprKind.Name, dae.interner.intern(t)),
+                  );
+                  return dae.addSubscriptExpr(arrCtorId, subExprIds);
+                }
+              }
               const elemIds = constRes.value.map((v) =>
                 typeof v === "string"
                   ? dae.addStringLiteral(v)
@@ -1505,7 +2045,7 @@ export function lowerComponentRefCSTExpression(
               : dae.addRealLiteral(constRes.value);
           }
         }
-        if (vIdx < 0 && !isAssignmentLhs && !candidate.includes("[") && dae.classKind !== "function") {
+        if (vIdx < 0 && !isAssignmentLhs && !candidate.endsWith("]") && dae.classKind !== "function") {
           const reIdx = dae.getVarIdxByName(`${candidate}.re`);
           const imIdx = dae.getVarIdxByName(`${candidate}.im`);
           if (
@@ -1530,9 +2070,12 @@ export function lowerComponentRefCSTExpression(
         if (vIdx < 0 && navParts.length >= 2 && db) {
           const curClsId =
             flattener?.currentClassId ?? flattener?.currentFlatteningFunctionId ?? flattener?.currentRootClassId;
+          const prefixSet = getVarPrefixSet(dae);
+          if (prefixSet.has(candidate) && !dae.hasArrayElements(candidate)) {
+            return dae.addExpression(ExprKind.Name, dae.interner.intern(candidate));
+          }
           const isLocalComp = (() => {
             const pfx0Base = prefix ? `${prefix}.${parts[0]}` : parts[0]!;
-            const prefixSet = getVarPrefixSet(dae);
             if (prefixSet.has(candidate) || (navParts === parts && prefixSet.has(pfx0Base))) return true;
             if (curClsId && db.childrenOf(curClsId).some((c) => c.kind === "Component" && c.name === parts[0])) {
               return true;
@@ -1673,7 +2216,29 @@ export function lowerComponentRefCSTExpression(
                   /\benumeration\s*\(/.test(pkgHeaderText);
                 const childCstForEncap = db.cstNode(child.id) as SyntaxNode | null | undefined;
                 const isChildEncapsulated = /\bencapsulated\b/.test(childCstForEncap?.parent?.text ?? "");
-                if (!isOldFE && !isPkgClass && !isEnumClass && !isChildEncapsulated) {
+                let satisfiesConstantPkgReqs = false;
+                if (
+                  !isOldFE &&
+                  !isPkgClass &&
+                  !isEnumClass &&
+                  !isChildEncapsulated &&
+                  child.kind === "Component" &&
+                  db.query<string | null>("variability", child.id) === "constant"
+                ) {
+                  const instComps = db.query<SymbolId[]>("instantiate", pkgOrClass.id);
+                  const pkgKids =
+                    instComps && instComps.length > 0
+                      ? instComps.map((id) => db.symbol(id))
+                      : db.childrenOf(pkgOrClass.id);
+                  const hasNonConstComp = pkgKids.some(
+                    (k) => k && k.kind === "Component" && db.query<string | null>("variability", k.id) !== "constant",
+                  );
+                  const hasEqOrAlg = /\b(?:initial\s+)?(?:equation|algorithm)\b/.test(pkgCst?.text ?? "");
+                  if (!hasNonConstComp && !hasEqOrAlg) {
+                    satisfiesConstantPkgReqs = true;
+                  }
+                }
+                if (!isOldFE && !isPkgClass && !isEnumClass && !isChildEncapsulated && !satisfiesConstantPkgReqs) {
                   let stmtOrClause: SyntaxNode | null | undefined = node;
                   while (
                     stmtOrClause?.parent &&
@@ -1979,7 +2544,7 @@ export function lowerComponentRefCSTExpression(
 
     if (imports && rawName.includes(".")) {
       const p = rawName.split(".");
-      if (imports.has(p[0]!)) {
+      if (imports.has(p[0]!) && !isLocalComponentIdent(p[0]!)) {
         const mapped = [imports.get(p[0]!)!, ...p.slice(1)].join(".");
         if (db) {
           const scopeId = flattener?.currentClassId ?? flattener?.currentRootClassId;
@@ -1987,6 +2552,26 @@ export function lowerComponentRefCSTExpression(
           if (constRes !== null) {
             ensureOldFrontendPiAsin(mapped);
             if (Array.isArray(constRes.value)) {
+              const tailBracket = mapped.match(/\[(\d+(?:\s*,\s*\d+)*)\]$/);
+              if (tailBracket) {
+                const subIndices = tailBracket[1]!.split(",").map((s: string) => parseInt(s.trim(), 10));
+                let indexed: unknown = constRes.value;
+                for (const idx of subIndices) {
+                  if (Array.isArray(indexed) && idx >= 1 && idx <= indexed.length) {
+                    indexed = indexed[idx - 1];
+                  } else {
+                    indexed = null;
+                    break;
+                  }
+                }
+                if (typeof indexed === "string") {
+                  return dae.addStringLiteral(indexed);
+                }
+                if (typeof indexed === "number") {
+                  if (constRes.isBoolean) return dae.addBoolLiteral(indexed !== 0);
+                  return constRes.isInteger ? dae.addIntLiteral(Math.round(indexed)) : dae.addRealLiteral(indexed);
+                }
+              }
               const elemIds = constRes.value.map((v) =>
                 typeof v === "string"
                   ? dae.addStringLiteral(v)
@@ -2012,7 +2597,29 @@ export function lowerComponentRefCSTExpression(
         rawName = mapped;
       }
     }
-    if (db && rawName.includes(".")) {
+    if (db && flattener && dae.classKind === "function" && !rawName.includes(".") && dae.getVarIdxByName(rawName) < 0) {
+      const extFlat = flattener as { _pkgConstCallCache?: Map<string, number | null> };
+      const fnEncId =
+        asDaeExt(dae).enclosingScopeId ??
+        (flattener as { currentFunctionEnclosingScope?: SymbolId | null }).currentFunctionEnclosingScope ??
+        undefined;
+      if (fnEncId && extFlat._pkgConstCallCache && extFlat._pkgConstCallCache.size > 0) {
+        let cPkgId = fnEncId;
+        for (let step = 0; step < 5; step++) {
+          const hasExtendsChild = db.childrenOf(cPkgId).some((ch) => ch.kind === "Extends");
+          if (hasExtendsChild) break;
+          const b = db.query<SymbolEntry | null>("resolvedBaseClass", cPkgId);
+          const hasOwnMods = Boolean(db.query<EffectiveModLike | null>("effectiveModification", cPkgId)?.args?.length);
+          if (b && b.id !== cPkgId && !hasOwnMods) cPkgId = b.id;
+          else break;
+        }
+        const cachedVal = extFlat._pkgConstCallCache.get(`${cPkgId}:${rawName}`);
+        if (typeof cachedVal === "number" && Number.isFinite(cachedVal)) {
+          return dae.addRealLiteral(cachedVal);
+        }
+      }
+    }
+    if (db && rawName.includes(".") && dae.getVarIdxByName(rawName.split(".")[0]!) < 0) {
       const pkgScopeId = flattener?.currentParentMods?.packageScopeId;
       const scopeId = flattener?.currentClassId ?? flattener?.currentRootClassId;
       const constRes =
@@ -2021,6 +2628,34 @@ export function lowerComponentRefCSTExpression(
       if (constRes !== null) {
         ensureOldFrontendPiAsin(rawName);
         if (Array.isArray(constRes.value)) {
+          const tailBracket = rawName.match(/\[([^\]]+)\]$/);
+          if (tailBracket) {
+            const subIndices = tailBracket[1]!.split(",").map((s: string) => {
+              const t = s.trim();
+              const subVal = substitutions?.get(t);
+              if (typeof subVal === "number") return Math.trunc(subVal);
+              const n = parseInt(t, 10);
+              return Number.isFinite(n) ? n : NaN;
+            });
+            if (subIndices.every((idx) => Number.isInteger(idx))) {
+              let indexed: unknown = constRes.value;
+              for (const idx of subIndices) {
+                if (Array.isArray(indexed) && idx >= 1 && idx <= indexed.length) {
+                  indexed = indexed[idx - 1];
+                } else {
+                  indexed = null;
+                  break;
+                }
+              }
+              if (typeof indexed === "string") {
+                return dae.addStringLiteral(indexed);
+              }
+              if (typeof indexed === "number") {
+                if (constRes.isBoolean) return dae.addBoolLiteral(indexed !== 0);
+                return constRes.isInteger ? dae.addIntLiteral(Math.round(indexed)) : dae.addRealLiteral(indexed);
+              }
+            }
+          }
           const elemIds = constRes.value.map((v) =>
             typeof v === "string"
               ? dae.addStringLiteral(v)
@@ -2042,7 +2677,7 @@ export function lowerComponentRefCSTExpression(
       }
     }
 
-    if (db && rawName.includes(".")) {
+    if (db && rawName.includes(".") && dae.getVarIdxByName(rawName.split(".")[0]!) < 0) {
       const dotIdx = rawName.lastIndexOf(".");
       const enumTypeName = rawName.slice(0, dotIdx);
       const litName = rawName.slice(dotIdx + 1);

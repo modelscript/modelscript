@@ -23,6 +23,7 @@ import {
   Variability,
   VarType,
 } from "@modelscript/runtime";
+import { resolveQualified } from "../../queries.js";
 import { expandConnectorRef } from "../elaboration/index.js";
 import { simplifyTrigonometricBinary } from "../expressions/binary-ops.js";
 import { getFlatteningState } from "../support/state.js";
@@ -547,6 +548,176 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
     }
   }
   foldArenaConstants(dae, ctx.db, rootClassId, evalAllParams ? false : ctx.options.omcCompatibility);
+  if (ctx.options.omcCompatibility && dae.functions.size > 0) {
+    const fqnOfSym = (sid: SymbolId): string => {
+      const parts: string[] = [];
+      let cur = ctx.db.symbol(sid);
+      while (cur) {
+        parts.unshift(cur.name);
+        cur = cur.parentId !== null ? ctx.db.symbol(cur.parentId) : undefined;
+      }
+      return parts.join(".");
+    };
+    const fnInputRecordTypes = new Map<string, (string | null)[]>();
+    const getFnInputRecords = (fnName: string): (string | null)[] | null => {
+      const cached = fnInputRecordTypes.get(fnName);
+      if (cached !== undefined) return cached;
+      if (!fnName.includes(".") || !dae.functions.has(fnName)) return null;
+      const fnSym = resolveQualified(ctx.db, fnName);
+      if (!fnSym) return null;
+      const elems = ctx.db.query<SymbolId[]>("instantiate", fnSym.id) || [];
+      const types: (string | null)[] = [];
+      for (const eid of elems) {
+        const s = ctx.db.symbol(eid);
+        if (!s || s.kind !== "Component") continue;
+        if (ctx.db.query<string>("causality", eid) !== "input") continue;
+        const ci = ctx.db.query<SymbolId | null>("classInstance", eid);
+        const ciSym = ci !== null ? ctx.db.symbol(ci) : undefined;
+        types.push(ciSym && ciSym.kind === "Class" ? fqnOfSym(ci!) : null);
+      }
+      fnInputRecordTypes.set(fnName, types);
+      return types;
+    };
+    const extendsCache = new Map<string, boolean>();
+    const canUpcastRecord = (subFqn: string, baseFqn: string, argCount: number): boolean => {
+      const key = `${subFqn}=>${baseFqn}#${argCount}`;
+      const cached = extendsCache.get(key);
+      if (cached !== undefined) return cached;
+      let res = false;
+      const subSym = resolveQualified(ctx.db, subFqn);
+      const baseSym = resolveQualified(ctx.db, baseFqn);
+      if (subSym && baseSym) {
+        const visited = new Set<SymbolId>();
+        const stack: SymbolId[] = [subSym.id];
+        let isExtends = false;
+        while (stack.length > 0) {
+          const curId = stack.pop()!;
+          if (visited.has(curId)) continue;
+          visited.add(curId);
+          for (const ch of ctx.db.childrenOf(curId)) {
+            if (ch.kind !== "Extends") continue;
+            const bc = ctx.db.query<SymbolEntry | null>("resolvedBaseClass", ch.id);
+            if (bc) {
+              if (bc.id === baseSym.id) {
+                isExtends = true;
+                break;
+              }
+              stack.push(bc.id);
+            }
+          }
+          if (isExtends) break;
+        }
+        if (isExtends) {
+          const baseElems = ctx.db.query<SymbolId[]>("instantiate", baseSym.id) || [];
+          let fieldCount = 0;
+          for (const eid of baseElems) {
+            const es = ctx.db.symbol(eid);
+            if (es?.kind === "Component" && ctx.db.query<string>("variability", eid) !== "constant") {
+              fieldCount++;
+            }
+          }
+          res = fieldCount === argCount;
+        }
+      }
+      extendsCache.set(key, res);
+      return res;
+    };
+    const emptyExtendsRecordBase = new Map<string, string | null>();
+    const getEmptyExtendsBaseFqn = (ctorName: string, argCount: number): string | null => {
+      const key = `${ctorName}#${argCount}`;
+      const cached = emptyExtendsRecordBase.get(key);
+      if (cached !== undefined) return cached;
+      let res: string | null = null;
+      if (ctorName.includes(".")) {
+        const subSym = resolveQualified(ctx.db, ctorName);
+        if (subSym && subSym.kind === "Class") {
+          let curSym: SymbolEntry | undefined = subSym;
+          for (let hop = 0; hop < 4 && curSym; hop++) {
+            const ch = ctx.db.childrenOf(curSym.id);
+            const hasOwnComp = ch.some((c) => c.kind === "Component");
+            const exts = ch.filter((c) => c.kind === "Extends");
+            if (hasOwnComp || exts.length !== 1) break;
+            const bc = ctx.db.query<SymbolEntry | null>("resolvedBaseClass", exts[0]!.id);
+            if (!bc) break;
+            const baseElems = ctx.db.query<SymbolId[]>("instantiate", bc.id) || [];
+            let fieldCount = 0;
+            for (const eid of baseElems) {
+              const es = ctx.db.symbol(eid);
+              if (es?.kind === "Component" && ctx.db.query<string>("variability", eid) !== "constant") {
+                fieldCount++;
+              }
+            }
+            if (fieldCount === argCount) {
+              res = fqnOfSym(bc.id);
+              curSym = bc;
+            } else {
+              break;
+            }
+          }
+        }
+      }
+      emptyExtendsRecordBase.set(key, res);
+      return res;
+    };
+    const rewriteUpcastCalls = (eId: number, depth = 0): number => {
+      if (eId < 0 || depth > 24) return eId;
+      const k = dae.getExprKind(eId);
+      if (k === ExprKind.Call) {
+        const fnId = dae.getExprData1(eId);
+        const fnName = dae.interner.resolve(fnId);
+        const argc = dae.getExprRight(eId);
+        const inputRecs = fnName ? getFnInputRecords(fnName) : null;
+        let changed = false;
+        const newArgs: number[] = [];
+        for (let ai = 0; ai < argc; ai++) {
+          let argId = rewriteUpcastCalls(dae.getExprLeft(eId + ai), depth + 1);
+          const expectedRec = inputRecs && ai < inputRecs.length ? inputRecs[ai] : null;
+          if (expectedRec && argId >= 0 && dae.getExprKind(argId) === ExprKind.Call) {
+            const ctorName = dae.interner.resolve(dae.getExprData1(argId));
+            const ctorArgc = dae.getExprRight(argId);
+            if (ctorName && ctorName !== expectedRec && canUpcastRecord(ctorName, expectedRec, ctorArgc)) {
+              const ctorArgs: number[] = [];
+              for (let ci = 0; ci < ctorArgc; ci++) ctorArgs.push(dae.getExprLeft(argId + ci));
+              argId = dae.addCallExpr(expectedRec, ctorArgs);
+            }
+          }
+          if (argId !== dae.getExprLeft(eId + ai)) changed = true;
+          newArgs.push(argId);
+        }
+        const baseRecFqn = fnName && argc > 0 ? getEmptyExtendsBaseFqn(fnName, argc) : null;
+        if (baseRecFqn && baseRecFqn !== fnName) {
+          return dae.addCallExpr(baseRecFqn, newArgs);
+        }
+        return changed ? dae.addCallExpr(fnId, newArgs) : eId;
+      }
+      if (k === ExprKind.Binary) {
+        const l = dae.getExprLeft(eId);
+        const r = dae.getExprRight(eId);
+        const nl = rewriteUpcastCalls(l, depth + 1);
+        const nr = rewriteUpcastCalls(r, depth + 1);
+        return nl !== l || nr !== r ? dae.addBinaryExpr(dae.getExprData1(eId), nl, nr) : eId;
+      }
+      if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        const l = dae.getExprLeft(eId);
+        const nl = rewriteUpcastCalls(l, depth + 1);
+        if (nl === l) return eId;
+        return k === ExprKind.Negate ? dae.addNegateExpr(nl) : dae.addUnaryExpr(dae.getExprData1(eId), nl);
+      }
+      return eId;
+    };
+    for (let eq = 0; eq < dae.eqCount; eq++) {
+      if (dae.isEqRemoved(eq)) continue;
+      const ek = dae.getEqKind(eq);
+      if (ek === EqKind.Simple || ek === EqKind.InitialSimple) {
+        const l = dae.getEqLhs(eq);
+        const r = dae.getEqRhs(eq);
+        const nr = rewriteUpcastCalls(r);
+        if (nr !== r) dae.setEqRhs(eq, nr);
+        const nl = rewriteUpcastCalls(l);
+        if (nl !== l) dae.setEqLhs(eq, nl);
+      }
+    }
+  }
   if (flattenedInWasm) {
     for (let vi = 0; vi < dae.varCount; vi++) {
       const b = dae.getVarAttrExpr(vi, VarAttrKind.Binding);

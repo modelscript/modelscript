@@ -42,6 +42,7 @@ export function sysml2OmgRouter(service?: SysML2OmgService): Router {
       process.env["NODE_ENV"] === "production" &&
       (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE") &&
       !req.path.endsWith("/queries") &&
+      !req.path.endsWith("/query-results") &&
       !req.user
     ) {
       res.status(401).json({ error: "Authentication required" });
@@ -53,6 +54,7 @@ export function sysml2OmgRouter(service?: SysML2OmgService): Router {
     if (
       (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE") &&
       !req.path.endsWith("/queries") &&
+      !req.path.endsWith("/query-results") &&
       !req.path.endsWith("/export/ssp") &&
       !req.path.endsWith("/export/fmu3")
     ) {
@@ -344,6 +346,40 @@ export function sysml2OmgRouter(service?: SysML2OmgService): Router {
     const querySpec = req.body || {};
     const elements = omgService.executeQuery(projectId, commitId, querySpec);
 
+    sendJsonLd(req, res, {
+      "@type": "Collection",
+      members: elements,
+      totalCount: elements.length,
+    });
+  });
+
+  /**
+   * POST /projects/:projectId/query-results: OMG Systems Modeling API v2 query-results endpoint.
+   * Executes a structured query against the specified commit (or latest branch head commit).
+   */
+  router.post("/projects/:projectId/query-results", (req: Request, res: Response) => {
+    const projectId = getParam(req.params["projectId"]);
+    const querySpec = req.body || {};
+    const requestedCommitId =
+      typeof req.query["commitId"] === "string"
+        ? req.query["commitId"]
+        : typeof querySpec.commitId === "string"
+          ? querySpec.commitId
+          : undefined;
+
+    let commitId = requestedCommitId;
+    if (!commitId) {
+      const branches = omgService.listBranches(projectId);
+      const defaultBranch = branches.find((b) => b.name === "main" || b.name === "master") ?? branches[0];
+      commitId = defaultBranch?.headCommitId;
+    }
+
+    if (!commitId || !omgService.getCommit(projectId, commitId)) {
+      res.status(404).json({ error: `No valid commit found for project '${projectId}'.` });
+      return;
+    }
+
+    const elements = omgService.executeQuery(projectId, commitId, querySpec);
     sendJsonLd(req, res, {
       "@type": "Collection",
       members: elements,

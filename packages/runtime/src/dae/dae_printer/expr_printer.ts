@@ -133,6 +133,12 @@ function tryCollapseIndexedArrayCtor(
       if (parsed.indices[r] !== expected[r]) return null;
     }
   }
+  if (base && rank === 1) {
+    const firstStreamIdx = a.getVarIdxByName(`${base}[1]`);
+    if (firstStreamIdx >= 0 && a.getVarFlowPrefix(firstStreamIdx) === "stream") {
+      return null;
+    }
+  }
 
   if (!base) return null;
   const vIdx = a.getVarIdxByName(base);

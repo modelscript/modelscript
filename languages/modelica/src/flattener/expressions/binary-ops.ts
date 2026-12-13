@@ -22,7 +22,7 @@ import {
   type SymbolId,
 } from "@modelscript/runtime";
 import { ModelicaErrorCode } from "../../errors.js";
-import { getFlatteningState, setExprArrayShape } from "../support/state.js";
+import { getFlatteningState, getNamedArrayShape, setExprArrayShape } from "../support/state.js";
 import type { ComponentInstanceData, FlattenerCstNode, FlattenerHostLike } from "../types.js";
 import {
   extractComponentNameFromClauseCst,
@@ -39,6 +39,7 @@ export function exprReferencesRuntimeParameter(
   dae: DAEBuilder,
   visited: Set<number> = new Set(),
   includeInteger = false,
+  includeFinal = false,
 ): boolean {
   if (exprId < 0 || visited.has(exprId)) return false;
   visited.add(exprId);
@@ -50,9 +51,26 @@ export function exprReferencesRuntimeParameter(
     const varIdx = dae.lookupVariable(name);
     if (varIdx >= 0) {
       const v = dae.getVarVariability(varIdx);
-      if (v === Variability.Parameter && (!dae.isVarFinal(varIdx) || (isOldFrontend && name.includes(".")))) {
-        if (includeInteger || dae.getVarType(varIdx) !== VarType.Integer) {
-          return true;
+      if (v === Variability.Parameter && !dae.isVarEvaluate(varIdx)) {
+        if (
+          (includeFinal && dae.getVarType(varIdx) !== VarType.Enumeration) ||
+          !dae.isVarFinal(varIdx) ||
+          (isOldFrontend && name.includes("."))
+        ) {
+          if (includeInteger || dae.getVarType(varIdx) !== VarType.Integer) {
+            return true;
+          }
+        } else {
+          // A `final` parameter without `Evaluate=true` is still a runtime parameter
+          // if its binding expression references any non-final runtime parameter.
+          const bindExpr = dae.getVarExpression(varIdx);
+          if (
+            bindExpr !== undefined &&
+            bindExpr >= 0 &&
+            exprReferencesRuntimeParameter(bindExpr, dae, visited, includeInteger, includeFinal)
+          ) {
+            return true;
+          }
         }
       }
     } else {
@@ -88,35 +106,35 @@ export function exprReferencesRuntimeParameter(
     const l = dae.getExprLeft(exprId);
     const r = dae.getExprRight(exprId);
     return (
-      (l >= 0 && exprReferencesRuntimeParameter(l, dae, visited, includeInteger)) ||
-      (r >= 0 && exprReferencesRuntimeParameter(r, dae, visited, includeInteger))
+      (l >= 0 && exprReferencesRuntimeParameter(l, dae, visited, includeInteger, includeFinal)) ||
+      (r >= 0 && exprReferencesRuntimeParameter(r, dae, visited, includeInteger, includeFinal))
     );
   }
   if (k === ExprKind.Unary || k === ExprKind.Negate) {
     const l = dae.getExprLeft(exprId);
-    return l >= 0 && exprReferencesRuntimeParameter(l, dae, visited, includeInteger);
+    return l >= 0 && exprReferencesRuntimeParameter(l, dae, visited, includeInteger, includeFinal);
   }
   if (k === ExprKind.IfElse) {
     const cond = dae.getExprData1(exprId);
     const thenE = dae.getExprLeft(exprId);
     const elseE = dae.getExprRight(exprId);
     return (
-      (cond >= 0 && exprReferencesRuntimeParameter(cond, dae, visited, includeInteger)) ||
-      (thenE >= 0 && exprReferencesRuntimeParameter(thenE, dae, visited, includeInteger)) ||
-      (elseE >= 0 && exprReferencesRuntimeParameter(elseE, dae, visited, includeInteger))
+      (cond >= 0 && exprReferencesRuntimeParameter(cond, dae, visited, includeInteger, includeFinal)) ||
+      (thenE >= 0 && exprReferencesRuntimeParameter(thenE, dae, visited, includeInteger, includeFinal)) ||
+      (elseE >= 0 && exprReferencesRuntimeParameter(elseE, dae, visited, includeInteger, includeFinal))
     );
   }
   if (k === ExprKind.Der || k === ExprKind.Pre) {
     const arg = dae.getExprData1(exprId);
-    return arg >= 0 && exprReferencesRuntimeParameter(arg, dae, visited, includeInteger);
+    return arg >= 0 && exprReferencesRuntimeParameter(arg, dae, visited, includeInteger, includeFinal);
   }
   if (k === ExprKind.Subscript) {
     const base = dae.getExprData1(exprId);
-    if (base >= 0 && exprReferencesRuntimeParameter(base, dae, visited, includeInteger)) return true;
+    if (base >= 0 && exprReferencesRuntimeParameter(base, dae, visited, includeInteger, includeFinal)) return true;
     const subCount = dae.getExprRight(exprId);
     for (let i = 0; i < subCount; i++) {
       const subId = i === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + i);
-      if (subId >= 0 && exprReferencesRuntimeParameter(subId, dae, visited, includeInteger)) return true;
+      if (subId >= 0 && exprReferencesRuntimeParameter(subId, dae, visited, includeInteger, includeFinal)) return true;
     }
     return false;
   }
@@ -124,7 +142,8 @@ export function exprReferencesRuntimeParameter(
     const count = dae.getExprData1(exprId);
     for (let i = 0; i < count; i++) {
       const elemId = i === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + i);
-      if (elemId >= 0 && exprReferencesRuntimeParameter(elemId, dae, visited, includeInteger)) return true;
+      if (elemId >= 0 && exprReferencesRuntimeParameter(elemId, dae, visited, includeInteger, includeFinal))
+        return true;
     }
     return false;
   }
@@ -132,7 +151,7 @@ export function exprReferencesRuntimeParameter(
     const count = dae.getExprRight(exprId);
     for (let i = 0; i < count; i++) {
       const argId = i === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + i);
-      if (argId >= 0 && exprReferencesRuntimeParameter(argId, dae, visited, includeInteger)) return true;
+      if (argId >= 0 && exprReferencesRuntimeParameter(argId, dae, visited, includeInteger, includeFinal)) return true;
     }
     return false;
   }
@@ -255,10 +274,19 @@ export function getArrayCtorElements(id: number, dae: DAEBuilder): number[] {
     } else if (thenElems.length === 1 && elseElems.length > 1 && dae.getExprKind(thenId) === ExprKind.Call) {
       thenElems = elseElems.map((_, idx) => dae.addSubscriptExpr(thenId, [dae.addIntLiteral(idx + 1)]));
     }
+    const keepNonEval =
+      !dae.extensionMetadata?.["isOldFrontend"] &&
+      Boolean(getFlatteningState(dae).flattener?.options?.omcCompatibility);
     if (
       thenElems.length === elseElems.length &&
       thenElems.length > 0 &&
-      exprReferencesRuntimeParameter(condId, dae, new Set(), Boolean(dae.extensionMetadata?.["isOldFrontend"]))
+      exprReferencesRuntimeParameter(
+        condId,
+        dae,
+        new Set(),
+        Boolean(dae.extensionMetadata?.["isOldFrontend"] || keepNonEval),
+        keepNonEval,
+      )
     ) {
       const len = thenElems.length;
       const elems: number[] = [];
@@ -1000,13 +1028,18 @@ export function broadcastElemBinOp(
   const rDims = getExprDims(r, dae, flattener?.db);
   const lIsArr = lDims !== null && lDims.length > 0;
   const rIsArr = rDims !== null && rDims.length > 0;
-  if (flattener?.options?.omcCompatibility && (baseOp === BinOp.Add || baseOp === BinOp.Mul)) {
+  const lIsUnknownCall = !lIsArr && dae.getExprKind(l) === ExprKind.Call;
+  const rIsUnknownCall = !rIsArr && dae.getExprKind(r) === ExprKind.Call;
+  if (flattener?.options?.omcCompatibility && (baseOp === BinOp.Add || (baseOp === BinOp.Mul && !lIsUnknownCall))) {
     if (!lIsArr && rIsArr) {
       [l, r] = [r, l];
     }
   }
   const useElemOp =
-    isTopLevel && (lIsArr || rIsArr) && !(lIsArr && rIsArr && (baseOp === BinOp.Add || baseOp === BinOp.Sub));
+    isTopLevel &&
+    (lIsArr || rIsArr) &&
+    !(lIsArr && rIsArr && (baseOp === BinOp.Add || baseOp === BinOp.Sub)) &&
+    !(baseOp === BinOp.Mul && (lIsUnknownCall || rIsUnknownCall));
   return dae.addBinaryExpr(useElemOp ? elemOp : baseOp, l, r);
 }
 
@@ -1382,6 +1415,8 @@ function unwrapOperatorRecordSym(
 
 const COMPLEX_MATH_COMPLEX_RETURN_FNS = new Set([
   "conj",
+  "sum",
+  "product",
   "fromPolar",
   "exp",
   "log",
@@ -1429,7 +1464,16 @@ export function resolveOperatorRecord(
 
   const resolvePath = (pathStr: string): OperatorRecordInfo | null => {
     if (!pathStr || !isValidDottedComponentPath(pathStr)) return null;
-    const currentPrefix = getFlatteningState(dae, flattenerOpt).currentPrefix ?? flattener?.currentPrefix;
+    const exprVarName =
+      exprId >= 0 && dae.getExprKind(exprId) === ExprKind.Name
+        ? dae.interner.resolve(dae.getExprData1(exprId))
+        : undefined;
+    const derivedPrefix =
+      exprVarName && exprVarName.length > pathStr.length + 1 && exprVarName.endsWith(`.${pathStr}`)
+        ? exprVarName.slice(0, exprVarName.length - pathStr.length - 1)
+        : undefined;
+    const currentPrefix =
+      derivedPrefix ?? getFlatteningState(dae, flattenerOpt).currentPrefix ?? flattener?.currentPrefix;
     let fullIdx = dae.getVarIdxByName(pathStr);
     if (fullIdx < 0 && currentPrefix) {
       fullIdx = dae.getVarIdxByName(`${currentPrefix}.${pathStr}`);
@@ -1511,10 +1555,54 @@ export function resolveOperatorRecord(
           const segMeta = compSym.metadata as ComponentMetaLike | undefined;
           const segAlreadySubscripted = Boolean(rawParts[pi]?.includes("["));
           if (!segAlreadySubscripted) {
-            const segDims = toSegDims(compInst);
-            const segIsArr = Boolean(
-              (segDims && segDims.length > 0) || segMeta?.isArray || compSym.name.includes("["),
-            );
+            let segDims = toSegDims(compInst);
+            const segIsArr = Boolean((segDims && segDims.length > 0) || segMeta?.isArray || compSym.name.includes("["));
+            if (segIsArr && (!segDims || segDims.length === 1)) {
+              const rawSegPath = rawParts.slice(0, pi + 1).join(".");
+              const segDaePath = currentPrefix ? `${currentPrefix}.${rawSegPath}` : rawSegPath;
+              const namedSegShape =
+                getNamedArrayShape(dae, segDaePath) ??
+                (currentPrefix ? getNamedArrayShape(dae, rawSegPath) : undefined);
+              if (namedSegShape && namedSegShape.length > 0 && namedSegShape[0]! > 0) {
+                segDims = [...namedSegShape];
+              } else {
+                const elemIndices = dae.getArrayElementIndices(segDaePath);
+                if (elemIndices.length > 0) {
+                  let maxIdx = 0;
+                  for (const eIdx of elemIndices) {
+                    if (dae.isVarRemoved(eIdx)) continue;
+                    const vn = dae.getVarName(eIdx);
+                    const b1 = vn.indexOf("[", segDaePath.length);
+                    const b2 = b1 >= 0 ? vn.indexOf("]", b1) : -1;
+                    if (b1 >= 0 && b2 > b1) {
+                      const num = parseInt(vn.slice(b1 + 1, b2).trim(), 10);
+                      if (!isNaN(num) && num > maxIdx) maxIdx = num;
+                    }
+                  }
+                  if (maxIdx > 0) segDims = [maxIdx];
+                } else if (pi < rawParts.length - 1) {
+                  const restLeafPath = rawParts
+                    .slice(pi + 1)
+                    .map((RP) => RP.trim())
+                    .join(".");
+                  const hasProbeIdx = (pfx: string, k: number): boolean => {
+                    const p = `${pfx}[${k}].${restLeafPath}`;
+                    return (
+                      dae.getVarIdxByName(p) >= 0 || dae.getVarIdxByName(`${p}.re`) >= 0 || dae.hasArrayElements(p)
+                    );
+                  };
+                  let probeMax = 0;
+                  for (let k = 1; ; k++) {
+                    if (hasProbeIdx(segDaePath, k) || (currentPrefix && hasProbeIdx(rawSegPath, k))) {
+                      probeMax = k;
+                    } else {
+                      break;
+                    }
+                  }
+                  if (probeMax > 0) segDims = [probeMax];
+                }
+              }
+            }
             if (segIsArr) {
               accumIsArray = true;
               arraySegIdx = pi;
@@ -1527,9 +1615,7 @@ export function resolveOperatorRecord(
           const nextClsId: SymbolId | undefined = typeof nextCls === "number" ? nextCls : (nextCls?.id ?? undefined);
           if (pi === parts.length - 1) {
             const typeSpec =
-              compInst?.typeSpecifier ??
-              segMeta?.typeSpecifier ??
-              db.query<string | null>("typeSpecifier", compSym.id);
+              compInst?.typeSpecifier ?? segMeta?.typeSpecifier ?? db.query<string | null>("typeSpecifier", compSym.id);
             const resolvedT = db.query<SymbolEntry | null>("resolvedType", compSym.id);
             const nextClsSym = nextClsId !== undefined ? db.symbol(nextClsId) : undefined;
             const rawClassSym =
@@ -1589,9 +1675,7 @@ export function resolveOperatorRecord(
       if (!rawClassSym) return checkComplexFieldsFallback();
       if (!rawParts[i]?.includes("[")) {
         const segDims = toSegDims(compInst);
-        const segIsArr = Boolean(
-          (segDims && segDims.length > 0) || fieldMeta?.isArray || fieldSym.name.includes("["),
-        );
+        const segIsArr = Boolean((segDims && segDims.length > 0) || fieldMeta?.isArray || fieldSym.name.includes("["));
         if (segIsArr) {
           fieldAccumIsArr = true;
           fieldArrSegIdx = i;
@@ -1666,7 +1750,7 @@ export function resolveOperatorRecord(
           };
         }
       }
-    } else if (unwrapped && unwrapped.text) {
+    } else if (unwrapped && unwrapped.text && !(exprId >= 0 && dae.getExprKind(exprId) === ExprKind.ArrayCtor)) {
       const bText = unwrapped.text.trim();
       const parenIdx = bText.indexOf("(");
       if (parenIdx > 0 && bText.endsWith(")")) {
@@ -1683,7 +1767,14 @@ export function resolveOperatorRecord(
               .byName("Complex")
               .find((e) => e.kind === "Class" && flattener?.isOperatorRecordSym?.(e));
             if (complexSym) {
-              return { name: complexSym.name, symId: complexSym.id, isArray: false };
+              const dims = exprId >= 0 ? getExprDims(exprId, dae, db, flattener) : null;
+              const isArray = Boolean(dims && dims.length > 0 && dims[0]! > 0);
+              return {
+                name: complexSym.name,
+                symId: complexSym.id,
+                isArray,
+                ...(isArray && dims ? { arrayDim: dims[0], arrayDims: dims } : {}),
+              };
             }
           }
         }
@@ -1770,7 +1861,31 @@ export function resolveOperatorRecord(
             .byName("Complex")
             .find((e) => e.kind === "Class" && flattener?.isOperatorRecordSym?.(e));
           if (complexSym) {
-            return { name: complexSym.name, symId: complexSym.id, isArray: false };
+            let dims = getExprDims(exprId, dae, db, flattener);
+            if (
+              !dims &&
+              fnName.includes("ComplexMath.") &&
+              COMPLEX_MATH_COMPLEX_RETURN_FNS.has(shortFn) &&
+              shortFn !== "sum" &&
+              shortFn !== "product"
+            ) {
+              const argc = dae.getExprRight(exprId);
+              for (let ai = 0; ai < argc; ai++) {
+                const aId = ai === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + ai);
+                const aDims = getExprDims(aId, dae, db, flattener);
+                if (aDims && aDims.length > 0 && aDims[0]! > 0) {
+                  dims = aDims;
+                  break;
+                }
+              }
+            }
+            const isArray = Boolean(dims && dims.length > 0 && dims[0]! > 0);
+            return {
+              name: complexSym.name,
+              symId: complexSym.id,
+              isArray,
+              ...(isArray && dims ? { arrayDim: dims[0], arrayDims: dims } : {}),
+            };
           }
         }
       }
@@ -2023,7 +2138,7 @@ export function dispatchBinaryOperator(
   const isLeftArr = Boolean(leftRec?.isArray);
   const isRightArr = Boolean(rightRec?.isArray);
   if (isLeftArr || isRightArr) {
-    const arrDim = leftRec?.arrayDim ?? rightRec?.arrayDim ?? 0;
+    const arrDim = (isLeftArr ? leftRec?.arrayDim : undefined) ?? (isRightArr ? rightRec?.arrayDim : undefined) ?? 0;
     // Find a scalar overload that matches individual elements
     const scalarLeftRec = leftRec ? { ...leftRec, isArray: false, arrayDims: undefined } : null;
     const scalarRightRec = rightRec ? { ...rightRec, isArray: false, arrayDims: undefined } : null;
@@ -2178,6 +2293,8 @@ export function dispatchBinaryOperator(
         if (isLeftArr) {
           if (leftArrElems && i - 1 < leftArrElems.length) {
             elLeftId = leftArrElems[i - 1]!;
+          } else if (leftId >= 0 && dae.getExprKind(leftId) !== ExprKind.Name) {
+            elLeftId = dae.addSubscriptExpr(leftId, [dae.addIntLiteral(i)]);
           } else {
             elLeftId = dae.addExpression(
               ExprKind.Name,
@@ -2191,6 +2308,8 @@ export function dispatchBinaryOperator(
         if (isRightArr) {
           if (rightArrElems && i - 1 < rightArrElems.length) {
             elRightId = rightArrElems[i - 1]!;
+          } else if (rightId >= 0 && dae.getExprKind(rightId) !== ExprKind.Name) {
+            elRightId = dae.addSubscriptExpr(rightId, [dae.addIntLiteral(i)]);
           } else {
             elRightId = dae.addExpression(
               ExprKind.Name,

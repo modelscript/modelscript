@@ -222,6 +222,7 @@ export function validateComponentClauseInCst(ctx: ClassValidationContext, node: 
             if (
               !rawArgs.includes("=") &&
               !/\bfunction\b/.test(rawArgs) &&
+              !/\breplaceable\b/.test(fnElemTxt) &&
               !db.childrenOf(fnSym.id).some((c) => c.kind === "Extends") &&
               callArgList.length < fnInputs.length
             ) {

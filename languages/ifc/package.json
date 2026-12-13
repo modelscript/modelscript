@@ -48,6 +48,10 @@
       "types": "./dist/src/dae/index.d.ts",
       "default": "./dist/src/dae/index.js"
     },
+    "./api": {
+      "types": "./dist/src/api/index.d.ts",
+      "default": "./dist/src/api/index.js"
+    },
     "./ui": {
       "types": "./dist/src/ui/IfcPanel.d.ts",
       "default": "./dist/src/ui/IfcPanel.js"
@@ -61,9 +65,11 @@
     "build": "node ../../scripts/build/build-language-parser.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "clean": "rimraf dist",
+    "codegen:schemas": "npx tsx scripts/fetch-ifc-schemas.ts",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",
+    "test:corpus": "tsx tests/conformance-runner.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

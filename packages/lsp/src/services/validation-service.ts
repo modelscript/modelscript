@@ -234,6 +234,11 @@ export class ValidationService {
   private codeLensRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   /** Active WASM parser lock depth so Tier 1 keystroke parses can avoid clobbering an in-flight Tier 3 parse. */
   private wasmParserLockCount = 0;
+  /** Number of in-flight diagram/getData builds so background linting yields priority. */
+  private activeDiagramRequestCount = 0;
+  /** Deferred post-dependency re-validation queue flushed once no diagram request is active. */
+  private deferredDependencyValidationDocs = new Set<TextDocument>();
+  private deferredDependencyValidationTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Cached parsed SysML v2 requirements per URI+text so Modelica edits do not re-parse unchanged SysML files. */
   private parsedSysmlReqsCache = new Map<string, { text: string; reqs: unknown[] }>();
@@ -244,6 +249,38 @@ export class ValidationService {
 
   public isWasmParserBusy(): boolean {
     return this.wasmParserLockCount > 0;
+  }
+
+  public beginDiagramRequest(): void {
+    this.activeDiagramRequestCount++;
+  }
+
+  public endDiagramRequest(): void {
+    if (this.activeDiagramRequestCount > 0) {
+      this.activeDiagramRequestCount--;
+    }
+    if (this.activeDiagramRequestCount === 0 && this.deferredDependencyValidationDocs.size > 0) {
+      this.scheduleDeferredDependencyValidation(10);
+    }
+  }
+
+  public isDiagramRequestActive(): boolean {
+    return this.activeDiagramRequestCount > 0;
+  }
+
+  private scheduleDeferredDependencyValidation(delayMs: number): void {
+    if (this.deferredDependencyValidationTimer) {
+      clearTimeout(this.deferredDependencyValidationTimer);
+    }
+    this.deferredDependencyValidationTimer = setTimeout(() => {
+      this.deferredDependencyValidationTimer = null;
+      if (this.activeDiagramRequestCount > 0) return;
+      const docs = Array.from(this.deferredDependencyValidationDocs);
+      this.deferredDependencyValidationDocs.clear();
+      for (const doc of docs) {
+        void this.validateTextDocument(doc);
+      }
+    }, delayMs);
   }
 
   public requestCodeLensRefresh(delayMs = 150): void {
@@ -309,7 +346,10 @@ export class ValidationService {
           this.lastIndexedText.delete(eff);
           this.lastSemanticDiagnostics.delete(doc.uri);
           this.lastSemanticDiagnostics.delete(eff);
-          this.validateTextDocument(doc);
+          this.deferredDependencyValidationDocs.add(doc);
+        }
+        if (this.deferredDependencyValidationDocs.size > 0) {
+          this.scheduleDeferredDependencyValidation(80);
         }
       }
       this.sendProjectTreeChanged();
@@ -719,6 +759,7 @@ export class ValidationService {
       digitalThreadDiagnosticsByUri: this.digitalThreadDiagnosticsByUri,
       verifierDiagnosticsByUri: this.verifierDiagnosticsByUri,
       isCascadeRevalidationActive: () => this.isCascadeRevalidationActive,
+      isDiagramRequestActive: () => this.isDiagramRequestActive(),
       clearRevalidationTimer: () => {
         if (this.revalidationTimer) {
           clearTimeout(this.revalidationTimer);

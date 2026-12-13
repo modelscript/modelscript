@@ -17,6 +17,7 @@ export {
   type SymbolEditCollision,
   type SymbolSpan,
 } from "./collaboration-session.js";
+export * from "./correspondence-workspace.js";
 export * from "./diagram-service.js";
 export * from "./document-manager.js";
 export * from "./parser-service.js";

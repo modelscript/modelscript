@@ -411,6 +411,7 @@ class WorkbenchPaneErrorBoundary extends React.Component<
   }
 
   override componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
+    console.error("[WorkbenchPaneErrorBoundary]", this.props.panelName, error, errorInfo?.componentStack);
     if (typeof window === "undefined") return;
     try {
       window.dispatchEvent(
@@ -4008,6 +4009,20 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                         activeFileName={props.activeFileName}
                         onSelectProjectFile={props.onSelectProjectFile}
                         onUpdateProjectFile={props.onUpdateProjectFile}
+                        onApplySourceCode={(nextCode) => {
+                          setLoadedCodeOverride(nextCode);
+                          if (editorRef.current && editorRef.current.getValue() !== nextCode) {
+                            editorRef.current.setValue(nextCode);
+                          }
+                          setLastLoadedContent(nextCode);
+                          lastSyncedCodeRef.current = nextCode;
+                          void didChange(documentUriRef.current, nextCode);
+                          if (props.activeFileName) {
+                            props.onUpdateProjectFile?.(props.activeFileName, nextCode);
+                          }
+                          props.onCodeChange?.(nextCode);
+                          setContextVersion((v) => v + 1);
+                        }}
                         onFileDrop={(files, x, y) => {
                           void handleWorkspaceFileDrop(files, { x, y });
                         }}

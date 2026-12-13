@@ -1218,17 +1218,17 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
         flex={1}
         style={{ position: "relative", zIndex: 1, marginTop: "2px" }}
       >
-        {communityLinks.map((link) => renderLinkItem(link, false))}
-
-        {/* Only show divider between social & registry sections when both have items */}
-        {communityLinks.length > 0 && registryLinks.length > 0 && <SectionDivider />}
-
         <div
           data-tour-id="tour-registry"
           style={{ display: "flex", flexDirection: "column", gap: "4px", width: "100%" }}
         >
           {registryLinks.map((link) => renderLinkItem(link, false))}
         </div>
+
+        {/* Only show divider between engineering/registry & secondary community sections when both have items */}
+        {communityLinks.length > 0 && registryLinks.length > 0 && <SectionDivider />}
+
+        {communityLinks.map((link) => renderLinkItem(link, true))}
 
         {user && hasSocial && (
           <Box mt={2} width="100%" px={1} className="post-btn-container">

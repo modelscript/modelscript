@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
+  KparArchive,
   SysML2ContainerExporter,
   SysML2EnterpriseSyncGateway,
   SysML2ModelEvaluator,
   SysML2ModelInterchange,
+  SysML2XmiInterchange,
   buildSysML2DiagramData,
   createSysML2QueryEngine,
   createSysML2WorkspaceIndex,
@@ -72,7 +74,7 @@ interface SysMLDiagnostic {
 
 interface SysMLExportArgs {
   file: string;
-  format: "sysmlx" | "ssp" | "fmu";
+  format: "sysmlx" | "kpar" | "xmi" | "ssp" | "fmu";
   output?: string | undefined;
   description?: string | undefined;
   "include-stdlib"?: boolean | undefined;
@@ -80,7 +82,7 @@ interface SysMLExportArgs {
 
 export const SysMLExportCommand: CommandModule<{}, SysMLExportArgs> = {
   command: "export <file>",
-  describe: "Export SysML v2 models to OMG standard interchange (.sysmlx), SSP containers, or FMI 3.0 FMUs",
+  describe: "Export SysML v2 models to OMG interchange (.sysmlx, .kpar, .xmi), SSP containers, or FMI 3.0 FMUs",
   builder: (yargs) => {
     return yargs
       .positional("file", {
@@ -90,8 +92,9 @@ export const SysMLExportCommand: CommandModule<{}, SysMLExportArgs> = {
       })
       .option("format", {
         alias: "f",
-        description: "Export format (sysmlx = OMG JSON-LD, ssp = SSP package, fmu = Monolithic FMU)",
-        choices: ["sysmlx", "ssp", "fmu"],
+        description:
+          "Export format (sysmlx = OMG JSON-LD, kpar = OMG KerML Project Archive, xmi = OMG XMI 2.5.1, ssp = SSP package, fmu = Monolithic FMU)",
+        choices: ["sysmlx", "kpar", "xmi", "ssp", "fmu"],
         default: "sysmlx",
       })
       .option("output", {
@@ -139,6 +142,41 @@ export const SysMLExportCommand: CommandModule<{}, SysMLExportArgs> = {
       fs.writeFileSync(outPath, JSON.stringify(doc, null, 2), "utf-8");
       const elementCount = doc["@graph"].length;
       console.log(`\x1b[32m✔ Successfully exported\x1b[0m ${elementCount} graph elements to ${outPath}`);
+    } else if (args.format === "kpar") {
+      const outPath = args.output
+        ? path.resolve(process.cwd(), args.output)
+        : path.resolve(path.dirname(filePath), `${baseName}.kpar`);
+
+      console.log(`\x1b[1m[SysML v2]\x1b[0m Packaging ${args.file} into OMG .kpar archive...`);
+      const archive = KparArchive.exportToKpar({
+        project: {
+          name: baseName,
+          description: args.description || `SysML v2 Project Archive: ${baseName}`,
+          version: "1.0.0",
+        },
+        files: {
+          [path.basename(filePath)]: content,
+        },
+      });
+      fs.writeFileSync(outPath, archive);
+      console.log(
+        `\x1b[32m✔ Successfully exported\x1b[0m .kpar archive to ${outPath} (${(archive.length / 1024).toFixed(1)} KB)`,
+      );
+    } else if (args.format === "xmi") {
+      const outPath = args.output
+        ? path.resolve(process.cwd(), args.output)
+        : path.resolve(path.dirname(filePath), `${baseName}.xmi`);
+
+      console.log(`\x1b[1m[SysML v2]\x1b[0m Exporting ${args.file} to OMG XMI 2.5.1 (.xmi)...`);
+      const xmiOpts: Parameters<typeof SysML2XmiInterchange.exportToXmi>[1] = {
+        sourceUri: `file://${filePath}`,
+      };
+      if (args.description) xmiOpts.description = args.description;
+      if (args["include-stdlib"] !== undefined) xmiOpts.includeStandardLibrary = args["include-stdlib"];
+
+      const xmiText = await SysML2XmiInterchange.exportToXmi(content, xmiOpts);
+      fs.writeFileSync(outPath, xmiText, "utf-8");
+      console.log(`\x1b[32m✔ Successfully exported\x1b[0m XMI 2.5.1 document to ${outPath}`);
     } else if (args.format === "ssp") {
       const outPath = args.output
         ? path.resolve(process.cwd(), args.output)
@@ -208,22 +246,45 @@ const SysMLImportCommand: CommandModule<{}, SysMLImportArgs> = {
       });
     }
 
-    const content = fs.readFileSync(filePath, "utf-8");
-    try {
-      JSON.parse(content);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new CliError(`Error: Failed to parse '${args.file}' as valid JSON-LD: ${msg}`, {
-        exitCode: 1,
-        code: "INVALID_JSON",
-        cause: err,
+    const ext = path.extname(filePath).toLowerCase();
+    let sysmlText: string;
+
+    if (ext === ".kpar") {
+      console.log(`\x1b[1m[SysML v2]\x1b[0m Importing OMG .kpar archive ${args.file}...`);
+      const archiveBytes = fs.readFileSync(filePath);
+      const imported = KparArchive.importFromKpar(archiveBytes, { verifyChecksums: true });
+      if (!imported.checksumValid) {
+        throw new CliError(`Error: .kpar checksum verification failed: ${imported.checksumErrors.join("; ")}`, {
+          exitCode: 1,
+          code: "INVALID_ARCHIVE",
+        });
+      }
+      sysmlText = Object.entries(imported.files)
+        .filter(([name]) => name.endsWith(".sysml") || name.endsWith(".kerml"))
+        .map(([name, src]) => `// --- ${name} ---\n${src}`)
+        .join("\n\n");
+    } else if (ext === ".xmi" || ext === ".xml") {
+      console.log(`\x1b[1m[SysML v2]\x1b[0m Importing OMG XMI document ${args.file}...`);
+      const content = fs.readFileSync(filePath, "utf-8");
+      sysmlText = SysML2XmiInterchange.importFromXmi(content);
+    } else {
+      const content = fs.readFileSync(filePath, "utf-8");
+      try {
+        JSON.parse(content);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new CliError(`Error: Failed to parse '${args.file}' as valid JSON-LD: ${msg}`, {
+          exitCode: 1,
+          code: "INVALID_JSON",
+          cause: err,
+        });
+      }
+
+      console.log(`\x1b[1m[SysML v2]\x1b[0m Importing OMG Interchange document ${args.file}...`);
+      sysmlText = SysML2ModelInterchange.importFromSysmlx(content, {
+        indent: args.indent !== undefined ? Math.max(1, Math.floor(args.indent / 2)) : 1,
       });
     }
-
-    console.log(`\x1b[1m[SysML v2]\x1b[0m Importing OMG Interchange document ${args.file}...`);
-    const sysmlText = SysML2ModelInterchange.importFromSysmlx(content, {
-      indent: args.indent !== undefined ? Math.max(1, Math.floor(args.indent / 2)) : 1,
-    });
 
     if (args.output) {
       const outPath = path.resolve(process.cwd(), args.output);
@@ -511,7 +572,7 @@ export const SysMLInfoCommand: CommandModule<{}, SysMLInfoArgs> = {
 };
 
 interface SysMLSyncPullArgs {
-  target: "twc" | "mms";
+  target: "twc" | "mms" | "omg-api";
   url: string;
   resource?: string | undefined;
   org?: string | undefined;
@@ -523,13 +584,13 @@ interface SysMLSyncPullArgs {
 const SysMLSyncPullCommand: CommandModule<{}, SysMLSyncPullArgs> = {
   command: "pull",
   describe:
-    "Pull model elements from Cameo Teamwork Cloud (TWC)-compatible servers or OpenMBEE MMS and generate .sysml",
+    "Pull model elements from Cameo Teamwork Cloud (TWC), OpenMBEE MMS, or OMG Systems Modeling API v2 and generate .sysml",
   builder: (yargs) => {
     return yargs
       .option("target", {
         alias: "t",
         demandOption: true,
-        choices: ["twc", "mms"],
+        choices: ["twc", "mms", "omg-api"],
         description: "Target enterprise repository system",
       })
       .option("url", {
@@ -578,6 +639,19 @@ const SysMLSyncPullCommand: CommandModule<{}, SysMLSyncPullArgs> = {
         branch: args.branch,
         authToken: args.token,
       });
+    } else if (args.target === "omg-api") {
+      if (!args.resource) {
+        throw new CliError("Error: --resource <projectId> is required for OMG Systems Modeling API v2", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
+      }
+      result = await SysML2EnterpriseSyncGateway.pullFromOmgApi({
+        baseUrl: args.url,
+        projectId: args.resource,
+        branchId: args.branch,
+        authToken: args.token,
+      });
     } else {
       if (!args.org || !args.resource) {
         throw new CliError("Error: --org <orgId> and --resource <projectId> are required for OpenMBEE MMS", {
@@ -609,7 +683,7 @@ const SysMLSyncPullCommand: CommandModule<{}, SysMLSyncPullArgs> = {
 
 interface SysMLSyncPushArgs {
   file: string;
-  target: "twc" | "mms";
+  target: "twc" | "mms" | "omg-api";
   url: string;
   resource?: string | undefined;
   org?: string | undefined;
@@ -621,7 +695,7 @@ interface SysMLSyncPushArgs {
 
 const SysMLSyncPushCommand: CommandModule<{}, SysMLSyncPushArgs> = {
   command: "push <file>",
-  describe: "Push local SysML v2 source changes upstream to Cameo Teamwork Cloud-compatible servers or OpenMBEE MMS",
+  describe: "Push local SysML v2 source changes upstream to TWC, OpenMBEE MMS, or OMG Systems Modeling API v2",
   builder: (yargs) => {
     return yargs
       .positional("file", {
@@ -632,7 +706,7 @@ const SysMLSyncPushCommand: CommandModule<{}, SysMLSyncPushArgs> = {
       .option("target", {
         alias: "t",
         demandOption: true,
-        choices: ["twc", "mms"],
+        choices: ["twc", "mms", "omg-api"],
         description: "Target enterprise repository system",
       })
       .option("url", {
@@ -696,6 +770,26 @@ const SysMLSyncPushCommand: CommandModule<{}, SysMLSyncPushArgs> = {
             baseUrl: args.url,
             resourceId: args.resource,
             branch: args.branch,
+            authToken: args.token,
+          },
+          content,
+          {
+            commitMessage: args.message,
+            force: args.force,
+          },
+        );
+      } else if (args.target === "omg-api") {
+        if (!args.resource) {
+          throw new CliError("Error: --resource <projectId> is required for OMG Systems Modeling API v2", {
+            exitCode: 1,
+            code: "INVALID_ARGUMENTS",
+          });
+        }
+        result = await SysML2EnterpriseSyncGateway.pushToOmgApi(
+          {
+            baseUrl: args.url,
+            projectId: args.resource,
+            branchId: args.branch,
             authToken: args.token,
           },
           content,

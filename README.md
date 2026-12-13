@@ -10,12 +10,12 @@
     </picture>
   </h1>
 
-  <p><strong>Open-source WebAssembly compiler, simulator, and formal verification toolchain for engineering models.</strong></p>
+  <p><strong>Web-native, open-source neuro-symbolic engineering intelligence — compilation, simulation, formal verification, and a computable digital thread.</strong></p>
 
   <p>
     <a href="https://github.com/modelscript/modelscript/actions/workflows/ci.yml"><img src="https://github.com/modelscript/modelscript/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI/CD" /></a>
     <a href="./COPYING"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="License: AGPL-3.0-or-later" /></a>
-    <a href="https://modelscript.org/languages/overview"><img src="https://img.shields.io/badge/formats-251%20clean--room-10b981" alt="251 Clean-Room Formats" /></a>
+    <a href="https://modelscript.org/languages/overview"><img src="https://img.shields.io/badge/formats-256%20clean--room-10b981" alt="256 Clean-Room Formats" /></a>
     <a href="https://ghcr.io/modelscript/api-ce"><img src="https://img.shields.io/badge/ghcr.io-api--ce-blue?logo=docker" alt="Docker API CE" /></a>
     <a href="https://ghcr.io/modelscript/web"><img src="https://img.shields.io/badge/ghcr.io-web-blue?logo=docker" alt="Docker Web" /></a>
     <a href="https://ghcr.io/modelscript/appliance"><img src="https://img.shields.io/badge/ghcr.io-appliance-indigo?logo=docker" alt="Docker Appliance" /></a>
@@ -32,9 +32,13 @@
 
 ---
 
-Engineering systems span requirements, multiphysics, power grids, electronics, 3D geometry, and embedded control code, yet those models usually remain trapped inside disconnected desktop suites and proprietary vendor runtimes. **ModelScript** unifies **251 engineering languages and industrial formats**—backed by **94 clean-room standard libraries**—into a single computable pipeline: ahead-of-time WebAssembly GLR parsers, incremental workspace indexing, continuous/hybrid DAE and EMT solvers, B-Rep CAD/ECAD/CAM kernels, and a **26-domain formal verification engine** covering units, ontologies, continuous reachability, 3D clearances, and regulatory compliance.
+Engineering systems span requirements, multiphysics, power grids, electronics, 3D geometry, and unstructured specifications, yet those artifacts usually remain trapped inside disconnected desktop suites and heavyweight PLM middleware. **ModelScript** is a **Web-native neuro-symbolic engineering intelligence** platform unifying **251 engineering formats**, **94 clean-room standard libraries**, **cross-language links**, and **unstructured data** into a single computable digital thread: ahead-of-time GLR parsers, incremental workspace indexing, continuous/hybrid DAE and EMT solvers, B-Rep CAD/ECAD/CAM kernels, and a **26-domain formal verification engine** covering units, ontologies, continuous reachability, and 3D clearances.
 
-Because the core compilers, solvers, and verifiers compile to clean-room WebAssembly alongside native and WebGPU backends, the same engine powers interactive browser and VS Code workbenches (schematics, 3D CAD/CAE viewports, equation-level debugging), headless `msx` CLI exports (FMI 2.0/3.0 FMUs, STEP geometry, C99 HIL targets, SARIF/DHF dossiers), and deterministic AI/ML infrastructure (MCP tools, verified dataset shards, and parallel Python RL evaluation workers) across browser tabs, CI pipelines, and air-gapped Docker deployments.
+Designed to run locally with **zero middleware required**, ModelScript delivers the same deterministic engine across three surfaces:
+
+- **IDE** _(Browser & VS Code)_ — Draft models, inspect schematics and 3D CAD, trace cross-language links, debug simulations, and work with compiler-grounded AI.
+- **CLI** _(`msx` & CI/CD)_ — Compile, simulate, run formal verification gates, export FMI 2.0/3.0 FMUs, STEP geometry, and SARIF dossiers, and drive 4-gate datasets and RLVR pipelines.
+- **API** _(Optional Middleware)_ — Scale local workflows into shared middleware with **GraphQL & SPARQL 1.1** digital-thread graphs, OWL 2 / SHACL reasoning, SysML v2 REST, unstructured-to-formal ingestion, and **285 MCP tools**.
 
 <p align="center">
   <a href="https://modelscript.org/blog/2026-12-07-introducing-modelscript">
@@ -164,13 +168,13 @@ The same underlying compiler and verification core powers multiple delivery targ
 
 ---
 
-## Supported Languages & Formats (251 Languages)
+## Supported Languages & Formats (256 Languages)
 
 <!-- BEGIN:LANGUAGES -->
 
-ModelScript compiles **251 documented engineering languages and industrial formats** under `languages/` via native WebAssembly GLR parsers, linear-memory CST arenas, static linters (**3,244 rules**), and direct `DAEBuilder` lowering.
+ModelScript compiles **256 documented engineering languages and industrial formats** under `languages/` via native WebAssembly GLR parsers, linear-memory CST arenas, static linters (**3,244 rules**), and direct `DAEBuilder` lowering.
 
-> **Maturity Tiers** (enforced in `package.json#modelscript.tier` via `pnpm run lint:manifests` and audited via `pnpm run audit:languages`; currently **0 Beta**, **24 Alpha**, **227 Pre-Alpha**):
+> **Maturity Tiers** (enforced in `package.json#modelscript.tier` via `pnpm run lint:manifests` and audited via `pnpm run audit:languages`; currently **0 Beta**, **24 Alpha**, **232 Pre-Alpha**):
 >
 > - **`Beta`** — Externally conformance-certified (`modelscript.betaCertified: true`) with ≥ 100 test files and ≥ 500 test cases across all 6 hardened pillars.
 > - **`Alpha`** — Domain-complete across all 6 hardened pillars (native parser, static domain linter, `DAEBuilder`/solver lowering, numerical benchmarks, zero-GC arena, and LSP services) with ≥ 10k `src/` LOC and ≥ 10 test files (or curated priority coverage with ≥ 8 test files).
@@ -356,7 +360,7 @@ ModelScript compiles **251 documented engineering languages and industrial forma
 </details>
 
 <details>
-<summary><strong>Automotive & Mobility (10)</strong> — AUTOSAR-compat, Simulink-compat, GT-SUITE-compat, ASAM OpenDRIVE, …</summary>
+<summary><strong>Automotive & Mobility (15)</strong> — AUTOSAR-compat, Simulink-compat, GT-SUITE-compat, ASAM OpenDRIVE, …</summary>
 
 | Language                                                                        | Extensions      |  Maturity   | Domain & Capabilities                                                                                                       |
 | :------------------------------------------------------------------------------ | :-------------- | :---------: | :-------------------------------------------------------------------------------------------------------------------------- |
@@ -367,6 +371,11 @@ ModelScript compiles **251 documented engineering languages and industrial forma
 | **ASAM OpenSCENARIO**<br>[`languages/openscenario/`](./languages/openscenario/) | `.xosc`         | `Pre-Alpha` | Driving scenarios & RSS safety margins _(WASM GLR · Lint (13) · DAE Arena · Simulate · Projections: Modelica)_              |
 | **ASAM OSI**<br>[`languages/asam-osi/`](./languages/asam-osi/)                  | `.osi`, `.json` | `Pre-Alpha` | Open Simulation Interface sensor & ground-truth streams _(WASM GLR · Lint (10) · DAE Arena)_                                |
 | **CAN DBC-compat**<br>[`languages/can-dbc/`](./languages/can-dbc/)              | `.dbc`          | `Pre-Alpha` | CAN & CAN-FD bus frames, signals & DAE lowering _(WASM GLR · Lint (10) · DAE Arena)_                                        |
+| **LIN LDF**<br>[`languages/lin-ldf/`](./languages/lin-ldf/)                     | `.ldf`          | `Pre-Alpha` | LIN bus nodes, frames, signals & encodings _(Lossless CST · Signal Bounds · BFO/IOF Correspondence)_                        |
+| **ASAM A2L**<br>[`languages/a2l/`](./languages/a2l/)                            | `.a2l`          | `Pre-Alpha` | ASAP2 calibration measurements, characteristics & memory addresses _(Lossless Block CST · Range/Type Correspondence)_       |
+| **WireViz Harness**<br>[`languages/wireviz/`](./languages/wireviz/)             | `.wireviz.yml`  | `Pre-Alpha` | Wiring harnesses, connectors, splices, 85 °C ampacity & ASIL isolation _(YAML CST · Pin/Protection/FFI TGG)_                |
+| **KBL Harness**<br>[`languages/kbl/`](./languages/kbl/)                         | `.kbl`          | `Pre-Alpha` | VDA 4964 / KBL 2.4 harness cavities, wires & splices _(WASM XML CST · BFO/IOF Harness Correspondence)_                      |
+| **VEC Harness**<br>[`languages/vec/`](./languages/vec/)                         | `.vec`          | `Pre-Alpha` | VEC Vehicle Electric Container harness geometry & signal roles _(WASM XML CST · BFO/IOF Harness Correspondence)_            |
 | **MCAP**<br>[`languages/mcap/`](./languages/mcap/)                              | `.mcap`         | `Pre-Alpha` | ROS 2 bag binary logs, CDR decoding & STL monitoring _(WASM GLR · Lint (10) · DAE Arena)_                                   |
 | **ASAM MDF4**<br>[`languages/mdf4/`](./languages/mdf4/)                         | `.mf4`, `.mdf`  | `Pre-Alpha` | Automotive measurement logs, CAN decoding & STL/DAE _(WASM GLR · Lint (10) · DAE Arena)_                                    |
 | **GTFS**<br>[`languages/gtfs/`](./languages/gtfs/)                              | `.gtfs`, `.zip` | `Pre-Alpha` | Transit schedules & fleet electrification power _(WASM GLR · Lint (7) · DAE Arena · Simulate · Projections: Modelica, DAE)_ |

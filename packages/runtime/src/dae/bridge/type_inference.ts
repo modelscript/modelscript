@@ -122,6 +122,8 @@ export function inferArenaExprVarType(dae: TypeInferenceArena, exprId: number): 
         fnName === "sign" ||
         fnName === "size" ||
         fnName === "ndims" ||
+        fnName === "zeros" ||
+        fnName === "ones" ||
         fnName === "Integer" ||
         fnName === "/*Integer*/"
       ) {

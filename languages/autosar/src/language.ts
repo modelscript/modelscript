@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, semanticToken, xmlRules } from "@modelscript/dsl";
+import { IOF_IRIS, language, PHYSICAL_DOMAIN_IRIS, semanticToken, xmlRules } from "@modelscript/dsl";
 import { indexAutosarDocument } from "./indexing.js";
 import { autosarPolyglotConfig } from "./tgg/index.js";
 
@@ -9,6 +9,18 @@ import { autosarPolyglotConfig } from "./tgg/index.js";
  */
 export const autosarLanguage = language({
   polyglot: autosarPolyglotConfig,
+  ontology: {
+    classes: {
+      SwComponent: IOF_IRIS.Component,
+      EcuInstance: IOF_IRIS.Component,
+      Composition: IOF_IRIS.Assembly,
+    },
+    ports: {
+      PortPrototype: { portClass: IOF_IRIS.Port, physicalDomain: PHYSICAL_DOMAIN_IRIS.SignalPort },
+    },
+    processes: ["RunnableEntity"],
+    continuants: ["ISignalIPdu", "ISignal", "SenderReceiverInterface"],
+  },
   name: "autosar",
   fileExtensions: [".arxml"],
   maturity: "experimental",

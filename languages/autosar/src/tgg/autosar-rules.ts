@@ -144,10 +144,51 @@ export const autosarTggRules = [
       tggComplement(["interfaceRef", "operations", "timeout", "uuid", "range"]),
     ],
   }),
+
+  // 7. AUTOSAR Port-Prototype <-> C RTE Call
+  tggRule({
+    name: "AutosarPortToCRteCall",
+    sourceLang: "autosar",
+    targetLang: "c",
+    priority: 10,
+    source: ($, v) =>
+      $["PortPrototype"]?.({
+        shortName: v("portName"),
+        direction: v("dir"),
+      }),
+    target: ($, v) =>
+      $["CallExpression"]?.({
+        callee: v("portName"),
+      }),
+    where: (v) => [
+      tggEq(v("portName"), v("portName")),
+      tggComplement(["direction", "interfaceRef", "interfaceTrefKind", "range"]),
+    ],
+  }),
+
+  // 8. AUTOSAR Runnable-Entity <-> C Function Definition
+  tggRule({
+    name: "AutosarRunnableToCFunction",
+    sourceLang: "autosar",
+    targetLang: "c",
+    priority: 10,
+    source: ($, v) =>
+      $["RunnableEntity"]?.({
+        shortName: v("runnableName"),
+      }),
+    target: ($, v) =>
+      $["FunctionDefinition"]?.({
+        name: v("runnableName"),
+      }),
+    where: (v) => [
+      tggEq(v("runnableName"), v("runnableName")),
+      tggComplement(["symbol", "executionTimeWcet", "canBeInvokedConcurrently", "dataReadAccess", "dataWriteAccess"]),
+    ],
+  }),
 ];
 
 export const autosarPolyglotConfig: PolyglotConfig = {
-  languages: ["autosar", "sysml2"],
+  languages: ["autosar", "sysml2", "c"],
   typeMaps: {
     sysml2: {
       float32: "Real",

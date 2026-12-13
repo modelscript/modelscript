@@ -94,7 +94,8 @@ export class ThreadExplorerPanel extends BaseWebviewPanel {
 
           case "goToSource": {
             if (msg.uri) {
-              const docUri = vscode.Uri.parse(msg.uri);
+              const rawUri = String(msg.uri);
+              const docUri = rawUri.includes("://") ? vscode.Uri.parse(rawUri) : vscode.Uri.file(rawUri);
               const doc = await vscode.workspace.openTextDocument(docUri);
               const line = Math.max(0, (msg.line || 1) - 1);
               const col = Math.max(0, (msg.column || 1) - 1);
@@ -105,6 +106,26 @@ export class ThreadExplorerPanel extends BaseWebviewPanel {
               });
             } else {
               vscode.window.showInformationMessage(`Navigating to ${msg.name}`);
+            }
+            break;
+          }
+
+          case "traceCorrespondence": {
+            try {
+              const query = typeof msg.query === "string" ? msg.query.trim() : "";
+              const report = await this._client.sendRequest<{
+                chains?: unknown[];
+                diagnostics?: unknown[];
+              }>("modelscript/getCorrespondenceReport", { query });
+              this._panel.webview.postMessage({
+                type: "correspondenceTrace",
+                query,
+                chains: report?.chains ?? [],
+                diagnostics: report?.diagnostics ?? [],
+              });
+            } catch (err: unknown) {
+              const message = err instanceof Error ? err.message : String(err);
+              vscode.window.showErrorMessage(`Correspondence trace failed: ${message}`);
             }
             break;
           }
@@ -230,6 +251,12 @@ export class ThreadExplorerPanel extends BaseWebviewPanel {
       this._panel.webview.postMessage({ type: "graphData", data: graphData });
     } catch (e) {
       console.error("Failed to load thread graph", e);
+    }
+    try {
+      const corrReport = await this._client.sendRequest("modelscript/getCorrespondenceReport", {});
+      this._panel.webview.postMessage({ type: "correspondenceReport", report: corrReport });
+    } catch {
+      // Backwards-compatible when connected to a server without getCorrespondenceReport
     }
   }
 

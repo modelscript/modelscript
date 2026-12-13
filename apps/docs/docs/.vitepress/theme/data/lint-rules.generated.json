@@ -1251,6 +1251,66 @@
         "message": "Found inner component <name> instead of expected class."
       },
       {
+        "code": "M4160",
+        "rule": "each-prefix-violation",
+        "severity": "warning",
+        "message": "Invalid 'each' modifier on '<modName>' of '<componentName>': <detail>."
+      },
+      {
+        "code": "M4161",
+        "rule": "fixed-start-conflict",
+        "severity": "warning",
+        "message": "Conflicting 'fixed'/'start' initialization attribute on '<varName>': <detail>."
+      },
+      {
+        "code": "M4162",
+        "rule": "stateselect-conflict",
+        "severity": "warning",
+        "message": "Conflicting or invalid 'stateSelect' attribute on '<varName>': <detail>."
+      },
+      {
+        "code": "M4163",
+        "rule": "deprecated-annotation",
+        "severity": "warning",
+        "message": "Deprecated annotation '<annotationName>'; use '<replacement>' instead."
+      },
+      {
+        "code": "M4164",
+        "rule": "invalid-annotation-schema",
+        "severity": "warning",
+        "message": "Invalid schema or context for annotation '<annotationName>': <detail>."
+      },
+      {
+        "code": "M4165",
+        "rule": "overdetermined-connector-graph",
+        "severity": "warning",
+        "message": "Over-determined connector graph in '<className>' is missing Connections.* breaking/root operator: <detail>."
+      },
+      {
+        "code": "M4166",
+        "rule": "expandable-connector-mismatch",
+        "severity": "warning",
+        "message": "Expandable connector bus signal '<signalName>' has mismatched type/unit across connections: <detail>."
+      },
+      {
+        "code": "M4167",
+        "rule": "missing-homotopy-hint",
+        "severity": "info",
+        "message": "Nonlinear initialization term '<exprText>' lacks homotopy(...); consider '<suggestion>'."
+      },
+      {
+        "code": "M4168",
+        "rule": "event-chattering-idiom",
+        "severity": "warning",
+        "message": "Potential event-chattering idiom in '<exprText>': <detail>."
+      },
+      {
+        "code": "M4169",
+        "rule": "fmi-export-readiness",
+        "severity": "warning",
+        "message": "FMI 2.0/3.0 export readiness hazard on '<symbolName>': <detail>."
+      },
+      {
         "code": "M5001",
         "rule": "equation-type-mismatch",
         "severity": "error",
@@ -2011,6 +2071,126 @@
         "rule": "hji-disturbance-barrier-breach",
         "severity": "warning",
         "message": "HJI/Stochastic disturbance barrier indicates '<varName>' can breach safety bounds: <detail>."
+      },
+      {
+        "code": "M7810",
+        "rule": "formal-float-precision-hazard",
+        "severity": "warning",
+        "message": "Floating-point precision/cancellation hazard in '<exprText>': <detail>."
+      },
+      {
+        "code": "M7811",
+        "rule": "formal-float-special-value",
+        "severity": "warning",
+        "message": "IEEE-754 special-value or subnormal hazard (NaN/Inf/subnormal) in '<exprText>': <detail>."
+      },
+      {
+        "code": "M7812",
+        "rule": "formal-parameter-unidentifiable",
+        "severity": "warning",
+        "message": "Parameter '<paramName>' is locally structurally unidentifiable or collinear: <detail>."
+      },
+      {
+        "code": "M7813",
+        "rule": "formal-external-object-typestate",
+        "severity": "error",
+        "message": "ExternalObject lifecycle typestate violation on '<varName>': <detail>."
+      },
+      {
+        "code": "M7814",
+        "rule": "formal-external-taint-overflow",
+        "severity": "error",
+        "message": "Untrusted/tainted value reaches external/array boundary '<targetName>': <detail>."
+      },
+      {
+        "code": "M7815",
+        "rule": "formal-array-segment-gap",
+        "severity": "warning",
+        "message": "Symbolic array-segment coverage hazard on '<arrayName>': <detail>."
+      },
+      {
+        "code": "M7816",
+        "rule": "formal-loop-stride-congruence",
+        "severity": "warning",
+        "message": "Strided loop congruence hazard on '<loopVar>': <detail>."
+      },
+      {
+        "code": "M7817",
+        "rule": "formal-tvpi-invariant-violation",
+        "severity": "warning",
+        "message": "TVPI two-variable relational invariant violation in '<contextName>': <detail>."
+      },
+      {
+        "code": "M7818",
+        "rule": "formal-stochastic-barrier-breach",
+        "severity": "warning",
+        "message": "Stochastic barrier certificate indicates exit-probability breach on '<varName>': <detail>."
+      },
+      {
+        "code": "M7819",
+        "rule": "formal-pbox-uncertainty-violation",
+        "severity": "warning",
+        "message": "Epistemic/aleatory P-box propagation violates bound on '<varName>': <detail>."
+      },
+      {
+        "code": "M7820",
+        "rule": "formal-nonlinear-flowpipe-pz",
+        "severity": "warning",
+        "message": "Nonlinear Polynomial-Zonotope / Taylor-Model flowpipe breach on '<varName>': <detail>."
+      },
+      {
+        "code": "M7821",
+        "rule": "formal-sturm-polynomial-singularity",
+        "severity": "error",
+        "message": "Sturm real-root certification proved polynomial singularity in '<exprText>': <detail>."
+      },
+      {
+        "code": "M7822",
+        "rule": "formal-groebner-algebraic-loop",
+        "severity": "warning",
+        "message": "Gröbner basis algebraic-loop analysis in '<className>': <detail>."
+      },
+      {
+        "code": "M7823",
+        "rule": "formal-nn-surrogate-safety",
+        "severity": "error",
+        "message": "Neural/surrogate controller reachability violation in '<blockName>': <detail>."
+      },
+      {
+        "code": "M7824",
+        "rule": "formal-lyapunov-lmi-unstable",
+        "severity": "warning",
+        "message": "SDP Lyapunov LMI stability certificate not found for '<className>': <detail>."
+      },
+      {
+        "code": "M7825",
+        "rule": "formal-passivity-violation",
+        "severity": "error",
+        "message": "Macromodel passivity/positive-realness violation in '<modelId>': <detail>."
+      },
+      {
+        "code": "M7826",
+        "rule": "formal-init-interpolant-repair",
+        "severity": "info",
+        "message": "Craig interpolant / CEGIS initialization repair hint for '<className>': <detail>."
+      },
+      {
+        "code": "M7827",
+        "rule": "formal-cpz-hybrid-breach",
+        "severity": "warning",
+        "message": "ConstrainedPolynomialZonotope hybrid mode-switching reachability breach on '<varName>': <detail>."
+      },
+      {
+        "code": "M7828",
+        "rule": "formal-external-ownership-shape",
+        "severity": "error",
+        "message": "Ownership/shape pointer hazard in external routine for '<handleName>': <detail>."
+      },
+      {
+        "code": "M7829",
+        "rule": "formal-tgg-confluence-conflict",
+        "severity": "warning",
+        "message": "Bidirectional Modelica<->SysML2 TGG sync confluence conflict in '<ruleName>': <detail>."
       }
     ]
   },
@@ -2545,6 +2725,30 @@
         "message": "'<itemKind>' is not legal inside '<containerKind>': <detail>."
       },
       {
+        "code": "S4030",
+        "rule": "validate-specialization-kind-compatibility",
+        "severity": "error",
+        "message": "Definition '<subName>' (<subKind>) cannot specialize incompatible '<superName>' (<superKind>)."
+      },
+      {
+        "code": "S4031",
+        "rule": "validate-conjugation-target",
+        "severity": "error",
+        "message": "Conjugated type '~<targetName>' on '<usageName>' must reference a PortDefinition, not '<targetKind>'."
+      },
+      {
+        "code": "S4032",
+        "rule": "validate-cyclic-subsetting-redefinition",
+        "severity": "error",
+        "message": "Feature '<featureName>' has a cyclic subsetting/redefinition chain: <cyclePath>."
+      },
+      {
+        "code": "S4033",
+        "rule": "validate-readonly-reassignment",
+        "severity": "error",
+        "message": "Readonly feature '<targetName>' cannot be reassigned a new value in '<featureName>'."
+      },
+      {
         "code": "S4080",
         "rule": "tgg-conformance-missing-port",
         "severity": "warning",
@@ -2705,6 +2909,60 @@
         "rule": "standard-table-lookup-missing",
         "severity": "warning",
         "message": "Standard table/calculator lookup '<calcName>' could not be evaluated: <reason>"
+      },
+      {
+        "code": "S5101",
+        "rule": "feature-chaining-invalid",
+        "severity": "error",
+        "message": "Invalid feature chaining '<chainText>': <detail>."
+      },
+      {
+        "code": "S5102",
+        "rule": "feature-modifier-illegal",
+        "severity": "error",
+        "message": "Illegal feature modifier on '<featureName>': <detail>."
+      },
+      {
+        "code": "S5103",
+        "rule": "action-control-node-invalid",
+        "severity": "error",
+        "message": "Invalid action control node or succession '<nodeName>': <detail>."
+      },
+      {
+        "code": "S5104",
+        "rule": "action-payload-or-target-invalid",
+        "severity": "error",
+        "message": "Invalid send/accept/assign action '<actionName>': <detail>."
+      },
+      {
+        "code": "S5105",
+        "rule": "flow-direction-multiplicity-mismatch",
+        "severity": "error",
+        "message": "Flow direction or multiplicity mismatch on '<flowName>': <detail>."
+      },
+      {
+        "code": "S5106",
+        "rule": "verification-verdict-type-mismatch",
+        "severity": "error",
+        "message": "Verification case / stakeholder typing violation in '<caseName>': <detail>."
+      },
+      {
+        "code": "S5107",
+        "rule": "metadata-target-metaclass-mismatch",
+        "severity": "error",
+        "message": "Metadata '<metaName>' cannot annotate '<targetName>': <detail>."
+      },
+      {
+        "code": "S5108",
+        "rule": "isq-dimensionless-literal",
+        "severity": "warning",
+        "message": "ISQ quantity attribute '<attrName>' uses bare dimensionless literal: <detail>."
+      },
+      {
+        "code": "S5109",
+        "rule": "incose-gtwr-extended",
+        "severity": "warning",
+        "message": "[INCOSE GtWR] Requirement '<reqName>' quality issue: <detail>."
       },
       {
         "code": "S6001",
@@ -2873,6 +3131,90 @@
         "rule": "starset-decision-table-gap-or-breach",
         "severity": "warning",
         "message": "[Star-Set] Piecewise-linear calc/decision table '<calcName>' violates output envelope: <detail>."
+      },
+      {
+        "code": "S7014",
+        "rule": "formal-calc-float-precision",
+        "severity": "warning",
+        "message": "[FloatError] Quantization/rounding error in '<calcName>' exceeds tolerance: <detail>."
+      },
+      {
+        "code": "S7015",
+        "rule": "formal-analysis-unidentifiable",
+        "severity": "warning",
+        "message": "[Identifiability] Parameter(s) in '<analysisName>' are unidentifiable or collinear: <detail>."
+      },
+      {
+        "code": "S7016",
+        "rule": "formal-safety-taint-flow",
+        "severity": "error",
+        "message": "[Taint] Untrusted/QM information flow reaches safety-critical '<targetName>': <detail>."
+      },
+      {
+        "code": "S7017",
+        "rule": "formal-protocol-typestate",
+        "severity": "error",
+        "message": "[Typestate] Operational lifecycle protocol violation on '<partName>': <detail>."
+      },
+      {
+        "code": "S7018",
+        "rule": "formal-tvpi-tradeoff-infeasible",
+        "severity": "error",
+        "message": "[TVPI] Two-variable linear trade-off invariant infeasible in '<scopeName>': <detail>."
+      },
+      {
+        "code": "S7019",
+        "rule": "formal-bitfield-layout-conflict",
+        "severity": "error",
+        "message": "[KnownBits] Bit-field layout overlap or truncation in '<itemName>': <detail>."
+      },
+      {
+        "code": "S7020",
+        "rule": "formal-bdd-fault-tree-unreliable",
+        "severity": "error",
+        "message": "[BDD FTA] Exact fault-tree top-event probability breach for '<hazardName>': <detail>."
+      },
+      {
+        "code": "S7021",
+        "rule": "formal-ctmc-mission-availability",
+        "severity": "error",
+        "message": "[CTMC PMC] Time-bounded mission availability/reliability violation in '<partName>': <detail>."
+      },
+      {
+        "code": "S7022",
+        "rule": "formal-nn-controller-safety",
+        "severity": "error",
+        "message": "[LGG09/StarSet] Neural/piecewise-linear controller '<ctrlName>' violates safety envelope: <detail>."
+      },
+      {
+        "code": "S7023",
+        "rule": "formal-gr1-spec-unrealizable",
+        "severity": "error",
+        "message": "[GR(1)] Reactive contract '<specName>' is unrealizable: <detail>."
+      },
+      {
+        "code": "S7024",
+        "rule": "formal-causal-confounding",
+        "severity": "warning",
+        "message": "[SCM] Cyclic or confounded causal structure in '<analysisName>': <detail>."
+      },
+      {
+        "code": "S7025",
+        "rule": "formal-contract-repair-suggestion",
+        "severity": "info",
+        "message": "[Interpolant/CEGIS] Suggested minimal contract repair for '<targetName>': <detail>."
+      },
+      {
+        "code": "S7026",
+        "rule": "formal-dl-ontology-inconsistent",
+        "severity": "error",
+        "message": "[DL Ontology] Unsatisfiable classifier or disjointness contradiction on '<classifierName>': <detail>."
+      },
+      {
+        "code": "S7027",
+        "rule": "formal-tgg-confluence-conflict",
+        "severity": "warning",
+        "message": "[CPA/TGG] Non-confluent bidirectional Modelica<->SysML2 sync conflict in '<ruleName>': <detail>."
       }
     ]
   },

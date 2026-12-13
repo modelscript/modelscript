@@ -365,11 +365,18 @@ export function lowerIfElseCSTExpression(
       !isOldFrontend && (branches.some((br) => cstHasDerCall(br.thenNode)) || cstHasDerCall(elseNode));
     for (let b = 0; b < branches.length; b++) {
       const condId = lowerExpr(branches[b]!.condNode, dae, prefix, substitutions, imports, db, flattener);
+      const keepNonEvalParams = !isOldFrontend && Boolean(flattener?.options?.omcCompatibility);
       const isRuntimeParam = hasBranchDer
         ? false
         : isOldFrontend && !prefix
           ? exprReferencesEnumParameter(condId, dae)
-          : exprReferencesRuntimeParameter(condId, dae, new Set(), Boolean(isOldFrontend && prefix));
+          : exprReferencesRuntimeParameter(
+              condId,
+              dae,
+              new Set(),
+              Boolean((isOldFrontend && prefix) || keepNonEvalParams),
+              keepNonEvalParams,
+            );
       if (isRuntimeParam) {
         loweredConds.push({ condId, condVal: null });
         allFalseSoFar = false;

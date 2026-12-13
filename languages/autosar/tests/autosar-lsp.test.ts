@@ -101,5 +101,75 @@ describe("AUTOSAR LSP Services & Workspace Index (@modelscript/autosar)", () => 
     assert.equal(portResults[0]?.kind, "Component");
 
     assert.ok(getAutosarModel(ws, "file:///workspace/abs.arxml")?.packages.has("Brakes"));
+
+    const swcMeta = results[0]?.metadata as Record<string, unknown>;
+    assert.equal(swcMeta["role"], "swc");
+    const portMeta = portResults[0]?.metadata as Record<string, unknown>;
+    assert.equal(portMeta["isPort"], true);
+    assert.deepEqual(portMeta["linkTargets"], ["BrakePressureOut"]);
+
+    const runnables = ws.findSymbolsByName("RE_ModulatePressure");
+    assert.equal(runnables.length, 1);
+    assert.equal(runnables[0]?.kind, "Function");
+    assert.equal(runnables[0]?.ruleName, "RunnableEntity");
+  });
+
+  it("should index runnable symbols, I-SIGNAL, and I-SIGNAL-I-PDU with correspondence metadata", () => {
+    const arxml = `<?xml version="1.0" encoding="UTF-8"?>
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES>
+    <AR-PACKAGE>
+      <SHORT-NAME>BmsSwcPkg</SHORT-NAME>
+      <ELEMENTS>
+        <APPLICATION-SW-COMPONENT-TYPE>
+          <SHORT-NAME>BmsApp</SHORT-NAME>
+          <PORTS>
+            <P-PORT-PROTOTYPE>
+              <SHORT-NAME>CellTempPort</SHORT-NAME>
+            </P-PORT-PROTOTYPE>
+          </PORTS>
+          <INTERNAL-BEHAVIORS>
+            <SWC-INTERNAL-BEHAVIOR>
+              <SHORT-NAME>BmsBehavior</SHORT-NAME>
+              <RUNNABLES>
+                <RUNNABLE-ENTITY>
+                  <SHORT-NAME>RE_Telemetry</SHORT-NAME>
+                  <SYMBOL>Bms_UpdateTelemetry</SYMBOL>
+                </RUNNABLE-ENTITY>
+              </RUNNABLES>
+            </SWC-INTERNAL-BEHAVIOR>
+          </INTERNAL-BEHAVIORS>
+        </APPLICATION-SW-COMPONENT-TYPE>
+        <I-SIGNAL>
+          <SHORT-NAME>BMS_CellTemp</SHORT-NAME>
+          <LENGTH>12</LENGTH>
+        </I-SIGNAL>
+        <I-SIGNAL-I-PDU>
+          <SHORT-NAME>BMS_Status</SHORT-NAME>
+          <LENGTH>8</LENGTH>
+        </I-SIGNAL-I-PDU>
+      </ELEMENTS>
+    </AR-PACKAGE>
+  </AR-PACKAGES>
+</AUTOSAR>`;
+    const ws = new UnifiedWorkspace(autosarLanguage);
+    ws.setDocument("file:///workspace/bms.arxml", arxml);
+
+    const run = ws.findSymbolsByName("RE_Telemetry")[0]!;
+    assert.equal(run.kind, "Function");
+    assert.equal(run.ruleName, "RunnableEntity");
+    assert.deepEqual((run.metadata as Record<string, unknown>)["linkTargets"], ["Bms_UpdateTelemetry"]);
+
+    const sig = ws.findSymbolsByName("BMS_CellTemp")[0]!;
+    assert.equal(sig.kind, "Variable");
+    assert.equal(sig.ruleName, "ISignal");
+    assert.equal((sig.metadata as Record<string, unknown>)["role"], "signal");
+    assert.equal((sig.metadata as Record<string, unknown>)["bitLength"], 12);
+    assert.deepEqual((sig.metadata as Record<string, unknown>)["linkTargets"], ["BMS_CellTemp"]);
+
+    const pdu = ws.findSymbolsByName("BMS_Status")[0]!;
+    assert.equal(pdu.kind, "Interface");
+    assert.equal(pdu.ruleName, "ISignalIPdu");
+    assert.equal((pdu.metadata as Record<string, unknown>)["role"], "pdu");
   });
 });

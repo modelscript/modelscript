@@ -526,9 +526,9 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
         if (cParts) {
           if (argCount >= 2) {
             const phi0 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
-            return `helpers.unwrapAngle(Math.atan2(${cParts.imJs}, ${cParts.reJs}), ${phi0})`;
+            return `helpers.unwrapAngle(Math.atan2((${cParts.imJs}) + 0, (${cParts.reJs}) + 0), ${phi0})`;
           }
-          return `Math.atan2(${cParts.imJs}, ${cParts.reJs})`;
+          return `Math.atan2((${cParts.imJs}) + 0, (${cParts.reJs}) + 0)`;
         }
       }
 
@@ -618,7 +618,7 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
 
       if (argCount === 2) {
         const arg1 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
-        if (cleanFn === "atan2" || cleanFn === "atan3") return `Math.atan2(${arg}, ${arg1})`;
+        if (cleanFn === "atan2" || cleanFn === "atan3") return `Math.atan2((${arg}) + 0, (${arg1}) + 0)`;
         if (cleanFn === "max" || cleanFn === "$OMC$PositiveMax") return `Math.max(${arg}, ${arg1})`;
         if (cleanFn === "min") return `Math.min(${arg}, ${arg1})`;
         if (cleanFn === "mod") return `helpers.mod(${arg}, ${arg1})`;
@@ -630,7 +630,7 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
       if (argCount >= 3 && cleanFn === "atan3") {
         const arg1 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
         const arg2 = arenaExprToJs(arena, arena.getExprLeft(exprId + 2));
-        return `helpers.unwrapAngle(Math.atan2(${arg}, ${arg1}), ${arg2})`;
+        return `helpers.unwrapAngle(Math.atan2((${arg}) + 0, (${arg1}) + 0), ${arg2})`;
       }
 
       if (argCount >= 3 && cleanFn === "semiLinear") {

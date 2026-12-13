@@ -3,6 +3,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   analyzeIfc4dSchedule,
+  applyIfcPlacementTransform,
   clashesToDiagnostics,
   compileIfcDocument,
   computeIfc5dCostTakeoff,
@@ -18,6 +19,7 @@ import {
   exportIfcToIndoorCfd,
   exportIfcToZip,
   extractCampusUtilityNetworks,
+  generateIdsAuditReport,
   importIfc5UsdToIfc4Spf,
   importIfcJsonToSpf,
   importIfcXmlToSpf,
@@ -26,6 +28,8 @@ import {
   lintIfcContent,
   lowerIfcToThermalDae,
   repairIfcModel,
+  resizeIfcElement,
+  updateIfcPropertyValue,
   validateIfcAgainstIds,
   verifyIfcBuildingCodes,
   type CodeRulePack,
@@ -901,6 +905,60 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
       }
     }),
   );
+
+  server.tool(
+    "ifc_verified_edit",
+    "Applies parametric IFC writeback edits (setProperty, translate, resize, autoRepair) inside a closed-loop lint + IDS + clash + building-code verification check and flags any regressions.",
+    {
+      source: z.string().describe("IFC STEP-21 file contents or workspace-relative .ifc file path"),
+      idsXml: z.string().optional().describe("Optional IDS 1.0 XML specification or workspace-relative .ids file path"),
+      edits: z
+        .array(
+          z.discriminatedUnion("kind", [
+            z.object({
+              kind: z.literal("setProperty"),
+              entityId: z.number().int().positive(),
+              psetName: z.string(),
+              propName: z.string(),
+              value: z.union([z.string(), z.number(), z.boolean()]),
+              valueType: z.string().optional(),
+            }),
+            z.object({
+              kind: z.literal("translate"),
+              entityId: z.number().int().positive(),
+              dx: z.number().optional(),
+              dy: z.number().optional(),
+              dz: z.number().optional(),
+              rotationZRad: z.number().optional(),
+            }),
+            z.object({
+              kind: z.literal("resize"),
+              entityId: z.number().int().positive(),
+              width: z.number().optional(),
+              height: z.number().optional(),
+              depth: z.number().optional(),
+            }),
+            z.object({
+              kind: z.literal("autoRepair"),
+              maxIterations: z.number().int().positive().optional(),
+            }),
+          ]),
+        )
+        .describe("Ordered list of edits to apply"),
+      includePatchedText: z.boolean().optional().describe("Whether to include patchedSpf in output (default true)"),
+    },
+    withSandbox("ifc_verified_edit", async (args) => {
+      try {
+        const result = await handleIfcVerifiedEdit(args);
+        return jsonToolResult(result as unknown as Record<string, unknown>);
+      } catch (err: unknown) {
+        return {
+          content: [{ type: "text" as const, text: `ifc_verified_edit error: ${getErrorMessage(err)}` }],
+          isError: true,
+        };
+      }
+    }),
+  );
 }
 
 /** Input arguments for {@link handleIfcAutoRepair}. */
@@ -1302,5 +1360,145 @@ export async function handleIfcCheckWhereRules(args: IfcCheckWhereRulesArgs): Pr
     passedCount,
     violationCount: violations.length,
     violations,
+  };
+}
+
+/** Supported edit operations inside {@link handleIfcVerifiedEdit}. */
+export type IfcVerifiedEditStep =
+  | {
+      kind: "setProperty";
+      entityId: number;
+      psetName: string;
+      propName: string;
+      value: string | number | boolean;
+      valueType?: string | undefined;
+    }
+  | {
+      kind: "translate";
+      entityId: number;
+      dx?: number | undefined;
+      dy?: number | undefined;
+      dz?: number | undefined;
+      rotationZRad?: number | undefined;
+    }
+  | {
+      kind: "resize";
+      entityId: number;
+      width?: number | undefined;
+      height?: number | undefined;
+      depth?: number | undefined;
+    }
+  | {
+      kind: "autoRepair";
+      maxIterations?: number | undefined;
+    };
+
+/** Input arguments for {@link handleIfcVerifiedEdit}. */
+export interface IfcVerifiedEditArgs {
+  source: string;
+  idsXml?: string | undefined;
+  edits: IfcVerifiedEditStep[];
+  includePatchedText?: boolean | undefined;
+}
+
+/** Verification metrics snapshot before/after applying edits. */
+export interface IfcVerificationSnapshot {
+  lintErrors: number;
+  idsFailedChecks: number;
+  clashErrors: number;
+  failedCodeRules: number;
+  totalIssues: number;
+}
+
+/** Structured result returned by `ifc_verified_edit`. */
+export interface IfcVerifiedEditResult {
+  passed: boolean;
+  improved: boolean;
+  regressed: boolean;
+  rollbackRecommended: boolean;
+  appliedEdits: number;
+  before: IfcVerificationSnapshot;
+  after: IfcVerificationSnapshot;
+  patchedSpf?: string | undefined;
+}
+
+async function measureVerificationSnapshot(spfText: string, idsContent?: string): Promise<IfcVerificationSnapshot> {
+  const index = indexIfcDocument(spfText);
+  const diags = lintIfcContent(spfText);
+  const lintErrors = diags.filter((d) => d.severity === "error").length;
+
+  let idsFailedChecks = 0;
+  if (idsContent) {
+    idsFailedChecks = generateIdsAuditReport(index, idsContent).failedChecks;
+  }
+
+  const meshes = compileIfcDocument(index, { applyVoids: true });
+  const clashes = detectIfcClashes(meshes, { index });
+  const clashErrors = clashes.filter((c) => c.severity === "error").length;
+
+  const witnesses = await verifyIfcBuildingCodes(index);
+  const failedCodeRules = witnesses.filter((w) => !w.passed).length;
+
+  const totalIssues = lintErrors + idsFailedChecks + clashErrors + failedCodeRules;
+  return { lintErrors, idsFailedChecks, clashErrors, failedCodeRules, totalIssues };
+}
+
+/** Direct handler for `ifc_verified_edit`. */
+export async function handleIfcVerifiedEdit(args: IfcVerifiedEditArgs): Promise<IfcVerifiedEditResult> {
+  const originalSpf = resolveIfcOrIdsSource(args.source);
+  const idsContent = args.idsXml ? resolveIfcOrIdsSource(args.idsXml) : undefined;
+  const before = await measureVerificationSnapshot(originalSpf, idsContent);
+
+  let curText = originalSpf;
+  let appliedEdits = 0;
+
+  for (const step of args.edits) {
+    if (step.kind === "setProperty") {
+      curText = updateIfcPropertyValue(
+        curText,
+        step.entityId,
+        step.psetName,
+        step.propName,
+        step.value,
+        step.valueType,
+      ).text;
+      appliedEdits++;
+    } else if (step.kind === "translate") {
+      curText = applyIfcPlacementTransform(
+        curText,
+        step.entityId,
+        [step.dx ?? 0, step.dy ?? 0, step.dz ?? 0],
+        step.rotationZRad,
+      ).text;
+      appliedEdits++;
+    } else if (step.kind === "resize") {
+      curText = resizeIfcElement(curText, step.entityId, {
+        ...(step.width !== undefined ? { width: step.width } : {}),
+        ...(step.height !== undefined ? { height: step.height } : {}),
+        ...(step.depth !== undefined ? { depth: step.depth } : {}),
+      }).text;
+      appliedEdits++;
+    } else if (step.kind === "autoRepair") {
+      const repair = await repairIfcModel(curText, { maxIterations: step.maxIterations });
+      curText = repair.repairedText;
+      appliedEdits++;
+    }
+  }
+
+  const after = await measureVerificationSnapshot(curText, idsContent);
+  const passed = after.totalIssues === 0;
+  const improved = after.totalIssues < before.totalIssues;
+  const regressed = after.totalIssues > before.totalIssues;
+  const rollbackRecommended = regressed || after.lintErrors > before.lintErrors;
+
+  return {
+    passed,
+    improved,
+    regressed,
+    rollbackRecommended,
+    appliedEdits,
+    before,
+    after,
+    ...(args.includePatchedText !== false ? { patchedSpf: rollbackRecommended ? originalSpf : curText } : {}),
   };
 }

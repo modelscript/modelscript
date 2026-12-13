@@ -6,7 +6,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { parseIdsXml, validateIfcAgainstIds } from "../src/lints/index.js";
+import { indexIfcDocument } from "../src/indexing.js";
+import { generateIdsAuditReport, parseIdsXml, validateIfcAgainstIds } from "../src/lints/index.js";
 import type {
   IfcDocumentIndex,
   IfcEntityRecord,
@@ -425,5 +426,62 @@ describe("buildingSMART IDS Validator", () => {
     assert.ok(
       diags.some((d) => d.message.includes("Required Column Presence") && d.message.includes("Expected at least 1")),
     );
+  });
+
+  it("normalizes MILLIMETRE property bounds to SI meters and generates JSON + HTML IDS audit reports", () => {
+    const mmDoorsText = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('doors.ifc','2026-01-01T00:00:00',('Author'),('Org'),'Pre','Orig','Auth');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0YvctVUKr0kugbFTf53O9L',$,'MMProject',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#10=IFCDOOR('1000000000000000000001',$,'PassDoor',$,$,$,$,$,2100.0,900.0,.DOOR.,$,$);
+#11=IFCDOOR('1000000000000000000002',$,'LowDoor',$,$,$,$,$,1800.0,900.0,.DOOR.,$,$);
+#20=IFCPROPERTYSINGLEVALUE('ClearHeight',$,IFCPOSITIVELENGTHMEASURE(2100.0),$);
+#21=IFCPROPERTYSINGLEVALUE('ClearHeight',$,IFCPOSITIVELENGTHMEASURE(1800.0),$);
+#22=IFCPROPERTYSET('2000000000000000000001',$,'Pset_DoorCommon',$,(#20));
+#23=IFCPROPERTYSET('2000000000000000000002',$,'Pset_DoorCommon',$,(#21));
+#24=IFCRELDEFINESBYPROPERTIES('3000000000000000000001',$,$,$,(#10),#22);
+#25=IFCRELDEFINESBYPROPERTIES('3000000000000000000002',$,$,$,(#11),#23);
+ENDSEC;
+END-ISO-10303-21;`;
+
+    const index = indexIfcDocument(mmDoorsText);
+    const idsXml = `<?xml version="1.0" encoding="UTF-8"?>
+<ids:ids xmlns:ids="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <ids:specifications>
+    <ids:specification name="DoorClearHeightSI" ifcVersion="IFC4">
+      <ids:applicability minOccurs="1" maxOccurs="unbounded">
+        <ids:entity><ids:name><ids:simpleValue>IFCDOOR</ids:simpleValue></ids:name></ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:property dataType="IFCPOSITIVELENGTHMEASURE" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_DoorCommon</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>ClearHeight</ids:simpleValue></ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:double">
+              <xs:minInclusive value="2.0"/>
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+      </ids:requirements>
+    </ids:specification>
+  </ids:specifications>
+</ids:ids>`;
+
+    const report = generateIdsAuditReport(index, idsXml);
+    assert.equal(report.totalSpecifications, 1);
+    assert.equal(report.passedSpecifications, 0);
+    assert.equal(report.failedSpecifications, 1);
+    assert.equal(report.totalChecks, 2);
+    assert.equal(report.failedChecks, 1);
+    assert.equal(report.passRate, 0.5);
+    assert.equal(report.diagnostics[0]!.entityId, 11);
+    assert.ok(report.html.includes("IDS 1.0 Audit Report"));
+    assert.ok(report.html.includes("DoorClearHeightSI"));
   });
 });

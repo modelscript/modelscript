@@ -29,7 +29,7 @@
       "inspector": true,
       "defaultView": "diagram"
     },
-    "ruleCount": 334
+    "ruleCount": 364
   },
   {
     "slug": "ampl",
@@ -113,7 +113,7 @@
       "inspector": true,
       "defaultView": "diagram"
     },
-    "ruleCount": 121
+    "ruleCount": 148
   },
   {
     "slug": "reqif",
@@ -1239,6 +1239,146 @@
       "defaultView": "inspector"
     },
     "ruleCount": 7
+  },
+  {
+    "slug": "a2l",
+    "name": "ASAM MCD-2 MC (A2L)",
+    "sidebar": "ASAM A2L Calibration",
+    "ext": ".a2l",
+    "role": "ECU calibration measurements, characteristics & memory layout",
+    "group": "automotive",
+    "pkgName": "@modelscript/a2l",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": false,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 0
+  },
+  {
+    "slug": "lin-ldf",
+    "name": "LIN Description File",
+    "sidebar": "LIN LDF Bus Description",
+    "ext": ".ldf",
+    "role": "LIN bus nodes, frames, signals & encoding definitions",
+    "group": "automotive",
+    "pkgName": "@modelscript/lin-ldf",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": false,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 0
+  },
+  {
+    "slug": "kbl",
+    "name": "KBL (VDA 4964)",
+    "sidebar": "KBL Wire Harness",
+    "ext": ".kbl",
+    "role": "VDA 4964 automotive wire harness, splice & ampacity model",
+    "group": "automotive",
+    "pkgName": "@modelscript/kbl",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": false,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 0
+  },
+  {
+    "slug": "vec",
+    "name": "VEC (VDA 4968)",
+    "sidebar": "VEC Electric Container",
+    "ext": ".vec",
+    "role": "VDA 4968 vehicle electric container harness & connector roles",
+    "group": "automotive",
+    "pkgName": "@modelscript/vec",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": false,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 0
+  },
+  {
+    "slug": "wireviz",
+    "name": "WireViz",
+    "sidebar": "WireViz Harness YAML",
+    "ext": ".wireviz.yml, .wv.yml",
+    "role": "YAML cable & wire harness definitions with KiCad TGG sync",
+    "group": "automotive",
+    "pkgName": "@modelscript/wireviz",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": false,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 0
   },
   {
     "slug": "gensys",

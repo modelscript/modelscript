@@ -145,6 +145,7 @@ export interface ActivityNodeInfo {
   calleeTypeName?: string | undefined;
   isInvocation?: boolean | undefined;
   isPerformInvocation?: boolean | undefined;
+  isLifecycleAnchor?: boolean | undefined;
   hasInternalBehavior?: boolean | undefined;
   anonymousInputCount?: number | undefined;
   inputs: ActionPinInfo[];
@@ -976,6 +977,8 @@ export function extractActivityGraphFromText(sysmlSource: string): ActivityGraph
     }
 
     const assignments = collectAssignmentsFromLeaves(bodyLeaves, sysmlSource);
+    const actionHeaderSlice = sysmlSource.slice(searchLeaves[k]!.start, searchLeaves[endLeafIdx]!.end);
+    const isLifecycleAnchor = /(?::>>|\bredefines)\s+(?:start|done)\b/.test(actionHeaderSlice);
 
     nodes.push({
       name,
@@ -983,6 +986,7 @@ export function extractActivityGraphFromText(sysmlSource: string): ActivityGraph
       calleeTypeName,
       isInvocation,
       isPerformInvocation: isPerform,
+      ...(isLifecycleAnchor ? { isLifecycleAnchor: true } : {}),
       hasInternalBehavior: bodyLeaves.some(
         (l) =>
           l.text === "action" ||
@@ -1651,12 +1655,16 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
         ai++;
       }
 
+      const childRawText = db.cstText(child.startOffset, child.endOffset, child) || "";
+      const isLifecycleAnchor = /(?::>>|\bredefines)\s+(?:start|done)\b/.test(childRawText);
+
       nodes.push({
         name,
         kind: "action",
         calleeTypeName,
         isInvocation,
         isPerformInvocation,
+        ...(isLifecycleAnchor ? { isLifecycleAnchor: true } : {}),
         hasInternalBehavior,
         ...(anonymousInputCount > 0 ? { anonymousInputCount } : {}),
         inputs,
@@ -1853,6 +1861,19 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
     }
   }
 
+  // Treat inline `bind node.pin = ...` statements as satisfied external input flows
+  const bindingNodeNames = new Set(nodes.map((n) => n.name));
+  for (const b of graph.bindings ?? []) {
+    const lhsRoot = b.lhs.split(".")[0]!;
+    const rhsRoot = b.rhs.split(".")[0]!;
+    if (b.lhs.includes(".") && bindingNodeNames.has(lhsRoot)) {
+      hasExternalInputFlow.add(lhsRoot);
+    }
+    if (b.rhs.includes(".") && bindingNodeNames.has(rhsRoot)) {
+      hasExternalInputFlow.add(rhsRoot);
+    }
+  }
+
   // --- 1. Reachability & Dead Code Detection ---
   const withOut = nodes.filter((n) => (outgoing.get(n.name) || []).length > 0);
   const entryNodes = nodes.filter(
@@ -1883,9 +1904,12 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
     }
   }
 
-  if (!isPurelyStructuralDecomposition(graph)) {
+  const hasControlFlow = flows.some((f) => f.kind === "control");
+  if (!isPurelyStructuralDecomposition(graph) && hasControlFlow) {
     for (const n of nodes) {
       if (!reachable.has(n.name) && n.kind === "action") {
+        // Lifecycle shot redefinitions (`:>> start`, `:>> done`, `redefines start/done`) are structural anchors, not disconnected steps.
+        if (n.isLifecycleAnchor) continue;
         unreachableActions.push(n.name);
         diagnostics.push({
           severity: "warning",
@@ -2115,7 +2139,7 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
   const seenUseBeforeDef = new Set<string>();
   const topDefined = new Set<string>(enclosingInVars);
   for (const asgn of topLevelAssignments) {
-    for (const id of extractIdentifiers(asgn.expr)) {
+    for (const id of extractIdentifiers(asgn.expr.replace(/\.[A-Za-z_][A-Za-z0-9_]*/g, ""))) {
       if (declaredOutNames.has(id) && !topDefined.has(id) && id !== asgn.target) {
         const ubdKey = `${graph.name}::${id}`;
         if (!seenUseBeforeDef.has(ubdKey)) {
@@ -2145,7 +2169,7 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
     }
 
     for (const asgn of n.assignments) {
-      const idents = extractIdentifiers(asgn.expr);
+      const idents = extractIdentifiers(asgn.expr.replace(/\.[A-Za-z_][A-Za-z0-9_]*/g, ""));
       for (const id of idents) {
         if (declaredOutNames.has(id) && !localDefined.has(id) && id !== asgn.target) {
           const ubdKey = `${n.name}::${id}`;
@@ -2296,7 +2320,12 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
   for (const n of nodes) {
     if (n.kind === "action" && n.inputs.length > 0) {
       const inCount = (incoming.get(n.name) || []).length;
-      if (inCount === 0 && !hasExternalInputFlow.has(n.name) && (outgoing.get(n.name) || []).length > 0) {
+      if (
+        inCount === 0 &&
+        !hasExternalInputFlow.has(n.name) &&
+        n.inputs.some((p) => !p.hasDefault) &&
+        (outgoing.get(n.name) || []).length > 0
+      ) {
         diagnostics.push({
           severity: "warning",
           rule: "unbound-action-input",
@@ -2677,6 +2706,21 @@ export function analyzeInterproceduralCfa(
         const localSiblingNode = graph.nodes.find((n) => n !== node && n.name === node.calleeTypeName);
         if (localSiblingNode) {
           continue;
+        }
+        if (!Array.isArray(input) && !(input instanceof Map)) {
+          const shortCallee = node.calleeTypeName.split("::").pop()?.trim() ?? node.calleeTypeName;
+          const dbMatches = input.byName(shortCallee);
+          if (
+            dbMatches.some(
+              (m) =>
+                m.kind === "Definition" ||
+                m.ruleName.endsWith("Definition") ||
+                m.ruleName === "ActionUsage" ||
+                m.ruleName === "PerformActionUsage",
+            )
+          ) {
+            continue;
+          }
         }
         diagnostics.push({
           severity: "warning",

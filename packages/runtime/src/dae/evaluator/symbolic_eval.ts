@@ -6,7 +6,7 @@
 
 import type { QueryDB, SymbolId } from "../../runtime.js";
 import { BinOp, type DAEBuilder, ExprKind, UnaryOp, Variability } from "../wasm_dae.js";
-import { executeArenaFunction } from "../wasm_statement_executor.js";
+import { evaluateArenaFunctionCall, executeArenaFunction } from "../wasm_statement_executor.js";
 import { evalReduction, evaluateArrayBuiltin, evaluateBuiltinMathFunction } from "./builtins.js";
 import {
   applyArenaBinaryOp,
@@ -459,12 +459,13 @@ export function evaluateArenaExpression(
         rootDaePre?.getFunction?.(cleanNamePre) ??
         rootDaePre?.getFunction?.(shortNamePre);
       const calleeMeta = calleeArenaPre as
-        | (DAEBuilder & { db?: QueryDB; enclosingScopeId?: SymbolId; symId?: SymbolId })
-        | undefined;
+        (DAEBuilder & { db?: QueryDB; enclosingScopeId?: SymbolId; symId?: SymbolId }) | undefined;
       const calleeDb = db ?? calleeMeta?.db;
       const calleeScopeId =
         calleeMeta?.enclosingScopeId ??
-        (calleeMeta?.symId !== undefined ? calleeDb?.symbol(calleeMeta.symId)?.parentId ?? calleeMeta.symId : undefined);
+        (calleeMeta?.symId !== undefined
+          ? (calleeDb?.symbol(calleeMeta.symId)?.parentId ?? calleeMeta.symId)
+          : undefined);
       const args = argIds.map((id) => {
         const v = evaluateArenaExpression(
           dae,
@@ -568,13 +569,22 @@ export function evaluateArenaExpression(
         }
       }
 
-      if (calleeArenaPre && !calleeArenaPre.externalDecl && args.every((a) => typeof a === "number" || typeof a === "boolean")) {
+      if (calleeArenaPre && !calleeArenaPre.externalDecl) {
         if (!calleeArenaPre.parentDae) {
           calleeArenaPre.parentDae = rootDaePre ?? dae;
         }
-        const numArgs = args.map((a) => (typeof a === "boolean" ? (a ? 1 : 0) : (a as number)));
-        const res = executeArenaFunction(calleeArenaPre, numArgs);
-        if (res !== null && Number.isFinite(res)) return res;
+        const cevalRes = evaluateArenaFunctionCall(rootDaePre ?? dae, funcNameId, args as ArenaValue[], db, scopeId);
+        if (cevalRes !== null && cevalRes !== undefined) {
+          if (typeof cevalRes === "number" && Number.isFinite(cevalRes)) return cevalRes;
+          if (typeof cevalRes === "boolean" || typeof cevalRes === "string" || Array.isArray(cevalRes)) {
+            return cevalRes as ArenaValue;
+          }
+        }
+        if (args.every((a) => typeof a === "number" || typeof a === "boolean")) {
+          const numArgs = args.map((a) => (typeof a === "boolean" ? (a ? 1 : 0) : (a as number)));
+          const res = executeArenaFunction(calleeArenaPre, numArgs);
+          if (res !== null && Number.isFinite(res)) return res;
+        }
       }
 
       return null;
@@ -624,60 +634,6 @@ export function evaluateArenaExpression(
       );
       if (elements.some((e) => e === null)) return null;
       return elements as ArenaValue[];
-    }
-
-    case ExprKind.Range: {
-      const start = evaluateArenaExpression(
-        dae,
-        dae.getExprData1(exprId),
-        parameters,
-        db,
-        scopeId,
-        visitedVars,
-        onlyConstants,
-        functionLookup,
-        callerDae,
-        instancePrefix,
-      );
-      const stepId = dae.getExprLeft(exprId);
-      const step =
-        stepId >= 0
-          ? evaluateArenaExpression(
-              dae,
-              stepId,
-              parameters,
-              db,
-              scopeId,
-              visitedVars,
-              onlyConstants,
-              functionLookup,
-              callerDae,
-              instancePrefix,
-            )
-          : 1;
-      const stop = evaluateArenaExpression(
-        dae,
-        dae.getExprRight(exprId),
-        parameters,
-        db,
-        scopeId,
-        visitedVars,
-        onlyConstants,
-        functionLookup,
-        callerDae,
-        instancePrefix,
-      );
-
-      if (typeof start === "number" && typeof step === "number" && typeof stop === "number") {
-        const arr: number[] = [];
-        if (step > 0) {
-          for (let i = start; i <= stop; i += step) arr.push(i);
-        } else if (step < 0) {
-          for (let i = start; i >= stop; i += step) arr.push(i);
-        }
-        return arr;
-      }
-      return null;
     }
 
     case ExprKind.Subscript: {
@@ -872,6 +828,64 @@ export function evaluateArenaExpression(
           ["__boundArgs", boundArgs],
         ]),
       };
+    }
+    case ExprKind.Range: {
+      const startVal = evaluateArenaExpression(
+        dae,
+        dae.getExprData1(exprId),
+        parameters,
+        db,
+        scopeId,
+        visitedVars,
+        onlyConstants,
+        functionLookup,
+        callerDae,
+        instancePrefix,
+      );
+      const stepId = dae.getExprLeft(exprId);
+      const stepVal =
+        stepId >= 0 && stepId !== 0xffffffff
+          ? evaluateArenaExpression(
+              dae,
+              stepId,
+              parameters,
+              db,
+              scopeId,
+              visitedVars,
+              onlyConstants,
+              functionLookup,
+              callerDae,
+              instancePrefix,
+            )
+          : 1;
+      const stopVal = evaluateArenaExpression(
+        dae,
+        dae.getExprRight(exprId),
+        parameters,
+        db,
+        scopeId,
+        visitedVars,
+        onlyConstants,
+        functionLookup,
+        callerDae,
+        instancePrefix,
+      );
+      if (typeof startVal === "number" && typeof stepVal === "number" && typeof stopVal === "number" && stepVal !== 0) {
+        const arr: number[] = [];
+        if (stepVal > 0) {
+          for (let rv = startVal; rv <= stopVal + 1e-12; rv += stepVal) {
+            arr.push(rv);
+            if (arr.length > 65536) return null;
+          }
+        } else {
+          for (let rv = startVal; rv >= stopVal - 1e-12; rv += stepVal) {
+            arr.push(rv);
+            if (arr.length > 65536) return null;
+          }
+        }
+        return arr;
+      }
+      return null;
     }
   }
 

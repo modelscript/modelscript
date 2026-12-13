@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./claimDiagnosticsProvider.js";
 export * from "./codeLensProvider.js";
 export * from "./colorProvider.js";
 export * from "./completionProvider.js";

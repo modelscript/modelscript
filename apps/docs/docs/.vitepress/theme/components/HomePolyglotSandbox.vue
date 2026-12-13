@@ -116,6 +116,7 @@ const FEATURED_PRIORITY_SLUGS: readonly string[] = [
   "psse",
   "epanet",
   "step",
+  "ifc",
   "scad",
   "usd",
   "qif",
@@ -1166,7 +1167,7 @@ const paritySvgData = computed(() => {
   };
 });
 
-type WorkbenchView = "diagram" | "code" | "simulation" | "3d" | "inspector" | "rlvr" | "slm" | "preview";
+type WorkbenchView = "diagram" | "code" | "simulation" | "3d" | "inspector" | "graph" | "rlvr" | "slm" | "preview";
 
 const isMarkdownTabActive = computed(
   () => activeTab.value?.langSlug === "markdown" || Boolean(activeTab.value?.fileName.toLowerCase().endsWith(".md")),
@@ -1269,7 +1270,7 @@ const activeWorkbenchViews = computed(() => {
 });
 
 function isViewSupportedForActiveLang(view: WorkbenchView): boolean {
-  if (view === "code") return true;
+  if (view === "code" || view === "graph") return true;
   if (view === "preview") return activeWorkbenchViews.value.preview;
   if (view === "rlvr" || view === "slm") return isSandboxRlvrSlmEnabled;
   if (view === "diagram") return activeWorkbenchViews.value.diagram;
@@ -1277,6 +1278,163 @@ function isViewSupportedForActiveLang(view: WorkbenchView): boolean {
   if (view === "3d") return activeWorkbenchViews.value.threeD;
   if (view === "inspector") return activeWorkbenchViews.value.inspector;
   return false;
+}
+
+const activePdfThreadDemo = ref(false);
+
+interface SandboxGraphClaimNode {
+  id: string;
+  page: number;
+  bboxLabel: string;
+  quote: string;
+  statement: string;
+  targetFile: string;
+  targetSymbol: string;
+  observed: number | null;
+  status: "pass" | "conflict";
+  detail: string;
+}
+
+const sandboxGraphClaims = computed<SandboxGraphClaimNode[]>(() => {
+  const moTab = tabs.value.find((t) => t.fileName.toLowerCase().endsWith(".mo"));
+  const moCode = moTab?.code ?? "";
+  const readParam = (name: string): number | null => {
+    const m = moCode.match(new RegExp(`\\b${name}\\b[^;=]*=\\s*([-+]?\\d+(?:\\.\\d+)?)`));
+    return m?.[1] !== undefined ? Number(m[1]) : null;
+  };
+
+  const vin = readParam("Vin");
+  const vref = readParam("Vref");
+  const rl = readParam("R_L");
+
+  const vinPass = vin === null ? true : vin >= 45.6 && vin <= 50.4;
+  const vrefPass = vref === null ? true : vref >= 11.76 && vref <= 12.24;
+  const rlPass = rl === null ? true : rl <= 0.25;
+
+  return [
+    {
+      id: "claim-vin",
+      page: 1,
+      bboxLabel: "p.1 [72,140,380,14]",
+      quote: "Vin must hold 48.0 V ± 5%",
+      statement: "Vin in 45.6..50.4 V",
+      targetFile: moTab?.fileName ?? "PublicPlant.mo",
+      targetSymbol: "PublicPlant.Vin",
+      observed: vin,
+      status: vinPass ? "pass" : "conflict",
+      detail: vin !== null ? `Observed ${vin} V` : "Not bound",
+    },
+    {
+      id: "claim-vref",
+      page: 1,
+      bboxLabel: "p.1 [72,162,380,14]",
+      quote: "Vref must hold 12.0 V ± 2%",
+      statement: "Vref in 11.76..12.24 V",
+      targetFile: moTab?.fileName ?? "PublicPlant.mo",
+      targetSymbol: "PublicPlant.Vref",
+      observed: vref,
+      status: vrefPass ? "pass" : "conflict",
+      detail: vref !== null ? `Observed ${vref} V` : "Not bound",
+    },
+    {
+      id: "claim-rl",
+      page: 1,
+      bboxLabel: "p.1 [72,184,380,14]",
+      quote: "R_L must not exceed 0.25 Ohm",
+      statement: "R_L <= 0.25 Ohm",
+      targetFile: moTab?.fileName ?? "PublicPlant.mo",
+      targetSymbol: "PublicPlant.R_L",
+      observed: rl,
+      status: rlPass ? "pass" : "conflict",
+      detail: rl !== null ? (rlPass ? `Observed ${rl} Ω <= 0.25 Ω` : `Observed ${rl} Ω exceeds 0.25 Ω`) : "Not bound",
+    },
+  ];
+});
+
+function loadPdfDigitalThreadDemo(): void {
+  activePdfThreadDemo.value = true;
+  const pdfSpecCode = [
+    "# BuckSpec_Rev2.pdf (Page 1 — Extracted BFO/IOF Claims)",
+    "",
+    "- Vin must hold 48.0 V ± 5%",
+    "- Vref must hold 12.0 V ± 2%",
+    "- R_L must not exceed 0.25 Ohm",
+  ].join("\n");
+
+  const plantCode = [
+    'model PublicPlant "Averaged synchronous DC-DC buck converter plant"',
+    '  parameter Real Vin = 48.0 "Input supply voltage (V)";',
+    '  parameter Real Vref = 12.0 "Nominal reference output voltage (V)";',
+    '  parameter Real L = 0.00022 "Filter inductance (H)";',
+    '  parameter Real C = 0.001 "Filter capacitance (F)";',
+    '  parameter Real R_L = 0.35 "Inductor winding resistance (Ohm)";',
+    '  parameter Real R_load = 4.0 "Nominal load resistance (Ohm)";',
+    "  output Real vOut(start = Vref);",
+    "  Real iL(start = Vref / R_load);",
+    "equation",
+    "  L * der(iL) = 0.25 * Vin - iL * R_L - vOut;",
+    "  C * der(vOut) = iL - vOut / R_load;",
+    "end PublicPlant;",
+  ].join("\n");
+
+  const spiceCode = [
+    "* Buck Converter Power Stage Netlist",
+    "Vin in 0 48.0",
+    "R_L in sw 0.35",
+    "L1 sw out 220u",
+    "C1 out 0 1000u",
+    "R_load out 0 4.0",
+    ".end",
+  ].join("\n");
+
+  const now = Date.now();
+  tabs.value = [
+    {
+      id: `pdf-spec-${now}`,
+      langSlug: "markdown",
+      fileName: "BuckSpec_Rev2.pdf.md",
+      code: pdfSpecCode,
+      originalCode: pdfSpecCode,
+      activeFaultIds: [],
+    },
+    {
+      id: `buck-mo-${now}`,
+      langSlug: "modelica",
+      fileName: "PublicPlant.mo",
+      code: plantCode,
+      originalCode: plantCode,
+      activeFaultIds: [],
+    },
+    {
+      id: `buck-cir-${now}`,
+      langSlug: "spice",
+      fileName: "buck_board.cir",
+      code: spiceCode,
+      originalCode: spiceCode,
+      activeFaultIds: [],
+    },
+  ];
+  activeTabId.value = tabs.value[1]?.id ?? tabs.value[0]?.id ?? "";
+  activeView.value = "graph";
+}
+
+function applyQuickFixRl(): void {
+  const moTab = tabs.value.find((t) => t.fileName === "PublicPlant.mo");
+  if (moTab) {
+    moTab.code = moTab.code.replace(/R_L\s*=\s*0\.35/, "R_L = 0.20");
+  }
+  const cirTab = tabs.value.find((t) => t.fileName === "buck_board.cir");
+  if (cirTab) {
+    cirTab.code = cirTab.code.replace(/R_L\s+in\s+sw\s+0\.35/, "R_L in sw 0.20");
+  }
+}
+
+function jumpToSandboxFile(fileName: string): void {
+  const target = tabs.value.find((t) => t.fileName === fileName);
+  if (target) {
+    activeTabId.value = target.id;
+    activeView.value = "code";
+  }
 }
 
 function fallbackViewForActiveLang(): WorkbenchView {
@@ -1458,7 +1616,9 @@ const showDiagnosticsPanel = computed(
       ? verifierDrawerOpen.value || Boolean(workerError.value)
       : verifierDrawerOpen.value ||
         Boolean(workerError.value) ||
-        (totalIssueCount.value > 0 && !verifierUserCollapsed.value)),
+        (totalIssueCount.value > 0 &&
+          !verifierUserCollapsed.value &&
+          (activeView.value === "code" || activeView.value === "split"))),
 );
 
 function toggleExpanded(): void {
@@ -3303,6 +3463,16 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             <span class="sb-pai-dot" aria-hidden="true" />
             <span>{{ t("sb.robotDemo") }}</span>
           </button>
+          <button
+            type="button"
+            class="sb-btn sb-btn-ghost sb-pai-launch-btn"
+            :class="{ active: activePdfThreadDemo }"
+            data-testid="sandbox-pdf-thread-btn"
+            title="Launch PDF Spec → BFO/IOF Claims → Modelica + SPICE Digital Thread Demo"
+            @click="loadPdfDigitalThreadDemo"
+          >
+            <span>{{ t("sb.pdfThreadDemo") }}</span>
+          </button>
           <a v-if="props.hero" class="sandbox-hero-pill sandbox-hero-version-pill" href="/languages/overview">
             <span class="sandbox-hero-version">{{ METRICS.engineeringLanguages }}</span>
             <span>{{ t("sb.engFormats") }}</span>
@@ -3594,6 +3764,16 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 @click="selectView('inspector')"
               >
                 {{ t("sb.inspector") }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="sb-view-btn"
+                :class="{ active: activeView === 'graph' }"
+                :aria-selected="activeView === 'graph'"
+                @click="selectView('graph')"
+              >
+                {{ t("sb.graph") }}
               </button>
             </div>
 
@@ -4021,6 +4201,78 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               @editor-mounted="onWorkbenchMounted"
               @editor-ready="onWorkbenchReady"
             />
+            <!-- Interactive BFO/IOF Digital Thread Graph Explorer Tab -->
+            <div v-if="activeView === 'graph'" class="sb-graph-explorer" data-testid="sandbox-graph-explorer">
+              <div class="sb-graph-head">
+                <div>
+                  <strong>BFO/IOF Digital Thread Graph Explorer</strong>
+                  <span class="sb-graph-sub">Unstructured PDF → BFO/IOF Claim Triples → Formal Models</span>
+                </div>
+                <div class="sb-graph-actions">
+                  <button
+                    v-if="!activePdfThreadDemo"
+                    type="button"
+                    class="sb-btn sb-btn-outline"
+                    @click="loadPdfDigitalThreadDemo"
+                  >
+                    Load PDF + Buck Converter Demo
+                  </button>
+                  <button
+                    v-if="sandboxGraphClaims.some((c) => c.status === 'conflict')"
+                    type="button"
+                    class="sb-btn sb-btn-primary"
+                    @click="applyQuickFixRl"
+                  >
+                    Fix R_L → 0.20 Ω (Live Verify)
+                  </button>
+                </div>
+              </div>
+              <div class="sb-graph-cols">
+                <div class="sb-graph-col">
+                  <div class="sb-graph-col-title">1. Unstructured PDF (BuckSpec_Rev2.pdf)</div>
+                  <div
+                    v-for="c in sandboxGraphClaims"
+                    :key="`src-${c.id}`"
+                    class="sb-graph-card"
+                    :class="`sb-graph-card--${c.status}`"
+                  >
+                    <div class="sb-graph-meta">{{ c.bboxLabel }}</div>
+                    <div class="sb-graph-quote">"{{ c.quote }}"</div>
+                  </div>
+                </div>
+                <div class="sb-graph-col">
+                  <div class="sb-graph-col-title">2. BFO/IOF Claim Triples</div>
+                  <div
+                    v-for="c in sandboxGraphClaims"
+                    :key="`clm-${c.id}`"
+                    class="sb-graph-card"
+                    :class="`sb-graph-card--${c.status}`"
+                  >
+                    <div class="sb-graph-row">
+                      <span class="sb-graph-badge" :class="`sb-graph-badge--${c.status}`">{{ c.status.toUpperCase() }}</span>
+                      <span class="sb-graph-meta">iof:RequirementSpecification</span>
+                    </div>
+                    <div class="sb-graph-stmt">{{ c.statement }}</div>
+                    <div class="sb-graph-detail">{{ c.detail }}</div>
+                  </div>
+                </div>
+                <div class="sb-graph-col">
+                  <div class="sb-graph-col-title">3. Formal Engineering Artifacts</div>
+                  <button
+                    v-for="c in sandboxGraphClaims"
+                    :key="`tgt-${c.id}`"
+                    type="button"
+                    class="sb-graph-card sb-graph-target-btn"
+                    :class="`sb-graph-card--${c.status}`"
+                    @click="jumpToSandboxFile(c.targetFile)"
+                  >
+                    <div class="sb-graph-meta">iof:isAbout → {{ c.targetFile }}</div>
+                    <div class="sb-graph-stmt">{{ c.targetSymbol }}</div>
+                    <div class="sb-graph-detail">Click to edit in Code view →</div>
+                  </button>
+                </div>
+              </div>
+            </div>
             <!-- Subtle in-canvas HUD for 6-DOF Physical AI metrics & legend -->
             <PhysicalAiHud
               v-if="activeArm6DofDemo && activeView === '3d'"
@@ -8036,5 +8288,122 @@ html.dark .sandbox-section .sandbox-card--hero {
   height: 7px;
   border-radius: 999px;
   background: #10b981;
+}
+.sb-graph-explorer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--vp-c-bg);
+  padding: 18px 20px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sb-graph-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--vp-c-divider);
+  padding-bottom: 12px;
+}
+.sb-graph-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+  margin-top: 2px;
+}
+.sb-graph-actions {
+  display: flex;
+  gap: 8px;
+}
+.sb-graph-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 820px) {
+  .sb-graph-cols {
+    grid-template-columns: 1fr;
+  }
+}
+.sb-graph-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sb-graph-col-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vp-c-text-2);
+}
+.sb-graph-card {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--vp-c-bg-soft);
+  text-align: left;
+}
+.sb-graph-card--pass {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+.sb-graph-card--conflict {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: rgba(239, 68, 68, 0.08);
+}
+.sb-graph-target-btn {
+  cursor: pointer;
+  color: inherit;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.sb-graph-target-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--vp-c-brand-1);
+}
+.sb-graph-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.sb-graph-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.sb-graph-badge--pass {
+  background: rgba(16, 185, 129, 0.18);
+  color: #10b981;
+}
+.sb-graph-badge--conflict {
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+}
+.sb-graph-meta {
+  font-size: 11px;
+  color: var(--vp-c-text-3);
+  font-family: var(--vp-font-family-mono);
+}
+.sb-graph-quote {
+  font-size: 12px;
+  font-style: italic;
+  margin-top: 4px;
+  color: var(--vp-c-text-1);
+}
+.sb-graph-stmt {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+.sb-graph-detail {
+  font-size: 11px;
+  color: var(--vp-c-text-2);
+  margin-top: 4px;
 }
 </style>

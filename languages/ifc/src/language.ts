@@ -15,7 +15,7 @@ import {
   type SyntaxNode,
 } from "@modelscript/dsl";
 import { indexIfcDocument, indexIfcFileSync } from "./indexing.js";
-import { detectIfcClashes, lintIfcContent } from "./lints/index.js";
+import { allIfcCstLints, detectIfcClashes, lintIfcContent } from "./lints/index.js";
 import { compileIfcDocument, sliceAllDocumentFloorplans } from "./tessellator.js";
 import { ifcPolyglotConfig } from "./tgg/index.js";
 import { verifyIfcBuildingCodes } from "./verification/index.js";
@@ -242,6 +242,8 @@ export const ifcLanguage = language({
 
   polyglot: ifcPolyglotConfig,
 
+  lints: allIfcCstLints,
+
   lsp: {
     fileExtensions: [".ifc", ".ifcspf"],
   },
@@ -252,9 +254,9 @@ export const ifcLanguage = language({
     // Top-level structure (ISO 10303-21 Ed. 2 & Ed. 3)
     IfcFile: ($) =>
       seq(
-        $["HeaderSection"]!,
+        field("header", $["HeaderSection"]!),
         repeat(choice($["AnchorSection"]!, $["ReferenceSection"]!, $["DataSection"]!, $["SignatureSection"]!)),
-        $["Trailer"]!,
+        field("trailer", $["Trailer"]!),
       ),
 
     Trailer: () => semanticToken("keyword", "END-ISO-10303-21;"),
@@ -262,8 +264,8 @@ export const ifcLanguage = language({
     // Header Section
     HeaderSection: ($) =>
       seq(
-        semanticToken("keyword", "ISO-10303-21;"),
-        semanticToken("keyword", "HEADER;"),
+        field("isoTag", semanticToken("keyword", "ISO-10303-21;")),
+        field("headerKeyword", semanticToken("keyword", "HEADER;")),
         repeat(field("headerEntity", $["HeaderEntity"]!)),
         semanticToken("keyword", "ENDSEC;"),
       ),
@@ -273,7 +275,7 @@ export const ifcLanguage = language({
         syntax: seq(
           field("keyword", semanticToken("function", $["KEYWORD"]!)),
           "(",
-          field("parameters", $["ParameterList"]!),
+          optional(field("parameters", $["ParameterList"]!)),
           ")",
           ";",
         ),
@@ -456,7 +458,7 @@ export const ifcLanguage = language({
 
     SIGNATURE_BASE64: () => semanticToken("string", /[A-Za-z0-9+][A-Za-z0-9+/=]*[a-z=][A-Za-z0-9+/=]*/),
 
-    ENUMERATION: () => semanticToken("enumMember", /\.[A-Z][A-Z0-9_]*\./),
+    ENUMERATION: () => semanticToken("enumMember", /\.[A-Za-z_][A-Za-z0-9_]*\./),
 
     BLOCK_COMMENT: () => semanticToken("comment", /\/\*[^*]*\*+([^/*][^*]*\*+)*\//),
   },

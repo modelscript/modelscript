@@ -4,7 +4,7 @@
  * ModelScript Vector CAN / CAN-FD (.dbc) Language Definition.
  */
 
-import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
+import { cardDeckRules, IOF_IRIS, language, semanticToken } from "@modelscript/dsl";
 import { printArenaDAE } from "@modelscript/runtime";
 import { lowerDbcToDae } from "./dae/dbc-to-dae.js";
 import { canIndexCanDbc, indexCanDbcDocument } from "./indexing.js";
@@ -16,6 +16,14 @@ import { canDbcPolyglotConfig } from "./tgg/index.js";
 
 export const canDbcLanguage = language({
   polyglot: canDbcPolyglotConfig,
+  ontology: {
+    classes: {
+      DbcNode: IOF_IRIS.Component,
+      ECU: IOF_IRIS.Component,
+    },
+    continuants: ["DbcMessage", "DbcSignal", "Message", "Signal"],
+    qualities: ["DbcAttribute"],
+  },
   name: "can-dbc",
   fileExtensions: [".dbc"],
   maturity: "beta",

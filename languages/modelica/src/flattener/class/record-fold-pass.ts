@@ -33,7 +33,7 @@ export function runRecordCallFoldingPass(
   if (flattenedInWasm && ctx.options.omcCompatibility) {
     ctx.generateRecordConstructors(rootClassId, dae);
   }
-  if (flattenedInWasm && dae.functions.size > 0) {
+  if (dae.functions.size > 0) {
     const valueToArenaLit = (val: unknown, varType?: VarType): number => {
       if (typeof val === "number") {
         if (varType === VarType.Integer || varType === VarType.Enumeration) return dae.addIntLiteral(Math.trunc(val));
@@ -139,7 +139,7 @@ export function runRecordCallFoldingPass(
         }
       }
     }
-    const markExprParamArgsEvaluated = (exprId: number, depth = 0): void => {
+    const markExprParamArgsEvaluated = (exprId: number, targetFieldEvalMask?: Set<string>, depth = 0): void => {
       if (exprId < 0 || depth > 24) return;
       const ek = dae.getExprKind(exprId);
       if (ek === ExprKind.Name) {
@@ -158,6 +158,7 @@ export function runRecordCallFoldingPass(
           const children = fieldVarsByPrefix.get(nm);
           if (children) {
             for (const { vIdx: cIdx, relSuffix } of children) {
+              if (targetFieldEvalMask && !targetFieldEvalMask.has(relSuffix)) continue;
               if (
                 !relSuffix.startsWith("[") &&
                 !dae.isVarRemoved(cIdx) &&
@@ -174,27 +175,220 @@ export function runRecordCallFoldingPass(
       }
       if (ek === ExprKind.Call) {
         const argc = dae.getExprRight(exprId);
-        for (let ai = 0; ai < argc; ai++) markExprParamArgsEvaluated(dae.getExprLeft(exprId + ai), depth + 1);
+        for (let ai = 0; ai < argc; ai++) {
+          markExprParamArgsEvaluated(dae.getExprLeft(exprId + ai), undefined, depth + 1);
+        }
       } else if (ek === ExprKind.Binary) {
-        markExprParamArgsEvaluated(dae.getExprLeft(exprId), depth + 1);
-        markExprParamArgsEvaluated(dae.getExprRight(exprId), depth + 1);
+        markExprParamArgsEvaluated(dae.getExprLeft(exprId), undefined, depth + 1);
+        markExprParamArgsEvaluated(dae.getExprRight(exprId), undefined, depth + 1);
       } else if (ek === ExprKind.Unary || ek === ExprKind.Negate) {
-        markExprParamArgsEvaluated(dae.getExprLeft(exprId), depth + 1);
+        markExprParamArgsEvaluated(dae.getExprLeft(exprId), undefined, depth + 1);
       } else if (ek === ExprKind.IfElse) {
-        markExprParamArgsEvaluated(dae.getExprData1(exprId), depth + 1);
-        markExprParamArgsEvaluated(dae.getExprLeft(exprId), depth + 1);
-        markExprParamArgsEvaluated(dae.getExprRight(exprId), depth + 1);
+        markExprParamArgsEvaluated(dae.getExprData1(exprId), undefined, depth + 1);
+        markExprParamArgsEvaluated(dae.getExprLeft(exprId), undefined, depth + 1);
+        markExprParamArgsEvaluated(dae.getExprRight(exprId), undefined, depth + 1);
       } else if (ek === ExprKind.ArrayCtor) {
         const cnt = dae.getExprData1(exprId);
-        for (let i = 0; i < cnt; i++) markExprParamArgsEvaluated(dae.getExprLeft(exprId + i), depth + 1);
+        for (let i = 0; i < cnt; i++) {
+          markExprParamArgsEvaluated(dae.getExprLeft(exprId + i), undefined, depth + 1);
+        }
       }
     };
+    const foldedRecords = new Set<string>();
+    const exprRefsNonEvalParam = (exprId: number, d = 0): boolean => {
+      if (exprId < 0 || d > 24) return false;
+      const ek = dae.getExprKind(exprId);
+      if (ek === ExprKind.Name) {
+        const nm = dae.interner.resolve(dae.getExprData1(exprId));
+        if (!nm) return false;
+        const vIdx = recNameToIdx.get(nm);
+        if (vIdx !== undefined) {
+          if (dae.getVarVariability(vIdx) !== Variability.Parameter || dae.isVarEvaluate(vIdx)) return false;
+          const dotIdx = nm.lastIndexOf(".");
+          const recPfx = dotIdx > 0 ? nm.slice(0, dotIdx) : "";
+          if (recPfx && foldedRecords.has(recPfx)) return false;
+          const subExpr = dae.getVarExpression(vIdx);
+          if (
+            dae.isVarFinal(vIdx) &&
+            subExpr !== undefined &&
+            subExpr >= 0 &&
+            d < 12 &&
+            dae.getExprKind(subExpr) !== ExprKind.RealLiteral &&
+            dae.getExprKind(subExpr) !== ExprKind.IntLiteral &&
+            dae.getExprKind(subExpr) !== ExprKind.BoolLiteral
+          ) {
+            return exprRefsNonEvalParam(subExpr, d + 1);
+          }
+          return true;
+        }
+        if (fieldVarsByPrefix.has(nm)) {
+          if (foldedRecords.has(nm)) return false;
+          return !fieldVarsByPrefix.get(nm)!.some((fv) => dae.isVarEvaluate(fv.vIdx));
+        }
+        return false;
+      }
+      if (ek === ExprKind.Call) {
+        const argc = dae.getExprRight(exprId);
+        for (let ai = 0; ai < argc; ai++) {
+          if (exprRefsNonEvalParam(dae.getExprLeft(exprId + ai), d + 1)) return true;
+        }
+        return false;
+      }
+      if (ek === ExprKind.Binary) {
+        return (
+          exprRefsNonEvalParam(dae.getExprLeft(exprId), d + 1) || exprRefsNonEvalParam(dae.getExprRight(exprId), d + 1)
+        );
+      }
+      if (ek === ExprKind.Unary || ek === ExprKind.Negate) {
+        return exprRefsNonEvalParam(dae.getExprLeft(exprId), d + 1);
+      }
+      if (ek === ExprKind.IfElse) {
+        return (
+          exprRefsNonEvalParam(dae.getExprData1(exprId), d + 1) ||
+          exprRefsNonEvalParam(dae.getExprLeft(exprId), d + 1) ||
+          exprRefsNonEvalParam(dae.getExprRight(exprId), d + 1)
+        );
+      }
+      if (ek === ExprKind.ArrayCtor) {
+        const cnt = dae.getExprData1(exprId);
+        const redir = dae.getExprRight(exprId);
+        const base = redir >= 0 ? redir : exprId;
+        for (let ai = 0; ai < cnt; ai++) {
+          const elId = ai === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(base + ai);
+          if (exprRefsNonEvalParam(elId, d + 1)) return true;
+        }
+        return false;
+      }
+      return false;
+    };
+    const getExprCacheKey = (eid: number, d = 0): string | null => {
+      if (eid < 0 || d > 8) return null;
+      const k = dae.getExprKind(eid);
+      if (k === ExprKind.RealLiteral) return `R:${dae.getExprRealValue(eid)}`;
+      if (k === ExprKind.IntLiteral) return `I:${dae.getExprData1(eid)}`;
+      if (k === ExprKind.BoolLiteral) return `B:${dae.getExprData1(eid)}`;
+      if (k === ExprKind.StringLiteral) return `S:${dae.interner.resolve(dae.getExprData1(eid))}`;
+      if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        const inner = getExprCacheKey(dae.getExprLeft(eid), d + 1);
+        return inner ? `U(${dae.getExprData1(eid)},${inner})` : null;
+      }
+      if (k === ExprKind.Binary) {
+        const lk = getExprCacheKey(dae.getExprLeft(eid), d + 1);
+        const rk = getExprCacheKey(dae.getExprRight(eid), d + 1);
+        return lk && rk ? `Bi(${dae.getExprData1(eid)},${lk},${rk})` : null;
+      }
+      if (k === ExprKind.Name) {
+        const nm = dae.interner.resolve(dae.getExprData1(eid));
+        if (!nm) return null;
+        const vIdx = recNameToIdx.get(nm);
+        if (vIdx !== undefined) {
+          const vb = dae.getVarVariability(vIdx);
+          if (vb !== Variability.Constant && vb !== Variability.Parameter) return null;
+          const be = dae.getVarExpression(vIdx);
+          if (be !== undefined && be >= 0) {
+            const bk = getExprCacheKey(be, d + 1);
+            return bk ? `V(${bk})` : null;
+          }
+          return `VS(${dae.getVarStartValue(vIdx)})`;
+        }
+        const fvs = fieldVarsByPrefix.get(nm);
+        if (!fvs || fvs.length === 0) return null;
+        const parts: string[] = [];
+        for (const fv of fvs) {
+          const fk =
+            getExprCacheKey(dae.getVarExpression(fv.vIdx) ?? -1, d + 1) ?? `S:${dae.getVarStartValue(fv.vIdx)}`;
+          parts.push(`${fv.relSuffix}=${fk}`);
+        }
+        return `Rec{${parts.join(",")}}`;
+      }
+      if (k === ExprKind.Call) {
+        const fn = dae.interner.resolve(dae.getExprData1(eid));
+        const argc = dae.getExprRight(eid);
+        const aKeys: string[] = [];
+        for (let ai = 0; ai < argc; ai++) {
+          const ak = getExprCacheKey(ai === 0 ? dae.getExprLeft(eid) : dae.getExprLeft(eid + ai), d + 1);
+          if (!ak) return null;
+          aKeys.push(ak);
+        }
+        return `${fn}(${aKeys.join(",")})`;
+      }
+      if (k === ExprKind.ArrayCtor) {
+        const cnt = dae.getExprData1(eid);
+        const redir = dae.getExprRight(eid);
+        const base = redir >= 0 ? redir : eid;
+        const eKeys: string[] = [];
+        for (let ai = 0; ai < cnt; ai++) {
+          const el = ai === 0 ? dae.getExprLeft(eid) : dae.getExprLeft(base + ai);
+          const ek = getExprCacheKey(el, d + 1);
+          if (!ek) return null;
+          eKeys.push(ek);
+        }
+        return `{${eKeys.join(",")}}`;
+      }
+      return null;
+    };
+    const exprEvalCache = new Map<string, unknown>();
+    let prevFoldedPrefixes: Set<string> | null = null;
+    const exprTouchesAnyPrefix = (eid: number, prefixes: Set<string>, d = 0): boolean => {
+      if (eid < 0 || d > 12) return true;
+      const k = dae.getExprKind(eid);
+      if (k === ExprKind.Name) {
+        const nm = dae.interner.resolve(dae.getExprData1(eid));
+        if (!nm) return false;
+        if (prefixes.has(nm)) return true;
+        for (let idx = nm.lastIndexOf("."); idx > 0; idx = nm.lastIndexOf(".", idx - 1)) {
+          if (prefixes.has(nm.slice(0, idx))) return true;
+        }
+        return false;
+      }
+      if (k === ExprKind.Call) {
+        const argc = dae.getExprRight(eid);
+        for (let ai = 0; ai < argc; ai++) {
+          const el = ai === 0 ? dae.getExprLeft(eid) : dae.getExprLeft(eid + ai);
+          if (exprTouchesAnyPrefix(el, prefixes, d + 1)) return true;
+        }
+        return false;
+      }
+      if (k === ExprKind.ArrayCtor) {
+        const cnt = dae.getExprData1(eid);
+        const redir = dae.getExprRight(eid);
+        const base = redir >= 0 ? redir : eid;
+        for (let ai = 0; ai < cnt; ai++) {
+          const el = ai === 0 ? dae.getExprLeft(eid) : dae.getExprLeft(base + ai);
+          if (exprTouchesAnyPrefix(el, prefixes, d + 1)) return true;
+        }
+        return false;
+      }
+      if (k === ExprKind.Binary || k === ExprKind.Unary || k === ExprKind.Negate) {
+        if (exprTouchesAnyPrefix(dae.getExprLeft(eid), prefixes, d + 1)) return true;
+        if (k === ExprKind.Binary && exprTouchesAnyPrefix(dae.getExprRight(eid), prefixes, d + 1)) return true;
+        return false;
+      }
+      return false;
+    };
+    const pendingRecordEqs = new Set<string>();
+    for (let e = 0; e < dae.eqCount; e++) {
+      if (dae.isEqRemoved(e)) continue;
+      const eqKind = dae.getEqKind(e);
+      if (eqKind !== EqKind.Simple && eqKind !== EqKind.InitialSimple) continue;
+      const l = dae.getEqLhs(e);
+      const r = dae.getEqRhs(e);
+      if (l < 0 || r < 0) continue;
+      const rKind = dae.getExprKind(r);
+      if (dae.getExprKind(l) !== ExprKind.Name || (rKind !== ExprKind.Call && rKind !== ExprKind.ArrayCtor)) continue;
+      const recName = dae.interner.resolve(dae.getExprData1(l));
+      if (recName && fieldVarsByPrefix.has(recName)) {
+        pendingRecordEqs.add(recName);
+      }
+    }
     let anyRecordFolded = false;
-    for (let pass = 0; pass < 6; pass++) {
+    for (let pass = 0; pass < 8; pass++) {
       let foldedAny = false;
+      const newlyFoldedPrefixes = new Set<string>();
       for (let e = 0; e < dae.eqCount; e++) {
         if (dae.isEqRemoved(e)) continue;
-        if (dae.getEqKind(e) !== EqKind.Simple) continue;
+        const eqKind = dae.getEqKind(e);
+        if (eqKind !== EqKind.Simple && eqKind !== EqKind.InitialSimple) continue;
         const l = dae.getEqLhs(e);
         const r = dae.getEqRhs(e);
         if (l < 0 || r < 0) continue;
@@ -205,18 +399,74 @@ export function runRecordCallFoldingPass(
         const fieldVars = fieldVarsByPrefix.get(recName);
         if (!fieldVars || fieldVars.length === 0) continue;
         if (rKind === ExprKind.ArrayCtor && !fieldVars.some((fv) => fv.relSuffix.includes("."))) continue;
-        const evalRes = evaluateConstantArenaExpression(dae, r, new Map(), recNameToIdx, 0, ctx.db, rootClassId, false);
+        if (
+          eqKind === EqKind.Simple &&
+          fieldVars.every(
+            (fv) => fv.relSuffix.startsWith("[") && dae.getVarVariability(fv.vIdx) === Variability.Continuous,
+          )
+        ) {
+          continue;
+        }
+        if (
+          eqKind === EqKind.InitialSimple &&
+          !fieldVars.some((fv) => dae.isVarEvaluate(fv.vIdx) || dae.isVarFinal(fv.vIdx)) &&
+          exprRefsNonEvalParam(r)
+        ) {
+          continue;
+        }
+        if (
+          eqKind === EqKind.Simple &&
+          ctx.options?.omcCompatibility &&
+          !isOldFrontend &&
+          fieldVars.length === 12 &&
+          fieldVars.some((fv) => fv.relSuffix === "T[1,1]") &&
+          fieldVars.some((fv) => fv.relSuffix === "w[1]") &&
+          fieldVars.every((fv) => dae.getVarVariability(fv.vIdx) === Variability.Continuous)
+        ) {
+          continue;
+        }
+        if (prevFoldedPrefixes !== null && !exprTouchesAnyPrefix(r, prevFoldedPrefixes)) {
+          continue;
+        }
+        const hadSelfPending = pendingRecordEqs.delete(recName);
+        const dependsOnPendingRecord = pendingRecordEqs.size > 0 && exprTouchesAnyPrefix(r, pendingRecordEqs);
+        if (hadSelfPending) pendingRecordEqs.add(recName);
+        if (dependsOnPendingRecord) {
+          continue;
+        }
+        const cacheKey = getExprCacheKey(r);
+        let evalRes: unknown;
+        if (cacheKey !== null && exprEvalCache.has(cacheKey)) {
+          evalRes = exprEvalCache.get(cacheKey);
+        } else {
+          evalRes = evaluateConstantArenaExpression(dae, r, new Map(), recNameToIdx, 0, ctx.db, rootClassId, false);
+          if (cacheKey !== null) exprEvalCache.set(cacheKey, evalRes ?? null);
+        }
         if (evalRes === null || evalRes === undefined) continue;
+        const evalHasNamedFields =
+          typeof evalRes === "object" &&
+          evalRes !== null &&
+          "__fields" in evalRes &&
+          (evalRes as EvalFieldContainer).__fields instanceof Map;
         let allOk = true;
         const litIds: number[] = [];
         const resolvedVals: unknown[] = [];
         for (let k = 0; k < fieldVars.length; k++) {
           const { vIdx, relSuffix } = fieldVars[k]!;
-          const val = extractFieldFromEvalRes(evalRes, relSuffix, k, fieldVars.length);
+          let val = extractFieldFromEvalRes(evalRes, relSuffix, k, fieldVars.length);
           if (val === undefined && (dae.getVarExpression(vIdx) ?? -1) >= 0) {
             litIds.push(-1);
             resolvedVals.push(undefined);
             continue;
+          }
+          if (val === undefined && evalHasNamedFields) {
+            const vt = dae.getVarType(vIdx);
+            val =
+              vt === VarType.Boolean
+                ? Boolean(dae.getVarStartValue(vIdx))
+                : vt === VarType.String
+                  ? ""
+                  : (dae.getVarStartValue(vIdx) ?? 0);
           }
           const litId = valueToArenaLit(val, dae.getVarType(vIdx));
           if (litId < 0) {
@@ -234,6 +484,10 @@ export function runRecordCallFoldingPass(
             const lid = litIds[k]!;
             if (lid >= 0) {
               dae.setVarExpression(vIdx, lid);
+              if (dae.getVarVariability(vIdx) === Variability.Parameter) {
+                dae.setVarFixed(vIdx, true);
+                dae.removeVarAttr(vIdx, "fixed");
+              }
               const ev = resolvedVals[k];
               if (typeof ev === "number") dae.setVarStartValue(vIdx, ev);
               else if (typeof ev === "boolean") dae.setVarStartValue(vIdx, ev ? 1.0 : 0.0);
@@ -254,13 +508,42 @@ export function runRecordCallFoldingPass(
             }
           }
           if (hasEvaluatedField && !isOldFrontend) {
-            markExprParamArgsEvaluated(r);
+            if (rKind === ExprKind.Call && rhsFnDae) {
+              const inputNames: string[] = [];
+              for (let vi = 0; vi < rhsFnDae.varCount; vi++) {
+                if (!rhsFnDae.isVarRemoved(vi) && rhsFnDae.getVarCausality(vi) === Causality.Input) {
+                  inputNames.push(rhsFnDae.getVarName(vi));
+                }
+              }
+              const argc = dae.getExprRight(r);
+              const isRecordCtorCall =
+                inputNames.length === argc && inputNames.some((nm) => recNameToIdx.has(`${recName}.${nm}`));
+              if (isRecordCtorCall) {
+                for (let ai = 0; ai < argc; ai++) {
+                  const fIdx = recNameToIdx.get(`${recName}.${inputNames[ai]!}`);
+                  if (fIdx !== undefined && dae.isVarEvaluate(fIdx)) {
+                    markExprParamArgsEvaluated(dae.getExprLeft(r + ai));
+                  }
+                }
+              } else {
+                markExprParamArgsEvaluated(r);
+              }
+            } else {
+              markExprParamArgsEvaluated(r);
+            }
           }
+          foldedRecords.add(recName);
+          newlyFoldedPrefixes.add(recName);
+          for (let di = recName.lastIndexOf("."); di > 0; di = recName.lastIndexOf(".", di - 1)) {
+            newlyFoldedPrefixes.add(recName.slice(0, di));
+          }
+          pendingRecordEqs.delete(recName);
           dae.removeEquation(e);
           foldedAny = true;
           anyRecordFolded = true;
         }
       }
+      prevFoldedPrefixes = newlyFoldedPrefixes;
       if (!foldedAny) break;
     }
     if (anyRecordFolded) {
@@ -452,7 +735,7 @@ export function runRecordCallFoldingPass(
       }
     }
   }
-  if (flattenedInWasm && dae.functions.size > 0) {
+  if (dae.functions.size > 0) {
     const multiOutputFns = new Set<string>();
     for (const [fnKey, fnDae] of dae.functions) {
       let outCount = 0;

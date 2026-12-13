@@ -83,6 +83,7 @@ import {
   type PointerStatus,
 } from "./formal/verifier.js";
 import { getCLanguageConfiguration, getCMonarchDefinition, getCTextMateGrammar } from "./ide/index.js";
+import { canIndexCDocument, indexCDocument } from "./indexing.js";
 import { cLanguage } from "./language.js";
 import {
   lintC,
@@ -100,6 +101,7 @@ export {
   analyzeCOwnershipAndBorrows,
   bindCHeaderToModelica,
   buildCStepFunction,
+  canIndexCDocument,
   CAstParser,
   CErrorCode,
   cLanguage,
@@ -116,6 +118,7 @@ export {
   getCLanguageConfiguration,
   getCMonarchDefinition,
   getCTextMateGrammar,
+  indexCDocument,
   lintC,
   lintCSource,
   lowerCToDae,

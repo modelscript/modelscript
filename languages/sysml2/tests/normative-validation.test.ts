@@ -141,4 +141,68 @@ describe("Normative OMG Static Validation Rules", () => {
     );
     assert.strictEqual(flowDiags[0]!.code, 3021);
   });
+
+  it("flags incompatible specialization kinds (4030) and invalid conjugation targets (4031)", async () => {
+    const src = `
+      package NormativeSpecAndConj {
+        port def PowerPort;
+        part def Motor;
+        part def BadMotor :> PowerPort;
+        part def System {
+          port pGood : ~PowerPort;
+          port pBad : ~Motor;
+        }
+      }
+    `;
+    const db = await loadModelDb(src);
+    const diags = runNormativeValidationChecks(db);
+
+    const specDiags = diags.filter((d) => d.rule === "validate-specialization-kind-compatibility");
+    assert.strictEqual(specDiags.length, 1, `Expected 1 specialization kind error, got ${JSON.stringify(specDiags)}`);
+    assert.strictEqual(specDiags[0]!.code, 4030);
+
+    const conjDiags = diags.filter((d) => d.rule === "validate-conjugation-target");
+    assert.strictEqual(conjDiags.length, 1, `Expected 1 conjugation target error, got ${JSON.stringify(conjDiags)}`);
+    assert.strictEqual(conjDiags[0]!.code, 4031);
+  });
+
+  it("flags cyclic subsetting and redefinition chains (4032)", async () => {
+    const src = `
+      package NormativeCyclicRedef {
+        part def Wheel;
+        part def Vehicle {
+          part a : Wheel redefines b;
+          part b : Wheel redefines a;
+        }
+      }
+    `;
+    const db = await loadModelDb(src);
+    const diags = runNormativeValidationChecks(db);
+
+    const cycleDiags = diags.filter((d) => d.rule === "validate-cyclic-subsetting-redefinition");
+    assert.ok(cycleDiags.length >= 1, `Expected cyclic subsetting error, got ${JSON.stringify(cycleDiags)}`);
+    assert.strictEqual(cycleDiags[0]!.code, 4032);
+  });
+
+  it("flags reassignment of readonly features (4033)", async () => {
+    const src = `
+      package NormativeReadonly {
+        private import ScalarValues::*;
+        part def Base {
+          readonly attribute serialNum : Integer = 1001;
+          attribute mutableVal : Integer default = 10;
+        }
+        part sub : Base {
+          attribute :>> serialNum = 2002;
+          attribute :>> mutableVal = 20;
+        }
+      }
+    `;
+    const db = await loadModelDb(src);
+    const diags = runNormativeValidationChecks(db);
+
+    const roDiags = diags.filter((d) => d.rule === "validate-readonly-reassignment");
+    assert.strictEqual(roDiags.length, 1, `Expected 1 readonly reassignment error, got ${JSON.stringify(roDiags)}`);
+    assert.strictEqual(roDiags[0]!.code, 4033);
+  });
 });

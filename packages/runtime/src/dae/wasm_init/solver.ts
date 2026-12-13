@@ -3,6 +3,7 @@
 import { getArenaRuntimeState } from "../arena_runtime_state.js";
 import {
   BinOp,
+  Causality,
   DAEBuilder,
   EqKind,
   ExprKind,
@@ -921,7 +922,10 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
       if (
         variability === Variability.Constant ||
         arena.isVarFixed(i) ||
-        (variability === Variability.Parameter && arena.hasExplicitVarExpression(i))
+        (variability === Variability.Parameter && arena.hasExplicitVarExpression(i)) ||
+        (arena.getVarCausality(i) === Causality.Input &&
+          !arena.getVarName(i).includes(".") &&
+          !arena.hasExplicitVarExpression(i))
       ) {
         isLocked[uId] = 1;
         hasExplicitStart[uId] = 2;

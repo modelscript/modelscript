@@ -2,10 +2,14 @@
 
 export { IfcErrorCode, formatIfcErrorCode, type IfcErrorCodeKey } from "../errors.js";
 export { clashesToDiagnostics, detectIfcClashes, type IfcClashDetectionOptions } from "./clash-clearance.js";
+export { allIfcCstLints } from "./cst-lints.js";
 export {
+  generateIdsAuditReport,
+  measureUnitScale,
   parseIdsXml,
   validateIfcAgainstIds,
   type IdsAttributeFacet,
+  type IdsAuditReport,
   type IdsCardinality,
   type IdsClassificationFacet,
   type IdsEntityFacet,
@@ -14,6 +18,7 @@ export {
   type IdsPartOfFacet,
   type IdsPropertyFacet,
   type IdsSpecification,
+  type IdsSpecificationAudit,
   type IdsValueConstraint,
 } from "./ids-validator.js";
 export { lintIfcContent, lintIfcIndex } from "./ifc-linter.js";

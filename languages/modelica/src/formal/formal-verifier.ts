@@ -68,15 +68,18 @@ import {
 import type { Context } from "../context.js";
 import { type DiagnosticSeverity, type ErrorCodeDef, type ModelicaDiagnostic, ModelicaErrorCode } from "../errors.js";
 import type { CstNodeLike } from "../flattener/expressions/cst-utils.js";
+import { verifyModelicaAdvancedAiLints } from "./advanced-ai-lints.js";
 import { verifyClocksAndStateMachinesFormal } from "./clock-sm-verifier.js";
 import {
   applyExternalContractsToArena,
   checkClassRedeclareSubstitutability,
   type ExternalContractRegistry,
 } from "./external-contract-bridge.js";
+import { verifyModelicaHybridOwnershipTggLints } from "./hybrid-ownership-tgg-lints.js";
 import { arenaExprToHc4Node, verifyInitializationFormal } from "./initialization-verifier.js";
 import { ModelicaAlgorithmAnalyzer } from "./modelica-analyzer.js";
 import { findCstNodesByType, ModelicaCFGLowerer } from "./modelica-cfg-lowerer.js";
+import { verifyModelicaNonlinearReachLints } from "./nonlinear-reach-lints.js";
 
 /**
  * Extended formal diagnostic including owning class name and category metadata.
@@ -119,6 +122,12 @@ export interface FormalVerificationOptions {
   initialization?: boolean | undefined;
   /** Enable synchronous clock-domain crossing and state machine livelock verification (`M7506`, `M7507`). Default: true. */
   clocksAndStateMachines?: boolean | undefined;
+  /** Enable advanced abstract interpretation & identifiability checks (`M7810`–`M7817`). Default: true. */
+  advancedAi?: boolean | undefined;
+  /** Enable nonlinear reachability, stochastic, passivity, algebraic & repair checks (`M7818`–`M7826`). Default: true. */
+  nonlinearReach?: boolean | undefined;
+  /** Enable CPZ hybrid reachability, external ownership/shape, and TGG confluence checks (`M7827`–`M7829`). Default: true. */
+  hybridOwnershipTgg?: boolean | undefined;
   /** Optional registry of external `"C"` / `"FORTRAN 77"` routine contracts and relational summaries. */
   externalContracts?: ExternalContractRegistry | undefined;
   /** Optional `VerificationProofCache` instance used to memoize per-class formal verification proofs. */
@@ -3645,6 +3654,52 @@ export async function verifyModelicaFormal(
 
     if (options.abstractInterpretation !== false && classCst) {
       classDiags = [...classDiags, ...checkClassRedeclareSubstitutability(context, name, classCst, classRange)];
+    }
+
+    const classSource = classCst?.text ?? db.cstText(entry.startOffset, entry.endOffset, entry) ?? "";
+    if (classSource) {
+      if (options.advancedAi !== false && options.abstractInterpretation !== false) {
+        const aiDiags = verifyModelicaAdvancedAiLints(classSource, arena, name);
+        classDiags = [
+          ...classDiags,
+          ...aiDiags.map((d) => ({
+            ...d,
+            className: name,
+            category: "abstract-interpretation" as const,
+          })),
+        ];
+      }
+      if (options.nonlinearReach !== false && (options.reachability !== false || options.algebraic !== false)) {
+        const nlDiags = verifyModelicaNonlinearReachLints(classSource, arena, name);
+        classDiags = [
+          ...classDiags,
+          ...nlDiags.map((d) => ({
+            ...d,
+            className: name,
+            category:
+              d.code === ModelicaErrorCode.FORMAL_STURM_POLYNOMIAL_SINGULARITY.code ||
+              d.code === ModelicaErrorCode.FORMAL_GROEBNER_ALGEBRAIC_LOOP.code
+                ? ("algebraic" as const)
+                : ("reachability" as const),
+          })),
+        ];
+      }
+      if (options.hybridOwnershipTgg !== false) {
+        const hotDiags = verifyModelicaHybridOwnershipTggLints(classSource, arena, name);
+        classDiags = [
+          ...classDiags,
+          ...hotDiags.map((d) => ({
+            ...d,
+            className: name,
+            category:
+              d.code === ModelicaErrorCode.FORMAL_CPZ_HYBRID_BREACH.code
+                ? ("hybrid" as const)
+                : d.code === ModelicaErrorCode.FORMAL_EXTERNAL_OWNERSHIP_SHAPE.code
+                  ? ("abstract-interpretation" as const)
+                  : ("structural" as const),
+          })),
+        ];
+      }
     }
     diagnostics.push(...classDiags);
 

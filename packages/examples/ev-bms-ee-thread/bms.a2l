@@ -1,0 +1,10 @@
+ASAP2_VERSION 1 71
+/begin PROJECT BmsCalibration "EV BMS Calibration"
+  /begin MODULE BmsModule ""
+    /begin MEASUREMENT BMS_CellTemp "Battery Cell Temperature"
+      SWORD NO_COMPU 0 0 -40 125
+      PHYS_UNIT "degC"
+      SYMBOL_LINK "BMS_CellTemp" 0
+    /end MEASUREMENT
+  /end MODULE
+/end PROJECT

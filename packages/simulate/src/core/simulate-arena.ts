@@ -683,6 +683,26 @@ export class ArenaSimulator {
     this.digitalRuntime = ArenaDigitalRuntime.analyze(this.arena, this.parameters);
     const hiddenClockedEqs: number[] = [];
     let bltKnownVars = this.parameterVars;
+    const preBltWhenClauses = extractArenaWhenClauses(this.arena);
+    if (preBltWhenClauses.length > 0) {
+      const whenKnown = new Set<number>(this.parameterVars);
+      let addedWhenKnown = false;
+      for (const clause of preBltWhenClauses) {
+        for (const action of clause.actions) {
+          if (action.type !== "assign" || action.targetNameId === undefined) continue;
+          const name = this.arena.interner.resolve(action.targetNameId);
+          if (!name) continue;
+          const vIdx = this.arena.getVarIdxByName(name);
+          if (vIdx >= 0 && !this.stateVars.has(vIdx) && !this.derivativeVars.has(vIdx) && !whenKnown.has(vIdx)) {
+            whenKnown.add(vIdx);
+            addedWhenKnown = true;
+          }
+        }
+      }
+      if (addedWhenKnown) {
+        bltKnownVars = whenKnown;
+      }
+    }
     const arenaExports = this.arena as unknown as {
       exports?: { dae_setEqRemoved?: (ptr: number, eqIdx: number, removed: boolean) => void };
       ptr?: number;
@@ -701,9 +721,26 @@ export class ArenaSimulator {
           this.arena.markEqRemoved(eqIdx);
         }
       }
-      bltKnownVars = new Set(this.parameterVars);
+      bltKnownVars = new Set(bltKnownVars);
       for (const cv of this.clockedRuntime.clockedVarIndices) {
         bltKnownVars.add(cv);
+      }
+    }
+
+    for (let v = 0; v < this.arena.varCount; v++) {
+      if (this.arena.isVarRemoved(v)) continue;
+      if (
+        this.arena.getVarCausality(v) === Causality.Input &&
+        !this.stateVars.has(v) &&
+        !this.derivativeVars.has(v) &&
+        !bltKnownVars.has(v) &&
+        !this.arena.getVarName(v).includes(".") &&
+        (this.arena.getVarExpression(v) ?? -1) < 0
+      ) {
+        if (bltKnownVars === this.parameterVars) {
+          bltKnownVars = new Set(bltKnownVars);
+        }
+        bltKnownVars.add(v);
       }
     }
 
@@ -3111,8 +3148,17 @@ export class ArenaSimulator {
         let terminatedEarly = false;
         let doneSteps = 0;
 
+        const chunkLoopStartMs = Date.now();
         while (doneSteps < steps) {
           if (options?.signal?.aborted) throw new Error("Simulation aborted");
+          let chunkOptions = options;
+          if (options?.maxWallMs && Number.isFinite(options.maxWallMs) && options.maxWallMs > 0) {
+            const remaining = options.maxWallMs - (Date.now() - chunkLoopStartMs);
+            if (remaining <= 0) {
+              throw new Error(`cvode wall-time limit (${options.maxWallMs}ms)`);
+            }
+            chunkOptions = { ...options, maxWallMs: remaining };
+          }
           const curSteps = Math.min(chunkSize, steps - doneSteps);
           const chunkRes = await runArenaCvodeWasm(
             this.internalHost,
@@ -3124,7 +3170,7 @@ export class ArenaSimulator {
             curStateIds,
             curDerivIds,
             timeId,
-            options,
+            chunkOptions,
           );
           const startIdx = doneSteps === 0 ? 0 : 1;
           for (let i = startIdx; i < chunkRes.t.length; i++) {

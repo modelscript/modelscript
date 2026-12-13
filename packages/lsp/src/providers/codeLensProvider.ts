@@ -5,6 +5,7 @@ import { type LspContext, resolveFeatureFlags } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { CadMetricsService } from "../services/cad-metrics-service.js";
 import { defaultProbabilisticVerdictService } from "../services/probabilistic-verdict-service.js";
+import { ClaimDiagnosticsProvider } from "./claimDiagnosticsProvider.js";
 
 const defaultCadMetricsService = new CadMetricsService();
 
@@ -219,6 +220,17 @@ export function registerCodeLensProvider(context: LspContext) {
       if (probLenses.length > 0) {
         lenses.push(...probLenses);
       }
+    }
+
+    // 4. Always-on BFO/IOF Claim CodeLens badges
+    const doc = context.documents.get(uri);
+    if (doc) {
+      return ClaimDiagnosticsProvider.loadStoreForDocument(uri, context.documents).then((claimStore) => {
+        if (claimStore) {
+          lenses.push(...ClaimDiagnosticsProvider.getCodeLenses(uri, doc.getText(), claimStore));
+        }
+        return lenses;
+      });
     }
 
     return lenses;

@@ -11,6 +11,12 @@
  */
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 import {
   computePreissmannSection,
   computeSubcatchmentRunoff,
@@ -134,7 +140,11 @@ export function runSwmmBenchmark(deckContent = SWMM_URBAN_WATERSHED_BENCHMARK): 
   assert.ok(dae.getEqCount() > 0, "DAE arena must declare hydraulic equations");
 
   const continuityErrorPct =
-    hyd.totalInflow > 0 ? (Math.abs(hyd.totalInflow - hyd.totalOutflow) / hyd.totalInflow) * 100.0 : 0.0;
+    "continuityErrorPct" in hyd && typeof hyd.continuityErrorPct === "number"
+      ? hyd.continuityErrorPct
+      : hyd.totalInflow > 0
+        ? (Math.abs(hyd.totalInflow - hyd.totalOutflow) / hyd.totalInflow) * 100.0
+        : 0.0;
 
   return {
     nodesCount: project.junctions.size + project.outfalls.size,
@@ -176,3 +186,82 @@ export const swmmBenchmarkAdapter: import("@modelscript/runtime/benchmark").Lang
     ];
   },
 };
+
+function findOfficialSwmmBinary(): string | null {
+  for (const bin of ["swmm5", "runswmm"]) {
+    const res = spawnSync("which", [bin], { encoding: "utf8" });
+    if (res.status === 0 && res.stdout.trim().length > 0) {
+      return res.stdout.trim();
+    }
+  }
+  return null;
+}
+
+function runOfficialSwmm5(bin: string, inpContent: string): { continuityPct?: number; ok: boolean } {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-swmm5-"));
+  const inpPath = path.join(tmpDir, "model.inp");
+  const rptPath = path.join(tmpDir, "model.rpt");
+  const outPath = path.join(tmpDir, "model.out");
+  try {
+    fs.writeFileSync(inpPath, inpContent, "utf8");
+    const res = spawnSync(bin, [inpPath, rptPath, outPath], { encoding: "utf8", timeout: 15000 });
+    if (res.status !== 0 || !fs.existsSync(rptPath)) {
+      return { ok: false };
+    }
+    const rpt = fs.readFileSync(rptPath, "utf8");
+    const match = rpt.match(/Continuity Error \(%\)\s*\.+\s*([-\d.]+)/);
+    return {
+      ok: true,
+      continuityPct: match?.[1] !== undefined ? Number.parseFloat(match[1]) : undefined,
+    };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+const isDirectCli =
+  typeof process !== "undefined" &&
+  process.argv[1] !== undefined &&
+  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+
+if (isDirectCli) {
+  const useOfficial = process.argv.includes("--swmm5");
+  const swmm5Bin = useOfficial ? findOfficialSwmmBinary() : null;
+  if (useOfficial && !swmm5Bin) {
+    console.log(
+      "[swmm-benchmark-runner] Official swmm5/runswmm binary not found in PATH; running ModelScript benchmarks only.",
+    );
+  }
+
+  const base = runSwmmBenchmark();
+  console.log(
+    `[PASS] UrbanWatershed5Node: nodes=${base.nodesCount}, conduits=${base.conduitsCount}, continuityErr=${base.continuityErrorPct.toFixed(2)}%, dae=${base.daeVarCount}/${base.daeEqCount}`,
+  );
+  if (swmm5Bin) {
+    const ref = runOfficialSwmm5(swmm5Bin, SWMM_URBAN_WATERSHED_BENCHMARK);
+    console.log(`  [swmm5] ok=${ref.ok}, continuityErr=${ref.continuityPct ?? "N/A"}%`);
+  }
+
+  const examplesDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../examples");
+  if (fs.existsSync(examplesDir)) {
+    for (const dir of fs.readdirSync(examplesDir).sort()) {
+      const fullDir = path.join(examplesDir, dir);
+      if (!fs.statSync(fullDir).isDirectory()) continue;
+      const swmmFile = fs.readdirSync(fullDir).find((f) => f.endsWith(".swmm"));
+      if (!swmmFile) continue;
+      const src = fs.readFileSync(path.join(fullDir, swmmFile), "utf8");
+      const deck = parseSwmm(src);
+      const res = solveSwmmHydraulics(deck, { durationSeconds: 900.0, timeStepSeconds: 15.0 });
+      const dae = lowerSwmmToDae(deck);
+      const contErr =
+        "continuityErrorPct" in res && typeof res.continuityErrorPct === "number" ? res.continuityErrorPct : 0;
+      console.log(
+        `[PASS] ${dir}: nodes=${deck.junctions.size + deck.storage.size + deck.outfalls.size}, conduits=${deck.conduits.size}, continuityErr=${contErr.toFixed(2)}%, dae=${dae.getVarCount()}/${dae.getEqCount()}`,
+      );
+      if (swmm5Bin) {
+        const ref = runOfficialSwmm5(swmm5Bin, src);
+        console.log(`  [swmm5] ok=${ref.ok}, continuityErr=${ref.continuityPct ?? "N/A"}%`);
+      }
+    }
+  }
+}

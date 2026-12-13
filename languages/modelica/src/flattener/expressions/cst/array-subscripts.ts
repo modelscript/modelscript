@@ -222,7 +222,11 @@ export function copyExprBetweenDaes(
         const vIdx = dst.getVarIdxByName(prefixed);
         if (vIdx >= 0) {
           const vExpr = dst.getVarExpression(vIdx);
-          if (typeof vExpr === "number" && vExpr >= 0) {
+          if (
+            typeof vExpr === "number" &&
+            vExpr >= 0 &&
+            (dst.isVarRemoved(vIdx) || dst.getVarVariability(vIdx) === Variability.Constant)
+          ) {
             return copyExprBetweenDaes(dst, vExpr, dst, substitutions, callPrefix);
           }
           return dst.addNameExpr(prefixed);

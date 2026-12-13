@@ -7,14 +7,20 @@
  * and SMT physics-simplex conflict reconciliation to the Web IDE.
  */
 
+import { evaluateFilesWithLanguageIndexers } from "@modelscript/lsp";
 import {
+  computeCorrespondenceImpact,
+  createCorrespondencePagedStore,
   DigitalThreadHypergraph,
   DOMAIN_INDEX_TO_NAME,
   DOMAIN_NAME_TO_INDEX,
+  persistCorrespondenceGraphToPagedStore,
   PhysicsSimplexReconciler,
+  renderCorrespondenceMermaid,
   ThreadDomain,
   ThreadRelation,
   ThreadSerializer,
+  traceCorrespondenceSymbol,
   TradeStudyEngine,
 } from "@modelscript/runtime";
 import { Router, type Request, type Response } from "express";
@@ -1008,6 +1014,68 @@ export function threadRouter(
       });
     } catch (err: unknown) {
       res.status(400).json({ error: err instanceof Error ? err.message : "Failed to import .ms-thread payload" });
+    }
+  });
+
+  // ── POST /api/v1/threads/correspondence/evaluate ────────────────────────
+  router.post("/correspondence/evaluate", async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        files?: Array<{ path?: unknown; content?: unknown }> | undefined;
+        query?: unknown;
+        impact?: unknown;
+        variant?: unknown;
+        persistPaged?: unknown;
+      };
+      if (!Array.isArray(body.files) || body.files.length === 0) {
+        res.status(400).json({ error: "Expected non-empty 'files' array of { path, content } entries" });
+        return;
+      }
+      const files: Array<{ path: string; content: string }> = [];
+      for (const f of body.files) {
+        if (f && typeof f.path === "string" && typeof f.content === "string") {
+          files.push({ path: f.path, content: f.content });
+        }
+      }
+      if (files.length === 0) {
+        res.status(400).json({ error: "No valid { path, content } entries found in 'files'" });
+        return;
+      }
+
+      const variant = typeof body.variant === "string" && body.variant.trim() ? body.variant.trim() : undefined;
+      const report = await evaluateFilesWithLanguageIndexers(files, { variant });
+      const queryStr = typeof body.query === "string" && body.query.trim() ? body.query.trim() : undefined;
+      const impactStr = typeof body.impact === "string" && body.impact.trim() ? body.impact.trim() : undefined;
+
+      const chains = queryStr ? traceCorrespondenceSymbol(report, queryStr) : undefined;
+      const mermaid = chains ? renderCorrespondenceMermaid(chains, queryStr) : undefined;
+      const impact = impactStr ? computeCorrespondenceImpact(report, impactStr) : undefined;
+
+      let pagedStats:
+        | {
+            triplesInserted: number;
+            metrics: ReturnType<ReturnType<typeof createCorrespondencePagedStore>["getMetrics"]>;
+          }
+        | undefined;
+      if (body.persistPaged === true) {
+        const pagedStore = createCorrespondencePagedStore();
+        const { triplesInserted } = persistCorrespondenceGraphToPagedStore(report, pagedStore);
+        pagedStats = {
+          triplesInserted,
+          metrics: pagedStore.getMetrics(),
+        };
+      }
+
+      res.status(200).json({
+        report,
+        ...(chains ? { chains, mermaid } : {}),
+        ...(impact ? { impact } : {}),
+        ...(pagedStats ? { pagedStats } : {}),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Failed to evaluate cross-language correspondences",
+      });
     }
   });
 

@@ -70,6 +70,7 @@ export * from "./gpu/wasm_memory_planner.js";
 export * from "./gpu/webgpu_reasoner.js";
 export * from "./gpu/webgpu_shacl_bridge.js";
 export * from "./interop/blast_radius_runner.js";
+export * from "./interop/correspondence-coordinator.js";
 export * from "./interop/cst-polyglot-adapters.js";
 export * from "./interop/gdt_schema.js";
 export * from "./interop/polyglot-transformer.js";

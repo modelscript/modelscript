@@ -617,10 +617,11 @@ export function vectorizeFunctionCall(
         }
       }
     }
-    const callFnName = resolvedFnDae
-      ? resolvedFnDae.externalDecl && resolvedFnDae.externalDecl.includes('"builtin"')
+    const activeFnDae = resolvedFnDae ?? fnDae;
+    const callFnName = activeFnDae
+      ? activeFnDae.externalDecl && activeFnDae.externalDecl.includes('"builtin"')
         ? fnName
-        : resolvedFnDae.name || fnName
+        : pendingQualifiedFnName || activeFnDae.name || fnName
       : fnName;
     if (fnDae) fnDae.wasCalled = true;
     elemResults.push(dae.addCallExpr(callFnName, castedArgs));

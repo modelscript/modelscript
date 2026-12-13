@@ -252,18 +252,18 @@ function meshesIntersectNarrowPhase(a: IfcSerializedMesh, b: IfcSerializedMesh):
     }
   }
 
-  // Handle strict enclosure (one mesh fully inside the other without crossing faces)
-  const centroidA: Vec3 = [
-    0.5 * (a.aabb.min[0] + a.aabb.max[0]),
-    0.5 * (a.aabb.min[1] + a.aabb.max[1]),
-    0.5 * (a.aabb.min[2] + a.aabb.max[2]),
-  ];
-  const centroidB: Vec3 = [
-    0.5 * (b.aabb.min[0] + b.aabb.max[0]),
-    0.5 * (b.aabb.min[1] + b.aabb.max[1]),
-    0.5 * (b.aabb.min[2] + b.aabb.max[2]),
-  ];
-  return isPointInsideMesh(centroidA, b) || isPointInsideMesh(centroidB, a);
+  // Handle strict enclosure (one mesh fully inside the other without crossing faces).
+  // Sample a surface point guaranteed to lie on each mesh (first triangle centroid) rather than
+  // the AABB midpoint, which can fall inside an empty void/archway of a hollow or concave element.
+  const a0 = getVertex(a.vertices, a.indices[0]!);
+  const a1 = getVertex(a.vertices, a.indices[1]!);
+  const a2 = getVertex(a.vertices, a.indices[2]!);
+  const sampleOnA: Vec3 = [(a0[0] + a1[0] + a2[0]) / 3, (a0[1] + a1[1] + a2[1]) / 3, (a0[2] + a1[2] + a2[2]) / 3];
+  const b0 = getVertex(b.vertices, b.indices[0]!);
+  const b1 = getVertex(b.vertices, b.indices[1]!);
+  const b2 = getVertex(b.vertices, b.indices[2]!);
+  const sampleOnB: Vec3 = [(b0[0] + b1[0] + b2[0]) / 3, (b0[1] + b1[1] + b2[1]) / 3, (b0[2] + b1[2] + b2[2]) / 3];
+  return isPointInsideMesh(sampleOnA, b) || isPointInsideMesh(sampleOnB, a);
 }
 
 // ============================================================================

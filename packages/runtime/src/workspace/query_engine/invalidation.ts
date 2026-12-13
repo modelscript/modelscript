@@ -10,7 +10,7 @@ import {
   type SymbolId,
   type SymbolIndex,
 } from "../../runtime.js";
-import { computeSymbolFingerprint, type QueryEngineInternalState, shallowEqual } from "./types.js";
+import { computeSymbolFingerprint, isStdlibResourceId, type QueryEngineInternalState, shallowEqual } from "./types.js";
 
 /** Registers reverse-dependency edges for a newly stored or hydrated memo. */
 export function linkMemoReverseDeps(state: QueryEngineInternalState, key: number, memo: Memo): void {
@@ -199,7 +199,9 @@ export function updateEngineIndex(
             !shallowEqual(old.exports, entry.exports) ||
             !shallowEqual(old.inherits, entry.inherits))) ||
         (prevName !== undefined && prevName !== entry.name) ||
-        (sameIndex && state.symbolFingerprints.get(id) !== computeSymbolFingerprint(entry))
+        (sameIndex &&
+          (!entry.resourceId || !isStdlibResourceId(entry.resourceId)) &&
+          state.symbolFingerprints.get(id) !== computeSymbolFingerprint(entry))
       ) {
         changedIds.add(id);
         if (entry.name) changedNames.add(entry.name);
@@ -305,7 +307,9 @@ export function invalidateEngine(
         if (prevName) state.invalidateByName(prevName);
       }
       state.symbolNames.set(id, entry.name);
-      state.symbolFingerprints.set(id, computeSymbolFingerprint(entry));
+      if (!entry.resourceId || !isStdlibResourceId(entry.resourceId)) {
+        state.symbolFingerprints.set(id, computeSymbolFingerprint(entry));
+      }
     } else if (prevName) {
       structureChanged = true;
       state.invalidateByName(prevName);

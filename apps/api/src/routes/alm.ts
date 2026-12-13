@@ -24,6 +24,8 @@ import {
 } from "@modelscript/exchange";
 import { normalizeRemoteDependency, type RemoteDependencySpec } from "@modelscript/runtime";
 import { Router, json, type Request, type Response } from "express";
+import fs from "node:fs";
+import path from "node:path";
 import { requireAuth } from "../middleware/auth-middleware.js";
 import { safePublicFetch } from "../util/ssrf.js";
 
@@ -53,6 +55,101 @@ export function almRouter(): Router {
 
   router.get("/protocols", (_req: Request, res: Response) => {
     res.json({ protocols: globalAlmConnectorRegistry.listProtocols() });
+  });
+
+  // Persistent cross-repo lockfile dependency index (Phase 4)
+  interface IndexedRepoLockfile {
+    repo: string;
+    orgId?: string | undefined;
+    dossierSha256?: string | undefined;
+    updatedAt: string;
+    packages: Record<string, { version: string; resolved: string; integrity: string }>;
+  }
+  const depsIndexPath = path.resolve(process.cwd(), "data", "alm-deps-index.json");
+  const repoLockfileIndex = new Map<string, IndexedRepoLockfile>();
+  if (fs.existsSync(depsIndexPath)) {
+    try {
+      const persisted = JSON.parse(fs.readFileSync(depsIndexPath, "utf-8")) as Record<string, IndexedRepoLockfile>;
+      for (const [k, v] of Object.entries(persisted)) {
+        repoLockfileIndex.set(k, v);
+      }
+    } catch {
+      // Ignore corrupt index file on startup
+    }
+  }
+  const persistDepsIndex = () => {
+    try {
+      fs.mkdirSync(path.dirname(depsIndexPath), { recursive: true });
+      const obj = Object.fromEntries(repoLockfileIndex.entries());
+      fs.writeFileSync(depsIndexPath, JSON.stringify(obj, null, 2) + "\n", "utf-8");
+    } catch {
+      // Non-fatal if data dir is read-only
+    }
+  };
+
+  router.post("/deps-index", requireAuth, (req: Request, res: Response) => {
+    const body = req.body as {
+      repo?: string;
+      orgId?: string;
+      dossierSha256?: string;
+      lockfile?: { packages?: Record<string, { version?: string; resolved?: string; integrity?: string }> };
+    };
+    if (!body?.repo || !body?.lockfile?.packages) {
+      res.status(400).json({ error: "Missing required 'repo' or 'lockfile.packages' payload." });
+      return;
+    }
+    const normalized: Record<string, { version: string; resolved: string; integrity: string }> = {};
+    for (const [name, entry] of Object.entries(body.lockfile.packages)) {
+      normalized[name] = {
+        version: entry.version ?? "0.0.0",
+        resolved: entry.resolved ?? "",
+        integrity: entry.integrity ?? "",
+      };
+    }
+    const updatedAt = new Date().toISOString();
+    const orgId = body.orgId ?? (req as Request & { user?: { orgId?: string } }).user?.orgId;
+    const key = orgId ? `${orgId}:${body.repo}` : body.repo;
+    repoLockfileIndex.set(key, {
+      repo: body.repo,
+      ...(orgId ? { orgId } : {}),
+      dossierSha256: body.dossierSha256,
+      updatedAt,
+      packages: normalized,
+    });
+    persistDepsIndex();
+    res.json({ ok: true, repo: body.repo, indexedPackages: Object.keys(normalized).length, updatedAt });
+  });
+
+  router.get("/deps-consumers", requireAuth, (req: Request, res: Response) => {
+    const target = typeof req.query["target"] === "string" ? req.query["target"].trim() : "";
+    if (!target) {
+      res.status(400).json({ error: "Missing required query parameter 'target'." });
+      return;
+    }
+    const reqOrgId = (req as Request & { user?: { orgId?: string } }).user?.orgId;
+    const q = target.toLowerCase();
+    const consumers: Array<{
+      repo: string;
+      packageName: string;
+      version: string;
+      resolved: string;
+      updatedAt: string;
+    }> = [];
+    for (const record of repoLockfileIndex.values()) {
+      if (reqOrgId && record.orgId && record.orgId !== reqOrgId) continue;
+      for (const [pkgName, entry] of Object.entries(record.packages)) {
+        if (pkgName.toLowerCase().includes(q) || entry.resolved.toLowerCase().includes(q)) {
+          consumers.push({
+            repo: record.repo,
+            packageName: pkgName,
+            version: entry.version,
+            resolved: entry.resolved,
+            updatedAt: record.updatedAt,
+          });
+        }
+      }
+    }
+    res.json({ target, consumers });
   });
 
   router.post("/discover", requireAuth, async (req: Request, res: Response) => {

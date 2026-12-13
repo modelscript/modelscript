@@ -1236,6 +1236,89 @@ export function lowerSimpleEquation(
       if (startB != null && endB != null && eqIdx >= 0) {
         dae.setEqSourceRange(eqIdx, startB, endB);
       }
+    } else if (
+      !isInitial &&
+      flattener.options.omcCompatibility &&
+      !dae.extensionMetadata?.["isOldFrontend"] &&
+      hasLeftDims &&
+      effectiveLhsDims.length === 1 &&
+      dae.getExprKind(lhsExprId) === ExprKind.Name &&
+      (() => {
+        const lhsName = dae.interner.resolve(dae.getExprData1(lhsExprId)) || "";
+        const isRecordArrayLhs = dae.getVarIdxByName(`${lhsName}[1]`) < 0 && dae.hasArrayElements(lhsName);
+        const rhsTextTrim = sides.rhsNode?.text?.trim() ?? "";
+        const isRhsExplicitArrayCtor = rhsTextTrim.startsWith("{") && !rhsTextTrim.includes(" for ");
+        if (dae.getExprKind(rhsExprId) === ExprKind.ArrayCtor && !isRecordArrayLhs && isRhsExplicitArrayCtor)
+          return false;
+        const hasMathCall = (eid: number, d = 0): boolean => {
+          if (eid < 0 || d > 12) return false;
+          const ek = dae.getExprKind(eid);
+          if (ek === ExprKind.Call) {
+            const fn = dae.interner.resolve(dae.getExprData1(eid));
+            if (!fn) return false;
+            return (
+              fn === "sin" ||
+              fn === "cos" ||
+              fn === "tan" ||
+              fn === "exp" ||
+              fn === "log" ||
+              fn === "sqrt" ||
+              fn === "abs" ||
+              (fn.startsWith("Modelica.Math.") &&
+                fn !== "Modelica.Math.Vectors.length" &&
+                (getExprDims(eid, dae, flattener.db)?.length ?? 0) > 0) ||
+              fn.startsWith("Modelica.ComplexMath.") ||
+              fn === "Complex.'*'.multiply"
+            );
+          }
+          if (ek === ExprKind.Binary)
+            return hasMathCall(dae.getExprLeft(eid), d + 1) || hasMathCall(dae.getExprRight(eid), d + 1);
+          if (ek === ExprKind.Unary || ek === ExprKind.Negate) return hasMathCall(dae.getExprLeft(eid), d + 1);
+          if (ek === ExprKind.ArrayCtor) {
+            const cnt = dae.getExprData1(eid);
+            const redir = dae.getExprRight(eid);
+            const base = redir >= 0 ? redir : eid;
+            for (let ai = 0; ai < cnt; ai++) {
+              const el = ai === 0 ? dae.getExprLeft(eid) : dae.getExprLeft(base + ai);
+              if (hasMathCall(el, d + 1)) return true;
+            }
+          }
+          return false;
+        };
+        return (
+          hasMathCall(rhsExprId) ||
+          ((dae.getExprKind(rhsExprId) === ExprKind.Binary || isRecordArrayLhs) && hasMathCall(expandedRhs))
+        );
+      })()
+    ) {
+      let finalRhs = expandedRhs;
+      if (dae.getExprKind(rhsExprId) === ExprKind.Binary && dae.getExprData1(rhsExprId) === BinOp.Mul) {
+        const rl = dae.getExprLeft(rhsExprId);
+        const rr = dae.getExprRight(rhsExprId);
+        if (dae.getExprKind(rl) !== ExprKind.ArrayCtor && dae.getExprKind(rr) === ExprKind.ArrayCtor) {
+          finalRhs = rhsExprId;
+        }
+      }
+      const shape = effectiveLhsDims.length > 0 ? effectiveLhsDims : [1];
+      const eqIdx =
+        typeof dae.addArrayEquation === "function"
+          ? dae.addArrayEquation(lhsExprId, finalRhs, shape)
+          : dae.addEquation(EqKind.Array, lhsExprId, finalRhs);
+      if (eqIdx >= 0) {
+        emittedEqIndices.push(eqIdx);
+        const extMeta = (dae.extensionMetadata ??= {});
+        let pSet = extMeta["preserveVectorEqs"] as Set<number> | undefined;
+        if (!pSet) {
+          pSet = new Set<number>();
+          extMeta["preserveVectorEqs"] = pSet;
+        }
+        pSet.add(eqIdx);
+      }
+      const startB = node.startIndex ?? node.startOffset;
+      const endB = node.endIndex ?? node.endOffset;
+      if (startB != null && endB != null && eqIdx >= 0) {
+        dae.setEqSourceRange(eqIdx, startB, endB);
+      }
     } else {
       emitEq(expandedLhs, expandedRhs);
     }

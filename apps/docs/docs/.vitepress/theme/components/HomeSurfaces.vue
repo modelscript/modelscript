@@ -15,7 +15,7 @@ const HomeVsCode = isHomeEditorInstallEnabled
   ? defineAsyncComponent(() => import("./HomeVsCode.vue"))
   : null;
 
-type SurfaceId = "editor" | "webide" | "vscode" | "cli" | "mcp" | "desktop" | "appliance";
+type SurfaceId = "ide" | "cli" | "api";
 
 interface Surface {
   id: SurfaceId;
@@ -29,130 +29,74 @@ interface Surface {
   target?: string;
 }
 
-const { editorUrl, studioUrl } = useWorkbenchUrls();
+const { studioUrl } = useWorkbenchUrls();
 
 const surfaces = computed<Surface[]>(() =>
   isRtl.value
     ? [
         {
-          id: "editor",
-          icon: "globe",
-          tone: ["cyan", "emerald"],
-          title: "محرر مودل سكريبت",
-          body: "صمّم وحاكِ واعرض النماذج في متصفحك مباشرة. دون أي تثبيت.",
-          cta: "محرر مودل سكريبت",
-          link: editorUrl.value,
-          tag: "بدون تثبيت",
-          target: "_blank",
-        },
-        {
-          id: "webide",
+          id: "ide",
           icon: "layers",
           tone: ["indigo", "cyan"],
-          title: "استوديو مودل سكريبت",
-          body: "بيئة عمل متكاملة مبنية على VS Code مع مخططات ومنحنيات ومصحح محاكاة.",
-          cta: "استوديو مودل سكريبت",
+          title: "بيئة التطوير (IDE)",
+          body: `صمّم النماذج واستعرض المخططات والنماذج ثلاثية الأبعاد، وتتبّع الروابط عبر اللغات، وشغّل المحاكاة والتحقق الرسمي محلياً في المتصفح أو VS Code دون أي برمجيات وسيطة.`,
+          cta: "افتح الاستوديو",
           link: studioUrl.value,
+          tag: "ويب وVS Code",
           target: "_blank",
-        },
-        {
-          id: "vscode",
-          icon: "code",
-          tone: ["cyan", "amber"],
-          title: "إضافة VS Code",
-          body: `خادم لغة لـ ${METRICS.engineeringLanguages} صيغة هندسية — منشور في استوديو مودل سكريبت مع حزم .vsix.`,
-          cta: "الإضافة وVSIX",
-          link: "/guide/installation",
         },
         {
           id: "cli",
           icon: "terminal",
-          tone: ["indigo", "emerald"],
-          title: "سطر الأوامر والبيانات وCI",
-          body: "أداة msx للمحاكاة والتحقق وبناء مجموعات البيانات وتصدير FMU.",
+          tone: ["cyan", "emerald"],
+          title: "سطر الأوامر (CLI)",
+          body: "أداة msx محلياً وفي CI/CD للترجمة والمحاكاة، وبوابات التحقق الرسمي، وفحص الخيط الرقمي، وتصدير FMU/STEP وبناء بيانات RLVR.",
           cta: "مرجع CLI",
           link: "/cli/overview",
+          tag: "محلي وCI",
         },
         {
-          id: "mcp",
+          id: "api",
           icon: "sparkles",
           tone: ["violet", "cyan"],
-          title: "RLVR وSLM ووكلاء MCP",
-          body: `عمال modelscript-rlvr بلغة بايثون لـ veRL/TRL/GRPO ونماذج WebGPU و${METRICS.mcpTools} أداة MCP.`,
-          cta: "توثيق RLVR والذكاء",
-          link: "/guide/rlvr-and-slm",
-          tag: `RLVR + ${METRICS.mcpTools} أداة`,
-        },
-        {
-          id: "appliance",
-          icon: "shield",
-          tone: ["indigo", "emerald"],
-          title: "منظومة معزولة عن الشبكة",
-          body: "حاويات Docker وKubernetes وSlurm معزولة تماماً لبيئات ITAR وCEII وNERC CIP والذكاء السيادي.",
-          cta: "دليل التشغيل المعزول",
-          link: "/guide/air-gapped-appliance",
-          tag: "صفر تسرب",
+          title: "واجهة البرمجة (API)",
+          body: `وسّع العمل المحلي إلى برمجيات وسيطة اختيارية: رسم المعرفة بـ SPARQL 1.1 وGraphQL، والاستدلال بـ OWL 2 وSHACL، واستيعاب البيانات غير المهيكلة، و${METRICS.mcpTools} أداة MCP.`,
+          cta: "توثيق الواجهة والذكاء",
+          link: "/guide/ai-agents",
+          tag: `Graph · REST · ${METRICS.mcpTools} MCP`,
         },
       ]
     : [
         {
-          id: "editor",
-          icon: "globe",
-          tone: ["cyan", "emerald"],
-          title: "ModelScript Editor",
-          body: "Draft, simulate, and visualize models in your browser. Nothing to install.",
-          cta: "ModelScript Editor",
-          link: editorUrl.value,
-          tag: "Zero install",
-          target: "_blank",
-        },
-        {
-          id: "webide",
+          id: "ide",
           icon: "layers",
           tone: ["indigo", "cyan"],
-          title: "ModelScript Studio",
-          body: "A full VS Code-based workbench with diagrams, plots, and a simulation debugger.",
-          cta: "ModelScript Studio",
+          title: "IDE (Browser & VS Code)",
+          body: `Author models across ${METRICS.engineeringLanguages} formats, inspect schematics and 3D CAD, trace cross-language links, and debug simulations—Web-native in your browser or locally in VS Code with zero middleware.`,
+          cta: "Launch Studio IDE",
           link: studioUrl.value,
+          tag: "Web-native · Local",
           target: "_blank",
-        },
-        {
-          id: "vscode",
-          icon: "code",
-          tone: ["cyan", "amber"],
-          title: "VS Code extension",
-          body: `Language server for ${METRICS.engineeringLanguages} engineering formats — continuously deployed in ModelScript Studio with CI .vsix builds.`,
-          cta: "Extension & VSIX",
-          link: "/guide/installation",
         },
         {
           id: "cli",
           icon: "terminal",
-          tone: ["indigo", "emerald"],
-          title: "CLI, Datasets & CI",
-          body: "The msx command line for simulation, verification, 4-gate dataset compilation, and FMU export.",
+          tone: ["cyan", "emerald"],
+          title: "CLI (msx & CI/CD)",
+          body: "Compile, simulate, run formal verification gates, check digital-thread consistency on PRs, export FMU/STEP/SARIF, and drive 4-gate dataset and RLVR pipelines from any terminal.",
           cta: "CLI reference",
           link: "/cli/overview",
+          tag: "Local & CI",
         },
         {
-          id: "mcp",
+          id: "api",
           icon: "sparkles",
           tone: ["violet", "cyan"],
-          title: "RLVR, SLMs & MCP Agents",
-          body: `Python modelscript-rlvr workers for veRL/TRL/GRPO, WebGPU SLMs, and ${METRICS.mcpTools} MCP tools.`,
-          cta: "RLVR & AI docs",
-          link: "/guide/rlvr-and-slm",
-          tag: `RLVR + ${METRICS.mcpTools} tools`,
-        },
-        {
-          id: "appliance",
-          icon: "shield",
-          tone: ["indigo", "emerald"],
-          title: "Air-gapped appliance",
-          body: "Zero-egress Docker, Kubernetes, and Slurm appliances for ITAR, CEII, NERC CIP, and sovereign AI.",
-          cta: "Appliance runbook",
-          link: "/guide/air-gapped-appliance",
-          tag: "Zero egress",
+          title: "API (Graph, REST & MCP)",
+          body: `Scale local workflows into optional middleware: GraphQL and SPARQL 1.1 digital-thread graphs, OWL 2 / SHACL reasoning, unstructured-to-formal ingestion, SysML v2 REST, and ${METRICS.mcpTools} MCP tools.`,
+          cta: "API & Agent docs",
+          link: "/guide/ai-agents",
+          tag: `Graph · REST · ${METRICS.mcpTools} MCP`,
         },
       ],
 );
@@ -179,29 +123,8 @@ const surfaces = computed<Surface[]>(() =>
         >
           <div class="ms-schematic surf-schematic" aria-hidden="true">
             <svg viewBox="0 0 280 100" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-              <!-- 1. ModelScript Editor: editor + live plot -->
-              <template v-if="s.id === 'editor'">
-                <rect class="sx-ink-f" x="16" y="10" width="248" height="80" rx="7" />
-                <path class="sx-ink" d="M16 26 H264 M140 26 V90" />
-                <circle class="sx-ink-d" cx="27" cy="18" r="2.5" />
-                <circle class="sx-ink-d" cx="35" cy="18" r="2.5" />
-                <circle class="sx-ink-d" cx="43" cy="18" r="2.5" />
-                <rect class="sx-af sx-glow" x="214" y="12.5" width="40" height="11" rx="5.5" />
-                <text class="sx-mono sx-ta" x="234" y="20.8" text-anchor="middle" style="font-size: 7.5px">▶ Run</text>
-                <rect class="sx-pd" x="26" y="36" width="26" height="5" rx="2" />
-                <rect class="sx-ink-d" x="56" y="36" width="44" height="5" rx="2" />
-                <rect class="sx-ink-d" x="34" y="48" width="36" height="5" rx="2" />
-                <rect class="sx-pd" x="74" y="48" width="40" height="5" rx="2" />
-                <rect class="sx-ink-d" x="34" y="60" width="56" height="5" rx="2" />
-                <rect class="sx-pd" x="26" y="72" width="30" height="5" rx="2" />
-                <path class="sx-ink" d="M150 80 H254" />
-                <path class="sx-ink" d="M152 68 C172 58 194 46 220 60 C234 66 246 54 254 54" stroke-dasharray="3 2" />
-                <path class="sx-p" d="M152 76 C168 36 184 74 202 50 C218 34 236 54 254 46" stroke-width="2" />
-                <circle class="sx-ad sx-glow" cx="254" cy="46" r="2.6" />
-              </template>
-
-              <!-- 2. Studio: activity bar, block diagram, debugger console, plot -->
-              <template v-else-if="s.id === 'webide'">
+              <!-- 1. IDE: activity bar, block diagram, debugger console, plot -->
+              <template v-if="s.id === 'ide'">
                 <rect class="sx-ink-f" x="16" y="10" width="248" height="80" rx="7" />
                 <path class="sx-ink" d="M40 10 V90 M176 10 V90" />
                 <rect class="sx-pf" x="23" y="20" width="10" height="10" rx="2.5" />
@@ -221,25 +144,7 @@ const surfaces = computed<Surface[]>(() =>
                 <path class="sx-p" d="M186 74 L202 42 L218 58 L236 30 L254 44" stroke-width="1.75" />
               </template>
 
-              <!-- 3. VS Code: CodeLens, diagnostics squiggle, hover -->
-              <template v-else-if="s.id === 'vscode'">
-                <rect class="sx-pf" x="20" y="12" width="132" height="16" rx="4" />
-                <text class="sx-mono sx-tp" x="27" y="23" style="font-size: 8px">▶ Simulate · ✓ Balanced</text>
-                <rect class="sx-ink-d" x="20" y="38" width="44" height="6" rx="2" />
-                <rect class="sx-pd" x="70" y="38" width="70" height="6" rx="2" />
-                <rect class="sx-ink-d" x="32" y="52" width="64" height="6" rx="2" />
-                <rect class="sx-ink-d" x="102" y="52" width="40" height="6" rx="2" />
-                <path
-                  class="sx-a sx-glow"
-                  d="M102 63 Q104 60 106 63 T110 63 T114 63 T118 63 T122 63 T126 63 T130 63 T134 63 T138 63 T142 63"
-                />
-                <rect class="sx-ink-d" x="32" y="70" width="50" height="6" rx="2" />
-                <rect class="sx-pop" x="150" y="40" width="114" height="44" rx="6" />
-                <text class="sx-mono sx-tp" x="158" y="57" style="font-size: 8px">parameter Real τ</text>
-                <text class="sx-mono" x="158" y="72" style="font-size: 8px">unit = "N.m"</text>
-              </template>
-
-              <!-- 4. CLI & CI pipeline -->
+              <!-- 2. CLI & CI pipeline -->
               <template v-else-if="s.id === 'cli'">
                 <path class="sx-ink" d="M86 48 H101 M182 48 H197" />
                 <polygon class="sx-ink-d" points="105,48 100,45 100,51" />
@@ -255,33 +160,20 @@ const surfaces = computed<Surface[]>(() =>
                 <text class="sx-label" x="211" y="58">FMI 3.0</text>
               </template>
 
-              <!-- 5. MCP: agent ⇄ ModelScript host -->
-              <template v-else-if="s.id === 'mcp'">
+              <!-- 3. API: Graph, REST & MCP -->
+              <template v-else>
                 <path class="sx-a" d="M92 40 H184" stroke-width="1.6" stroke-dasharray="3 2" />
                 <polygon class="sx-ad" points="188,40 182,36.5 182,43.5" />
-                <text class="sx-mono sx-ta" x="139" y="33" text-anchor="middle">tools/call</text>
+                <text class="sx-mono sx-ta" x="139" y="33" text-anchor="middle">SPARQL · MCP</text>
                 <path class="sx-p" d="M188 60 H96" stroke-width="1.6" />
                 <polygon class="sx-pd" points="92,60 98,56.5 98,63.5" />
-                <text class="sx-mono sx-tp" x="139" y="74" text-anchor="middle">DAE · proof</text>
+                <text class="sx-mono sx-tp" x="139" y="74" text-anchor="middle">Graph · proof</text>
                 <rect class="sx-pf" x="18" y="25" width="72" height="50" rx="8" />
-                <text class="sx-label sx-tp" x="54" y="47" text-anchor="middle">AI agent</text>
-                <text class="sx-label" x="54" y="60" text-anchor="middle" style="font-size: 8px">any MCP client</text>
+                <text class="sx-label sx-tp" x="54" y="47" text-anchor="middle">Client / AI</text>
+                <text class="sx-label" x="54" y="60" text-anchor="middle" style="font-size: 8px">REST · GraphQL</text>
                 <rect class="sx-af sx-glow" x="190" y="25" width="72" height="50" rx="8" />
                 <text class="sx-label sx-ta" x="226" y="47" text-anchor="middle">ModelScript</text>
                 <text class="sx-label" x="226" y="60" text-anchor="middle" style="font-size: 8px">{{ METRICS.mcpTools }} tools</text>
-              </template>
-
-              <!-- 6. Native desktop: CAD view, local compute, offline -->
-              <template v-else>
-                <rect class="sx-ink-f" x="38" y="10" width="204" height="62" rx="6" />
-                <path class="sx-ink" d="M126 72 L122 86 H158 L154 72" />
-                <polygon class="sx-pf" points="78,24 100,34 78,44 56,34" />
-                <path class="sx-p" d="M56 34 V50 L78 60 L100 50 V34 M78 44 V60" />
-                <rect class="sx-pf" x="116" y="26" width="72" height="30" rx="6" />
-                <text class="sx-label sx-tp" x="152" y="39" text-anchor="middle">Local GPU</text>
-                <text class="sx-label" x="152" y="50" text-anchor="middle" style="font-size: 8px">air-gapped</text>
-                <circle class="sx-af sx-glow" cx="214" cy="41" r="12" stroke-width="1.5" />
-                <path class="sx-a" d="M209 41 L213 45 L220 37" stroke-width="1.8" />
               </template>
             </svg>
           </div>

@@ -6,13 +6,8 @@ import {
   BFO,
   computeSemanticBlastRadius,
   getBfoIofCoreAxioms,
-  getQudtQuantityKindPack,
-  getSafetyCompliancePack,
-  getSupplyChainLcaPack,
   IncrementalPolyglotOntologyEngine,
   IOF,
-  IOF_SAFETY,
-  IOF_SUPPLY_CHAIN,
   PHYSICAL_DOMAINS,
   projectVerificationVerdictsToAxioms,
   queryVerificationKnowledgeGraph,
@@ -88,43 +83,6 @@ test("verification feedback projects verdicts and answers BGP queries by safety 
   const violated = queryVerificationKnowledgeGraph(reasoner, { status: "violated" });
   assert.equal(violated.length, 1);
   assert.equal(violated[0]?.entityIri, "spice:Driver");
-});
-
-test("domain packs enforce SafetyGoal SHACL, LCA negative carbon SHACL, and QUDT disjointness", () => {
-  const safety = getSafetyCompliancePack();
-  const lca = getSupplyChainLcaPack();
-  const qudt = getQudtQuantityKindPack();
-
-  const reasoner = new TableauReasoner();
-  reasoner.loadOntology([
-    ...getBfoIofCoreAxioms(),
-    ...safety.axioms,
-    ...lca.axioms,
-    ...qudt.axioms,
-    { type: "IndividualDeclaration", iri: "sysml2:SG1", sourceLang: "sysml2" },
-    { type: "ClassAssertion", classIri: IOF_SAFETY.SafetyGoal, individualIri: "sysml2:SG1", sourceLang: "sysml2" },
-    { type: "IndividualDeclaration", iri: "bom:PartX", sourceLang: "bom" },
-    { type: "ClassAssertion", classIri: IOF_SUPPLY_CHAIN.SupplierPart, individualIri: "bom:PartX", sourceLang: "bom" },
-    {
-      type: "DataPropertyAssertion",
-      propertyIri: IOF_SUPPLY_CHAIN.embodiedCarbonKgCo2e,
-      subjectIri: "bom:PartX",
-      value: "-5",
-      datatype: "xsd:double",
-      sourceLang: "bom",
-    },
-  ]);
-  reasoner.classify();
-
-  const safetyViolations = reasoner.validateShacl(safety.shaclShapes);
-  assert.equal(safetyViolations.length, 2, "Unmitigated & unverified SafetyGoal must trigger 2 SHACL violations");
-
-  const lcaViolations = reasoner.validateShacl(lca.shaclShapes);
-  assert.equal(
-    lcaViolations.length,
-    2,
-    "SupplierPart missing supplier and negative carbon must trigger 2 SHACL violations",
-  );
 });
 
 test("synthesizeSemanticRepairs produces transducer and split-twin repairs from MUS", () => {
