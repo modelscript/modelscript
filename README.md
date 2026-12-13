@@ -612,6 +612,7 @@ ModelScript is organized as a **pnpm** and **Nx** monorepo containing **5 applic
 | Package                                                   | Responsibility                                                                                                             |
 | :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
 | [`@modelscript/dsl`](./packages/dsl/)                     | Grammar DSL, WebAssembly GLR parser generator, Triple Graph Grammar rewriting, and critical-pair analysis                  |
+| [`@modelscript/compiler`](./packages/compiler/)           | Self-hosting ModelScript compiler in AssemblyScript targeting WebAssembly                                                  |
 | [`@modelscript/native`](./packages/native/)               | Native CPU kernels (`wasm2c`), WebGPU/CUDA/HIP hardware backends, N-API bindings, and standalone HPC worker binary         |
 | [`@modelscript/runtime`](./packages/runtime/)             | Linear-memory equation arena, incremental query cache, multi-file indexing, eigensolvers, and 26-oracle formal coordinator |
 | [`@modelscript/sdk`](./packages/sdk/)                     | TypeScript and AssemblyScript SDK for authoring custom language capabilities, visualizers, and WASM kernels                |

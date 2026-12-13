@@ -1126,6 +1126,42 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     };
 
     if (kind === EqKind.Array) {
+      if (
+        expandComplexRecords &&
+        lhsId >= 0 &&
+        dae.getExprKind(lhsId) === ExprKind.Name &&
+        rhsId >= 0 &&
+        dae.getExprKind(rhsId) === ExprKind.ArrayCtor
+      ) {
+        const lhsName = dae.interner.resolve(dae.getExprData1(lhsId));
+        if (lhsName && dae.getVarIdxByName(`${lhsName}[1].re`) >= 0 && dae.getVarIdxByName(`${lhsName}[1].im`) >= 0) {
+          const count = dae.getExprData1(rhsId);
+          if (count > 0) {
+            const redirect = dae.getExprRight(rhsId);
+            const base = redirect >= 0 && redirect !== 0xffffffff ? redirect : rhsId;
+            const pairs: Array<[number, number]> = [];
+            let allDecomposed = true;
+            for (let k = 0; k < count; k++) {
+              const elId = k === 0 ? dae.getExprLeft(rhsId) : dae.getExprLeft(base + k);
+              const reExpr = getFieldExpr(dae, out, elId, "re", (e, sfx, shp) => cloneExpr(e, sfx, shp), true);
+              const imExpr = getFieldExpr(dae, out, elId, "im", (e, sfx, shp) => cloneExpr(e, sfx, shp), true);
+              if (reExpr < 0 || imExpr < 0 || isComplexRecordCall(out, reExpr) || isComplexRecordCall(out, imExpr)) {
+                allDecomposed = false;
+                break;
+              }
+              pairs.push([reExpr, imExpr]);
+            }
+            if (allDecomposed && pairs.length === count) {
+              for (let k = 0; k < count; k++) {
+                const [reExpr, imExpr] = pairs[k]!;
+                recordEqMeta(out.addEquation(EqKind.Simple, out.addNameExpr(`${lhsName}[${k + 1}].re`), reExpr));
+                recordEqMeta(out.addEquation(EqKind.Simple, out.addNameExpr(`${lhsName}[${k + 1}].im`), imExpr));
+              }
+              return;
+            }
+          }
+        }
+      }
       const newLhs = cloneExpr(lhsId, "", null);
       let newRhs = -1;
       if (

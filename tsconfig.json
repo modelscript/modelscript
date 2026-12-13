@@ -49,6 +49,8 @@
       "@modelscript/solve/*": ["./packages/solve/src/*", "./packages/solve/src/*/index.ts"],
       "@modelscript/wasm-core": ["./packages/wasm-core/assembly/memory/allocator.ts"],
       "@modelscript/wasm-core/*": ["./packages/wasm-core/assembly/*"],
+      "@modelscript/compiler": ["./packages/compiler/src/main.ts"],
+      "@modelscript/compiler/*": ["./packages/compiler/src/*"],
       "@modelscript/diagram": ["./packages/diagram/src/index.ts"],
       "@modelscript/diagram/builder": ["./packages/diagram/src/polyglot-diagram-builder.ts"],
       "@modelscript/diagram/fault-tree": ["./packages/diagram/src/fault-tree.ts"],

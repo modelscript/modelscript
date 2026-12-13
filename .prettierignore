@@ -21,6 +21,8 @@ packages/exchange/validation/fmi/exported_fmus/**
 packages/exchange/validation/fmi/reference_fmus/**
 packages/exchange/validation/fmi/reference_fmus_repo/**
 **/assembly/**
+packages/compiler/src/**
+packages/compiler/tests/**
 languages/*/assets/**
 languages/*/src/**/*-std-lib-data.ts
 languages/*/src/**/*stdlib-data.ts

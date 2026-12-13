@@ -33,6 +33,7 @@ COPY packages/api-types/package.json packages/api-types/
 COPY packages/cad/package.json packages/cad/
 COPY packages/cad-viewer/package.json packages/cad-viewer/
 COPY packages/canvas/package.json packages/canvas/
+COPY packages/compiler/package.json packages/compiler/
 COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/diagram/package.json packages/diagram/
 COPY packages/dsl/package.json packages/dsl/

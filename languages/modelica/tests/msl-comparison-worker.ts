@@ -1853,6 +1853,31 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
       if (headerSet.has(name) && !omcDataByVar.has(name)) {
         needed.add(name);
       }
+      const argMatch = /^(.*)\.arg_([a-zA-Z0-9_]+)(\[[^\]]+\])?$/.exec(name);
+      if (argMatch) {
+        const [, pfx, field, rawIdx] = argMatch;
+        const idx = rawIdx ?? "";
+        for (const magCand of [`${pfx}.abs_${field}${idx}`, `${pfx}.${field}${idx}.re`, `${pfx}.${field}${idx}.im`]) {
+          if (headerSet.has(magCand) && !omcDataByVar.has(magCand)) {
+            needed.add(magCand);
+          }
+        }
+      }
+      const phiMatch = /^(.*)\.phi(\[[^\]]+\])?$/.exec(name);
+      if (phiMatch) {
+        const magCand = `${phiMatch[1]}.len${phiMatch[2] ?? ""}`;
+        if (headerSet.has(magCand) && !omcDataByVar.has(magCand)) {
+          needed.add(magCand);
+        }
+      }
+      const tpMatch = /^(.*\.ToPolar\d*)\.y\[2\]$/.exec(name);
+      if (tpMatch) {
+        for (const magCand of [`${tpMatch[1]}.y[1]`, `${tpMatch[1]}.u[1]`, `${tpMatch[1]}.u[2]`]) {
+          if (headerSet.has(magCand) && !omcDataByVar.has(magCand)) {
+            needed.add(magCand);
+          }
+        }
+      }
     }
     if (needed.size > 0) {
       const steps = loadOmcCsvColumns(csvPath, dataStartOffset, header, needed, omcDataByVar);
@@ -2073,7 +2098,10 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
           const diff = Math.abs(msVal - omcVal);
           const scale = Math.max(1 + Math.abs(omcVal), varScale);
           let rel = diff / scale;
-          const isAngleVar = /(?:^|\.)(?:phi|theta|psi|angle|angles|yaw|pitch|roll)(?:\[|\d*$)/i.test(varName);
+          const isAngleVar =
+            /(?:^|\.)(?:phi|theta|psi|angle|angles|yaw|pitch|roll|arg_[a-zA-Z0-9_]+)(?:\[|\d*$)|\.ToPolar\d*\.y\[2\]$/i.test(
+              varName,
+            );
           if (rel > tolerance && isAngleVar) {
             // Angle wrap: a sample whose difference is (within 5%) a whole period (2*pi rad or 360 deg)
             // straddles the wrap instant of an angle.
@@ -2082,6 +2110,47 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
               if (k !== 0 && Math.abs(diff - k * period) / period <= 0.05) {
                 rel = 0;
                 break;
+              }
+            }
+            // Complex arg(0) is mathematically undefined; ignore floating-point atan2 noise when magnitude <= 1e-9.
+            if (rel > tolerance) {
+              const sampleSeries = (vals: number[] | undefined): number | undefined => {
+                if (!vals || vals.length === 0) return undefined;
+                return t !== undefined && omcTimes ? getInterpolatedOmc(vals, t) : vals[p];
+              };
+              let magVal: number | undefined;
+              const argMatch = /^(.*)\.arg_([a-zA-Z0-9_]+)(\[[^\]]+\])?$/.exec(varName);
+              if (argMatch) {
+                const [, pfx, field, rawIdx] = argMatch;
+                const idx = rawIdx ?? "";
+                magVal = sampleSeries(omcDataByVar.get(`${pfx}.abs_${field}${idx}`));
+                if (magVal === undefined) {
+                  const reV = sampleSeries(omcDataByVar.get(`${pfx}.${field}${idx}.re`));
+                  const imV = sampleSeries(omcDataByVar.get(`${pfx}.${field}${idx}.im`));
+                  if (reV !== undefined && imV !== undefined) {
+                    magVal = Math.hypot(reV, imV);
+                  }
+                }
+              } else {
+                const tpMatch = /^(.*\.ToPolar\d*)\.y\[2\]$/.exec(varName);
+                if (tpMatch) {
+                  magVal = sampleSeries(omcDataByVar.get(`${tpMatch[1]}.y[1]`));
+                  if (magVal === undefined) {
+                    const u1 = sampleSeries(omcDataByVar.get(`${tpMatch[1]}.u[1]`));
+                    const u2 = sampleSeries(omcDataByVar.get(`${tpMatch[1]}.u[2]`));
+                    if (u1 !== undefined && u2 !== undefined) {
+                      magVal = Math.hypot(u1, u2);
+                    }
+                  }
+                } else {
+                  const phiMatch = /^(.*)\.phi(\[[^\]]+\])?$/.exec(varName);
+                  if (phiMatch) {
+                    magVal = sampleSeries(omcDataByVar.get(`${phiMatch[1]}.len${phiMatch[2] ?? ""}`));
+                  }
+                }
+              }
+              if (magVal !== undefined && Math.abs(magVal) <= 1e-9) {
+                rel = 0;
               }
             }
           }

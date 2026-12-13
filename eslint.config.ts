@@ -83,6 +83,8 @@ export default defineConfig([
       "packages/simulate/scripts/**",
       "packages/runtime/assembly/**",
       "**/assembly/**",
+      "packages/compiler/src/**",
+      "packages/compiler/tests/**",
       "languages/*/assets/**",
       "packages/runtime/src/wasm/**",
       "packages/runtime/build/**",
