@@ -2,6 +2,7 @@
 import { alloc, host_eprint, host_exit, printI32, sliceEq } from "./arena";
 import {
   AstNode,
+  NK_ARRAY_LIT,
   NK_ASSIGN,
   NK_BINARY,
   NK_BLOCK,
@@ -10,6 +11,7 @@ import {
   NK_CALL,
   NK_CAST,
   NK_CONTINUE,
+  NK_ENTITY,
   NK_EXPR_STMT,
   NK_FIELD,
   NK_FLOAT,
@@ -21,7 +23,10 @@ import {
   NK_INT,
   NK_LET,
   NK_MEMBER,
+  NK_METACLASS,
   NK_PARAM,
+  NK_PROP,
+  NK_RECORD_LIT,
   NK_RETURN,
   NK_STR,
   NK_STRUCT,
@@ -30,6 +35,7 @@ import {
   NK_UNARY,
   NK_WHILE,
 } from "./ast";
+import { deepMergeProps } from "./elaborate";
 import {
   TK_AMP,
   TK_ANDAND,
@@ -68,6 +74,7 @@ export class StructInfo {
   nameLen: i32;
   firstField: usize;
   size: i32;
+  nodePtr: usize;
   next: usize;
 }
 
@@ -413,6 +420,92 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
     node.resolvedType = TY_I32;
     return TY_I32;
   }
+  if (k == NK_ARRAY_LIT) {
+    let cur = node.firstChild;
+    while (cur != 0) {
+      checkExpr(ctx, cur);
+      cur = changetype<AstNode>(cur).next;
+    }
+    node.resolvedType = TY_USIZE;
+    return TY_USIZE;
+  }
+  if (k == NK_RECORD_LIT) {
+    let stPtr: usize = 0;
+    if (node.left != 0) {
+      let typeIdent = changetype<AstNode>(node.left);
+      stPtr = findStruct(ctx, typeIdent.namePtr, typeIdent.nameLen);
+      if (stPtr == 0) {
+        checkError(typeIdent);
+        return TY_I32;
+      }
+      let st = changetype<StructInfo>(stPtr);
+      // Deep-merge entity/metaclass defaults underneath literal overrides
+      deepMergeProps(exprPtr, st.nodePtr);
+      let pPtr = node.firstChild;
+      while (pPtr != 0) {
+        let prop = changetype<AstNode>(pPtr);
+        if (prop.kind == NK_PROP) {
+          let fPtr = st.firstField;
+          while (fPtr != 0) {
+            let f = changetype<FieldInfo>(fPtr);
+            if (sliceEq(f.namePtr, f.nameLen, prop.namePtr, prop.nameLen)) {
+              prop.resolvedIdx = f.offset;
+              prop.resolvedType = f.typeId;
+              break;
+            }
+            fPtr = f.next;
+          }
+          if (prop.right != 0) {
+            checkExpr(ctx, prop.right);
+          }
+        }
+        pPtr = prop.next;
+      }
+      node.resolvedIdx = (st.size + 7) & ~7;
+      node.resolvedType = TY_STRUCT_BASE + st.id;
+      return node.resolvedType;
+    } else {
+      // Anonymous JSONiq record `{ a: 1, b: 2.0 }`
+      let newStPtr = alloc(40);
+      let st = changetype<StructInfo>(newStPtr);
+      st.id = ctx.structCount;
+      ctx.structCount += 1;
+      st.nodePtr = exprPtr;
+      let offset = 0;
+      let lastField: usize = 0;
+      let pPtr = node.firstChild;
+      while (pPtr != 0) {
+        let prop = changetype<AstNode>(pPtr);
+        if (prop.kind == NK_PROP) {
+          let fTy = prop.right != 0 ? checkExpr(ctx, prop.right) : TY_I32;
+          if (prop.typeNode != 0) fTy = resolveTypeNode(ctx, prop.typeNode);
+          let fSize = typeByteSize(fTy);
+          if (fSize > 1) offset = (offset + fSize - 1) & ~(fSize - 1);
+          prop.resolvedIdx = offset;
+          prop.resolvedType = fTy;
+
+          let fInfoPtr = alloc(24);
+          let fInfo = changetype<FieldInfo>(fInfoPtr);
+          fInfo.namePtr = prop.namePtr;
+          fInfo.nameLen = prop.nameLen;
+          fInfo.typeId = fTy;
+          fInfo.offset = offset;
+          fInfo.size = fSize;
+          if (lastField == 0) st.firstField = fInfoPtr;
+          else changetype<FieldInfo>(lastField).next = fInfoPtr;
+          lastField = fInfoPtr;
+          offset += fSize;
+        }
+        pPtr = prop.next;
+      }
+      st.size = (offset + 7) & ~7;
+      st.next = ctx.firstStruct;
+      ctx.firstStruct = newStPtr;
+      node.resolvedIdx = st.size;
+      node.resolvedType = TY_STRUCT_BASE + st.id;
+      return node.resolvedType;
+    }
+  }
   if (k == NK_CALL) {
     let arg = node.firstChild;
     while (arg != 0) {
@@ -528,17 +621,18 @@ export function checkProgram(progPtr: usize): usize {
   let ctx = changetype<CheckContext>(ctxPtr);
   let prog = changetype<AstNode>(progPtr);
 
-  // Pass 1a: Register structs
+  // Pass 1a: Register structs, entities, and metaclasses
   let cur = prog.firstChild;
   while (cur != 0) {
     let decl = changetype<AstNode>(cur);
-    if (decl.kind == NK_STRUCT) {
-      let stPtr = alloc(32);
+    if (decl.kind == NK_STRUCT || decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
+      let stPtr = alloc(40);
       let st = changetype<StructInfo>(stPtr);
       st.id = ctx.structCount;
       ctx.structCount += 1;
       st.namePtr = decl.namePtr;
       st.nameLen = decl.nameLen;
+      st.nodePtr = cur;
       st.next = ctx.firstStruct;
       ctx.firstStruct = stPtr;
       decl.resolvedIdx = st.id;
@@ -546,11 +640,11 @@ export function checkProgram(progPtr: usize): usize {
     cur = decl.next;
   }
 
-  // Pass 1b: Compute struct field offsets & sizes
+  // Pass 1b: Compute struct/entity field offsets & sizes
   cur = prog.firstChild;
   while (cur != 0) {
     let decl = changetype<AstNode>(cur);
-    if (decl.kind == NK_STRUCT) {
+    if (decl.kind == NK_STRUCT || decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
       let stPtr = findStruct(ctx, decl.namePtr, decl.nameLen);
       let st = changetype<StructInfo>(stPtr);
       let offset = 0;
@@ -558,23 +652,33 @@ export function checkProgram(progPtr: usize): usize {
       let fNodePtr = decl.firstChild;
       while (fNodePtr != 0) {
         let fNode = changetype<AstNode>(fNodePtr);
-        let fTy = resolveTypeNode(ctx, fNode.typeNode);
-        let fSize = typeByteSize(fTy);
-        let align = fSize;
-        if (align > 1) {
-          offset = (offset + align - 1) & ~(align - 1);
+        if (fNode.kind == NK_FIELD || fNode.kind == NK_PROP) {
+          let fTy = TY_I32;
+          if (fNode.typeNode != 0) {
+            fTy = resolveTypeNode(ctx, fNode.typeNode);
+          } else if (fNode.right != 0) {
+            let rk = changetype<AstNode>(fNode.right).kind;
+            if (rk == NK_FLOAT) fTy = TY_F64;
+            else if (rk == NK_BOOL) fTy = TY_BOOL;
+            else if (rk == NK_STR) fTy = TY_USIZE;
+          }
+          let fSize = typeByteSize(fTy);
+          let align = fSize;
+          if (align > 1) {
+            offset = (offset + align - 1) & ~(align - 1);
+          }
+          let fInfoPtr = alloc(24);
+          let fInfo = changetype<FieldInfo>(fInfoPtr);
+          fInfo.namePtr = fNode.namePtr;
+          fInfo.nameLen = fNode.nameLen;
+          fInfo.typeId = fTy;
+          fInfo.offset = offset;
+          fInfo.size = fSize;
+          if (lastField == 0) st.firstField = fInfoPtr;
+          else changetype<FieldInfo>(lastField).next = fInfoPtr;
+          lastField = fInfoPtr;
+          offset += fSize;
         }
-        let fInfoPtr = alloc(24);
-        let fInfo = changetype<FieldInfo>(fInfoPtr);
-        fInfo.namePtr = fNode.namePtr;
-        fInfo.nameLen = fNode.nameLen;
-        fInfo.typeId = fTy;
-        fInfo.offset = offset;
-        fInfo.size = fSize;
-        if (lastField == 0) st.firstField = fInfoPtr;
-        else changetype<FieldInfo>(lastField).next = fInfoPtr;
-        lastField = fInfoPtr;
-        offset += fSize;
         fNodePtr = fNode.next;
       }
       st.size = (offset + 3) & ~3;
@@ -670,6 +774,8 @@ export function checkProgram(progPtr: usize): usize {
     let decl = changetype<AstNode>(cur);
     if (decl.kind == NK_GLOBAL_LET && decl.right != 0) {
       checkExpr(ctx, decl.right);
+    } else if (decl.kind == NK_RECORD_LIT || decl.kind == NK_ARRAY_LIT) {
+      checkExpr(ctx, cur);
     } else if (decl.kind == NK_FN && (decl.op & 2) == 0) {
       ctx.firstLocal = 0;
       ctx.localCount = 0;

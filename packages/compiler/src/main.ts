@@ -12,6 +12,7 @@ import {
 } from "./arena";
 import { AstNode, NK_IMPORT, NK_PROGRAM, appendChild, newNode } from "./ast";
 import { checkProgram } from "./checker";
+import { elaborateProgram } from "./elaborate";
 import { tokenize } from "./lexer";
 import { parseProgram } from "./parser";
 import { emitWasm } from "./wasm_emitter";
@@ -152,6 +153,7 @@ export function main(): i32 {
   let mergedProg = newNode(NK_PROGRAM, 1, 1);
   loadModule(inPath, inLen, mergedProg);
 
+  elaborateProgram(mergedProg);
   checkProgram(mergedProg);
 
   let wasmLenPtr = alloc(4);

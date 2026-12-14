@@ -25,6 +25,8 @@ export const TK_FROM: i32 = 22;
 export const TK_DECLARE: i32 = 23;
 export const TK_BREAK: i32 = 24;
 export const TK_CONTINUE: i32 = 25;
+export const TK_METACLASS: i32 = 26;
+export const TK_ENTITY: i32 = 27;
 
 // Punctuation
 export const TK_LPAREN: i32 = 30;
@@ -132,16 +134,32 @@ function classifyIdent(ptr: usize, len: i32): i32 {
   if (lexMatchLit(ptr, len, 119, 104, 105, 108, 101, 0, 0, 0, 5)) return TK_WHILE;
   if (lexMatchLit(ptr, len, 102, 97, 108, 115, 101, 0, 0, 0, 5)) return TK_FALSE;
   if (lexMatchLit(ptr, len, 98, 114, 101, 97, 107, 0, 0, 0, 5)) return TK_BREAK;
-  // struct, return, export, import
+  // struct, return, export, import, entity
   if (lexMatchLit(ptr, len, 115, 116, 114, 117, 99, 116, 0, 0, 6)) return TK_STRUCT;
   if (lexMatchLit(ptr, len, 114, 101, 116, 117, 114, 110, 0, 0, 6)) return TK_RETURN;
   if (lexMatchLit(ptr, len, 101, 120, 112, 111, 114, 116, 0, 0, 6)) return TK_EXPORT;
   if (lexMatchLit(ptr, len, 105, 109, 112, 111, 114, 116, 0, 0, 6)) return TK_IMPORT;
+  if (lexMatchLit(ptr, len, 101, 110, 116, 105, 116, 121, 0, 0, 6)) return TK_ENTITY;
   // declare
   if (lexMatchLit(ptr, len, 100, 101, 99, 108, 97, 114, 101, 0, 7)) return TK_DECLARE;
   // function, continue
   if (lexMatchLit(ptr, len, 102, 117, 110, 99, 116, 105, 111, 110, 8)) return TK_FN;
   if (lexMatchLit(ptr, len, 99, 111, 110, 116, 105, 110, 117, 101, 8)) return TK_CONTINUE;
+  // metaclass (9 chars)
+  if (
+    len == 9 &&
+    load<u8>(ptr) == 109 &&
+    load<u8>(ptr + 1) == 101 &&
+    load<u8>(ptr + 2) == 116 &&
+    load<u8>(ptr + 3) == 97 &&
+    load<u8>(ptr + 4) == 99 &&
+    load<u8>(ptr + 5) == 108 &&
+    load<u8>(ptr + 6) == 97 &&
+    load<u8>(ptr + 7) == 115 &&
+    load<u8>(ptr + 8) == 115
+  ) {
+    return TK_METACLASS;
+  }
   return TK_IDENT;
 }
 

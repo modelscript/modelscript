@@ -49,4 +49,13 @@ const out = run("node", [runWasm, "dist/str_test.wasm"]);
 assert.equal(out, "Hello from .ms!");
 console.log(`   OK: str_test.ms printed "${out}"`);
 
+console.log("5. Testing tests/entity_test.ms (metaclass + deep-merge + JSONiq record)...");
+run("node", [runWasm, "dist/bootstrap.wasm", "tests/entity_test.ms", "-o", "dist/entity_test.wasm"]);
+run("node", [runWasm, "dist/entity_test.wasm"]);
+console.log("   OK: entity_test.ms passed");
+
+console.log("6. Testing tests/jsoniq_test.ms (pure JSONiq data file)...");
+run("node", [runWasm, "dist/bootstrap.wasm", "tests/jsoniq_test.ms", "-o", "dist/jsoniq_test.wasm"]);
+console.log("   OK: jsoniq_test.ms compiled cleanly");
+
 console.log("All @modelscript/compiler tests passed!");

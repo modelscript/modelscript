@@ -2,6 +2,7 @@
 import { host_eprint, host_exit, printI32 } from "./arena";
 import {
   AstNode,
+  NK_ARRAY_LIT,
   NK_ASSIGN,
   NK_BINARY,
   NK_BLOCK,
@@ -10,6 +11,7 @@ import {
   NK_CALL,
   NK_CAST,
   NK_CONTINUE,
+  NK_ENTITY,
   NK_EXPR_STMT,
   NK_FIELD,
   NK_FLOAT,
@@ -22,8 +24,11 @@ import {
   NK_INT,
   NK_LET,
   NK_MEMBER,
+  NK_METACLASS,
   NK_PARAM,
   NK_PROGRAM,
+  NK_PROP,
+  NK_RECORD_LIT,
   NK_RETURN,
   NK_STR,
   NK_STRUCT,
@@ -47,6 +52,7 @@ import {
   TK_DECLARE,
   TK_DOT,
   TK_ELSE,
+  TK_ENTITY,
   TK_EOF,
   TK_EQ,
   TK_EQEQ,
@@ -67,6 +73,7 @@ import {
   TK_LPAREN,
   TK_LT,
   TK_LTE,
+  TK_METACLASS,
   TK_MINUS,
   TK_MINUSEQ,
   TK_NEQ,
@@ -233,8 +240,83 @@ function parsePrimary(streamPtr: usize): usize {
     expect(streamPtr, TK_RPAREN);
     return inner;
   }
+  if (tok.kind == TK_LBRACE) {
+    return parseRecordLit(streamPtr, 0);
+  }
+  if (tok.kind == TK_LBRACKET) {
+    return parseArrayLit(streamPtr);
+  }
   syntaxError(tok);
   return 0;
+}
+
+function parseArrayLit(streamPtr: usize): usize {
+  let tok = expect(streamPtr, TK_LBRACKET);
+  let arrPtr = newNode(NK_ARRAY_LIT, tok.line, tok.col);
+  while (peek(streamPtr) != TK_RBRACKET && peek(streamPtr) != TK_EOF) {
+    appendChild(arrPtr, parseExpr(streamPtr));
+    if (!matchTok(streamPtr, TK_COMMA)) break;
+  }
+  expect(streamPtr, TK_RBRACKET);
+  return arrPtr;
+}
+
+function isTypeDeclAfterColon(streamPtr: usize): bool {
+  if (tokAt(streamPtr, 0).kind != TK_IDENT) return false;
+  let k1 = tokAt(streamPtr, 1).kind;
+  if (k1 == TK_SEMI || k1 == TK_COMMA || k1 == TK_EQ || k1 == TK_RBRACE) return true;
+  if (k1 == TK_LT && tokAt(streamPtr, 2).kind == TK_IDENT && tokAt(streamPtr, 3).kind == TK_GT) return true;
+  return false;
+}
+
+function parseRecordBodyInto(streamPtr: usize, targetPtr: usize): void {
+  expect(streamPtr, TK_LBRACE);
+  while (peek(streamPtr) != TK_RBRACE && peek(streamPtr) != TK_EOF) {
+    if (peek(streamPtr) == TK_FN) {
+      appendChild(targetPtr, parseFnDecl(streamPtr, 0, 0));
+      continue;
+    }
+    let keyTok = tokAt(streamPtr, 0);
+    if (keyTok.kind != TK_IDENT && keyTok.kind != TK_STR) {
+      syntaxError(keyTok);
+    }
+    advance(streamPtr);
+    let propPtr = newNode(NK_PROP, keyTok.line, keyTok.col);
+    let prop = changetype<AstNode>(propPtr);
+    prop.namePtr = keyTok.ptr;
+    prop.nameLen = keyTok.len;
+
+    if (peek(streamPtr) == TK_LBRACE) {
+      // Nested refinement: `r1 { R: 200.0 }`
+      prop.right = parseRecordLit(streamPtr, 0);
+    } else if (matchTok(streamPtr, TK_COLON)) {
+      if (isTypeDeclAfterColon(streamPtr)) {
+        prop.typeNode = parseType(streamPtr);
+        if (matchTok(streamPtr, TK_EQ)) {
+          prop.right = parseExpr(streamPtr);
+        }
+      } else {
+        prop.right = parseExpr(streamPtr);
+      }
+    } else if (matchTok(streamPtr, TK_EQ)) {
+      prop.right = parseExpr(streamPtr);
+    } else {
+      syntaxError(tokAt(streamPtr, 0));
+    }
+    appendChild(targetPtr, propPtr);
+    if (!matchTok(streamPtr, TK_COMMA)) {
+      matchTok(streamPtr, TK_SEMI);
+    }
+  }
+  expect(streamPtr, TK_RBRACE);
+}
+
+function parseRecordLit(streamPtr: usize, typeExpr: usize): usize {
+  let tok = tokAt(streamPtr, 0);
+  let recPtr = newNode(NK_RECORD_LIT, tok.line, tok.col);
+  changetype<AstNode>(recPtr).left = typeExpr;
+  parseRecordBodyInto(streamPtr, recPtr);
+  return recPtr;
 }
 
 // Detect `ident<Type>(...)` without backtracking ambiguity
@@ -320,6 +402,10 @@ function parsePostfix(streamPtr: usize): usize {
       castNode.left = expr;
       castNode.typeNode = ty;
       expr = castPtr;
+      continue;
+    }
+    if (tok.kind == TK_LBRACE && changetype<AstNode>(expr).kind == NK_IDENT) {
+      expr = parseRecordLit(streamPtr, expr);
       continue;
     }
     break;
@@ -483,12 +569,102 @@ function parseStmt(streamPtr: usize): usize {
   return stmtPtr;
 }
 
+function parseFnDecl(streamPtr: usize, isExport: i32, isDeclare: i32): usize {
+  expect(streamPtr, TK_FN);
+  let nameTok = expect(streamPtr, TK_IDENT);
+  let fnPtr = newNode(NK_FN, nameTok.line, nameTok.col);
+  let fnNode = changetype<AstNode>(fnPtr);
+  fnNode.namePtr = nameTok.ptr;
+  fnNode.nameLen = nameTok.len;
+  fnNode.op = isExport | (isDeclare << 1);
+  fnNode.extPtr = lastExtPtr;
+  fnNode.extLen = lastExtLen;
+  expect(streamPtr, TK_LPAREN);
+  if (peek(streamPtr) != TK_RPAREN) {
+    while (true) {
+      let pTok = expect(streamPtr, TK_IDENT);
+      expect(streamPtr, TK_COLON);
+      let pTy = parseType(streamPtr);
+      let pPtr = newNode(NK_PARAM, pTok.line, pTok.col);
+      let pNode = changetype<AstNode>(pPtr);
+      pNode.namePtr = pTok.ptr;
+      pNode.nameLen = pTok.len;
+      pNode.typeNode = pTy;
+      appendChild(fnPtr, pPtr);
+      if (!matchTok(streamPtr, TK_COMMA)) break;
+    }
+  }
+  expect(streamPtr, TK_RPAREN);
+  if (matchTok(streamPtr, TK_COLON)) {
+    fnNode.extra = parseType(streamPtr);
+  }
+  if (isDeclare != 0 || peek(streamPtr) == TK_SEMI) {
+    matchTok(streamPtr, TK_SEMI);
+  } else {
+    fnNode.right = parseBlock(streamPtr);
+  }
+  return fnPtr;
+}
+
 function parseTopDecl(streamPtr: usize): usize {
   skipAnnotations(streamPtr);
   let isExport = matchTok(streamPtr, TK_EXPORT) ? 1 : 0;
   let isDeclare = matchTok(streamPtr, TK_DECLARE) ? 1 : 0;
 
   let tok = tokAt(streamPtr, 0);
+
+  if (tok.kind == TK_LBRACE) {
+    return parseRecordLit(streamPtr, 0);
+  }
+  if (tok.kind == TK_LBRACKET) {
+    return parseArrayLit(streamPtr);
+  }
+
+  if (matchTok(streamPtr, TK_METACLASS)) {
+    let nameTok = expect(streamPtr, TK_IDENT);
+    let mcPtr = newNode(NK_METACLASS, nameTok.line, nameTok.col);
+    let mc = changetype<AstNode>(mcPtr);
+    mc.namePtr = nameTok.ptr;
+    mc.nameLen = nameTok.len;
+    if (matchTok(streamPtr, TK_COLON)) {
+      mc.left = parseType(streamPtr);
+    }
+    parseRecordBodyInto(streamPtr, mcPtr);
+    return mcPtr;
+  }
+
+  if (matchTok(streamPtr, TK_ENTITY)) {
+    let nameTok = expect(streamPtr, TK_IDENT);
+    let entPtr = newNode(NK_ENTITY, nameTok.line, nameTok.col);
+    let ent = changetype<AstNode>(entPtr);
+    ent.namePtr = nameTok.ptr;
+    ent.nameLen = nameTok.len;
+    if (matchTok(streamPtr, TK_COLON)) {
+      ent.left = parseType(streamPtr);
+    }
+    parseRecordBodyInto(streamPtr, entPtr);
+    return entPtr;
+  }
+
+  // `Metaclass Name (: Base)? { ... }`
+  if (
+    tok.kind == TK_IDENT &&
+    tokAt(streamPtr, 1).kind == TK_IDENT &&
+    (tokAt(streamPtr, 2).kind == TK_LBRACE || tokAt(streamPtr, 2).kind == TK_COLON)
+  ) {
+    let metaTy = parseType(streamPtr);
+    let nameTok = expect(streamPtr, TK_IDENT);
+    let entPtr = newNode(NK_ENTITY, nameTok.line, nameTok.col);
+    let ent = changetype<AstNode>(entPtr);
+    ent.typeNode = metaTy;
+    ent.namePtr = nameTok.ptr;
+    ent.nameLen = nameTok.len;
+    if (matchTok(streamPtr, TK_COLON)) {
+      ent.left = parseType(streamPtr);
+    }
+    parseRecordBodyInto(streamPtr, entPtr);
+    return entPtr;
+  }
 
   if (matchTok(streamPtr, TK_IMPORT)) {
     let impPtr = newNode(NK_IMPORT, tok.line, tok.col);
@@ -531,40 +707,8 @@ function parseTopDecl(streamPtr: usize): usize {
     return stPtr;
   }
 
-  if (matchTok(streamPtr, TK_FN)) {
-    let nameTok = expect(streamPtr, TK_IDENT);
-    let fnPtr = newNode(NK_FN, nameTok.line, nameTok.col);
-    let fnNode = changetype<AstNode>(fnPtr);
-    fnNode.namePtr = nameTok.ptr;
-    fnNode.nameLen = nameTok.len;
-    fnNode.op = isExport | (isDeclare << 1);
-    fnNode.extPtr = lastExtPtr;
-    fnNode.extLen = lastExtLen;
-    expect(streamPtr, TK_LPAREN);
-    if (peek(streamPtr) != TK_RPAREN) {
-      while (true) {
-        let pTok = expect(streamPtr, TK_IDENT);
-        expect(streamPtr, TK_COLON);
-        let pTy = parseType(streamPtr);
-        let pPtr = newNode(NK_PARAM, pTok.line, pTok.col);
-        let pNode = changetype<AstNode>(pPtr);
-        pNode.namePtr = pTok.ptr;
-        pNode.nameLen = pTok.len;
-        pNode.typeNode = pTy;
-        appendChild(fnPtr, pPtr);
-        if (!matchTok(streamPtr, TK_COMMA)) break;
-      }
-    }
-    expect(streamPtr, TK_RPAREN);
-    if (matchTok(streamPtr, TK_COLON)) {
-      fnNode.extra = parseType(streamPtr);
-    }
-    if (isDeclare != 0 || peek(streamPtr) == TK_SEMI) {
-      matchTok(streamPtr, TK_SEMI);
-    } else {
-      fnNode.right = parseBlock(streamPtr);
-    }
-    return fnPtr;
+  if (peek(streamPtr) == TK_FN) {
+    return parseFnDecl(streamPtr, isExport, isDeclare);
   }
 
   if (matchTok(streamPtr, TK_LET)) {

@@ -9,8 +9,11 @@ export const NK_FN: i32 = 4;
 export const NK_PARAM: i32 = 5;
 export const NK_GLOBAL_LET: i32 = 6;
 export const NK_IMPORT: i32 = 7;
+export const NK_METACLASS: i32 = 8;
+export const NK_ENTITY: i32 = 9;
 
 export const NK_TYPE_NAMED: i32 = 10;
+export const NK_PROP: i32 = 11;
 
 export const NK_BLOCK: i32 = 20;
 export const NK_LET: i32 = 21;
@@ -34,6 +37,8 @@ export const NK_INDEX: i32 = 39;
 export const NK_CAST: i32 = 40;
 export const NK_TERNARY: i32 = 41;
 export const NK_FLOAT: i32 = 42;
+export const NK_RECORD_LIT: i32 = 43;
+export const NK_ARRAY_LIT: i32 = 44;
 
 @unmanaged
 export class AstNode {

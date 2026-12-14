@@ -20,6 +20,8 @@ import {
   NK_INT,
   NK_LET,
   NK_MEMBER,
+  NK_PROP,
+  NK_RECORD_LIT,
   NK_RETURN,
   NK_STR,
   NK_TERNARY,
@@ -64,6 +66,8 @@ class EmitState {
   blockDepth: i32;
   loopContinueDepth: i32;
   loopBreakDepth: i32;
+  scratchLocal: i32;
+  bumpGlobalIdx: i32;
 }
 
 function newBuf(cap: i32): usize {
@@ -447,6 +451,37 @@ function emitExpr(st: EmitState, exprPtr: usize): void {
     emitByte(b, 0x28); emitU32(b, 0); emitU32(b, 0);
     return;
   }
+
+  if (k == NK_RECORD_LIT) {
+    let size = node.resolvedIdx > 0 ? node.resolvedIdx : 8;
+    // ptr = __bump; __bump += size;
+    emitByte(b, 0x23); emitU32(b, st.bumpGlobalIdx); // global.get $__bump
+    emitByte(b, 0x22); emitU32(b, st.scratchLocal);  // local.tee $scratch
+    emitByte(b, 0x41); emitI32(b, size);
+    emitByte(b, 0x6a);                               // i32.add
+    emitByte(b, 0x24); emitU32(b, st.bumpGlobalIdx); // global.set $__bump
+
+    let pPtr = node.firstChild;
+    while (pPtr != 0) {
+      let prop = changetype<AstNode>(pPtr);
+      if (prop.kind == NK_PROP && prop.right != 0) {
+        emitByte(b, 0x20); emitU32(b, st.scratchLocal); // local.get $scratch
+        emitExpr(st, prop.right);
+        if (prop.resolvedType == TY_U8) {
+          emitByte(b, 0x3a); emitU32(b, 0);
+        } else if (prop.resolvedType == TY_F64) {
+          emitByte(b, 0x39); emitU32(b, 3);
+        } else {
+          emitByte(b, 0x36); emitU32(b, 2);
+        }
+        emitU32(b, prop.resolvedIdx);
+      }
+      pPtr = prop.next;
+    }
+
+    emitByte(b, 0x20); emitU32(b, st.scratchLocal); // local.get $scratch
+    return;
+  }
 }
 
 function emitStmt(st: EmitState, stmtPtr: usize): void {
@@ -660,37 +695,41 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
   emitU32(memSec, 16);
   emitSection(outPtr, 5, memSec);
 
-  // 6. Global section
-  if (globalCount > 0) {
-    let globSec = newBuf(256);
-    emitU32(globSec, globalCount);
-    cur = prog.firstChild;
-    while (cur != 0) {
-      let d = changetype<AstNode>(cur);
-      if (d.kind == NK_GLOBAL_LET) {
-        emitByte(globSec, wasmValType(d.resolvedType));
-        emitByte(globSec, 0x01); // mut
-        if (d.resolvedType == TY_F64) {
-          emitByte(globSec, 0x44); // f64.const
-          let fInit: f64 = 0.0;
-          if (d.right != 0 && changetype<AstNode>(d.right).kind == NK_FLOAT) {
-            fInit = changetype<AstNode>(d.right).floatVal;
-          }
-          emitF64(globSec, fInit);
-        } else {
-          emitByte(globSec, 0x41); // i32.const
-          let initVal = 0;
-          if (d.right != 0 && changetype<AstNode>(d.right).kind == NK_INT) {
-            initVal = changetype<AstNode>(d.right).intVal;
-          }
-          emitI32(globSec, initVal);
+  // 6. Global section (user globals + 1 internal __bump global at index `globalCount`)
+  let globSec = newBuf(256);
+  emitU32(globSec, globalCount + 1);
+  cur = prog.firstChild;
+  while (cur != 0) {
+    let d = changetype<AstNode>(cur);
+    if (d.kind == NK_GLOBAL_LET) {
+      emitByte(globSec, wasmValType(d.resolvedType));
+      emitByte(globSec, 0x01); // mut
+      if (d.resolvedType == TY_F64) {
+        emitByte(globSec, 0x44); // f64.const
+        let fInit: f64 = 0.0;
+        if (d.right != 0 && changetype<AstNode>(d.right).kind == NK_FLOAT) {
+          fInit = changetype<AstNode>(d.right).floatVal;
         }
-        emitByte(globSec, 0x0b); // end
+        emitF64(globSec, fInit);
+      } else {
+        emitByte(globSec, 0x41); // i32.const
+        let initVal = 0;
+        if (d.right != 0 && changetype<AstNode>(d.right).kind == NK_INT) {
+          initVal = changetype<AstNode>(d.right).intVal;
+        }
+        emitI32(globSec, initVal);
       }
-      cur = d.next;
+      emitByte(globSec, 0x0b); // end
     }
-    emitSection(outPtr, 6, globSec);
+    cur = d.next;
   }
+  // Internal __bump global = 65536
+  emitByte(globSec, 0x7f);
+  emitByte(globSec, 0x01);
+  emitByte(globSec, 0x41);
+  emitI32(globSec, 65536);
+  emitByte(globSec, 0x0b);
+  emitSection(outPtr, 6, globSec);
 
   // 7. Export section
   let expSec = newBuf(512);
@@ -730,8 +769,9 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
           p = changetype<AstNode>(p).next;
         }
         let extraLocals = d.intVal - paramCount;
+        // Always include +1 scratch i32 local at index `d.intVal` for record literals
+        emitU32(bodyBuf, extraLocals + 1);
         if (extraLocals > 0 && d.extPtr != 0) {
-          emitU32(bodyBuf, extraLocals);
           let li = paramCount;
           while (li < d.intVal) {
             let lTy = load<i32>(d.extPtr + ((li * 4) as usize));
@@ -739,14 +779,16 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
             emitByte(bodyBuf, wasmValType(lTy));
             li += 1;
           }
-        } else {
-          emitU32(bodyBuf, 0);
         }
+        emitU32(bodyBuf, 1);
+        emitByte(bodyBuf, 0x7f); // scratch i32
 
-        let stPtr = alloc(16);
+        let stPtr = alloc(32);
         let st = changetype<EmitState>(stPtr);
         st.out = bodyBuf;
         st.blockDepth = 0;
+        st.scratchLocal = d.intVal;
+        st.bumpGlobalIdx = globalCount;
         emitStmt(st, d.right);
         // Implicit fallback return
         if (d.resolvedType == TY_F64) {
