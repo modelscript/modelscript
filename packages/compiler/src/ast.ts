@@ -14,6 +14,7 @@ export const NK_ENTITY: i32 = 9;
 
 export const NK_TYPE_NAMED: i32 = 10;
 export const NK_PROP: i32 = 11;
+export const NK_SYM_BLOCK: i32 = 12;
 
 export const NK_BLOCK: i32 = 20;
 export const NK_LET: i32 = 21;

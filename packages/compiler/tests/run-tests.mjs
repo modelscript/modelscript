@@ -58,4 +58,34 @@ console.log("6. Testing tests/jsoniq_test.ms (pure JSONiq data file)...");
 run("node", [runWasm, "dist/bootstrap.wasm", "tests/jsoniq_test.ms", "-o", "dist/jsoniq_test.wasm"]);
 console.log("   OK: jsoniq_test.ms compiled cleanly");
 
+console.log("7. Testing tests/sym_test.ms (@symbolic blocks + inheritance + reified linear-memory AST)...");
+run("node", [runWasm, "dist/bootstrap.wasm", "tests/sym_test.ms", "-o", "dist/sym_test.wasm"]);
+{
+  const symWasm = fs.readFileSync(path.join(pkgDir, "dist/sym_test.wasm"));
+  const { instance } = await WebAssembly.instantiate(symWasm, {});
+  const mem = instance.exports.memory;
+  const dv = new DataView(mem.buffer);
+  const readStr = (ptr, len) => Buffer.from(new Uint8Array(mem.buffer, ptr, len)).toString("utf8");
+
+  const symPtr = instance.exports.__ms_sym_ptr();
+  const symCount = instance.exports.__ms_sym_count();
+  assert.ok(symCount >= 5, `Expected at least 5 symbolic blocks, got ${symCount}`);
+
+  const blocks = [];
+  for (let i = 0; i < symCount; i++) {
+    const base = symPtr + i * 24;
+    const entName = readStr(dv.getInt32(base, true), dv.getInt32(base + 4, true));
+    const blkName = readStr(dv.getInt32(base + 8, true), dv.getInt32(base + 12, true));
+    const firstExpr = dv.getInt32(base + 16, true);
+    const exprCount = dv.getInt32(base + 20, true);
+    blocks.push({ entName, blkName, firstExpr, exprCount });
+  }
+  const resistorEq = blocks.find((b) => b.entName === "Resistor" && b.blkName === "equation" && b.exprCount === 1);
+  assert.ok(resistorEq, "Resistor.equation block should be reified");
+  // Verify root of Resistor.equation (`p_v - n_v = R * p_i`): NK_ASSIGN (36), TK_EQ (55)
+  assert.equal(dv.getInt32(resistorEq.firstExpr, true), 36);
+  assert.equal(dv.getInt32(resistorEq.firstExpr + 4, true), 55);
+  console.log(`   OK: reified ${symCount} symbolic blocks in linear memory`);
+}
+
 console.log("All @modelscript/compiler tests passed!");

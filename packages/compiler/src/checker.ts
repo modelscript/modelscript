@@ -30,6 +30,7 @@ import {
   NK_RETURN,
   NK_STR,
   NK_STRUCT,
+  NK_SYM_BLOCK,
   NK_TERNARY,
   NK_TYPE_NAMED,
   NK_UNARY,
@@ -134,6 +135,9 @@ export class CheckContext {
   firstStr: usize;
   lastStr: usize;
   dataLen: i32;
+  // Symbolic block flag
+  inSymBlock: i32;
+  symBlockCount: i32;
   // Per-function state
   firstLocal: usize;
   localCount: i32;
@@ -541,6 +545,12 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
       }
       let fnPtr = findFn(ctx, cp, cl);
       if (fnPtr == 0) {
+        if (ctx.inSymBlock != 0) {
+          // Symbolic operators (e.g., der, connect, pre) are valid inside @symbolic blocks
+          node.resolvedIdx = -10;
+          node.resolvedType = TY_F64;
+          return TY_F64;
+        }
         checkError(callee);
         return TY_I32;
       }
@@ -617,7 +627,7 @@ function checkStmt(ctx: CheckContext, stmtPtr: usize): void {
 }
 
 export function checkProgram(progPtr: usize): usize {
-  let ctxPtr = alloc(64);
+  let ctxPtr = alloc(128);
   let ctx = changetype<CheckContext>(ctxPtr);
   let prog = changetype<AstNode>(progPtr);
 
@@ -768,7 +778,7 @@ export function checkProgram(progPtr: usize): usize {
     cur = decl.next;
   }
 
-  // Pass 2: Check function bodies & global initializers
+  // Pass 2: Check function bodies, global initializers, & symbolic blocks
   cur = prog.firstChild;
   while (cur != 0) {
     let decl = changetype<AstNode>(cur);
@@ -776,6 +786,37 @@ export function checkProgram(progPtr: usize): usize {
       checkExpr(ctx, decl.right);
     } else if (decl.kind == NK_RECORD_LIT || decl.kind == NK_ARRAY_LIT) {
       checkExpr(ctx, cur);
+    } else if (decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
+      let stPtr = findStruct(ctx, decl.namePtr, decl.nameLen);
+      if (stPtr != 0) {
+        ctx.firstLocal = 0;
+        ctx.localCount = 0;
+        ctx.localTypesPtr = 0;
+        ctx.scopeDepth = 1;
+        let fPtr = changetype<StructInfo>(stPtr).firstField;
+        while (fPtr != 0) {
+          let f = changetype<FieldInfo>(fPtr);
+          addLocal(ctx, f.namePtr, f.nameLen, f.typeId);
+          fPtr = f.next;
+        }
+        ctx.inSymBlock = 1;
+        let child = decl.firstChild;
+        while (child != 0) {
+          let ch = changetype<AstNode>(child);
+          if (ch.kind == NK_SYM_BLOCK) {
+            ctx.symBlockCount += 1;
+            let stmtExpr = ch.firstChild;
+            while (stmtExpr != 0) {
+              checkExpr(ctx, stmtExpr);
+              stmtExpr = changetype<AstNode>(stmtExpr).next;
+            }
+          }
+          child = ch.next;
+        }
+        ctx.inSymBlock = 0;
+        popScopeLocals(ctx, 1);
+        ctx.scopeDepth = 0;
+      }
     } else if (decl.kind == NK_FN && (decl.op & 2) == 0) {
       ctx.firstLocal = 0;
       ctx.localCount = 0;

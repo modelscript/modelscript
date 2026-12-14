@@ -10,6 +10,7 @@ import {
   NK_CALL,
   NK_CAST,
   NK_CONTINUE,
+  NK_ENTITY,
   NK_EXPR_STMT,
   NK_FLOAT,
   NK_FN,
@@ -20,10 +21,12 @@ import {
   NK_INT,
   NK_LET,
   NK_MEMBER,
+  NK_METACLASS,
   NK_PROP,
   NK_RECORD_LIT,
   NK_RETURN,
   NK_STR,
+  NK_SYM_BLOCK,
   NK_TERNARY,
   NK_UNARY,
   NK_WHILE,
@@ -604,20 +607,104 @@ function emitFnType(bPtr: usize, fnNode: AstNode): void {
   }
 }
 
+function emitStrToData(dataBuf: usize, baseAddr: i32, ptr: usize, len: i32): i32 {
+  if (ptr == 0 || len <= 0) return 0;
+  let b = changetype<ByteBuf>(dataBuf);
+  let addr = baseAddr + b.len;
+  emitBytes(dataBuf, ptr, len);
+  emitByte(dataBuf, 0);
+  return addr;
+}
+
+function emitSymNode(dataBuf: usize, baseAddr: i32, nodePtr: usize): i32 {
+  if (nodePtr == 0) return 0;
+  let node = changetype<AstNode>(nodePtr);
+  let b = changetype<ByteBuf>(dataBuf);
+  // 8-byte align
+  while ((b.len & 7) != 0) emitByte(dataBuf, 0);
+  let myAddr = baseAddr + b.len;
+  // Reserve 48 bytes for SymNode
+  let startLen = b.len;
+  let i = 0;
+  while (i < 48) { emitByte(dataBuf, 0); i += 1; }
+
+  let nameAddr = 0;
+  if (node.namePtr != 0 && node.nameLen > 0) {
+    nameAddr = emitStrToData(dataBuf, baseAddr, node.namePtr, node.nameLen);
+  }
+
+  let leftNodePtr = node.left;
+  if (node.kind == NK_CALL) {
+    // For calls like der(v) or connect(a, b), store callee name on this node and first arg in left
+    if (node.left != 0) {
+      let callee = changetype<AstNode>(node.left);
+      if (callee.namePtr != 0 && callee.nameLen > 0) {
+        nameAddr = emitStrToData(dataBuf, baseAddr, callee.namePtr, callee.nameLen);
+        node.nameLen = callee.nameLen;
+      }
+    }
+    leftNodePtr = node.firstChild;
+  }
+
+  let leftAddr = emitSymNode(dataBuf, baseAddr, leftNodePtr);
+  let rightAddr = emitSymNode(dataBuf, baseAddr, node.right);
+  let nextAddr = emitSymNode(dataBuf, baseAddr, node.next);
+
+  // Patch SymNode fields directly in dataBuf
+  let p = changetype<ByteBuf>(dataBuf).data + (startLen as usize);
+  store<i32>(p + 0, node.kind);
+  store<i32>(p + 4, node.op);
+  store<i32>(p + 8, node.resolvedType);
+  store<i32>(p + 12, node.intVal);
+  store<f64>(p + 16, node.floatVal);
+  store<i32>(p + 24, nameAddr);
+  store<i32>(p + 28, node.nameLen);
+  store<i32>(p + 32, leftAddr);
+  store<i32>(p + 36, rightAddr);
+  store<i32>(p + 40, nextAddr);
+  return myAddr;
+}
+
+function emitWasmSymGetters(codeSec: usize, symPtrAddr: i32, symCount: i32): void {
+  // __ms_sym_ptr() -> i32
+  let b1 = newBuf(32);
+  emitU32(b1, 0);
+  emitByte(b1, 0x41); emitI32(b1, symPtrAddr);
+  emitByte(b1, 0x0b);
+  let buf1 = changetype<ByteBuf>(b1);
+  emitU32(codeSec, buf1.len);
+  emitBytes(codeSec, buf1.data, buf1.len);
+
+  // __ms_sym_count() -> i32
+  let b2 = newBuf(32);
+  emitU32(b2, 0);
+  emitByte(b2, 0x41); emitI32(b2, symCount);
+  emitByte(b2, 0x0b);
+  let buf2 = changetype<ByteBuf>(b2);
+  emitU32(codeSec, buf2.len);
+  emitBytes(codeSec, buf2.data, buf2.len);
+}
+
 export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
   let prog = changetype<AstNode>(progPtr);
   let outPtr = newBuf(65536);
+
+  let symCount = 0;
+  if (prog.extra != 0) {
+    symCount = changetype<CheckContext>(prog.extra).symBlockCount;
+  }
+  let extraSymFns = symCount > 0 ? 2 : 0;
 
   // WASM magic + version
   emitByte(outPtr, 0x00); emitByte(outPtr, 0x61); emitByte(outPtr, 0x73); emitByte(outPtr, 0x6d);
   emitByte(outPtr, 0x01); emitByte(outPtr, 0x00); emitByte(outPtr, 0x00); emitByte(outPtr, 0x00);
 
   // Count functions, imports, globals, exports
-  let totalFns = 0;
-  let defFns = 0;
+  let totalFns = extraSymFns;
+  let defFns = extraSymFns;
   let importCount = 0;
   let globalCount = 0;
-  let exportCount = 1; // "memory"
+  let exportCount = 1 + extraSymFns; // "memory" + optional __ms_sym_ptr, __ms_sym_count
 
   let cur = prog.firstChild;
   while (cur != 0) {
@@ -647,6 +734,11 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
     let d = changetype<AstNode>(cur);
     if (d.kind == NK_FN && (d.op & 2) == 0) emitFnType(typeSec, d);
     cur = d.next;
+  }
+  if (symCount > 0) {
+    // () -> i32 for __ms_sym_ptr and __ms_sym_count
+    emitByte(typeSec, 0x60); emitU32(typeSec, 0); emitU32(typeSec, 1); emitByte(typeSec, 0x7f);
+    emitByte(typeSec, 0x60); emitU32(typeSec, 0); emitU32(typeSec, 1); emitByte(typeSec, 0x7f);
   }
   emitSection(outPtr, 1, typeSec);
 
@@ -684,6 +776,10 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
         emitU32(fnSec, d.resolvedIdx);
       }
       cur = d.next;
+    }
+    if (symCount > 0) {
+      emitU32(fnSec, totalFns - 2);
+      emitU32(fnSec, totalFns - 1);
     }
     emitSection(outPtr, 3, fnSec);
   }
@@ -751,7 +847,81 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
     }
     cur = d.next;
   }
+  if (symCount > 0) {
+    // "__ms_sym_ptr" (12) and "__ms_sym_count" (14)
+    let sn1 = alloc(16);
+    store<u8>(sn1, 95); store<u8>(sn1+1, 95); store<u8>(sn1+2, 109); store<u8>(sn1+3, 115);
+    store<u8>(sn1+4, 95); store<u8>(sn1+5, 115); store<u8>(sn1+6, 121); store<u8>(sn1+7, 109);
+    store<u8>(sn1+8, 95); store<u8>(sn1+9, 112); store<u8>(sn1+10, 116); store<u8>(sn1+11, 114);
+    emitName(expSec, sn1, 12);
+    emitByte(expSec, 0x00);
+    emitU32(expSec, totalFns - 2);
+
+    let sn2 = alloc(16);
+    store<u8>(sn2, 95); store<u8>(sn2+1, 95); store<u8>(sn2+2, 109); store<u8>(sn2+3, 115);
+    store<u8>(sn2+4, 95); store<u8>(sn2+5, 115); store<u8>(sn2+6, 121); store<u8>(sn2+7, 109);
+    store<u8>(sn2+8, 95); store<u8>(sn2+9, 99); store<u8>(sn2+10, 111); store<u8>(sn2+11, 117);
+    store<u8>(sn2+12, 110); store<u8>(sn2+13, 116);
+    emitName(expSec, sn2, 14);
+    emitByte(expSec, 0x00);
+    emitU32(expSec, totalFns - 1);
+  }
   emitSection(outPtr, 7, expSec);
+
+  // Build Data segment buffer early so we know symPtrAddr for __ms_sym_ptr()
+  let dataBuf = newBuf(4096);
+  if (prog.extra != 0) {
+    let ctx = changetype<CheckContext>(prog.extra);
+    let sPtr = ctx.firstStr;
+    while (sPtr != 0) {
+      let s = changetype<StrEntry>(sPtr);
+      emitBytes(dataBuf, s.ptr, s.len);
+      emitByte(dataBuf, 0);
+      sPtr = s.next;
+    }
+  }
+
+  let symPtrAddr = 0;
+  if (symCount > 0) {
+    let db = changetype<ByteBuf>(dataBuf);
+    while ((db.len & 7) != 0) emitByte(dataBuf, 0);
+    symPtrAddr = 1024 + db.len;
+    let hdrStart = db.len;
+    // Reserve symCount * 24 bytes for SymBlockHeader[]
+    let hi = 0;
+    while (hi < symCount * 24) { emitByte(dataBuf, 0); hi += 1; }
+
+    let symIdx = 0;
+    cur = prog.firstChild;
+    while (cur != 0) {
+      let decl = changetype<AstNode>(cur);
+      if (decl.kind == NK_ENTITY || decl.kind == NK_METACLASS) {
+        let ch = decl.firstChild;
+        while (ch != 0) {
+          let blk = changetype<AstNode>(ch);
+          if (blk.kind == NK_SYM_BLOCK) {
+            let entAddr = emitStrToData(dataBuf, 1024, decl.namePtr, decl.nameLen);
+            let blkAddr = emitStrToData(dataBuf, 1024, blk.namePtr, blk.nameLen);
+            let firstExprAddr = emitSymNode(dataBuf, 1024, blk.firstChild);
+            let exprCount = 0;
+            let ex = blk.firstChild;
+            while (ex != 0) { exprCount += 1; ex = changetype<AstNode>(ex).next; }
+
+            let hp = changetype<ByteBuf>(dataBuf).data + ((hdrStart + symIdx * 24) as usize);
+            store<i32>(hp + 0, entAddr);
+            store<i32>(hp + 4, decl.nameLen);
+            store<i32>(hp + 8, blkAddr);
+            store<i32>(hp + 12, blk.nameLen);
+            store<i32>(hp + 16, firstExprAddr);
+            store<i32>(hp + 20, exprCount);
+            symIdx += 1;
+          }
+          ch = blk.next;
+        }
+      }
+      cur = decl.next;
+    }
+  }
 
   // 10. Code section
   if (defFns > 0) {
@@ -806,29 +976,24 @@ export function emitWasm(progPtr: usize, outLenPtr: usize): usize {
       }
       cur = d.next;
     }
+    if (symCount > 0) {
+      emitWasmSymGetters(codeSec, symPtrAddr, symCount);
+    }
     emitSection(outPtr, 10, codeSec);
   }
 
-  // 11. Data section (string literals)
-  if (prog.extra != 0) {
-    let ctx = changetype<CheckContext>(prog.extra);
-    if (ctx.firstStr != 0 && ctx.dataLen > 0) {
-      let dataSec = newBuf(1024);
-      emitU32(dataSec, 1); // 1 active segment starting at offset 1024
-      emitByte(dataSec, 0x00); // memory 0
-      emitByte(dataSec, 0x41); // i32.const 1024
-      emitI32(dataSec, 1024);
-      emitByte(dataSec, 0x0b); // end
-      emitU32(dataSec, ctx.dataLen);
-      let sPtr = ctx.firstStr;
-      while (sPtr != 0) {
-        let s = changetype<StrEntry>(sPtr);
-        emitBytes(dataSec, s.ptr, s.len);
-        emitByte(dataSec, 0); // null terminator
-        sPtr = s.next;
-      }
-      emitSection(outPtr, 11, dataSec);
-    }
+  // 11. Data section (string literals + reified symbolic ASTs)
+  let totalDataLen = changetype<ByteBuf>(dataBuf).len;
+  if (totalDataLen > 0) {
+    let dataSec = newBuf(totalDataLen + 32);
+    emitU32(dataSec, 1);
+    emitByte(dataSec, 0x00);
+    emitByte(dataSec, 0x41);
+    emitI32(dataSec, 1024);
+    emitByte(dataSec, 0x0b);
+    emitU32(dataSec, totalDataLen);
+    emitBytes(dataSec, changetype<ByteBuf>(dataBuf).data, totalDataLen);
+    emitSection(outPtr, 11, dataSec);
   }
 
   let out = changetype<ByteBuf>(outPtr);

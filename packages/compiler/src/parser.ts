@@ -32,6 +32,7 @@ import {
   NK_RETURN,
   NK_STR,
   NK_STRUCT,
+  NK_SYM_BLOCK,
   NK_TERNARY,
   NK_TYPE_NAMED,
   NK_UNARY,
@@ -269,9 +270,60 @@ function isTypeDeclAfterColon(streamPtr: usize): bool {
   return false;
 }
 
+function isSymbolicBlockName(ptr: usize, len: i32): bool {
+  // "equation" (8)
+  if (
+    len == 8 &&
+    load<u8>(ptr) == 101 && load<u8>(ptr + 1) == 113 && load<u8>(ptr + 2) == 117 &&
+    load<u8>(ptr + 3) == 97 && load<u8>(ptr + 4) == 116 && load<u8>(ptr + 5) == 105 &&
+    load<u8>(ptr + 6) == 111 && load<u8>(ptr + 7) == 110
+  ) return true;
+  // "require" (7)
+  if (
+    len == 7 &&
+    load<u8>(ptr) == 114 && load<u8>(ptr + 1) == 101 && load<u8>(ptr + 2) == 113 &&
+    load<u8>(ptr + 3) == 117 && load<u8>(ptr + 4) == 105 && load<u8>(ptr + 5) == 114 &&
+    load<u8>(ptr + 6) == 101
+  ) return true;
+  // "process" (7)
+  if (
+    len == 7 &&
+    load<u8>(ptr) == 112 && load<u8>(ptr + 1) == 114 && load<u8>(ptr + 2) == 111 &&
+    load<u8>(ptr + 3) == 99 && load<u8>(ptr + 4) == 101 && load<u8>(ptr + 5) == 115 &&
+    load<u8>(ptr + 6) == 115
+  ) return true;
+  // "rule" (4)
+  if (
+    len == 4 &&
+    load<u8>(ptr) == 114 && load<u8>(ptr + 1) == 117 && load<u8>(ptr + 2) == 108 &&
+    load<u8>(ptr + 3) == 101
+  ) return true;
+  return false;
+}
+
+function parseSymBlock(streamPtr: usize, nameTok: Token): usize {
+  let blkPtr = newNode(NK_SYM_BLOCK, nameTok.line, nameTok.col);
+  let blk = changetype<AstNode>(blkPtr);
+  blk.namePtr = nameTok.ptr;
+  blk.nameLen = nameTok.len;
+  expect(streamPtr, TK_LBRACE);
+  while (peek(streamPtr) != TK_RBRACE && peek(streamPtr) != TK_EOF) {
+    if (matchTok(streamPtr, TK_SEMI)) continue;
+    appendChild(blkPtr, parseExpr(streamPtr));
+    matchTok(streamPtr, TK_SEMI);
+  }
+  expect(streamPtr, TK_RBRACE);
+  return blkPtr;
+}
+
 function parseRecordBodyInto(streamPtr: usize, targetPtr: usize): void {
   expect(streamPtr, TK_LBRACE);
   while (peek(streamPtr) != TK_RBRACE && peek(streamPtr) != TK_EOF) {
+    let hasSymAnn = false;
+    if (peek(streamPtr) == TK_AT) {
+      skipAnnotations(streamPtr);
+      hasSymAnn = true;
+    }
     if (peek(streamPtr) == TK_FN) {
       appendChild(targetPtr, parseFnDecl(streamPtr, 0, 0));
       continue;
@@ -281,6 +333,12 @@ function parseRecordBodyInto(streamPtr: usize, targetPtr: usize): void {
       syntaxError(keyTok);
     }
     advance(streamPtr);
+
+    if (peek(streamPtr) == TK_LBRACE && (hasSymAnn || isSymbolicBlockName(keyTok.ptr, keyTok.len))) {
+      appendChild(targetPtr, parseSymBlock(streamPtr, keyTok));
+      continue;
+    }
+
     let propPtr = newNode(NK_PROP, keyTok.line, keyTok.col);
     let prop = changetype<AstNode>(propPtr);
     prop.namePtr = keyTok.ptr;

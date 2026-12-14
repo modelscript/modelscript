@@ -8,6 +8,7 @@ import {
   NK_PROP,
   NK_RECORD_LIT,
   NK_STRUCT,
+  NK_SYM_BLOCK,
   appendChild,
   newNode,
 } from "./ast";
@@ -77,6 +78,14 @@ export function deepMergeProps(dstParentPtr: usize, srcParentPtr: usize): void {
           existing.right = sProp.right;
         }
       }
+    } else if (sProp.kind == NK_SYM_BLOCK) {
+      // Inherit symbolic blocks (equations, requires, rules) from base/metaclass
+      let blkPtr = newNode(NK_SYM_BLOCK, sProp.line, sProp.col);
+      let blk = changetype<AstNode>(blkPtr);
+      blk.namePtr = sProp.namePtr;
+      blk.nameLen = sProp.nameLen;
+      blk.firstChild = sProp.firstChild;
+      appendChild(dstParentPtr, blkPtr);
     }
     cur = sProp.next;
   }
