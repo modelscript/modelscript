@@ -12,6 +12,7 @@ import {
   NK_CONTINUE,
   NK_EXPR_STMT,
   NK_FIELD,
+  NK_FLOAT,
   NK_FN,
   NK_GLOBAL_LET,
   NK_IDENT,
@@ -51,6 +52,7 @@ import {
   TK_EQEQ,
   TK_EXPORT,
   TK_FALSE,
+  TK_FLOAT,
   TK_FN,
   TK_FROM,
   TK_GT,
@@ -90,6 +92,7 @@ import {
   TK_WHILE,
   Token,
   TokenStream,
+  TOK_SIZE,
 } from "./lexer";
 
 function tokAt(streamPtr: usize, offset: i32): Token {
@@ -97,7 +100,7 @@ function tokAt(streamPtr: usize, offset: i32): Token {
   let idx = stream.pos + offset;
   if (idx >= stream.count) idx = stream.count - 1;
   if (idx < 0) idx = 0;
-  return changetype<Token>(stream.tokensPtr + ((idx * 24) as usize));
+  return changetype<Token>(stream.tokensPtr + ((idx * TOK_SIZE) as usize));
 }
 
 function peek(streamPtr: usize): i32 {
@@ -189,6 +192,12 @@ function parsePrimary(streamPtr: usize): usize {
     advance(streamPtr);
     let n = newNode(NK_INT, tok.line, tok.col);
     changetype<AstNode>(n).intVal = tok.intVal;
+    return n;
+  }
+  if (tok.kind == TK_FLOAT) {
+    advance(streamPtr);
+    let n = newNode(NK_FLOAT, tok.line, tok.col);
+    changetype<AstNode>(n).floatVal = tok.floatVal;
     return n;
   }
   if (tok.kind == TK_TRUE) {

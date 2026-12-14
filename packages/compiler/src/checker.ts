@@ -12,6 +12,7 @@ import {
   NK_CONTINUE,
   NK_EXPR_STMT,
   NK_FIELD,
+  NK_FLOAT,
   NK_FN,
   NK_GLOBAL_LET,
   NK_IDENT,
@@ -47,6 +48,7 @@ export const TY_U8: i32 = 2;
 export const TY_BOOL: i32 = 3;
 export const TY_USIZE: i32 = 4;
 export const TY_U32: i32 = 5;
+export const TY_F64: i32 = 6;
 export const TY_STRUCT_BASE: i32 = 100;
 
 @unmanaged
@@ -105,6 +107,14 @@ export class LocalInfo {
 }
 
 @unmanaged
+export class StrEntry {
+  ptr: usize;
+  len: i32;
+  offset: i32;
+  next: usize;
+}
+
+@unmanaged
 export class CheckContext {
   firstStruct: usize;
   structCount: i32;
@@ -113,9 +123,14 @@ export class CheckContext {
   defFnCount: i32;
   firstGlobal: usize;
   globalCount: i32;
+  // String literal data segment
+  firstStr: usize;
+  lastStr: usize;
+  dataLen: i32;
   // Per-function state
   firstLocal: usize;
   localCount: i32;
+  localTypesPtr: usize;
   scopeDepth: i32;
   curRetType: i32;
 }
@@ -206,6 +221,8 @@ function resolveTypeNode(ctx: CheckContext, typeNodePtr: usize): i32 {
   if (chkMatchLit(p, l, 117, 56, 0, 0, 0, 0, 0, 0, 0, 0, 2)) return TY_U8;
   // u32
   if (chkMatchLit(p, l, 117, 51, 50, 0, 0, 0, 0, 0, 0, 0, 3)) return TY_U32;
+  // f64
+  if (chkMatchLit(p, l, 102, 54, 52, 0, 0, 0, 0, 0, 0, 0, 3)) return TY_F64;
   // bool
   if (chkMatchLit(p, l, 98, 111, 111, 108, 0, 0, 0, 0, 0, 0, 4)) return TY_BOOL;
   // usize
@@ -225,6 +242,7 @@ function resolveTypeNode(ctx: CheckContext, typeNodePtr: usize): i32 {
 
 export function typeByteSize(ty: i32): i32 {
   if (ty == TY_U8) return 1;
+  if (ty == TY_F64) return 8;
   if (ty == TY_VOID) return 0;
   return 4;
 }
@@ -232,6 +250,9 @@ export function typeByteSize(ty: i32): i32 {
 function addLocal(ctx: CheckContext, namePtr: usize, nameLen: i32, typeId: i32): i32 {
   let idx = ctx.localCount;
   ctx.localCount += 1;
+  if (ctx.localTypesPtr != 0) {
+    store<i32>(ctx.localTypesPtr + ((idx * 4) as usize), typeId);
+  }
   let lPtr = alloc(24);
   let l = changetype<LocalInfo>(lPtr);
   l.namePtr = namePtr;
@@ -262,11 +283,29 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
     node.resolvedType = TY_I32;
     return TY_I32;
   }
+  if (k == NK_FLOAT) {
+    node.resolvedType = TY_F64;
+    return TY_F64;
+  }
   if (k == NK_BOOL) {
     node.resolvedType = TY_BOOL;
     return TY_BOOL;
   }
   if (k == NK_STR) {
+    let offset = 1024 + ctx.dataLen;
+    let sPtr = alloc(24);
+    let s = changetype<StrEntry>(sPtr);
+    s.ptr = node.namePtr;
+    s.len = node.nameLen;
+    s.offset = offset;
+    if (ctx.lastStr == 0) {
+      ctx.firstStr = sPtr;
+    } else {
+      changetype<StrEntry>(ctx.lastStr).next = sPtr;
+    }
+    ctx.lastStr = sPtr;
+    ctx.dataLen += node.nameLen + 1; // null-terminated
+    node.resolvedIdx = offset;
     node.resolvedType = TY_USIZE;
     return TY_USIZE;
   }
@@ -295,8 +334,10 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
   }
   if (k == NK_BINARY) {
     let lt = checkExpr(ctx, node.left);
-    let _rt = checkExpr(ctx, node.right);
+    let rt = checkExpr(ctx, node.right);
     let op = node.op;
+    let opTy = (lt == TY_F64 || rt == TY_F64) ? TY_F64 : lt;
+    node.intVal = opTy;
     if (
       op == TK_EQEQ ||
       op == TK_NEQ ||
@@ -310,8 +351,8 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
       node.resolvedType = TY_BOOL;
       return TY_BOOL;
     }
-    node.resolvedType = lt;
-    return lt;
+    node.resolvedType = opTy;
+    return opTy;
   }
   if (k == NK_TERNARY) {
     checkExpr(ctx, node.left);
@@ -327,8 +368,9 @@ function checkExpr(ctx: CheckContext, exprPtr: usize): i32 {
     return lt;
   }
   if (k == NK_CAST) {
-    checkExpr(ctx, node.left);
+    let srcTy = checkExpr(ctx, node.left);
     let ty = resolveTypeNode(ctx, node.typeNode);
+    node.intVal = srcTy;
     node.resolvedType = ty;
     return ty;
   }
@@ -631,6 +673,7 @@ export function checkProgram(progPtr: usize): usize {
     } else if (decl.kind == NK_FN && (decl.op & 2) == 0) {
       ctx.firstLocal = 0;
       ctx.localCount = 0;
+      ctx.localTypesPtr = alloc(1024);
       ctx.scopeDepth = 0;
       ctx.curRetType = decl.resolvedType;
 
@@ -641,11 +684,13 @@ export function checkProgram(progPtr: usize): usize {
         pPtr = pNode.next;
       }
       checkStmt(ctx, decl.right);
-      // Store total local count (params + body locals) in decl.intVal for emitter
+      // Store total local count (params + body locals) in decl.intVal and localTypesPtr in decl.extPtr
       decl.intVal = ctx.localCount;
+      decl.extPtr = ctx.localTypesPtr;
     }
     cur = decl.next;
   }
 
+  prog.extra = ctxPtr;
   return ctxPtr;
 }

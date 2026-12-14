@@ -6548,6 +6548,8 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/compiler: {}
+
   packages/design-tokens:
     devDependencies:
       '@types/react':

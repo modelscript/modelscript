@@ -6,6 +6,7 @@ export const TK_EOF: i32 = 0;
 export const TK_IDENT: i32 = 1;
 export const TK_INT: i32 = 2;
 export const TK_STR: i32 = 3;
+export const TK_FLOAT: i32 = 4;
 
 // Keywords
 export const TK_FN: i32 = 10;       // fn | function
@@ -63,12 +64,15 @@ export const TK_BANG: i32 = 69;      // !
 export const TK_PLUSEQ: i32 = 70;    // +=
 export const TK_MINUSEQ: i32 = 71;   // -=
 
+export const TOK_SIZE: i32 = 32;
+
 @unmanaged
 export class Token {
   kind: i32;
   ptr: usize;
   len: i32;
   intVal: i32;
+  floatVal: f64;
   line: i32;
   col: i32;
 }
@@ -143,7 +147,7 @@ function classifyIdent(ptr: usize, len: i32): i32 {
 
 export function tokenize(srcPtr: usize, srcLen: i32): usize {
   let maxTokens = (srcLen + 2);
-  let tokensPtr = alloc(maxTokens * 24);
+  let tokensPtr = alloc(maxTokens * TOK_SIZE);
   let count = 0;
 
   let i = 0;
@@ -198,7 +202,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
       continue;
     }
 
-    let tokPtr = tokensPtr + ((count * 24) as usize);
+    let tokPtr = tokensPtr + ((count * TOK_SIZE) as usize);
     let tok = changetype<Token>(tokPtr);
     tok.line = line;
     tok.col = col;
@@ -220,10 +224,12 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
       continue;
     }
 
-    // Integer literal (decimal or 0x hex)
+    // Integer or Float literal (decimal, float, or 0x hex)
     if (isDigit(c)) {
       let start = i;
       let val = 0;
+      let isFloat = false;
+      let fval: f64 = 0.0;
       if (c == 48 && i + 1 < srcLen && ((load<u8>(srcPtr + ((i + 1) as usize)) as i32) == 120 || (load<u8>(srcPtr + ((i + 1) as usize)) as i32) == 88)) {
         i += 2;
         while (i < srcLen && isHexDigit(load<u8>(srcPtr + (i as usize)) as i32)) {
@@ -232,15 +238,58 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
         }
       } else {
         while (i < srcLen && isDigit(load<u8>(srcPtr + (i as usize)) as i32)) {
-          val = val * 10 + ((load<u8>(srcPtr + (i as usize)) as i32) - 48);
+          let d = (load<u8>(srcPtr + (i as usize)) as i32) - 48;
+          val = val * 10 + d;
+          fval = fval * 10.0 + (d as f64);
           i += 1;
+        }
+        // Fractional part `.digits`
+        if (i + 1 < srcLen && (load<u8>(srcPtr + (i as usize)) as i32) == 46 && isDigit(load<u8>(srcPtr + ((i + 1) as usize)) as i32)) {
+          isFloat = true;
+          i += 1;
+          let scale: f64 = 0.1;
+          while (i < srcLen && isDigit(load<u8>(srcPtr + (i as usize)) as i32)) {
+            let d = (load<u8>(srcPtr + (i as usize)) as i32) - 48;
+            fval = fval + (d as f64) * scale;
+            scale = scale * 0.1;
+            i += 1;
+          }
+        }
+        // Exponent part `e[+-]?digits`
+        if (i < srcLen) {
+          let ec = load<u8>(srcPtr + (i as usize)) as i32;
+          if (ec == 101 || ec == 69) {
+            isFloat = true;
+            i += 1;
+            let expNeg = false;
+            if (i < srcLen) {
+              let sc = load<u8>(srcPtr + (i as usize)) as i32;
+              if (sc == 45) { expNeg = true; i += 1; }
+              else if (sc == 43) { i += 1; }
+            }
+            let expVal = 0;
+            while (i < srcLen && isDigit(load<u8>(srcPtr + (i as usize)) as i32)) {
+              expVal = expVal * 10 + ((load<u8>(srcPtr + (i as usize)) as i32) - 48);
+              i += 1;
+            }
+            let k = 0;
+            while (k < expVal) {
+              fval = expNeg ? (fval * 0.1) : (fval * 10.0);
+              k += 1;
+            }
+          }
         }
       }
       let len = i - start;
-      tok.kind = TK_INT;
       tok.ptr = srcPtr + (start as usize);
       tok.len = len;
-      tok.intVal = val;
+      if (isFloat) {
+        tok.kind = TK_FLOAT;
+        tok.floatVal = fval;
+      } else {
+        tok.kind = TK_INT;
+        tok.intVal = val;
+      }
       col += len;
       count += 1;
       continue;
@@ -322,7 +371,7 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
   }
 
   // EOF token
-  let eofTok = changetype<Token>(tokensPtr + ((count * 24) as usize));
+  let eofTok = changetype<Token>(tokensPtr + ((count * TOK_SIZE) as usize));
   eofTok.kind = TK_EOF;
   eofTok.line = line;
   eofTok.col = col;

@@ -10,6 +10,8 @@
     "build:stage0": "asc src/main.ts --runtime stub -O -o dist/stage1.wasm",
     "build:stage1": "node host/run-wasm.mjs dist/stage1.wasm src/main.ts -o dist/stage2.wasm",
     "build:stage2": "node host/run-wasm.mjs dist/stage2.wasm src/main.ts -o dist/stage3.wasm",
+    "test": "node ../../scripts/ci/test-runner.js",
+    "test:bootstrap": "node tests/run-tests.mjs",
     "test:parser": "pnpm run build:parser-test && node host/run-wasm.mjs dist/parser_test.wasm tests/sample.ms",
     "test:smoke": "pnpm run build:smoke && node host/run-wasm.mjs dist/smoke.wasm hello world",
     "verify:bootstrap": "pnpm run build:stage0 && pnpm run build:stage1 && pnpm run build:stage2 && cmp dist/stage2.wasm dist/stage3.wasm && cp dist/stage2.wasm dist/bootstrap.wasm"

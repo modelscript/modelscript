@@ -33,6 +33,7 @@ export const NK_MEMBER: i32 = 38;
 export const NK_INDEX: i32 = 39;
 export const NK_CAST: i32 = 40;
 export const NK_TERNARY: i32 = 41;
+export const NK_FLOAT: i32 = 42;
 
 @unmanaged
 export class AstNode {
@@ -41,6 +42,7 @@ export class AstNode {
   col: i32;
   op: i32;
   intVal: i32;
+  floatVal: f64;
   namePtr: usize;
   nameLen: i32;
   typeNode: usize;
@@ -56,7 +58,7 @@ export class AstNode {
 }
 
 export function newNode(kind: i32, line: i32, col: i32): usize {
-  let ptr = alloc(72);
+  let ptr = alloc(80);
   let node = changetype<AstNode>(ptr);
   node.kind = kind;
   node.line = line;
