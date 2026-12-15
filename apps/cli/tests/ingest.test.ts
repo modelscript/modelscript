@@ -12,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { extractClaimsDeterministic, extractStructuredPdfPages } from "../src/commands/ingest.js";
 import { loadWorkspaceClaimStore, writeFileAtomicSync } from "../src/util/claim-store-io.js";
 
@@ -101,7 +102,7 @@ test("msx ingest grounds claims against Modelica symbols, detects unit-converted
       "utf-8",
     );
 
-    const repoRoot = process.cwd();
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
     const cliEntry = path.resolve(repoRoot, "apps/cli/src/main.ts");
     const tsxBin = path.resolve(repoRoot, "node_modules/.bin/tsx");
     const runCli = (args: string[], cwd: string = repoRoot): string =>
@@ -148,7 +149,7 @@ test("msx ingest grounds claims against Modelica symbols, detects unit-converted
     assert.ok(mermaidStdout.includes("flowchart LR"));
     assert.ok(mermaidStdout.includes("iof:isAbout"));
 
-    const impactStdout = runCli(["thread", "--store", storePath, "--impact", "buck.mo", "--json"]);
+    const impactStdout = runCli(["thread", "--store", storePath, "--impact", "buck.mo", "--json"], tmpDir);
     const impact = JSON.parse(impactStdout) as { impactedClaimCount: number; affectedTargets: string[] };
     assert.equal(impact.impactedClaimCount, 3);
     assert.equal(impact.affectedTargets.length, 3);
@@ -216,7 +217,7 @@ test("sharded workspace loader merges shards, surfaces corrupt JSON-LD in msx li
     assert.ok(loaded.errors[0]?.file.endsWith("corrupt.claims.jsonld"));
     assert.equal(loaded.store?.claims.length, 1);
 
-    const repoRoot = process.cwd();
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
     const cliEntry = path.resolve(repoRoot, "apps/cli/src/main.ts");
     const tsxBin = path.resolve(repoRoot, "node_modules/.bin/tsx");
     let lintStdout = "";

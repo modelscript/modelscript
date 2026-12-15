@@ -66,6 +66,7 @@ type ModuleLoader = () => Promise<Record<string, unknown>>;
  * Uses literal dynamic import specifiers so Vite / esbuild browser bundles can code-split cleanly.
  */
 export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
+  a2l: () => import("@modelscript/a2l") as Promise<Record<string, unknown>>,
   abc: () => import("@modelscript/abc") as Promise<Record<string, unknown>>,
   acsl: () => import("@modelscript/acsl") as Promise<Record<string, unknown>>,
   ada: () => import("@modelscript/ada") as Promise<Record<string, unknown>>,
@@ -190,12 +191,14 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   jedec: () => import("@modelscript/jedec") as Promise<Record<string, unknown>>,
   jsbsim: () => import("@modelscript/jsbsim") as Promise<Record<string, unknown>>,
   kappa: () => import("@modelscript/kappa") as Promise<Record<string, unknown>>,
+  kbl: () => import("@modelscript/kbl") as Promise<Record<string, unknown>>,
   kicad: () => import("@modelscript/kicad") as Promise<Record<string, unknown>>,
   lammps: () => import("@modelscript/lammps") as Promise<Record<string, unknown>>,
   landgem: () => import("@modelscript/landgem") as Promise<Record<string, unknown>>,
   las: () => import("@modelscript/las") as Promise<Record<string, unknown>>,
   "lef-def": () => import("@modelscript/lef-def") as Promise<Record<string, unknown>>,
   lilypond: () => import("@modelscript/lilypond") as Promise<Record<string, unknown>>,
+  "lin-ldf": () => import("@modelscript/lin-ldf") as Promise<Record<string, unknown>>,
   lisp: () => import("@modelscript/lisp") as Promise<Record<string, unknown>>,
   lmnl: () => import("@modelscript/lmnl") as Promise<Record<string, unknown>>,
   lpf: () => import("@modelscript/lpf") as Promise<Record<string, unknown>>,
@@ -310,11 +313,13 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   urdf: () => import("@modelscript/urdf") as Promise<Record<string, unknown>>,
   usd: () => import("@modelscript/usd") as Promise<Record<string, unknown>>,
   "usgs-dem": () => import("@modelscript/usgs-dem") as Promise<Record<string, unknown>>,
+  vec: () => import("@modelscript/vec") as Promise<Record<string, unknown>>,
   verilog: () => import("@modelscript/verilog") as Promise<Record<string, unknown>>,
   "verilog-a": () => import("@modelscript/verilog-a") as Promise<Record<string, unknown>>,
   vhdl: () => import("@modelscript/vhdl") as Promise<Record<string, unknown>>,
   vtk: () => import("@modelscript/vtk") as Promise<Record<string, unknown>>,
   waterml: () => import("@modelscript/waterml") as Promise<Record<string, unknown>>,
+  wireviz: () => import("@modelscript/wireviz") as Promise<Record<string, unknown>>,
   zemax: () => import("@modelscript/zemax") as Promise<Record<string, unknown>>,
   zener: () => import("@modelscript/zener") as Promise<Record<string, unknown>>,
 };
@@ -322,6 +327,7 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
 const GENERIC_LANGUAGE_IDS = new Set(["", "xml", "json", "yaml", "yml", "plaintext", "text", "txt", "ini", "cfg"]);
 
 const NON_SIMULATABLE_FORMAT_DESCRIPTIONS: Record<string, string> = {
+  a2l: "ASAM MCD-2 MC / ASAP2 (ECU calibration metadata)",
   abc: "ABC Notation (music notation)",
   annisql: "ANNIS Query Language (corpus linguistics query)",
   bibtex: "BibTeX / BibLaTeX (bibliographic references)",
@@ -345,7 +351,9 @@ const NON_SIMULATABLE_FORMAT_DESCRIPTIONS: Record<string, string> = {
   ifc: "IFC ISO 16739 (3D BIM building geometry)",
   iges: "IGES (3D CAD geometry exchange)",
   iiif: "IIIF Presentation (digital image manifest)",
+  kbl: "VDA 4964 / KBL (wiring harness XML)",
   lilypond: "GNU LilyPond (music engraving)",
+  "lin-ldf": "LIN Description File (LDF network schedule)",
   lmnl: "LMNL (layered markup and annotation)",
   lpf: "Linked Places Format (historical gazetteer)",
   mei: "MEI XML (music encoding)",
@@ -362,6 +370,8 @@ const NON_SIMULATABLE_FORMAT_DESCRIPTIONS: Record<string, string> = {
   tagml: "TAGML (hypergraph text markup)",
   tei: "TEI P5 / EpiDoc (scholarly text encoding)",
   textgrid: "Praat TextGrid (phonetic annotation)",
+  vec: "VDA 4968 / VEC (vehicle electric container XML)",
+  wireviz: "WireViz (YAML harness & connector specification)",
 };
 
 function isFiniteNumber(v: unknown): v is number {

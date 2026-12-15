@@ -5,3 +5,7 @@ languages/modelica/testsuite/OpenModelica/** linguist-vendored
 
 # Mark generated parser/grammar artifacts so they don't skew JS/TS stats
 languages/*/src-gen/** linguist-generated
+
+# Identify ModelScript (.ms) source files in packages/compiler for GitHub Linguist
+packages/compiler/**/*.ms text eol=lf linguist-language=ModelScript linguist-detectable
+packages/compiler/stage0/generated-grammar.ms linguist-generated

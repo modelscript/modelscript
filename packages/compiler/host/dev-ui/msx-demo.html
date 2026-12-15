@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>ModelScript Browser (&lt;script type="text/modelscript"&gt; + MSX)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; background: #0f172a; color: #e2e8f0; }
+    .card { padding: 1.25rem; border-radius: 10px; background: #1e293b; border: 1px solid #334155; max-width: 540px; }
+    .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; background: #0284c7; color: #fff; font-size: 0.8rem; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "@modelscript/web/msx": "/pkg/std/sys/web/msx.ms"
+    }
+  }
+  </script>
+  <script type="module" src="/host/msx-browser.mjs"></script>
+</head>
+<body>
+  <div id="app">Loading ModelScript...</div>
+
+  <script type="text/modelscript">
+    import { msxProp, msxChild, msx, msxFragment, msxText, renderToDom } from "@modelscript/web/msx";
+
+    fn Badge(props: usize, children: usize): usize {
+      return <span class="badge">"ModelScript WASM + MSX"</span>;
+    }
+
+    export fn main(): i32 {
+      let view: usize = (
+        <div class="card">
+          <Badge />
+          <h2>"Hello from &lt;script type=\"text/modelscript\"&gt;"</h2>
+          <p>"Compiled in-browser to WebAssembly and mounted into #app."</p>
+        </div>
+      );
+      renderToDom(view, "#app" as usize);
+      return 0;
+    }
+  </script>
+</body>
+</html>

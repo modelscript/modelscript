@@ -376,7 +376,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
         mode === 2
           ? "'each' prefix is not allowed on scalar component"
           : "scalar modification of array component requires 'each'";
-      return ModelicaErrorCode.EACH_PREFIX_VIOLATION.message(compName, modName, detail);
+      return `Invalid 'each' modifier on '${modName}' of '${compName}': ${detail}.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
@@ -443,7 +443,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
         mode === 2
           ? "'fixed = true' conflicts with binding equation on algebraic variable"
           : "parameter with 'fixed = false' has no corresponding 'initial equation'";
-      return ModelicaErrorCode.FIXED_START_CONFLICT.message(varName, detail);
+      return `Conflicting 'fixed'/'start' initialization attribute on '${varName}': ${detail}.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
@@ -504,7 +504,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
         mode === 2
           ? "both variables in alias equation have 'stateSelect = StateSelect.always'"
           : "'stateSelect = StateSelect.always' is not valid on a parameter, constant, or discrete variable";
-      return ModelicaErrorCode.STATESELECT_CONFLICT.message(varName, detail);
+      return `Conflicting or invalid 'stateSelect' attribute on '${varName}': ${detail}.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
@@ -601,7 +601,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
             : mode === 3
               ? "CoordinateSystem(extent={{-100,-100},{100,100}})"
               : "standard Modelica annotation";
-      return ModelicaErrorCode.DEPRECATED_ANNOTATION.message(annName, replacement);
+      return `Deprecated annotation '${annName}'; use '${replacement}' instead.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
@@ -658,7 +658,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
               : mode === 4
                 ? "'choicesAllMatching' is only valid on 'replaceable' declarations"
                 : "'Evaluate' annotation is only valid on 'parameter' declarations";
-      return ModelicaErrorCode.INVALID_ANNOTATION_SCHEMA.message(annName, detail);
+      return `Invalid schema or context for annotation '${annName}': ${detail}.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
@@ -801,10 +801,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
     code: ModelicaErrorCode.OVERDETERMINED_CONNECTOR_GRAPH.code,
     message: (target, clsArg) => {
       const clsName = clsArg && clsArg.text && clsArg.text !== "0" ? clsArg.text : target.text;
-      return ModelicaErrorCode.OVERDETERMINED_CONNECTOR_GRAPH.message(
-        clsName,
-        "missing Connections.branch / Connections.root / Connections.potentialRoot",
-      );
+      return `Over-determined connector graph in '${clsName}' is missing Connections.* breaking/root operator: missing Connections.branch / Connections.root / Connections.potentialRoot.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
@@ -872,10 +869,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
     code: ModelicaErrorCode.EXPANDABLE_CONNECTOR_MISMATCH.code,
     message: (target, sigArg) => {
       const sigName = sigArg && sigArg.text && sigArg.text !== "0" ? sigArg.text : target.text;
-      return ModelicaErrorCode.EXPANDABLE_CONNECTOR_MISMATCH.message(
-        sigName,
-        "conflicting signal types or units across connected expandable buses",
-      );
+      return `Expandable connector bus signal '${sigName}' has mismatched type/unit across connections: conflicting signal types or units across connected expandable buses.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
@@ -966,7 +960,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
     severity: ModelicaErrorCode.MISSING_HOMOTOPY_HINT.severity,
     code: ModelicaErrorCode.MISSING_HOMOTOPY_HINT.code,
     message: (target) =>
-      ModelicaErrorCode.MISSING_HOMOTOPY_HINT.message(target.text, `homotopy(${target.text}, /* simplified */)`),
+      `Nonlinear initialization term '${target.text}' lacks homotopy(...); consider 'homotopy(${target.text}, /* simplified */)'.`,
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
       const encClass = getEnclosingClass(db, node, $);
@@ -1004,7 +998,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
         mode === 2
           ? "discontinuous 'if' expression in continuous equation section lacks 'noEvent()'"
           : "'edge()'/'change()' applied to continuous Real expression";
-      return ModelicaErrorCode.EVENT_CHATTERING_IDIOM.message(exprText, detail);
+      return `Potential event-chattering idiom in '${exprText}': ${detail}.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;
@@ -1142,7 +1136,7 @@ export const modelicaPedanticAnnotationLints: Record<string, CompilerLint> = {
         mode === 2
           ? "external 'C' function lacks Include/Library annotation for standalone FMI export"
           : "tunable parameter depends on non-tunable or calculated expression";
-      return ModelicaErrorCode.FMI_EXPORT_READINESS.message(symName, detail);
+      return `FMI 2.0/3.0 export readiness hazard on '${symName}': ${detail}.`;
     },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (hasCstErrorInSubtree(db, node)) return;

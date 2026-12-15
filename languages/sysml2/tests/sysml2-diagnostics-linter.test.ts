@@ -616,9 +616,11 @@ describe("SysML v2 Structured Error Codes, Static Diagnostics & Frontend Type Ch
     const code = `
       package BehavioralVerifierTests {
         action def UninitializedOutAction {
+          action step0;
           action step1 {
             out y : ScalarValues::Integer;
           }
+          first step0 then step1;
           action disconnectedStep;
         }
 

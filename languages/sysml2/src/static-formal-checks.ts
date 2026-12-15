@@ -701,6 +701,17 @@ export function verifySysML2EgraphRequirements(
     const cmp = findTopLevelComparison(rc.rawText);
     if (!cmp) continue;
 
+    // Skip non-numeric string or boolean literal comparisons (e.g. `season == "SummerPeak"`, `ok == true`),
+    // which are not real-arithmetic linear inequalities and would otherwise collapse to `var == 0`.
+    if (
+      /"[^"]*"|'[^']*'/.test(cmp.lhs) ||
+      /"[^"]*"|'[^']*'/.test(cmp.rhs) ||
+      /^(?:true|false)$/i.test(cmp.lhs.trim()) ||
+      /^(?:true|false)$/i.test(cmp.rhs.trim())
+    ) {
+      continue;
+    }
+
     // E-graph rewrite lhs and rhs expressions
     let lhsText = cmp.lhs;
     let rhsText = cmp.rhs;

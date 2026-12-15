@@ -798,7 +798,8 @@ export class WorkspaceManager {
         documentManager: this.documentManager,
         getModelicaIndex: () => {
           const mo = this.getWorkspaceIndex("modelica");
-          return typeof mo?.getIndex === "function" ? mo.getIndex() : (mo as SymbolIndex | undefined);
+          const moIdx = typeof mo?.getIndex === "function" ? mo.getIndex() : (mo as SymbolIndex | undefined);
+          return moIdx && moIdx.symbols.size > 0 ? moIdx : undefined;
         },
         getQueryEngine: (langId: string) => this.getQueryEngine(langId),
         nodeRequire,

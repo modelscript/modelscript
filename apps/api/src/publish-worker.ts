@@ -166,6 +166,7 @@ process.on(
       const modelicaFiles = packageFiles.filter((f) => f.endsWith(".mo"));
       const sysmlFiles = packageFiles.filter((f) => f.endsWith(".sysml") || f.endsWith(".kerml"));
       const stepFiles = packageFiles.filter((f) => f.endsWith(".step") || f.endsWith(".stp"));
+      const msFiles = packageFiles.filter((f) => f.endsWith(".ms") || f.endsWith(".msx"));
 
       const hasModelica = modelicaFiles.length > 0;
       const hasSysML = sysmlFiles.length > 0;
@@ -177,6 +178,7 @@ process.on(
         modelicaCount: modelicaFiles.length,
         sysmlCount: sysmlFiles.length,
         stepCount: stepFiles.length,
+        msCount: msFiles.length,
       });
 
       // Extract declared cross-library dependencies from package.mo uses(...) and manifest before indexing

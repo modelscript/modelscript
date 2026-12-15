@@ -1153,4 +1153,191 @@ export const HERITAGE_DATA_FORMATS_FAULTS: Record<string, readonly FaultDefiniti
       },
     },
   ],
+
+  a2l: [
+    {
+      id: "missing-ecu-address",
+      title: "Invalid ASAP2 ECU address",
+      description: "Replaces ECU_ADDRESS with a malformed hex literal (M1001)",
+      category: "syntax",
+      code: "M1001",
+      anchor: {
+        position: "after",
+        snippet:
+          '\n  /begin MEASUREMENT FAULT_SIGNAL "" UWORD NO_COMPU_METHOD 0 0 0 65535 ECU_ADDRESS 0xZZZZ /end MEASUREMENT',
+      },
+    },
+    {
+      id: "undefined-compu-method",
+      title: "Undefined COMPU_METHOD reference",
+      description: "References undeclared conversion method MISSING_CM_999 (M2002)",
+      category: "semantic",
+      code: "M2002",
+      anchor: {
+        position: "after",
+        snippet: '\n  /begin MEASUREMENT FAULT_CM "" SBYTE MISSING_CM_999 0 0 -128 127 /end MEASUREMENT',
+      },
+    },
+    {
+      id: "inverted-phys-limits",
+      title: "Inverted ASAP2 physical limits",
+      description: "Specifies lower limit > upper limit on MEASUREMENT (M3002)",
+      category: "type",
+      code: "M3002",
+      anchor: {
+        position: "after",
+        snippet: '\n  /begin MEASUREMENT FAULT_RANGE "" FLOAT32_IEEE NO_COMPU_METHOD 0 0 100 -50 /end MEASUREMENT',
+      },
+    },
+  ],
+
+  kbl: [
+    {
+      id: "dangling-cavity-ref",
+      title: "Dangling KBL cavity reference",
+      description: "References a non-existent connector cavity ID in KBL harness XML (M2003)",
+      category: "semantic",
+      code: "M2003",
+      anchor: {
+        fallbackRegex: /<\/[A-Za-z_][\w:.-]*>\s*$/,
+        position: "before",
+        snippet: '  <Connection id="FAULT_CONN" from="MISSING_CAVITY_A" to="MISSING_CAVITY_B" />\n',
+      },
+    },
+    {
+      id: "negative-wire-length",
+      title: "Negative KBL wire length",
+      description: "Assigns negative physical length to a harness wire (M3002)",
+      category: "type",
+      code: "M3002",
+      anchor: {
+        fallbackRegex: /<\/[A-Za-z_][\w:.-]*>\s*$/,
+        position: "before",
+        snippet: '  <General_wire id="FAULT_WIRE" length="-10.0" />\n',
+      },
+    },
+    {
+      id: "unclosed-kbl-tag",
+      title: "Malformed KBL XML element",
+      description: "Injects an unclosed XML element in KBL document (M1001)",
+      category: "syntax",
+      code: "M1001",
+      anchor: {
+        fallbackRegex: /<\/[A-Za-z_][\w:.-]*>\s*$/,
+        position: "before",
+        snippet: "  <Fault_unclosed_node>\n",
+      },
+    },
+  ],
+
+  "lin-ldf": [
+    {
+      id: "invalid-baudrate",
+      title: "Out-of-range LIN baudrate",
+      description: "Sets LIN_speed above 20 kbps specification limit (M3002)",
+      category: "type",
+      code: "M3002",
+      anchor: {
+        position: "after",
+        snippet: "\nLIN_speed = 999.0 kbps;",
+      },
+    },
+    {
+      id: "undefined-slave-node",
+      title: "Undefined LIN slave node",
+      description: "Publishes a signal from undeclared slave node GhostSlave (M2002)",
+      category: "semantic",
+      code: "M2002",
+      anchor: {
+        position: "after",
+        snippet: "\nSignals { FaultSig: 8, 0, GhostSlave, Master; }",
+      },
+    },
+    {
+      id: "ldf-syntax-error",
+      title: "Malformed LDF block syntax",
+      description: "Injects an unclosed LDF schedule block (M1001)",
+      category: "syntax",
+      code: "M1001",
+      anchor: {
+        position: "after",
+        snippet: "\nSchedule_tables { BrokenTable {",
+      },
+    },
+  ],
+
+  vec: [
+    {
+      id: "dangling-vec-ref",
+      title: "Dangling VEC component reference",
+      description: "References a non-existent PartVersion ID in VEC XML (M2003)",
+      category: "semantic",
+      code: "M2003",
+      anchor: {
+        fallbackRegex: /<\/[A-Za-z_][\w:.-]*>\s*$/,
+        position: "before",
+        snippet: '  <WireElementReference id="FAULT_VEC_REF" ref="NON_EXISTENT_PART" />\n',
+      },
+    },
+    {
+      id: "negative-cross-section",
+      title: "Negative wire cross-section area",
+      description: "Specifies negative crossSectionArea in VEC specification (M3002)",
+      category: "type",
+      code: "M3002",
+      anchor: {
+        fallbackRegex: /<\/[A-Za-z_][\w:.-]*>\s*$/,
+        position: "before",
+        snippet: '  <WireSpecification id="FAULT_WIRE_SPEC" crossSectionArea="-0.5" />\n',
+      },
+    },
+    {
+      id: "unclosed-vec-tag",
+      title: "Malformed VEC XML element",
+      description: "Injects an unclosed XML element in VEC document (M1001)",
+      category: "syntax",
+      code: "M1001",
+      anchor: {
+        fallbackRegex: /<\/[A-Za-z_][\w:.-]*>\s*$/,
+        position: "before",
+        snippet: "  <Fault_unclosed_vec>\n",
+      },
+    },
+  ],
+
+  wireviz: [
+    {
+      id: "unknown-connector-ref",
+      title: "Undeclared WireViz connector in connections",
+      description: "Connects to undeclared connector GHOST_J99 in WireViz YAML (M2002)",
+      category: "semantic",
+      code: "M2002",
+      anchor: {
+        position: "after",
+        snippet: "\nconnections:\n  - - GHOST_J99: 1\n    - GHOST_J98: 1",
+      },
+    },
+    {
+      id: "negative-gauge",
+      title: "Negative WireViz cable gauge",
+      description: "Specifies negative wire gauge in WireViz YAML (M3002)",
+      category: "type",
+      code: "M3002",
+      anchor: {
+        position: "after",
+        snippet: "\ncables:\n  FAULT_W:\n    gauge: -2.5 mm2",
+      },
+    },
+    {
+      id: "wireviz-yaml-syntax",
+      title: "Malformed WireViz YAML indentation",
+      description: "Injects invalid YAML mapping syntax in WireViz file (M1001)",
+      category: "syntax",
+      code: "M1001",
+      anchor: {
+        position: "after",
+        snippet: "\n  bad_yaml: [unclosed",
+      },
+    },
+  ],
 };

@@ -735,6 +735,6 @@ ModelScript uses an **Open-Core and Dual-License** model:
 
 ---
 
-## Trademarks
+Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.
 
-ModelScript is an independent project. Third-party product names, file formats, and trademarks referenced in this repository belong to their respective owners and are used solely for identification and interoperability compatibility. See the [ModelScript Trademark Policy](https://modelscript.org/trademark).
+Third-party product and format names are trademarks of their respective owners, used solely to indicate compatibility; ModelScript is an independent project not affiliated with or endorsed by any third-party vendor. See the [ModelScript Trademark Policy](https://modelscript.org/trademark).

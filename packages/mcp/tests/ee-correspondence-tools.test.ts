@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { registerOntologyTggRtmTools } from "../src/tools/ontology-tgg-rtm-tools.js";
 
 type ToolHandler = (input: Record<string, unknown>) => Promise<{
@@ -21,7 +22,7 @@ function createMockMcpServer() {
 }
 
 test("MCP trace_ee_signal and query_ee_impact tools trace cross-language E/E digital thread", async () => {
-  const repoRoot = process.cwd();
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   const exampleDir = path.resolve(repoRoot, "packages/examples/ev-bms-ee-thread");
   const { mockServer, tools } = createMockMcpServer();
 

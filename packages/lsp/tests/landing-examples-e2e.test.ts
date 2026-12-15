@@ -159,6 +159,22 @@ const KNOWN_ZERO_DIAG_FAULTS = new Set<string>([
   "kicad:missing-footprint",
   "kicad:unresolved-lib-symbol",
   "sbol:dangling-instance-of",
+  // Pre-alpha E/E & harness indexing-only languages (no LSP lints registered yet)
+  "a2l:missing-ecu-address",
+  "a2l:undefined-compu-method",
+  "a2l:inverted-phys-limits",
+  "kbl:dangling-cavity-ref",
+  "kbl:negative-wire-length",
+  "kbl:unclosed-kbl-tag",
+  "lin-ldf:invalid-baudrate",
+  "lin-ldf:undefined-slave-node",
+  "lin-ldf:ldf-syntax-error",
+  "vec:dangling-vec-ref",
+  "vec:negative-cross-section",
+  "vec:unclosed-vec-tag",
+  "wireviz:unknown-connector-ref",
+  "wireviz:negative-gauge",
+  "wireviz:wireviz-yaml-syntax",
 ]);
 
 function createLightweightSimHarness() {

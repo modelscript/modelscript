@@ -5,9 +5,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 test("msx thread --trace and msx lint verify EV BMS E/E + Harness + Embedded SW digital thread", () => {
-  const repoRoot = process.cwd();
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   const tsxBin = path.resolve(repoRoot, "node_modules/.bin/tsx");
   const cliEntry = path.resolve(repoRoot, "apps/cli/src/main.ts");
   const exDir = path.resolve(repoRoot, "packages/examples/ev-bms-ee-thread");

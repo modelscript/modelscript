@@ -116,13 +116,22 @@ describe("Post Artifact Viewers Control+Scroll Zoom & Feed Scroll Protection", (
     });
 
     it("ensures SafeOrbitControls allows zoom when Ctrl or Cmd modifier is active during wheel", () => {
-      const src = fs.readFileSync(path.join(artifactsDir, "SafeOrbitControls.tsx"), "utf8");
+      const editorControlsPath = path.resolve(
+        import.meta.dirname,
+        "../../../packages/editor/src/workbench/components/ifc/SafeOrbitControls.tsx",
+      );
+      const webBarrelSrc = fs.readFileSync(path.join(artifactsDir, "SafeOrbitControls.tsx"), "utf8");
+      assert.ok(
+        webBarrelSrc.includes("@modelscript/editor/workbench/components/ifc/SafeOrbitControls"),
+        "apps/web SafeOrbitControls must re-export shared SafeOrbitControls",
+      );
+      const src = fs.readFileSync(editorControlsPath, "utf8");
       assert.ok(
         src.includes("if (e.ctrlKey || e.metaKey)") && src.includes("setIsZoomAllowed(true)"),
         "SafeOrbitControls must immediately allow zoom when Ctrl or Cmd modifier is active",
       );
       assert.ok(
-        src.includes("💡 Hold ⌘/Ctrl to zoom 3D model"),
+        src.includes("Hold Ctrl/Cmd to zoom 3D model"),
         "SafeOrbitControls must show hint when scrolling without modifier",
       );
     });

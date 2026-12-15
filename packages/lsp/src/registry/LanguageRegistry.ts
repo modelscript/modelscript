@@ -744,6 +744,11 @@ const PACKAGE_LANGUAGE_TIERS: Record<string, PackageMaturityTier> = {
   zemax: "pre-alpha",
   gamess: "pre-alpha",
   fasta: "pre-alpha",
+  a2l: "pre-alpha",
+  kbl: "pre-alpha",
+  "lin-ldf": "pre-alpha",
+  vec: "pre-alpha",
+  wireviz: "pre-alpha",
 };
 
 export const DEFAULT_LANGUAGE_MATURITY: Record<string, "stable" | "beta" | "experimental"> = Object.fromEntries(

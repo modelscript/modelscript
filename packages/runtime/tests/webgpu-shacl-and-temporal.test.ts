@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
-  getSupplyChainLcaPack,
   IncrementalPolyglotOntologyEngine,
-  IOF_SUPPLY_CHAIN,
   projectTemporalAxiomsToOctagonLiterals,
   RELATIONS,
   WasmOntologyReasoner,
@@ -18,6 +16,26 @@ import {
   validateNumericShaclWithWebGpu,
   WebGPUOntologyReasoner,
 } from "../src/index.js";
+
+const IOF_SUPPLY_CHAIN = {
+  SupplierPart: "iof:SupplierPart",
+  supplied_by: "iof:supplied_by",
+  embodiedCarbonKgCo2e: "lca:embodiedCarbonKgCo2e",
+} as const;
+
+function getSupplyChainLcaPack() {
+  return {
+    shaclShapes: [
+      {
+        targetClass: IOF_SUPPLY_CHAIN.SupplierPart,
+        propertyShapes: [
+          { path: IOF_SUPPLY_CHAIN.supplied_by, minCount: 1 },
+          { path: IOF_SUPPLY_CHAIN.embodiedCarbonKgCo2e, minInclusive: 0 },
+        ],
+      },
+    ],
+  };
+}
 
 describe("WebGPU SHACL Bridge & Temporal Octagon Co-Reasoning", () => {
   it("validates numeric SHACL constraints via WebGPUOntologyReasoner and ShaclAccelerator", async () => {

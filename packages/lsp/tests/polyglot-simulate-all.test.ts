@@ -18,6 +18,7 @@ interface LanguageExample {
 }
 
 const NON_SIMULATABLE_FORMATS = new Set([
+  "a2l",
   "abc",
   "annisql",
   "bibtex",
@@ -41,7 +42,9 @@ const NON_SIMULATABLE_FORMATS = new Set([
   "ifc",
   "iges",
   "iiif",
+  "kbl",
   "lilypond",
+  "lin-ldf",
   "lmnl",
   "lpf",
   "mei",
@@ -58,6 +61,8 @@ const NON_SIMULATABLE_FORMATS = new Set([
   "tagml",
   "tei",
   "textgrid",
+  "vec",
+  "wireviz",
 ]);
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 

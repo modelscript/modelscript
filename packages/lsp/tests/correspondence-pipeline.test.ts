@@ -5,13 +5,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   evaluateFilesWithLanguageIndexers,
   isCorrespondenceWorkspaceFile,
 } from "../src/services/correspondence-workspace.js";
 
 test("LSP correspondence-workspace pipeline evaluates EV BMS E/E + Harness + Embedded SW example end-to-end", async () => {
-  const repoRoot = process.cwd();
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   const exampleDir = path.resolve(repoRoot, "packages/examples/ev-bms-ee-thread");
   const files: Array<{ path: string; content: string }> = [];
 

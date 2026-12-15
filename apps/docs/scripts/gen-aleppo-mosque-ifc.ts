@@ -1880,7 +1880,7 @@ function generateAleppoMosqueIfc(): { stepText: string; stats: Record<string, nu
   linkOpeningFill(archiveFirePartitionId, archiveDoorId, "archive-door");
 
   // Structural Seismic Steel Ring Tie-Beams & Bolted 316L Anchor Gusset Plates (`Level 01`, `zRel >= 2.50 -> Z >= 7.0m`)
-  const tieBeamId = addProduct(
+  addProduct(
     1,
     "IFCBEAM",
     "SteelTieBeam_B102",

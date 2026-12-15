@@ -3484,6 +3484,24 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/alm/deps-consumers": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/alm/deps-index": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/alm/discover": {
     post: {
       responses: {
@@ -8332,7 +8350,39 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/libraries/claims": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/libraries/resolve-lockfile": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/libraries/sparql/claims": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
     post: {
       responses: {
         200: unknown;
@@ -22588,6 +22638,18 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/sysml2/projects/{projectId}/query-results": {
+    post: {
+      params: {
+        projectId: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/sysml2/projects/{projectId}/tags": {
     get: {
       params: {
@@ -22667,6 +22729,15 @@ export interface ApiPaths {
     };
   };
   "/api/v1/threads/conflicts/reconcile": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/threads/correspondence/evaluate": {
     post: {
       responses: {
         200: unknown;
@@ -25513,6 +25584,18 @@ export interface ApiPaths {
     };
   };
   "/projects/{projectId}/merge": {
+    post: {
+      params: {
+        projectId: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/projects/{projectId}/query-results": {
     post: {
       params: {
         projectId: string;

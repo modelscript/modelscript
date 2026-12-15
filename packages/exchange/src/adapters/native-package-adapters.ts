@@ -46,6 +46,7 @@ function findXmlDescendants(element: XmlElement, predicate: (e: XmlElement) => b
  * Complete extension-to-language mapping across all ModelScript languages.
  */
 export const EXTENSION_TO_LANGUAGE_ID: Record<string, string> = {
+  ".a2l": "a2l",
   ".adm": "adams",
   ".acf": "adams",
   ".cmd": "adams",
@@ -98,6 +99,8 @@ export const EXTENSION_TO_LANGUAGE_ID: Record<string, string> = {
   ".ebd": "ibis",
   ".pkg": "ibis",
   ".jsbsim": "jsbsim",
+  ".kbl": "kbl",
+  ".ldf": "lin-ldf",
   ".lps": "lps",
   ".pl": "lps",
   ".swmm": "swmm",
@@ -162,6 +165,9 @@ export const EXTENSION_TO_LANGUAGE_ID: Record<string, string> = {
   ".ssm": "ssp",
   ".step": "step",
   ".stp": "step",
+  ".vec": "vec",
+  ".wireviz.yml": "wireviz",
+  ".wv.yml": "wireviz",
   ".p21": "step",
   ".sysml": "sysml2",
   ".kerml": "sysml2",

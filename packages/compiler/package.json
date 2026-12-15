@@ -4,20 +4,41 @@
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
+  "exports": {
+    ".": {
+      "node": "./host/api.mjs",
+      "browser": "./host/msx-browser.mjs",
+      "default": "./src/main.ms"
+    },
+    "./register": "./host/node-loader.mjs",
+    "./browser": "./host/msx-browser.mjs",
+    "./wasm": "./dist/msx.wasm",
+    "./std/*": "./std/*.ms",
+    "./dsl/*": "./dsl/*.ms"
+  },
+  "bin": {
+    "ms": "./dist/ms"
+  },
   "scripts": {
-    "build:parser-test": "asc tests/parser_test.ts --runtime stub -O -o dist/parser_test.wasm",
-    "build:smoke": "asc tests/smoke.ts --runtime stub --exportRuntime -o dist/smoke.wasm",
-    "build:stage0": "asc src/main.ts --runtime stub -O -o dist/stage1.wasm",
-    "build:stage1": "node host/run-wasm.mjs dist/stage1.wasm src/main.ts -o dist/stage2.wasm",
-    "build:stage2": "node host/run-wasm.mjs dist/stage2.wasm src/main.ts -o dist/stage3.wasm",
+    "bootstrap": "node host/bootstrap.mjs",
+    "build": "./dist/ms src/main.ms -o dist/msx.wasm",
+    "build:ms": "node host/ms.mjs src/main.ms --wasm -o dist/msx.wasm",
+    "build:msx": "node host/run-wasm.mjs dist/bootstrap.wasm src/main.ms -o dist/msx.wasm",
+    "build:stage0": "node host/stage0-prep.mjs && asc dist/stage0/main.ts --runtime stub -O -o dist/stage1.wasm",
+    "build:stage1": "node host/run-wasm.mjs dist/stage1.wasm stage0/main.ms -o dist/stage2.wasm",
+    "build:stage2": "node host/run-wasm.mjs dist/stage2.wasm stage0/main.ms -o dist/stage3.wasm",
+    "dev": "node host/ms.mjs dev",
     "test": "node ../../scripts/ci/test-runner.js",
     "test:bootstrap": "node tests/run-tests.mjs",
-    "test:parser": "pnpm run build:parser-test && node host/run-wasm.mjs dist/parser_test.wasm tests/sample.ms",
-    "test:smoke": "pnpm run build:smoke && node host/run-wasm.mjs dist/smoke.wasm hello world",
-    "verify:bootstrap": "pnpm run build:stage0 && pnpm run build:stage1 && pnpm run build:stage2 && cmp dist/stage2.wasm dist/stage3.wasm && cp dist/stage2.wasm dist/bootstrap.wasm"
+    "verify:bootstrap": "pnpm run build:stage0 && pnpm run build:stage1 && pnpm run build:stage2 && cmp dist/stage2.wasm dist/stage3.wasm && cp dist/stage2.wasm dist/bootstrap.wasm && pnpm run build:msx"
   },
   "modelscript": {
     "tier": "beta",
     "category": "core"
-  }
+  },
+  "registry": "https://modelscript.net/api/v1/npm",
+  "targets": [
+    "wasm",
+    "x86_64"
+  ]
 }

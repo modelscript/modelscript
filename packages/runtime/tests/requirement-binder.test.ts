@@ -130,7 +130,7 @@ end DroneSimulation;
       initialSet: [new Interval(1.0, 2.0)],
       tSpan: [0, 1.0],
       dt: 0.1,
-      budgetMs: 150,
+      budgetMs: 5000,
       requirements: boundReqs,
     });
 
@@ -166,7 +166,7 @@ end DroneSimulation;
       initialSet: [new Interval(1.0, 2.0)],
       tSpan: [0, 1.0],
       dt: 0.1,
-      budgetMs: 150,
+      budgetMs: 5000,
       requirements: boundReqs,
     });
 

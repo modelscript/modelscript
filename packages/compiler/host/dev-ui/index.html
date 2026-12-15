@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ModelScript Dev & DSL Playground</title>
+  <style>
+    :root {
+      --bg: #0b1120; --panel: #111827; --border: #1f2937;
+      --text: #e5e7eb; --muted: #9ca3af; --accent: #38bdf8;
+      --warn: #facc15; --err: #f87171; --ok: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+    .brand { font-weight: 700; font-size: 14px; letter-spacing: 0.3px; display: flex; align-items: center; gap: 10px; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56,189,248,0.15); color: var(--accent); border: 1px solid rgba(56,189,248,0.3); }
+    .tabs { display: flex; gap: 6px; }
+    .tab { padding: 6px 12px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 500; }
+    .tab.active { background: #1e293b; color: var(--text); border-color: #334155; }
+    .controls { display: flex; align-items: center; gap: 8px; }
+    select, button { background: #1e293b; color: var(--text); border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+    button.primary { background: #0284c7; border-color: #0ea5e9; font-weight: 600; }
+    button.primary:hover { background: #0369a1; }
+    main { flex: 1; display: flex; min-height: 0; }
+    .view { display: none; flex: 1; min-height: 0; width: 100%; }
+    .view.active { display: flex; }
+    .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .split-h { flex: 1; display: flex; min-height: 0; }
+    .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--border); }
+    .pane:last-child { border-right: none; }
+    .pane-hdr { padding: 6px 12px; font-size: 12px; font-weight: 600; color: var(--muted); background: #0f172a; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .editor-box { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+    .editor-wrap { flex: 1; min-height: 0; min-width: 0; display: flex; position: relative; overflow: hidden; }
+    .rtl-gutter {
+      display: none;
+      width: 48px;
+      background: #1e1e1e;
+      color: #858585;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+      text-align: left;
+      overflow: hidden;
+      user-select: none;
+      border-left: 1px solid #2b2b2b;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .rtl-gutter.active { display: block; }
+    .rtl-gutter-inner { position: absolute; left: 0; right: 0; top: 0; padding-left: 10px; }
+    .rtl-gutter-ln { cursor: pointer; }
+    .rtl-gutter-ln.current { color: #c6c6c6; }
+    .editor-wrap.rtl-active .monaco-editor .monaco-scrollable-element > .scrollbar.vertical,
+    .editor-wrap.rtl-active .monaco-editor .decorationsOverviewRuler {
+      right: auto !important;
+      left: 0px !important;
+    }
+    .sidebar { width: 240px; background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; }
+    .sym-item { padding: 6px 12px; font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .sym-item:hover { background: #1e293b; }
+    .sym-kind { color: var(--accent); font-family: monospace; font-size: 11px; }
+    .bottom-panel { height: 210px; background: #090d16; border-top: 1px solid var(--border); display: flex; flex-direction: column; }
+    .output { flex: 1; padding: 10px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow: auto; white-space: pre-wrap; color: #cbd5e1; }
+    .pill { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: #1e293b; color: var(--muted); }
+    .pill.ok { color: var(--ok); }
+    .pill.warn { color: var(--warn); }
+    .pill.err { color: var(--err); }
+    .cst-node { margin-left: 14px; font-family: monospace; font-size: 12px; line-height: 1.5; }
+    .cst-rule { color: var(--accent); }
+    .cst-tok { color: var(--ok); }
+    .cst-err { color: var(--err); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>ModelScript Dev</span>
+      <span class="badge">WASM LSP Worker</span>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="ide">ModelScript IDE</button>
+      <button class="tab" data-tab="dsl">DSL Playground (Compile .ms -> WASM LSP)</button>
+    </div>
+    <div class="controls" id="ide-controls">
+      <select id="target-sel">
+        <option value="wasm">Target: WASM (Run in Browser)</option>
+        <option value="wgsl">Target: WebGPU WGSL</option>
+      </select>
+      <button id="fmt-btn">Format</button>
+      <button class="primary" id="run-btn">Run (Ctrl+Enter)</button>
+    </div>
+    <div class="controls" id="dsl-controls" style="display:none">
+      <button class="primary" id="compile-dsl-btn">Compile DSL -> WASM LSP</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Tab 1: ModelScript IDE -->
+    <div class="view active" id="view-ide">
+      <div class="col" style="flex:1">
+        <div class="split-h">
+          <div class="pane">
+            <div class="pane-hdr">
+              <span>main.ms</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button id="dir-btn" class="pill" style="padding:2px 7px;font-size:11px;" title="Cycle text direction (Auto / RTL / LTR)">Dir: Auto</button>
+                <span id="lsp-status" class="pill ok">LSP Ready</span>
+              </div>
+            </div>
+            <div class="editor-wrap">
+              <div id="ms-editor" class="editor-box"></div>
+              <div id="ms-rtl-gutter" class="rtl-gutter" aria-hidden="true">
+                <div id="ms-rtl-gutter-inner" class="rtl-gutter-inner"></div>
+              </div>
+            </div>
+          </div>
+          <div class="sidebar">
+            <div class="pane-hdr">Symbols (WASM LSP)</div>
+            <div id="sym-list" style="overflow:auto;flex:1;"></div>
+          </div>
+        </div>
+        <div class="bottom-panel">
+          <div class="pane-hdr">
+            <span>Execution Output</span>
+            <span id="run-status" class="pill">Idle</span>
+          </div>
+          <div id="run-output" class="output">Click "Run" (or press Ctrl+Enter) to compile &amp; execute in the browser WASM worker.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Real DSL Playground -->
+    <div class="view" id="view-dsl">
+      <div class="col" style="flex:1">
+        <div class="split-h">
+          <div class="pane">
+            <div class="pane-hdr">
+              <span>Left: custom_dsl.ms (Compiled via msx.wasm -> custom_dsl_lsp.wasm)</span>
+              <span id="dsl-compile-status" class="pill warn">Compiling...</span>
+            </div>
+            <div id="dsl-grammar-editor" class="editor-box"></div>
+          </div>
+          <div class="pane">
+            <div class="pane-hdr">
+              <span>Right: instance.txt (Analyzed by compiled custom_dsl_lsp.wasm)</span>
+              <span id="dsl-parse-status" class="pill">Waiting for WASM LSP...</span>
+            </div>
+            <div id="dsl-instance-editor" class="editor-box"></div>
+          </div>
+        </div>
+        <div class="bottom-panel" style="height:230px;">
+          <div class="pane-hdr">
+            <span>Compiled WASM LSP Output (GLR Conflicts, Tokens &amp; Linear CST)</span>
+            <span id="dsl-conflicts-badge" class="pill">0 conflicts</span>
+          </div>
+          <div id="dsl-debug-output" class="output"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/monaco/loader.js"></script>
+  <script>
+    const INITIAL_MS = `// ModelScript Browser IDE (WASM LSP + In-Browser Execution)
+fn fib(n: i32): i32 {
+  if (n <= 1) return n;
+  return fib(n - 1) + fib(n - 2);
+}
+
+export fn main(): i32 {
+  let ans: i32 = fib(10);
+  return ans;
+}
+`;
+
+    const INITIAL_DSL = `// Real ModelScript \`meta language\` DSL -> Compiled to standalone WASM LSP in the browser!
+import { language } from "dsl/language";
+
+language calc {
+  rules {
+    program = seq(stmt, eof);
+    stmt = choice(
+      seq(semanticToken("keyword", "let"), ident, "=", expr, ";"),
+      seq(expr, optional(";"))
+    );
+    expr = choice(
+      seq(expr, "+", expr),
+      seq(expr, "*", expr),
+      seq("(", expr, ")"),
+      int_lit,
+      ident
+    );
+  }
+}
+
+export fn main(): i32 {
+  return 0;
+}
+`;
+
+    const INITIAL_INSTANCE = `let x = 1 + 2 * (3 + 4);`;
+
+    const worker = new Worker("/lsp-worker.js");
+    let reqId = 1;
+    const pending = new Map();
+
+    function callWorker(payload) {
+      const id = reqId++;
+      return new Promise((resolve) => {
+        pending.set(id, resolve);
+        worker.postMessage({ ...payload, id });
+      });
+    }
+
+    worker.onmessage = (ev) => {
+      const msg = ev.data;
+      const fn = pending.get(msg.id);
+      if (fn) {
+        pending.delete(msg.id);
+        fn(msg);
+      }
+    };
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("view-" + btn.dataset.tab).classList.add("active");
+        document.getElementById("ide-controls").style.display = btn.dataset.tab === "ide" ? "flex" : "none";
+        document.getElementById("dsl-controls").style.display = btn.dataset.tab === "dsl" ? "flex" : "none";
+      });
+    });
+
+    require.config({ paths: { vs: "/monaco" } });
+    require(["vs/editor/editor.main"], () => {
+      monaco.languages.register({ id: "modelscript" });
+      monaco.languages.setLanguageConfiguration("modelscript", {
+        comments: { lineComment: "//", blockComment: ["/*", "*/"] },
+        brackets: [["{", "}"], ["[", "]"], ["(", ")"]],
+        autoClosingPairs: [
+          { open: "{", close: "}" },
+          { open: "[", close: "]" },
+          { open: "(", close: ")" },
+          { open: '"', close: '"' },
+        ],
+        wordPattern: /[\p{L}\p{N}\p{M}_ـ]+/u,
+      });
+      monaco.languages.setMonarchTokensProvider("modelscript", {
+        unicode: true,
+        keywords: [
+          "fn", "function", "export", "let", "const", "if", "then", "else",
+          "when", "elsewhen", "while", "for", "in", "return", "struct", "class",
+          "entity", "meta", "trait", "impl", "type", "newtype", "enum", "import",
+          "from", "as", "ptr", "ir", "ssa", "switch", "case", "default", "break",
+          "continue", "jump", "match", "with", "where", "declare", "macro", "defer",
+          "comptime", "connect", "equation", "require", "process", "rule", "rules",
+          "is", "join", "select", "distinct", "into", "quote", "true", "false",
+          "دالة", "وظيفة", "صدر", "صدّر", "متغير", "ثابت", "اذا", "إذا", "اذن",
+          "إذن", "والا", "وإلا", "عندما", "والا_عندما", "طالما", "لكل", "في",
+          "ارجع", "هيكل", "صنف", "كيان", "وصف", "سمة", "تنفيذ", "نوع", "نوع_جديد",
+          "تعداد", "استورد", "من", "كـ", "بدل", "حالة", "افتراضي", "اكسر", "واصل",
+          "اقفز", "طابق", "مع", "حيث", "أعلن", "اعلن", "ماكرو", "أجل", "اجل",
+          "وقت_الترجمة", "صل", "معادلة", "تطلب", "عملية", "قاعدة", "قواعد", "هو",
+          "اربط", "اختر", "مميز", "الى", "إلى", "اقتبس", "صحيح", "خطأ",
+        ],
+        typeKeywords: [
+          "i32", "i64", "f32", "f64", "u8", "u16", "u32", "u64", "i8", "i16",
+          "bool", "void", "usize", "isize", "str", "string",
+          "ص٣٢", "صحيح٣٢", "ص٦٤", "صحيح٦٤", "ع٣٢", "عشري٣٢", "ع٦٤", "عشري٦٤",
+          "منطقي", "نص", "فراغ", "حجم", "بايت",
+        ],
+        tokenizer: {
+          root: [
+            [/\/\/.*$/, "comment"],
+            [/\/\*/, "comment", "@comment"],
+            [/"([^"\\]|\\.)*"/, "string"],
+            [/0x[0-9a-fA-F]+/, "number"],
+            [/[0-9\u0660-\u0669]+(\.[0-9\u0660-\u0669]+)?/, "number"],
+            [/[،؛؟]/, "delimiter"],
+            [/[\p{L}_][\p{L}\p{N}\p{M}_ـ]*/, {
+              cases: {
+                "@keywords": "keyword",
+                "@typeKeywords": "type",
+                "@default": "identifier",
+              },
+            }],
+          ],
+          comment: [
+            [/[^/*]+/, "comment"],
+            [/\*\//, "comment", "@pop"],
+            [/[/*]/, "comment"],
+          ],
+        },
+      });
+
+      let latestMsSymbols = [];
+      let latestMsCompletions = [];
+      let latestMsSemanticTokens = [];
+      let latestMsVersionId = -1;
+      let semResultId = 0;
+      const msSemanticTokensEmitter = new monaco.Emitter();
+      let latestDslData = { hover: [], definitions: [], completions: [] };
+
+      monaco.editor.defineTheme("ms-dark", {
+        base: "vs-dark",
+        inherit: true,
+        rules: [
+          { token: "keyword", foreground: "569cd6" },
+          { token: "type", foreground: "4ec9b0" },
+          { token: "struct", foreground: "4ec9b0" },
+          { token: "function", foreground: "dcdcaa" },
+          { token: "variable", foreground: "9cdcfe" },
+          { token: "number", foreground: "b5cea8" },
+          { token: "string", foreground: "ce9178" },
+          { token: "comment", foreground: "6a9955" },
+          { token: "operator", foreground: "d4d4d4" },
+        ],
+        colors: {},
+      });
+
+      monaco.languages.registerDocumentSemanticTokensProvider("modelscript", {
+        onDidChange: msSemanticTokensEmitter.event,
+        getLegend() {
+          return {
+            tokenTypes: [
+              "keyword",
+              "type",
+              "function",
+              "variable",
+              "struct",
+              "number",
+              "string",
+              "comment",
+              "operator",
+            ],
+            tokenModifiers: [],
+          };
+        },
+        provideDocumentSemanticTokens(model) {
+          if (model !== msEditor.getModel() || model.getVersionId() !== latestMsVersionId) {
+            return {
+              data: new Uint32Array(0),
+              resultId: String(++semResultId),
+            };
+          }
+          return {
+            data: new Uint32Array(latestMsSemanticTokens),
+            resultId: String(++semResultId),
+          };
+        },
+        releaseDocumentSemanticTokens() {},
+      });
+
+      monaco.languages.registerHoverProvider("modelscript", {
+        provideHover(model, position) {
+          const w = model.getWordAtPosition(position);
+          if (!w) return null;
+          const sym = latestMsSymbols.find((s) => s.name === w.word);
+          if (!sym) return null;
+          return {
+            contents: [{ value: `**${sym.kind}** \`${sym.name}: ${sym.detail}\`` }],
+          };
+        },
+      });
+      monaco.languages.registerDefinitionProvider("modelscript", {
+        provideDefinition(model, position) {
+          const w = model.getWordAtPosition(position);
+          if (!w) return null;
+          const sym = latestMsSymbols.find((s) => s.name === w.word);
+          if (!sym) return null;
+          return {
+            uri: model.uri,
+            range: new monaco.Range(sym.line, sym.col, sym.line, sym.col + sym.name.length),
+          };
+        },
+      });
+      monaco.languages.registerCompletionItemProvider("modelscript", {
+        provideCompletionItems() {
+          return {
+            suggestions: [
+              ...latestMsCompletions.map((k) => ({
+                label: k,
+                kind: monaco.languages.CompletionItemKind.Keyword,
+                insertText: k,
+              })),
+              ...latestMsSymbols.map((s) => ({
+                label: s.name,
+                kind: s.kind === "fn" ? monaco.languages.CompletionItemKind.Function : monaco.languages.CompletionItemKind.Variable,
+                detail: s.detail,
+                insertText: s.name,
+              })),
+            ],
+          };
+        },
+      });
+
+      monaco.languages.registerHoverProvider("custom-dsl", {
+        provideHover(model, position) {
+          const w = model.getWordAtPosition(position);
+          if (!w) return null;
+          const h = (latestDslData.hover || []).find((x) => x.name === w.word);
+          if (!h) return null;
+          return { contents: [{ value: `\`${h.name}\`: **${h.type}**` }] };
+        },
+      });
+      monaco.languages.registerDefinitionProvider("custom-dsl", {
+        provideDefinition(model, position) {
+          const w = model.getWordAtPosition(position);
+          if (!w) return null;
+          const d = (latestDslData.definitions || []).find((x) => x.name === w.word);
+          if (!d) return null;
+          return {
+            uri: model.uri,
+            range: new monaco.Range(d.line, d.col, d.line, d.col + d.name.length),
+          };
+        },
+      });
+      monaco.languages.registerCompletionItemProvider("custom-dsl", {
+        provideCompletionItems() {
+          return {
+            suggestions: (latestDslData.completions || []).map((c) => ({
+              label: c.label,
+              kind: c.kind === "keyword" ? monaco.languages.CompletionItemKind.Keyword : monaco.languages.CompletionItemKind.Variable,
+              insertText: c.label,
+            })),
+          };
+        },
+      });
+
+      const msEditor = monaco.editor.create(document.getElementById("ms-editor"), {
+        value: INITIAL_MS,
+        language: "modelscript",
+        theme: "ms-dark",
+        automaticLayout: true,
+        minimap: { enabled: false },
+        fontSize: 13,
+        "semanticHighlighting.enabled": true,
+        unicodeHighlight: { ambiguousCharacters: false },
+      });
+
+      let msDirMode = "auto";
+      let msIsRtl = false;
+      const msRtlDecorations = msEditor.createDecorationsCollection();
+
+      function hasRtlText(text) {
+        return /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text || "");
+      }
+
+      function renderRtlGutter() {
+        const gutter = document.getElementById("ms-rtl-gutter");
+        const inner = document.getElementById("ms-rtl-gutter-inner");
+        const wrap = gutter?.parentElement;
+        if (!gutter || !inner) return;
+        if (!msIsRtl) {
+          gutter.classList.remove("active");
+          wrap?.classList.remove("rtl-active");
+          return;
+        }
+        gutter.classList.add("active");
+        wrap?.classList.add("rtl-active");
+        const model = msEditor.getModel();
+        const lineCount = model ? model.getLineCount() : 1;
+        const lineHeight = msEditor.getOption(monaco.editor.EditorOption.lineHeight) || 18;
+        const curLine = msEditor.getPosition()?.lineNumber || 1;
+        const scrollTop = msEditor.getScrollTop();
+        inner.style.transform = `translateY(${-scrollTop}px)`;
+        let html = "";
+        for (let i = 1; i <= lineCount; i++) {
+          const cls = i === curLine ? "rtl-gutter-ln current" : "rtl-gutter-ln";
+          html += `<div class="${cls}" data-ln="${i}" style="height:${lineHeight}px;line-height:${lineHeight}px;">${i}</div>`;
+        }
+        inner.innerHTML = html;
+      }
+
+      function updateMsDirection() {
+        const model = msEditor.getModel();
+        if (!model) return;
+        const isRtl = msDirMode === "rtl" || (msDirMode === "auto" && hasRtlText(model.getValue()));
+        if (isRtl !== msIsRtl) {
+          msIsRtl = isRtl;
+          msEditor.updateOptions(
+            isRtl
+              ? { lineNumbers: "off", glyphMargin: false, folding: false, lineDecorationsWidth: 0 }
+              : { lineNumbers: "on", glyphMargin: true, folding: true, lineDecorationsWidth: 10 }
+          );
+          renderRtlGutter();
+          requestAnimationFrame(() => msEditor.layout());
+        }
+        if (isRtl) {
+          const lineCount = model.getLineCount();
+          msRtlDecorations.set([
+            {
+              range: new monaco.Range(1, 1, lineCount, model.getLineMaxColumn(lineCount)),
+              options: {
+                isWholeLine: true,
+                textDirection: monaco.editor.TextDirection.RTL,
+              },
+            },
+          ]);
+        } else {
+          msRtlDecorations.set([]);
+        }
+        renderRtlGutter();
+        const dirBtn = document.getElementById("dir-btn");
+        if (dirBtn) {
+          dirBtn.textContent = msDirMode === "auto"
+            ? (isRtl ? "Dir: Auto (RTL)" : "Dir: Auto (LTR)")
+            : (msDirMode === "rtl" ? "Dir: RTL" : "Dir: LTR");
+        }
+      }
+
+      msEditor.onDidScrollChange(() => {
+        if (msIsRtl) {
+          const inner = document.getElementById("ms-rtl-gutter-inner");
+          if (inner) inner.style.transform = `translateY(${-msEditor.getScrollTop()}px)`;
+        }
+      });
+      msEditor.onDidChangeCursorPosition(() => {
+        if (msIsRtl) renderRtlGutter();
+      });
+      document.getElementById("ms-rtl-gutter").addEventListener("click", (ev) => {
+        const el = ev.target.closest("[data-ln]");
+        if (!el) return;
+        const ln = parseInt(el.dataset.ln, 10);
+        if (ln > 0) {
+          msEditor.revealLineInCenter(ln);
+          msEditor.setPosition({ lineNumber: ln, column: 1 });
+          msEditor.focus();
+        }
+      });
+
+      const dslGrammarEditor = monaco.editor.create(document.getElementById("dsl-grammar-editor"), {
+        value: INITIAL_DSL,
+        language: "modelscript",
+        theme: "ms-dark",
+        automaticLayout: true,
+        minimap: { enabled: false },
+        fontSize: 13,
+      });
+
+      monaco.languages.register({ id: "custom-dsl" });
+
+      const dslInstanceEditor = monaco.editor.create(document.getElementById("dsl-instance-editor"), {
+        value: INITIAL_INSTANCE,
+        language: "custom-dsl",
+        theme: "ms-dark",
+        automaticLayout: true,
+        minimap: { enabled: false },
+        fontSize: 13,
+      });
+
+      function toMarkers(diags) {
+        return (diags || []).map((d) => ({
+          severity: monaco.MarkerSeverity.Error,
+          startLineNumber: d.line,
+          startColumn: d.col,
+          endLineNumber: d.endLine || d.line,
+          endColumn: d.endCol || (d.col + 1),
+          message: d.message,
+        }));
+      }
+
+      async function analyzeMs() {
+        const model = msEditor.getModel();
+        const versionId = model ? model.getVersionId() : -1;
+        const source = model ? model.getValue() : "";
+        const res = await callWorker({ type: "lsp", source });
+        if (model && model.getVersionId() !== versionId) return;
+        latestMsSymbols = res.symbols || [];
+        if (Array.isArray(res.completions)) latestMsCompletions = res.completions;
+        if (Array.isArray(res.semanticTokens)) {
+          latestMsSemanticTokens = res.semanticTokens;
+          latestMsVersionId = versionId;
+          msSemanticTokensEmitter.fire();
+        }
+        const markers = toMarkers(res.diagnostics);
+        monaco.editor.setModelMarkers(msEditor.getModel(), "msx-lsp", markers);
+
+        const status = document.getElementById("lsp-status");
+        status.textContent = markers.length ? `${markers.length} error(s)` : "LSP Ready";
+        status.className = "pill " + (markers.length ? "err" : "ok");
+
+        const symList = document.getElementById("sym-list");
+        symList.innerHTML = "";
+        for (const s of res.symbols || []) {
+          const row = document.createElement("div");
+          row.className = "sym-item";
+          row.dir = "auto";
+          row.innerHTML = `<span>${s.name}</span><span class="sym-kind">${s.kind}:${s.detail}</span>`;
+          row.onclick = () => {
+            msEditor.revealLineInCenter(s.line);
+            msEditor.setPosition({ lineNumber: s.line, column: s.col });
+            msEditor.focus();
+          };
+          symList.appendChild(row);
+        }
+      }
+
+      async function runMs() {
+        const target = document.getElementById("target-sel").value;
+        const status = document.getElementById("run-status");
+        const out = document.getElementById("run-output");
+        status.textContent = "Compiling...";
+        status.className = "pill warn";
+        const res = await callWorker({ type: "run", source: msEditor.getValue(), target });
+        if (res.ok) {
+          status.textContent = target === "wgsl" ? "WGSL Emitted" : `Exit ${res.exitCode} (${res.wasmBytes}B .wasm)`;
+          status.className = "pill ok";
+          out.textContent = res.stdout || (target === "wasm" ? `(main() returned ${res.exitCode})` : "");
+        } else {
+          status.textContent = "Error";
+          status.className = "pill err";
+          out.textContent = res.stderr || res.error || "Compilation failed";
+        }
+      }
+
+      function renderCst(node, out) {
+        if (!node) return;
+        const div = document.createElement("div");
+        div.className = "cst-node";
+        if (node.isError) {
+          div.innerHTML = `<span class="cst-err">CST_ERROR</span> "${node.text || ""}"`;
+        } else if (node.text !== undefined) {
+          div.innerHTML = `<span class="cst-tok">${JSON.stringify(node.text)}</span> <span style="color:#64748b">(${node.line}:${node.col})</span>`;
+        } else {
+          div.innerHTML = `<span class="cst-rule">${node.rule || "root"}</span>`;
+        }
+        out.appendChild(div);
+        for (const ch of node.children || []) renderCst(ch, div);
+      }
+
+      async function checkDslInstance() {
+        const res = await callWorker({ type: "checkDslInstance", instance: dslInstanceEditor.getValue() });
+        if (!res.ok) return;
+        latestDslData = res;
+
+        if (res.monarch) {
+          monaco.languages.setMonarchTokensProvider("custom-dsl", {
+            keywords: res.monarch.keywords || [],
+            typeKeywords: res.monarch.types || [],
+            tokenizer: {
+              root: [
+                [/\/\/.*$/, "comment"],
+                [/"([^"\\]|\\.)*"/, "string"],
+                [/[0-9]+(\.[0-9]+)?/, "number"],
+                [/[a-zA-Z_][a-zA-Z0-9_]*/, {
+                  cases: {
+                    "@keywords": "keyword",
+                    "@typeKeywords": "type",
+                    "@default": "identifier",
+                  },
+                }],
+              ],
+            },
+          });
+        }
+
+        const markers = toMarkers(res.diagnostics);
+        monaco.editor.setModelMarkers(dslInstanceEditor.getModel(), "custom-dsl-lsp", markers);
+
+        const pStatus = document.getElementById("dsl-parse-status");
+        pStatus.textContent = markers.length
+          ? `${markers.length} syntax error(s)`
+          : `${res.states || 0} states · Parsed OK`;
+        pStatus.className = "pill " + (markers.length ? "err" : "ok");
+
+        const confs = res.conflicts || [];
+        const confBadge = document.getElementById("dsl-conflicts-badge");
+        confBadge.textContent = `${confs.length} GLR conflict(s)`;
+        confBadge.className = "pill " + (confs.length ? "warn" : "ok");
+
+        const dbg = document.getElementById("dsl-debug-output");
+        dbg.innerHTML = "";
+        if (confs.length) {
+          const cDiv = document.createElement("div");
+          cDiv.style.marginBottom = "8px";
+          cDiv.innerHTML = `<strong style="color:var(--warn)">GLR Conflicts (handled via stack splitting):</strong> ` +
+            confs.map((c) => `state ${c.state} on "${c.term}" (${c.kind})`).join(" · ");
+          dbg.appendChild(cDiv);
+        }
+        const tDiv = document.createElement("div");
+        tDiv.style.marginBottom = "8px";
+        tDiv.innerHTML = `<strong style="color:var(--muted)">Tokens:</strong> ` +
+          (res.tokens || []).map((t) => `<code>${JSON.stringify(t.text)}</code>`).join(" ");
+        dbg.appendChild(tDiv);
+        if (res.cst) renderCst(res.cst, dbg);
+      }
+
+      async function compileDsl() {
+        const cStatus = document.getElementById("dsl-compile-status");
+        cStatus.textContent = "Compiling .ms -> .wasm...";
+        cStatus.className = "pill warn";
+        const res = await callWorker({ type: "compileDsl", dslSource: dslGrammarEditor.getValue() });
+        const markers = toMarkers(res.diagnostics);
+        monaco.editor.setModelMarkers(dslGrammarEditor.getModel(), "dsl-ms-lsp", markers);
+        if (res.ok) {
+          cStatus.textContent = res.tblbBytes > 0
+            ? `Compiled (${res.wasmBytes}B .wasm · TBLB ${res.tblbBytes}B)`
+            : `Compiled (${res.wasmBytes}B .wasm)`;
+          cStatus.className = "pill ok";
+          await checkDslInstance();
+        } else {
+          cStatus.textContent = "DSL Compile Error";
+          cStatus.className = "pill err";
+        }
+      }
+
+      let msTimer = null;
+      msEditor.onDidChangeModelContent(() => {
+        updateMsDirection();
+        clearTimeout(msTimer);
+        msTimer = setTimeout(analyzeMs, 180);
+      });
+
+      document.getElementById("dir-btn").onclick = () => {
+        msDirMode = msDirMode === "auto" ? "rtl" : (msDirMode === "rtl" ? "ltr" : "auto");
+        updateMsDirection();
+      };
+
+      let dslLspTimer = null;
+      dslGrammarEditor.onDidChangeModelContent(() => {
+        clearTimeout(dslLspTimer);
+        dslLspTimer = setTimeout(async () => {
+          const res = await callWorker({ type: "lsp", source: dslGrammarEditor.getValue() });
+          monaco.editor.setModelMarkers(dslGrammarEditor.getModel(), "dsl-ms-lsp", toMarkers(res.diagnostics));
+        }, 180);
+      });
+
+      let dslInstTimer = null;
+      dslInstanceEditor.onDidChangeModelContent(() => {
+        clearTimeout(dslInstTimer);
+        dslInstTimer = setTimeout(checkDslInstance, 150);
+      });
+
+      document.getElementById("fmt-btn").onclick = async () => {
+        const res = await callWorker({ type: "format", source: msEditor.getValue() });
+        if (res.formatted) msEditor.setValue(res.formatted);
+      };
+      document.getElementById("run-btn").onclick = runMs;
+      document.getElementById("compile-dsl-btn").onclick = compileDsl;
+      msEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, runMs);
+      dslGrammarEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, compileDsl);
+
+      let dslInitialized = false;
+      document.querySelector('[data-tab="dsl"]').addEventListener("click", () => {
+        if (!dslInitialized) {
+          dslInitialized = true;
+          compileDsl();
+        }
+      });
+
+      updateMsDirection();
+      analyzeMs();
+    });
+  </script>
+</body>
+</html>
