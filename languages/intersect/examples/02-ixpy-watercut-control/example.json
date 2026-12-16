@@ -1,0 +1,11 @@
+{
+  "id": "intersect-02-ixpy-watercut-control",
+  "lang": "intersect",
+  "subFormats": ["ixpy"],
+  "difficulty": 2,
+  "title": "IxPy Sidecar Water-Cut & Gas-Rate Control",
+  "description": "Standalone IxPy field-management policy enforcing minimum BHP, oil/gas rate caps, and automatic water-cut shut-in triggers.",
+  "category": "Reservoir Simulation",
+  "tags": ["intersect", "ixpy", "water-cut", "field-management"],
+  "activeFile": "control.ixpy"
+}

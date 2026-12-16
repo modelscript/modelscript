@@ -3250,9 +3250,17 @@ function evalExprIntervalAD(
     case "pow": {
       const val = Hc4Contractor.evalInterval(node, box);
       const c = evalExprIntervalAD(node.left, targetVar, box);
-      const expIv = Hc4Contractor.evalInterval(node.right, box);
-      if (expIv.lo === expIv.hi && Number.isInteger(expIv.lo)) {
-        const n = expIv.lo;
+      let intExp: number | null = null;
+      if (node.right.kind === "const" && Number.isInteger(node.right.value)) {
+        intExp = node.right.value;
+      } else {
+        const expIv = Hc4Contractor.evalInterval(node.right, box);
+        if (expIv.lo === expIv.hi && Number.isInteger(expIv.lo)) {
+          intExp = expIv.lo;
+        }
+      }
+      if (intExp !== null) {
+        const n = intExp;
         if (n === 0) return { value: val, deriv: new Interval(0, 0) };
         const basePow = Hc4Contractor.evalInterval(
           { kind: "pow", left: node.left, right: { kind: "const", value: n - 1 } },
@@ -3621,6 +3629,7 @@ export async function verifyModelicaFormal(
     const classRange = nodeToRange(classCst);
     const arena = context.flattenArena(name, entry.id, entry.resourceId, {
       omcCompatibility: false,
+      arrayMode: "scalarize",
     });
     if (!arena) continue;
 

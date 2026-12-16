@@ -180,6 +180,7 @@ struct ReuseEntry {
 struct SummaryEntry {
   fnIdx: i32;
   sumPtr: usize;
+  hasCalls: i32;
   next: usize;
 }
 
@@ -243,12 +244,18 @@ struct PassCtx {
   soundMode: i32;
   isUnsafeFn: i32;
   terminated: i32;
+  hasOctOps: i32;
 }
 
-let gFirstTier: usize = 0;
-let gFirstReuse: usize = 0;
-let gFirstLastUse: usize = 0;
-let gFirstSummary: usize = 0;
+const OWN_HASH_BUCKETS: i32 = 4096;
+const OWN_HASH_MASK: i32 = 4095;
+const OWN_SUM_BUCKETS: i32 = 2048;
+const OWN_SUM_MASK: i32 = 2047;
+
+let gTierBuckets: usize = 0;
+let gReuseBuckets: usize = 0;
+let gLastUseBuckets: usize = 0;
+let gSummaryBuckets: usize = 0;
 let gFirstDiag: usize = 0;
 let gLastDiag: usize = 0;
 let gDiagCount: i32 = 0;
@@ -368,9 +375,39 @@ function recordDiag(code: i32, line: i32, killLine: i32, prov: i32): void {
   gDiagCount += 1;
 }
 
+@unsafe
+function ownPairBucket(fnIdx: i32, localIdx: i32): i32 {
+  let h: i32 = (fnIdx * 16777619) ^ (localIdx * 2654435761);
+  return h & OWN_HASH_MASK;
+}
+
+@unsafe
+function ownFnBucket(fnIdx: i32): i32 {
+  return (fnIdx * 2654435761) & OWN_SUM_MASK;
+}
+
+@unsafe
+function resetOwnershipTables(): void {
+  if (gTierBuckets == 0) gTierBuckets = alloc(OWN_HASH_BUCKETS * 8);
+  if (gReuseBuckets == 0) gReuseBuckets = alloc(OWN_HASH_BUCKETS * 8);
+  if (gLastUseBuckets == 0) gLastUseBuckets = alloc(OWN_HASH_BUCKETS * 8);
+  if (gSummaryBuckets == 0) gSummaryBuckets = alloc(OWN_SUM_BUCKETS * 8);
+  for (let i: i32 = 0; i < OWN_HASH_BUCKETS; i++) {
+    let off: usize = (i * 8) as usize;
+    store<i64>(gTierBuckets + off, 0 as i64);
+    store<i64>(gReuseBuckets + off, 0 as i64);
+    store<i64>(gLastUseBuckets + off, 0 as i64);
+  }
+  for (let i: i32 = 0; i < OWN_SUM_BUCKETS; i++) {
+    store<i64>(gSummaryBuckets + ((i * 8) as usize), 0 as i64);
+  }
+}
+
+@unsafe
 export function ownershipGetLastUseStmt(fnIdx: i32, localIdx: i32): usize {
-  if (fnIdx < 0 || localIdx < 0) return 0;
-  let cur: usize = gFirstLastUse;
+  if (fnIdx < 0 || localIdx < 0 || gLastUseBuckets == 0) return 0;
+  let b: i32 = ownPairBucket(fnIdx, localIdx);
+  let cur: usize = load<i64>(gLastUseBuckets + ((b * 8) as usize)) as usize;
   while (cur != 0) {
     let e: LastUseEntry = changetype<LastUseEntry>(cur);
     if (e.fnIdx == fnIdx && e.localIdx == localIdx) return e.stmtPtr;
@@ -381,14 +418,16 @@ export function ownershipGetLastUseStmt(fnIdx: i32, localIdx: i32): usize {
 
 @unsafe
 function recordLastUseStmt(fnIdx: i32, localIdx: i32, stmtPtr: usize): void {
-  if (fnIdx < 0 || localIdx < 0 || stmtPtr == 0) return;
+  if (fnIdx < 0 || localIdx < 0 || stmtPtr == 0 || gLastUseBuckets == 0) return;
+  let b: i32 = ownPairBucket(fnIdx, localIdx);
+  let off: usize = (b * 8) as usize;
   let ep: usize = alloc(sizeof(LastUseEntry));
   let ne: LastUseEntry = changetype<LastUseEntry>(ep);
   ne.fnIdx = fnIdx;
   ne.localIdx = localIdx;
   ne.stmtPtr = stmtPtr;
-  ne.next = gFirstLastUse;
-  gFirstLastUse = ep;
+  ne.next = load<i64>(gLastUseBuckets + off) as usize;
+  store<i64>(gLastUseBuckets + off, ep as i64);
 }
 
 @unsafe
@@ -397,9 +436,11 @@ function markVarUsedInCurStmt(p: PassCtx, varId: i32): void {
   store<i64>(p.lastUseStmtsPtr + ((varId * 8) as usize), p.curBlockStmtPtr as i64);
 }
 
+@unsafe
 export function ownershipGetReuseSource(fnIdx: i32, localIdx: i32): i32 {
-  if (fnIdx < 0 || localIdx < 0) return -1;
-  let cur: usize = gFirstReuse;
+  if (fnIdx < 0 || localIdx < 0 || gReuseBuckets == 0) return -1;
+  let b: i32 = ownPairBucket(fnIdx, localIdx);
+  let cur: usize = load<i64>(gReuseBuckets + ((b * 8) as usize)) as usize;
   while (cur != 0) {
     let e: ReuseEntry = changetype<ReuseEntry>(cur);
     if (e.fnIdx == fnIdx && e.localIdx == localIdx) return e.srcLocalIdx;
@@ -410,19 +451,23 @@ export function ownershipGetReuseSource(fnIdx: i32, localIdx: i32): i32 {
 
 @unsafe
 function recordReuseSource(fnIdx: i32, localIdx: i32, srcLocalIdx: i32): void {
-  if (fnIdx < 0 || localIdx < 0 || srcLocalIdx < 0) return;
+  if (fnIdx < 0 || localIdx < 0 || srcLocalIdx < 0 || gReuseBuckets == 0) return;
+  let b: i32 = ownPairBucket(fnIdx, localIdx);
+  let off: usize = (b * 8) as usize;
   let ep: usize = alloc(sizeof(ReuseEntry));
   let ne: ReuseEntry = changetype<ReuseEntry>(ep);
   ne.fnIdx = fnIdx;
   ne.localIdx = localIdx;
   ne.srcLocalIdx = srcLocalIdx;
-  ne.next = gFirstReuse;
-  gFirstReuse = ep;
+  ne.next = load<i64>(gReuseBuckets + off) as usize;
+  store<i64>(gReuseBuckets + off, ep as i64);
 }
 
+@unsafe
 export function ownershipGetLocalTier(fnIdx: i32, localIdx: i32): i32 {
-  if (fnIdx < 0 || localIdx < 0) return -1;
-  let cur: usize = gFirstTier;
+  if (fnIdx < 0 || localIdx < 0 || gTierBuckets == 0) return -1;
+  let b: i32 = ownPairBucket(fnIdx, localIdx);
+  let cur: usize = load<i64>(gTierBuckets + ((b * 8) as usize)) as usize;
   while (cur != 0) {
     let e: TierEntry = changetype<TierEntry>(cur);
     if (e.fnIdx == fnIdx && e.localIdx == localIdx) return e.tier;
@@ -433,7 +478,11 @@ export function ownershipGetLocalTier(fnIdx: i32, localIdx: i32): i32 {
 
 @unsafe
 function recordLocalTier(fnIdx: i32, localIdx: i32, tier: i32): void {
-  let cur: usize = gFirstTier;
+  if (gTierBuckets == 0) return;
+  let b: i32 = ownPairBucket(fnIdx, localIdx);
+  let off: usize = (b * 8) as usize;
+  let head: usize = load<i64>(gTierBuckets + off) as usize;
+  let cur: usize = head;
   while (cur != 0) {
     let e: TierEntry = changetype<TierEntry>(cur);
     if (e.fnIdx == fnIdx && e.localIdx == localIdx) {
@@ -447,27 +496,41 @@ function recordLocalTier(fnIdx: i32, localIdx: i32, tier: i32): void {
   ne.fnIdx = fnIdx;
   ne.localIdx = localIdx;
   ne.tier = tier;
-  ne.next = gFirstTier;
-  gFirstTier = ep;
+  ne.next = head;
+  store<i64>(gTierBuckets + off, ep as i64);
 }
 
-export function ownershipFnSummary(fnIdx: i32): usize {
-  let cur: usize = gFirstSummary;
+@unsafe
+export function ownershipFnSummaryEntry(fnIdx: i32): usize {
+  if (gSummaryBuckets == 0) return 0;
+  let b: i32 = ownFnBucket(fnIdx);
+  let cur: usize = load<i64>(gSummaryBuckets + ((b * 8) as usize)) as usize;
   while (cur != 0) {
     let s: SummaryEntry = changetype<SummaryEntry>(cur);
-    if (s.fnIdx == fnIdx) return s.sumPtr;
+    if (s.fnIdx == fnIdx) return cur;
     cur = s.next;
   }
   return 0;
 }
 
 @unsafe
-function recordFnSummary(fnIdx: i32, sumPtr: usize): void {
-  let cur: usize = gFirstSummary;
+export function ownershipFnSummary(fnIdx: i32): usize {
+  let ePtr: usize = ownershipFnSummaryEntry(fnIdx);
+  return ePtr != 0 ? changetype<SummaryEntry>(ePtr).sumPtr : 0;
+}
+
+@unsafe
+function recordFnSummaryWithCalls(fnIdx: i32, sumPtr: usize, hasCalls: i32): void {
+  if (gSummaryBuckets == 0) return;
+  let b: i32 = ownFnBucket(fnIdx);
+  let off: usize = (b * 8) as usize;
+  let head: usize = load<i64>(gSummaryBuckets + off) as usize;
+  let cur: usize = head;
   while (cur != 0) {
     let s: SummaryEntry = changetype<SummaryEntry>(cur);
     if (s.fnIdx == fnIdx) {
       s.sumPtr = sumPtr;
+      s.hasCalls = hasCalls;
       return;
     }
     cur = s.next;
@@ -476,8 +539,14 @@ function recordFnSummary(fnIdx: i32, sumPtr: usize): void {
   let ns: SummaryEntry = changetype<SummaryEntry>(sp);
   ns.fnIdx = fnIdx;
   ns.sumPtr = sumPtr;
-  ns.next = gFirstSummary;
-  gFirstSummary = sp;
+  ns.hasCalls = hasCalls;
+  ns.next = head;
+  store<i64>(gSummaryBuckets + off, sp as i64);
+}
+
+@unsafe
+function recordFnSummary(fnIdx: i32, sumPtr: usize): void {
+  recordFnSummaryWithCalls(fnIdx, sumPtr, 1);
 }
 
 function allocPt(p: PassCtx): i32 {
@@ -770,20 +839,51 @@ function isManagedOrPtrType(ty: i32): bool {
   return ty >= TY_STRUCT_BASE || ty >= TY_PTR_TAG;
 }
 
-function scanMaxLocalInStmt(stmtPtr: usize): i32 {
+const SCAN_HAS_INDEX: i32 = 1;
+const SCAN_HAS_THREAD: i32 = 2;
+const SCAN_HAS_CALL: i32 = 4;
+const SCAN_HAS_HEAP_OR_PTR: i32 = 8;
+
+@unsafe
+function scanFnFeatures(stmtPtr: usize, flagsPtr: ptr<i32>): i32 {
   if (stmtPtr == 0) return 0;
   let n: AstNode = changetype<AstNode>(stmtPtr);
   let mx: i32 = 0;
-  if (n.resolvedIdx > mx && (n.kind == NK_LET || n.kind == NK_IDENT)) mx = n.resolvedIdx;
-  let c: i32 = scanMaxLocalInStmt(n.left);
+  let k: i32 = n.kind;
+  if (n.resolvedIdx > mx && (k == NK_LET || k == NK_IDENT)) mx = n.resolvedIdx;
+  if (k == NK_INDEX) {
+    flagsPtr[0] = flagsPtr[0] | SCAN_HAS_INDEX | SCAN_HAS_HEAP_OR_PTR;
+  } else if (k == NK_CALL) {
+    flagsPtr[0] = flagsPtr[0] | SCAN_HAS_CALL;
+    if (isThreadSpawnCall(n)) {
+      flagsPtr[0] = flagsPtr[0] | SCAN_HAS_THREAD | SCAN_HAS_HEAP_OR_PTR;
+    } else if (
+      isAllocCall(n) ||
+      isFreeCall(n) ||
+      n.resolvedIdx == -2 ||
+      n.resolvedIdx == -3 ||
+      n.resolvedIdx == -4 ||
+      isManagedOrPtrType(n.resolvedType) ||
+      isPtrType(n.resolvedType)
+    ) {
+      flagsPtr[0] = flagsPtr[0] | SCAN_HAS_HEAP_OR_PTR;
+    }
+  } else if (k == NK_MEMBER || k == NK_RECORD_LIT || k == NK_ARRAY_LIT) {
+    flagsPtr[0] = flagsPtr[0] | SCAN_HAS_HEAP_OR_PTR;
+  } else if (k == NK_UNARY && (n.op == TK_AMP || n.op == TK_STAR)) {
+    flagsPtr[0] = flagsPtr[0] | SCAN_HAS_HEAP_OR_PTR;
+  } else if (k == NK_LET && (isManagedOrPtrType(n.resolvedType) || isPtrType(n.resolvedType))) {
+    flagsPtr[0] = flagsPtr[0] | SCAN_HAS_HEAP_OR_PTR;
+  }
+  let c: i32 = scanFnFeatures(n.left, flagsPtr);
   if (c > mx) mx = c;
-  c = scanMaxLocalInStmt(n.right);
+  c = scanFnFeatures(n.right, flagsPtr);
   if (c > mx) mx = c;
-  c = scanMaxLocalInStmt(n.extra);
+  c = scanFnFeatures(n.extra, flagsPtr);
   if (c > mx) mx = c;
   let ch: usize = n.firstChild;
   while (ch != 0) {
-    c = scanMaxLocalInStmt(ch);
+    c = scanFnFeatures(ch, flagsPtr);
     if (c > mx) mx = c;
     ch = changetype<AstNode>(ch).next;
   }
@@ -1620,35 +1720,39 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
 
     let gLit: i32 = extractBoolGuard(p, n.left);
     let savedGuard: i32 = p.curGuard;
-    let octSnap: usize = memSnapshotOct(p.memCtx);
+    let octSnap: usize = p.hasOctOps != 0 ? memSnapshotOct(p.memCtx) : 0;
     let joinPt: i32 = allocPt(p);
 
     // Then branch
     let thenStart: i32 = allocPt(p);
     memAddEdge(p.memCtx, condPt, thenStart);
     if (gLit != 0) p.curGuard = gLit;
-    applyRelationalGuardToOct(p, n.left, false);
-    memPinOct(p.memCtx);
+    if (p.hasOctOps != 0) {
+      applyRelationalGuardToOct(p, n.left, false);
+      memPinOct(p.memCtx);
+    }
     p.terminated = 0;
     let thenEnd: i32 = analyzeStmt(p, n.right, thenStart);
     let thenTerm: i32 = p.terminated;
     if (thenTerm == 0) memAddEdge(p.memCtx, thenEnd, joinPt);
 
     // Else branch
-    memRestoreOct(p.memCtx, octSnap);
+    if (p.hasOctOps != 0) memRestoreOct(p.memCtx, octSnap);
     p.curGuard = savedGuard;
     let elseTerm: i32 = 0;
     if (n.extra != 0) {
       let elseStart: i32 = allocPt(p);
       memAddEdge(p.memCtx, condPt, elseStart);
       if (gLit != 0) p.curGuard = -gLit;
-      applyRelationalGuardToOct(p, n.left, true);
-      memPinOct(p.memCtx);
+      if (p.hasOctOps != 0) {
+        applyRelationalGuardToOct(p, n.left, true);
+        memPinOct(p.memCtx);
+      }
       p.terminated = 0;
       let elseEnd: i32 = analyzeStmt(p, n.extra, elseStart);
       elseTerm = p.terminated;
       if (elseTerm == 0) memAddEdge(p.memCtx, elseEnd, joinPt);
-      memRestoreOct(p.memCtx, octSnap);
+      if (p.hasOctOps != 0) memRestoreOct(p.memCtx, octSnap);
       p.curGuard = savedGuard;
     } else {
       memAddEdge(p.memCtx, condPt, joinPt);
@@ -1667,15 +1771,19 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
     memAddEdge(p.memCtx, condPt, bodyStart);
     memAddEdge(p.memCtx, condPt, exitPt);
 
-    let octSnap: usize = memSnapshotOct(p.memCtx);
-    applyRelationalGuardToOct(p, n.left, false);
-    memPinOct(p.memCtx);
+    let octSnap: usize = p.hasOctOps != 0 ? memSnapshotOct(p.memCtx) : 0;
+    if (p.hasOctOps != 0) {
+      applyRelationalGuardToOct(p, n.left, false);
+      memPinOct(p.memCtx);
+    }
     p.terminated = 0;
     let bodyEnd: i32 = analyzeStmt(p, n.right, bodyStart);
     let folded: bool = foldWhileHeapLoop(p, n.left, n.right);
     if (p.terminated == 0 && !folded) memAddEdge(p.memCtx, bodyEnd, condPt);
-    memWidenOct(p.memCtx, octSnap);
-    memRestoreOct(p.memCtx, octSnap);
+    if (p.hasOctOps != 0) {
+      memWidenOct(p.memCtx, octSnap);
+      memRestoreOct(p.memCtx, octSnap);
+    }
     p.terminated = 0;
     return exitPt;
   }
@@ -1690,25 +1798,29 @@ function analyzeStmt(p: PassCtx, stmtPtr: usize, entryPt: i32): i32 {
     memAddEdge(p.memCtx, condPt, bodyStart);
     memAddEdge(p.memCtx, condPt, exitPt);
 
-    let octSnap: usize = memSnapshotOct(p.memCtx);
-    if (n.extra != 0) {
-      let initN: AstNode = changetype<AstNode>(n.extra);
-      if (initN.kind == NK_LET && initN.resolvedIdx >= 0 && initN.right != 0) {
-        let initRhs: AstNode = changetype<AstNode>(initN.right);
-        if (initRhs.kind == NK_INT) {
-          let iOct: i32 = internOctVar(p, initN.resolvedIdx);
-          if (iOct >= 0) memAddOctLower(p.memCtx, iOct, initRhs.intVal);
+    let octSnap: usize = p.hasOctOps != 0 ? memSnapshotOct(p.memCtx) : 0;
+    if (p.hasOctOps != 0) {
+      if (n.extra != 0) {
+        let initN: AstNode = changetype<AstNode>(n.extra);
+        if (initN.kind == NK_LET && initN.resolvedIdx >= 0 && initN.right != 0) {
+          let initRhs: AstNode = changetype<AstNode>(initN.right);
+          if (initRhs.kind == NK_INT) {
+            let iOct: i32 = internOctVar(p, initN.resolvedIdx);
+            if (iOct >= 0) memAddOctLower(p.memCtx, iOct, initRhs.intVal);
+          }
         }
       }
+      if (n.left != 0) applyRelationalGuardToOct(p, n.left, false);
+      memPinOct(p.memCtx);
     }
-    if (n.left != 0) applyRelationalGuardToOct(p, n.left, false);
-    memPinOct(p.memCtx);
     p.terminated = 0;
     let bodyEnd: i32 = analyzeStmt(p, n.firstChild, bodyStart);
     if (n.right != 0) analyzeExpr(p, n.right, bodyEnd, false);
     if (p.terminated == 0) memAddEdge(p.memCtx, bodyEnd, condPt);
-    memWidenOct(p.memCtx, octSnap);
-    memRestoreOct(p.memCtx, octSnap);
+    if (p.hasOctOps != 0) {
+      memWidenOct(p.memCtx, octSnap);
+      memRestoreOct(p.memCtx, octSnap);
+    }
     p.terminated = 0;
     return exitPt;
   }
@@ -1772,13 +1884,31 @@ function analyzeFn(
   if (fnNode.kind != NK_FN || (fnNode.op & 2) != 0 || fnNode.right == 0) return 0;
 
   let paramCount: i32 = 0;
+  let hasPtrParam: bool = false;
   let paramNode: usize = fnNode.firstChild;
   while (paramNode != 0) {
+    let pn: AstNode = changetype<AstNode>(paramNode);
+    if (isManagedOrPtrType(pn.resolvedType) || isPtrType(pn.resolvedType)) {
+      hasPtrParam = true;
+    }
     paramCount += 1;
-    paramNode = changetype<AstNode>(paramNode).next;
+    paramNode = pn.next;
   }
 
-  let maxLocal: i32 = scanMaxLocalInStmt(fnNode.right);
+  let flagsBox: ptr<i32> = alloc(4) as ptr<i32>;
+  flagsBox[0] = 0;
+  let maxLocal: i32 = scanFnFeatures(fnNode.right, flagsBox);
+  let scanFlags: i32 = flagsBox[0];
+  let hasCalls: i32 = (scanFlags & SCAN_HAS_CALL) != 0 ? 1 : 0;
+
+  if (!hasPtrParam && (scanFlags & (SCAN_HAS_INDEX | SCAN_HAS_THREAD | SCAN_HAS_HEAP_OR_PTR)) == 0) {
+    if (!recordResults && ownershipFnSummary(fnNode.resolvedIdx) == 0) {
+      let emptySum: usize = memComputeSummary(0, fnNode.resolvedIdx, paramCount);
+      recordFnSummaryWithCalls(fnNode.resolvedIdx, emptySum, 0);
+    }
+    return 0;
+  }
+
   let maxVars: i32 = (maxLocal > paramCount ? maxLocal : paramCount) + 16;
   if (maxVars > 256) maxVars = 256;
 
@@ -1786,7 +1916,9 @@ function analyzeFn(
   let p: PassCtx = changetype<PassCtx>(pPtr);
   p.progPtr = progPtr;
   p.fnNodePtr = fnNodePtr;
-  p.memCtx = memNew(maxVars, maxVars <= 24 ? 48 : 128);
+  let hasOct: bool = (scanFlags & (SCAN_HAS_INDEX | SCAN_HAS_THREAD)) != 0;
+  let maxPts: i32 = (strictMode || soundMode || hasOct) ? (maxVars <= 24 ? 48 : 128) : (maxVars <= 24 ? 24 : 48);
+  p.memCtx = memNew(maxVars, maxPts);
   p.maxVars = maxVars;
   p.paramCount = paramCount;
   p.nextPt = 1;
@@ -1810,6 +1942,7 @@ function analyzeFn(
   p.soundMode = soundMode ? 1 : 0;
   p.isUnsafeFn = ssNodeHasAnnotation(fnNodePtr, "unsafe" as usize, 6) ? 1 : 0;
   p.terminated = 0;
+  p.hasOctOps = (scanFlags & (SCAN_HAS_INDEX | SCAN_HAS_THREAD)) != 0 ? 1 : 0;
 
   // Mark params non-null, register Octagon indices for int params, and pair (ptr, len) slices
   let pi: i32 = 0;
@@ -1819,7 +1952,7 @@ function analyzeFn(
   while (paramNode != 0) {
     let pn: AstNode = changetype<AstNode>(paramNode);
     memSetNonNull(p.memCtx, pi);
-    if (!isManagedOrPtrType(pn.resolvedType) && !isPtrType(pn.resolvedType)) {
+    if (p.hasOctOps != 0 && !isManagedOrPtrType(pn.resolvedType) && !isPtrType(pn.resolvedType)) {
       internOctVar(p, pi);
     }
     if (pn.resolvedType == TY_I32 && isSliceLenName(pn.namePtr, pn.nameLen)) {
@@ -1890,7 +2023,7 @@ function analyzeFn(
 
   let activeViols: i32 = memSolve(p.memCtx);
   let sumPtr: usize = memComputeSummary(p.memCtx, fnNode.resolvedIdx, paramCount);
-  recordFnSummary(fnNode.resolvedIdx, sumPtr);
+  recordFnSummaryWithCalls(fnNode.resolvedIdx, sumPtr, hasCalls);
 
   if (recordResults) {
     gDischarged += memDischargedCount(p.memCtx);
@@ -2181,10 +2314,7 @@ export function verifyOwnershipProgramMode(
   soundMode: bool,
   db: usize
 ): i32 {
-  gFirstTier = 0;
-  gFirstReuse = 0;
-  gFirstLastUse = 0;
-  gFirstSummary = 0;
+  resetOwnershipTables();
   gFirstDiag = 0;
   gLastDiag = 0;
   gDiagCount = 0;
@@ -2222,8 +2352,13 @@ export function verifyOwnershipProgramMode(
     while (cur != 0) {
       let d: AstNode = changetype<AstNode>(cur);
       if (d.kind == NK_FN && (d.op & 2) == 0) {
-        let prevSum: usize = ownershipFnSummary(d.resolvedIdx);
+        let prevEntry: usize = ownershipFnSummaryEntry(d.resolvedIdx);
+        let prevSum: usize = prevEntry != 0 ? changetype<SummaryEntry>(prevEntry).sumPtr : 0;
         let prevHash: i32 = prevSum != 0 ? changetype<FnOwnershipSummary>(prevSum).summaryHash : 0;
+        if (iter > 0 && prevEntry != 0 && changetype<SummaryEntry>(prevEntry).hasCalls == 0) {
+          cur = d.next;
+          continue;
+        }
         let usedCache: bool = false;
         let fnKey: i32 = 0;
         if (db != 0 && iter == 0 && !soundMode) {

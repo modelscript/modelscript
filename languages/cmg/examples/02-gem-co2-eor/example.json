@@ -1,0 +1,11 @@
+{
+  "id": "cmg-02-gem-co2-eor",
+  "lang": "cmg",
+  "subFormats": ["dat"],
+  "difficulty": 3,
+  "title": "CMG GEM Compositional CO2 Miscible EOR Flood",
+  "description": "Four-component Peng-Robinson equation-of-state compositional reservoir simulation modeling CO2 miscible enhanced oil recovery with GEM.",
+  "category": "Compositional Reservoir",
+  "tags": ["cmg", "gem", "eos", "co2", "compositional"],
+  "activeFile": "gem_co2.dat"
+}

@@ -256,8 +256,8 @@ export function pmmAllocContiguous(numPages: i32): usize {
 
 export function vmmMapMmioRange(pml4: usize, physAddr: usize, byteSize: usize): void {
   if (pml4 == 0 || physAddr == 0 || byteSize == 0) return;
-  let start: usize = physAddr & ~(4095 as usize);
-  let end: usize = (physAddr + byteSize + (4095 as usize)) & ~(4095 as usize);
+  let start: usize = physAddr & ((~(4095 as i64)) as usize);
+  let end: usize = (physAddr + byteSize + (4095 as usize)) & ((~(4095 as i64)) as usize);
   let cur: usize = start;
   while (cur < end) {
     vmmMapPage4k(pml4, cur, cur, 0x1B as i64); // Present | Writable | PWT | PCD
@@ -291,10 +291,10 @@ export function vmmCloneUserSpace(srcPml4: usize, kernelPml4: usize): usize {
             volatileStore<i64>(dstPhys + ((wi * 8) as usize), volatileLoad<i64>(srcPhys + ((wi * 8) as usize)));
           }
           let va: usize =
-            (((i0 as usize) << 39) |
-              ((i1 as usize) << 30) |
-              ((i2 as usize) << 21) |
-              ((i3 as usize) << 12));
+            ((((i0 as i64) << 39) |
+              ((i1 as i64) << 30) |
+              ((i2 as i64) << 21) |
+              ((i3 as i64) << 12)) as usize);
           vmmMapPage4k(dstPml4, va, dstPhys, e3 & (0xFFF as i64));
         }
       }
@@ -357,10 +357,10 @@ export function vmmCloneUserSpaceCow(srcPml4: usize, kernelPml4: usize): usize {
           volatileStore<i64>(slot, (phys as i64) | cowFlags);
           pmmIncRef(phys);
           let va: usize =
-            (((i0 as usize) << 39) |
-              ((i1 as usize) << 30) |
-              ((i2 as usize) << 21) |
-              ((i3 as usize) << 12));
+            ((((i0 as i64) << 39) |
+              ((i1 as i64) << 30) |
+              ((i2 as i64) << 21) |
+              ((i3 as i64) << 12)) as usize);
           vmmMapPage4k(dstPml4, va, phys, cowFlags);
           invlpg(va);
         }
@@ -389,6 +389,6 @@ export function vmmHandleCowFault(pml4: usize, faultVa: usize): i32 {
   volatileStore<i64>(slot, (newPhys as i64) | newFlags);
   pmmFreePage(oldPhys);
   ioBarrier();
-  invlpg(faultVa & ~(4095 as usize));
+  invlpg(faultVa & ((~(4095 as i64)) as usize));
   return 1;
 }

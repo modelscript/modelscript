@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Modelica Query Flattener (TypeScript Host Bridge).
+ * Modelica Query Flattener (TypeScript Arena Flattener).
  *
- * Coordinates host-side Salsa QueryDB / SymbolIndex data with the high-performance
- * native WebAssembly Semantic Flattening Kernel (`assembly/flattener.ts`).
+ * Coordinates Salsa QueryDB / SymbolIndex resolution with direct linear-memory
+ * `DAEBuilder` lowering (`ts` canonical pipeline; legacy `wasm`/`hybrid`/`diff`
+ * backend flags route cleanly to TS, and opt-in `msx` CLI uses `@modelscript/compiler`).
  */
 
 export { ModelicaFlattener as ArenaQueryFlattener } from "./flattener/class-flattener.js";

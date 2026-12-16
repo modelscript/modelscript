@@ -39,6 +39,34 @@ describe("Eclipse L2 Semantic Envelope Compliance", () => {
             },
           }),
         },
+        {
+          ruleName: "EclipseWellToCmgWell",
+          sourceLang: "eclipse",
+          targetLang: "cmg",
+          perturbTargetProp: "targetBhp",
+          makeSource: (i, rand) => ({
+            kind: "WellSpec",
+            name: `PROD_CMG_${i}`,
+            properties: {
+              name: `PROD_CMG_${i}`,
+              bhpBar: 50.0 + rand() * 300.0,
+            },
+          }),
+        },
+        {
+          ruleName: "EclipseWellToNexusWell",
+          sourceLang: "eclipse",
+          targetLang: "nexus",
+          perturbTargetProp: "pwf",
+          makeSource: (i, rand) => ({
+            kind: "WellSpec",
+            name: `PROD_NX_${i}`,
+            properties: {
+              name: `PROD_NX_${i}`,
+              bhpBar: 50.0 + rand() * 300.0,
+            },
+          }),
+        },
       ],
     });
   });

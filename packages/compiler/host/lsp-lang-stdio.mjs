@@ -30,6 +30,12 @@ const inst = await WebAssembly.instantiate(mod, {
     host_write_file() {
       return 0;
     },
+    host_list_dir() {
+      return 0;
+    },
+    host_exec() {
+      return -1;
+    },
     host_arg_count() {
       return 0;
     },
@@ -37,6 +43,15 @@ const inst = await WebAssembly.instantiate(mod, {
       return 0;
     },
     host_exit() {},
+    host_thread_id() {
+      return 0;
+    },
+    host_thread_spawn() {
+      return -1;
+    },
+    host_http_post() {
+      return -1;
+    },
   },
 });
 

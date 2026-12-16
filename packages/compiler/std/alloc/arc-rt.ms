@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Lock-free atomic reference counting (Arc) and single-threaded Rc runtime helpers.
 import { stdAlloc } from "../alloc/arena";
+import { slabAlloc, slabFree } from "../alloc/slab";
 
 const ATOMIC_ACQUIRE: i32 = 1;
 const ATOMIC_RELEASE: i32 = 2;
@@ -118,6 +119,46 @@ export function __ms_arc_release(objPtr: usize): bool {
     }
     let w: i32 = load<i32>(hdrPtr + OFF_WEAK);
     store<i32>(hdrPtr + OFF_WEAK, w - 1);
+    return true;
+  }
+  return false;
+}
+
+export function arcAllocSlab(slabPtr: usize, payloadBytes: i32, dropFnIdx: i32): usize {
+  if (slabPtr == 0) return 0;
+  let pBytes: i32 = payloadBytes > 0 ? payloadBytes : 0;
+  let hdrPtr: usize = slabAlloc(slabPtr, 16 + pBytes);
+  if (hdrPtr == 0) return 0;
+  atomicStore<i32>(hdrPtr + OFF_STRONG, 1, ATOMIC_RELEASE);
+  atomicStore<i32>(hdrPtr + OFF_WEAK, 1, ATOMIC_RELEASE);
+  atomicStore<i32>(hdrPtr + OFF_DROP_FN, dropFnIdx, ATOMIC_RELEASE);
+  atomicStore<i32>(hdrPtr + OFF_FLAGS, 1, ATOMIC_RELEASE);
+  return hdrPtr + ARC_HEADER_SIZE;
+}
+
+export function arcWeakReleaseSlab(slabPtr: usize, objPtr: usize): bool {
+  if (objPtr == 0) return false;
+  let hdrPtr: usize = objPtr - ARC_HEADER_SIZE;
+  let prev: i32 = atomicAdd<i32>(hdrPtr + OFF_WEAK, -1, ATOMIC_SEQCST);
+  if (prev == 1) {
+    if (slabPtr != 0) {
+      slabFree(slabPtr, hdrPtr);
+    }
+    return true;
+  }
+  return false;
+}
+
+export function arcReleaseSlab(slabPtr: usize, objPtr: usize): bool {
+  if (objPtr == 0) return false;
+  let hdrPtr: usize = objPtr - ARC_HEADER_SIZE;
+  let prev: i32 = atomicAdd<i32>(hdrPtr + OFF_STRONG, -1, ATOMIC_SEQCST);
+  if (prev == 1) {
+    let dropIdx: i32 = atomicLoad<i32>(hdrPtr + OFF_DROP_FN, ATOMIC_ACQUIRE);
+    if (dropIdx > 0) {
+      callIndirect1(dropIdx, objPtr);
+    }
+    arcWeakReleaseSlab(slabPtr, objPtr);
     return true;
   }
   return false;

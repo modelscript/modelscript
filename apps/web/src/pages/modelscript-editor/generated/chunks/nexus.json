@@ -1,0 +1,38 @@
+[
+  {
+    "id": "nexus-02-gas-condensate-manifold",
+    "lang": "nexus",
+    "subFormats": ["nx", "nex"],
+    "difficulty": 3,
+    "title": "Gas-Condensate Multi-Manifold Gathering Network",
+    "description": "Coupled 3D reservoir depletion and two-stage choked gathering network routing four wells through two cluster manifolds into a central gas-condensate separator.",
+    "category": "Surface Network Hydraulics",
+    "tags": ["nexus", "gas-condensate", "manifold", "choke", "tpfa"],
+    "activeFile": "network.nx",
+    "fileNames": ["network.nx"],
+    "fileCount": 1,
+    "code": "! Halliburton Landmark Nexus Coupled Gas-Condensate Manifold Network\nTITLE Gas-Condensate Multi-Manifold Gathering System\nENGLISH\n\nGRID 6 6 2\nDX CON 600.0\nDY CON 600.0\nDZ CON 60.0\nPORO CON 0.19\nPERMX CON 140.0\nPERMY CON 140.0\nPERMZ CON 20.0\nPRESSURE CON 4800.0\nSW CON 0.18\n\nWELLSPEC GC_W1\n  IW JW L RADW SKIN WI\n  2  2  1 0.25 0.0  12.0\n  2  2  2 0.25 0.0  12.0\nENDWELLSPEC\n\nWELLSPEC GC_W2\n  IW JW L RADW SKIN WI\n  2  5  1 0.25 0.2  10.0\nENDWELLSPEC\n\nWELLSPEC GC_W3\n  IW JW L RADW SKIN WI\n  5  2  1 0.25 0.0  11.0\nENDWELLSPEC\n\nWELLSPEC GC_W4\n  IW JW L RADW SKIN WI\n  5  5  2 0.25 0.5  9.5\nENDWELLSPEC\n\nNODES\n  NAME    TYPE      DEPTH  PFIXED\n  WH_1    WELLHEAD  0.0    NA\n  WH_2    WELLHEAD  0.0    NA\n  WH_3    WELLHEAD  0.0    NA\n  WH_4    WELLHEAD  0.0    NA\n  MAN_W   MANIFOLD  0.0    NA\n  MAN_E   MANIFOLD  0.0    NA\n  JUNC_C  JUNCTION  0.0    NA\n  SEP_GC  SEPARATOR 0.0    350.0\nENDNODES\n\nCONNS\n  NAME    NODEIN  NODEOUT DIAM  LENGTH  ROUGH   CHOKE\n  FL_1    WH_1    MAN_W   6.0   1200.0  0.00015 1.75\n  FL_2    WH_2    MAN_W   6.0   1400.0  0.00015 1.75\n  FL_3    WH_3    MAN_E   6.0   1300.0  0.00015 1.75\n  FL_4    WH_4    MAN_E   6.0   1500.0  0.00015 1.50\n  HDR_W   MAN_W   JUNC_C  8.0   2200.0  0.00015 NA\n  HDR_E   MAN_E   JUNC_C  8.0   2500.0  0.00015 NA\n  TRUNK_C JUNC_C  SEP_GC  12.0  4500.0  0.00015 NA\nENDCONNS\n\nWELLHEAD\n  WELL   NODE\n  GC_W1  WH_1\n  GC_W2  WH_2\n  GC_W3  WH_3\n  GC_W4  WH_4\nENDWELLHEAD\n\nCONSTRAINTS\n  TARGET  MAXRATE  MINP    MAXP\n  GC_W1   3200.0   1200.0  5500.0\n  GC_W2   2800.0   1200.0  5500.0\n  GC_W3   3000.0   1200.0  5500.0\n  GC_W4   2500.0   1200.0  5500.0\nENDCONSTRAINTS\n\nTIME 30 60 90 180 365\nEND\n"
+  },
+  {
+    "id": "nexus-01-coupled-offshore-network",
+    "lang": "nexus",
+    "subFormats": ["fcs", "dat"],
+    "difficulty": 4,
+    "title": "Coupled Offshore Multi-Well Reservoir & Gathering Network",
+    "description": "Multi-file Nexus .fcs master control deck coupling a 3D subsurface reservoir grid, three Peaceman production wells, subsea wellheads, manifold chokes, and a fixed-pressure FPSO separator.",
+    "category": "Coupled Reservoir-Network",
+    "tags": ["nexus", "fcs", "multi-file", "offshore", "newton-raphson"],
+    "activeFile": "field.fcs",
+    "fileNames": ["field.fcs", "grid.dat", "recurrent.dat", "runcontrol.dat", "surface.dat", "wells.dat"],
+    "fileCount": 6,
+    "code": "! Halliburton Landmark Nexus Master Control File (.fcs)\nTITLE Coupled Offshore Multi-Well Field & Subsea Gathering Network\nENGLISH\n\nRUNCONTROL_FILE runcontrol.dat\nGRID_FILE       grid.dat\nWELLS_FILE      wells.dat\nSURFACE_FILE    surface.dat\nRECURRENT_FILE  recurrent.dat\n",
+    "files": {
+      "field.fcs": "! Halliburton Landmark Nexus Master Control File (.fcs)\nTITLE Coupled Offshore Multi-Well Field & Subsea Gathering Network\nENGLISH\n\nRUNCONTROL_FILE runcontrol.dat\nGRID_FILE       grid.dat\nWELLS_FILE      wells.dat\nSURFACE_FILE    surface.dat\nRECURRENT_FILE  recurrent.dat\n",
+      "grid.dat": "! 3D Subsurface Reservoir Grid & Initial Conditions\nGRID 8 8 3\nDX CON 160.0\nDY CON 160.0\nDZ CON 30.0\nPORO CON 0.22\nPERMX CON 210.0\nPERMY CON 210.0\nPERMZ CON 35.0\nPINIT CON 4400.0\nSWINIT CON 0.20\n",
+      "recurrent.dat": "! Recurrent Schedule Report Times\nTIME 180 270 365\nEND\n",
+      "runcontrol.dat": "! Runcontrol schedule start\nTIME 30 60 90\n",
+      "surface.dat": "! Subsea Gathering Network Topology & Constraints\nNODES\n  NAME   TYPE      DEPTH  PFIXED\n  WH_N1  WELLHEAD  350.0  NA\n  WH_N2  WELLHEAD  380.0  NA\n  WH_S1  WELLHEAD  420.0  NA\n  MAN_SS MANIFOLD  400.0  NA\n  FPSO_S SEPARATOR 0.0    280.0\nENDNODES\n\nCONNS\n  NAME    NODEIN NODEOUT DIAM  LENGTH  ROUGH   CHOKE\n  FL_N1   WH_N1  MAN_SS  6.0   1800.0  0.00015 2.25\n  FL_N2   WH_N2  MAN_SS  6.0   2100.0  0.00015 2.00\n  FL_S1   WH_S1  MAN_SS  6.0   2400.0  0.00015 2.25\n  RISER_1 MAN_SS FPSO_S  12.0  6500.0  0.00015 NA\nENDCONNS\n\nWELLHEAD\n  WELL     NODE\n  PROD_N1  WH_N1\n  PROD_N2  WH_N2\n  PROD_S1  WH_S1\nENDWELLHEAD\n\nCONSTRAINTS\n  TARGET   MAXRATE  MINP    MAXP\n  PROD_N1  4000.0   1600.0  5200.0\n  PROD_N2  3500.0   1600.0  5200.0\n  PROD_S1  3500.0   1600.0  5200.0\nENDCONSTRAINTS\n",
+      "wells.dat": "! Subsurface Well Completions\nWELLSPEC PROD_N1\n  IW JW L RADW SKIN WI\n  2  2  1 0.25 0.0  18.0\n  2  2  2 0.25 0.0  18.0\nENDWELLSPEC\n\nWELLSPEC PROD_N2\n  IW JW L RADW SKIN WI\n  6  3  1 0.25 0.5  14.0\n  6  3  2 0.25 0.5  14.0\nENDWELLSPEC\n\nWELLSPEC PROD_S1\n  IW JW L RADW SKIN WI\n  4  7  2 0.25 0.0  16.0\nENDWELLSPEC\n"
+    }
+  }
+]

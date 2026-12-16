@@ -13,7 +13,7 @@ import {
   host_write_file,
   sliceEq,
 } from "../stage0/arena";
-import { setCheckDiagLocale } from "../stage0/checker";
+import { checkErrorCount, setCheckDiagLocale, setCheckerExitOnError } from "../stage0/checker";
 import {
   QUERY_DUR_LOW,
   queryBeginCompute,
@@ -38,7 +38,7 @@ import { setPkgTarget } from "./pkg";
 import { dceProgram } from "./passes/dce";
 import { lowerDeferProgram } from "./passes/lower-to-ir";
 import { runFrontendAndOptPasses } from "./pipeline";
-import { emitWasmTier1, emitWasmTier1Cached, emitWasmTier1Gc, emitWasmTier1Shared } from "./wasm-emitter";
+import { emitWasmTier1, emitWasmTier1Cached, emitWasmTier1Gc, emitWasmTier1Shared, emitWasmTier1WithOptions } from "./wasm-emitter";
 import { language } from "../dsl/language";
 
 const Q_BUILD_WASM: i32 = 10;
@@ -210,6 +210,163 @@ function collectImportClosure(
 }
 
 @unsafe
+function parseIntFlag(buf: usize, start: i32, len: i32): i32 {
+  let i: i32 = start;
+  let val: i32 = 0;
+  if (
+    i + 2 <= len &&
+    load<u8>(buf + (i as usize)) == 48 &&
+    (load<u8>(buf + ((i + 1) as usize)) == 120 || load<u8>(buf + ((i + 1) as usize)) == 88)
+  ) {
+    i += 2;
+    while (i < len) {
+      let c: i32 = load<u8>(buf + (i as usize)) as i32;
+      let d: i32 = -1;
+      if (c >= 48 && c <= 57) d = c - 48;
+      else if (c >= 97 && c <= 102) d = 10 + (c - 97);
+      else if (c >= 65 && c <= 70) d = 10 + (c - 65);
+      else break;
+      val = (val << 4) | d;
+      i += 1;
+    }
+    return val;
+  }
+  while (i < len) {
+    let c: i32 = load<u8>(buf + (i as usize)) as i32;
+    if (c >= 48 && c <= 57) {
+      val = val * 10 + (c - 48);
+      i += 1;
+    } else break;
+  }
+  return val;
+}
+
+@unsafe
+function bufPushJsonEscBytes(bPtr: usize, ptr: usize, len: i32): void {
+  bufByte(bPtr, 34);
+  if (ptr != 0 && len > 0) {
+    for (let i: i32 = 0; i < len; i++) {
+      let c: i32 = load<u8>(ptr + (i as usize)) as i32;
+      if (c == 34) {
+        bufByte(bPtr, 92); bufByte(bPtr, 34);
+      } else if (c == 92) {
+        bufByte(bPtr, 92); bufByte(bPtr, 92);
+      } else if (c == 8) {
+        bufByte(bPtr, 92); bufByte(bPtr, 98);
+      } else if (c == 12) {
+        bufByte(bPtr, 92); bufByte(bPtr, 102);
+      } else if (c == 10) {
+        bufByte(bPtr, 92); bufByte(bPtr, 110);
+      } else if (c == 13) {
+        bufByte(bPtr, 92); bufByte(bPtr, 114);
+      } else if (c == 9) {
+        bufByte(bPtr, 92); bufByte(bPtr, 116);
+      } else if (c >= 32) {
+        bufByte(bPtr, c);
+      }
+    }
+  }
+  bufByte(bPtr, 34);
+}
+
+@unsafe
+function bufPushHtmlEscBytes(bPtr: usize, ptr: usize, len: i32): void {
+  if (ptr == 0 || len <= 0) return;
+  for (let i: i32 = 0; i < len; i++) {
+    let c: i32 = load<u8>(ptr + (i as usize)) as i32;
+    if (c == 38) bufStr(bPtr, "&amp;");
+    else if (c == 60) bufStr(bPtr, "&lt;");
+    else if (c == 62) bufStr(bPtr, "&gt;");
+    else if (c == 34) bufStr(bPtr, "&quot;");
+    else if (c == 39) bufStr(bPtr, "&#039;");
+    else bufByte(bPtr, c);
+  }
+}
+
+@unsafe
+function emitCompileReports(
+  sarifPath: usize,
+  sarifLen: i32,
+  ctrfPath: usize,
+  ctrfLen: i32,
+  htmlPath: usize,
+  htmlLen: i32,
+  inPath: usize,
+  inLen: i32,
+  compileOk: bool,
+  errCnt: i32,
+  passRc: i32
+): void {
+  if (sarifLen > 0) {
+    let sb: usize = bufNew(2048);
+    bufStr(sb, "{\"$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\",\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"ModelScript Compiler (msx)\",\"version\":\"0.1.0\",\"informationUri\":\"https://modelscript.dev/docs/formal-verification\",\"rules\":[{\"id\":\"MSC-COMPILE\",\"name\":\"CompilationAndVerification\",\"shortDescription\":{\"text\":\"ModelScript frontend, type-checking, formal contract, and ownership verification.\"},\"defaultConfiguration\":{\"level\":\"error\"}}]}},\"results\":[");
+    if (!compileOk) {
+      bufStr(sb, "{\"ruleId\":\"MSC-COMPILE\",\"level\":\"error\",\"message\":{\"text\":\"Compilation failed with ");
+      bufI32(sb, errCnt > 0 ? errCnt : 1);
+      bufStr(sb, " error(s) (passRc=");
+      bufI32(sb, passRc);
+      bufStr(sb, ").\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":");
+      bufPushJsonEscBytes(sb, inPath, inLen);
+      bufStr(sb, "},\"region\":{\"startLine\":1,\"startColumn\":1,\"endLine\":1,\"endColumn\":1}}}]}");
+    }
+    bufStr(sb, "]}]}\n");
+    host_write_file(sarifPath, sarifLen, changetype<Buf>(sb).data as usize, bufLen(sb));
+  }
+
+  if (ctrfLen > 0) {
+    let cb: usize = bufNew(2048);
+    bufStr(cb, "{\"report\":{\"reportFormat\":\"CTRF\",\"specVersion\":\"0.0.1\",\"results\":{\"tool\":{\"name\":\"msx\",\"version\":\"0.1.0\"},\"summary\":{\"tests\":1,\"passed\":");
+    bufI32(cb, compileOk ? 1 : 0);
+    bufStr(cb, ",\"failed\":");
+    bufI32(cb, compileOk ? 0 : 1);
+    bufStr(cb, ",\"pending\":0,\"skipped\":0,\"other\":0,\"start\":0,\"stop\":0},\"tests\":[{\"name\":");
+    bufPushJsonEscBytes(cb, inPath, inLen);
+    bufStr(cb, ",\"status\":\"");
+    bufStr(cb, compileOk ? "passed" : "failed");
+    bufStr(cb, "\",\"duration\":0");
+    if (!compileOk) {
+      bufStr(cb, ",\"message\":\"Compilation failed with ");
+      bufI32(cb, errCnt > 0 ? errCnt : 1);
+      bufStr(cb, " error(s) (passRc=");
+      bufI32(cb, passRc);
+      bufStr(cb, ").\"");
+    }
+    bufStr(cb, "}]}}}\n");
+    host_write_file(ctrfPath, ctrfLen, changetype<Buf>(cb).data as usize, bufLen(cb));
+  }
+
+  if (htmlLen > 0) {
+    let hb: usize = bufNew(4096);
+    bufStr(hb, "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<title>ModelScript Compilation &amp; Verification Report</title>\n<style>:root{--bg:#0f141c;--card:#1a2230;--text:#e2e8f0;--pass:#10b981;--cert:#3b82f6;--fail:#ef4444}body{background:var(--bg);color:var(--text);font-family:sans-serif;padding:2rem}.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin:1.5rem 0}.kpi-card,.stage-card{background:var(--card);border:1px solid #2a3649;border-radius:8px;padding:1rem}.badge{padding:.25rem .5rem;border-radius:4px;font-weight:700}.badge-pass{color:var(--pass)}.badge-cert{color:var(--cert)}.badge-fail{color:var(--fail)}</style>\n</head>\n<body>\n<div class=\"header\"><h1>ModelScript Compilation &amp; Verification Report</h1><div>Target: ");
+    bufPushHtmlEscBytes(hb, inPath, inLen);
+    bufStr(hb, "</div><div class=\"overall-badge\">");
+    bufStr(hb, compileOk ? "ALL CERTIFIED / PASSED" : "VIOLATIONS DETECTED");
+    bufStr(hb, "</div></div>\n<div class=\"kpi-grid\"><div class=\"kpi-card\"><div>Total Stages</div><div>1</div></div><div class=\"kpi-card\"><div>Passed</div><div>");
+    bufI32(hb, compileOk ? 1 : 0);
+    bufStr(hb, "</div></div><div class=\"kpi-card\"><div>Certified</div><div>");
+    bufI32(hb, compileOk ? 1 : 0);
+    bufStr(hb, "</div></div><div class=\"kpi-card\"><div>Violations</div><div>");
+    bufI32(hb, compileOk ? 0 : (errCnt > 0 ? errCnt : 1));
+    bufStr(hb, "</div></div></div>\n<div class=\"stages-container\">\n<div class=\"stage-card\"><span class=\"badge ");
+    bufStr(hb, compileOk ? "badge-cert" : "badge-fail");
+    bufStr(hb, "\">");
+    bufStr(hb, compileOk ? "CERTIFIED" : "FAILED");
+    bufStr(hb, "</span> <strong>compile</strong><div>");
+    bufPushHtmlEscBytes(hb, inPath, inLen);
+    bufStr(hb, "</div>");
+    if (!compileOk) {
+      bufStr(hb, "<div class=\"violation-item\">Compilation failed with ");
+      bufI32(hb, errCnt > 0 ? errCnt : 1);
+      bufStr(hb, " error(s) (passRc=");
+      bufI32(hb, passRc);
+      bufStr(hb, ").</div>");
+    }
+    bufStr(hb, "</div>\n</div>\n</body>\n</html>\n");
+    host_write_file(htmlPath, htmlLen, changetype<Buf>(hb).data as usize, bufLen(hb));
+  }
+}
+
+@unsafe
 export function compileWasmCli(): i32 {
   arenaInit(32);
   let argc: i32 = host_arg_count();
@@ -230,8 +387,17 @@ export function compileWasmCli(): i32 {
   let cacheLen: i32 = 0;
   let tracePath: usize = alloc(512);
   let traceLen: i32 = 0;
+  let sarifPath: usize = alloc(512);
+  let sarifLen: i32 = 0;
+  let ctrfPath: usize = alloc(512);
+  let ctrfLen: i32 = 0;
+  let htmlPath: usize = alloc(512);
+  let htmlLen: i32 = 0;
   let printStats: bool = false;
   let sharedMem: bool = false;
+  let importMem: bool = false;
+  let libMode: bool = false;
+  let customHeapBase: i32 = 0;
   let wasmGc: bool = false;
   let strictMem: bool = false;
   let safeMem: bool = false;
@@ -264,10 +430,43 @@ export function compileWasmCli(): i32 {
       traceLen = host_arg_get(ai + 1, tracePath, 512);
       ai += 2;
       continue;
+    } else if (hasFlagPrefix(argBuf, al, "--sarif=" as ptr<u8>, 8)) {
+      sarifLen = al - 8;
+      for (let k: i32 = 0; k < sarifLen; k++) {
+        store<u8>(sarifPath + (k as usize), load<u8>(argBuf + ((k + 8) as usize)));
+      }
+    } else if (isFlagEq(argBuf, al, "--sarif" as ptr<u8>, 7) && ai + 1 < argc) {
+      sarifLen = host_arg_get(ai + 1, sarifPath, 512);
+      ai += 2;
+      continue;
+    } else if (hasFlagPrefix(argBuf, al, "--ctrf=" as ptr<u8>, 7)) {
+      ctrfLen = al - 7;
+      for (let k: i32 = 0; k < ctrfLen; k++) {
+        store<u8>(ctrfPath + (k as usize), load<u8>(argBuf + ((k + 7) as usize)));
+      }
+    } else if (isFlagEq(argBuf, al, "--ctrf" as ptr<u8>, 6) && ai + 1 < argc) {
+      ctrfLen = host_arg_get(ai + 1, ctrfPath, 512);
+      ai += 2;
+      continue;
+    } else if (hasFlagPrefix(argBuf, al, "--html=" as ptr<u8>, 7)) {
+      htmlLen = al - 7;
+      for (let k: i32 = 0; k < htmlLen; k++) {
+        store<u8>(htmlPath + (k as usize), load<u8>(argBuf + ((k + 7) as usize)));
+      }
+    } else if (isFlagEq(argBuf, al, "--html" as ptr<u8>, 6) && ai + 1 < argc) {
+      htmlLen = host_arg_get(ai + 1, htmlPath, 512);
+      ai += 2;
+      continue;
     } else if (isFlagEq(argBuf, al, "--cache-stats" as ptr<u8>, 13)) {
       printStats = true;
     } else if (isFlagEq(argBuf, al, "--shared-memory" as ptr<u8>, 15)) {
       sharedMem = true;
+    } else if (isFlagEq(argBuf, al, "--import-memory" as ptr<u8>, 15)) {
+      importMem = true;
+    } else if (isFlagEq(argBuf, al, "--lib" as ptr<u8>, 5) || isFlagEq(argBuf, al, "--no-start" as ptr<u8>, 10)) {
+      libMode = true;
+    } else if (hasFlagPrefix(argBuf, al, "--heap-base=" as ptr<u8>, 12)) {
+      customHeapBase = parseIntFlag(argBuf, 12, al);
     } else if (isFlagEq(argBuf, al, "--wasm-gc" as ptr<u8>, 9)) {
       wasmGc = true;
     } else if (isFlagEq(argBuf, al, "--strict-memory" as ptr<u8>, 15)) {
@@ -350,6 +549,7 @@ export function compileWasmCli(): i32 {
         let dLen: i32 = queryExportDot(db, dotBuf, 131072);
         if (dLen > 0) host_write_file(tracePath, traceLen, dotBuf, dLen);
       }
+      emitCompileReports(sarifPath, sarifLen, ctrfPath, ctrfLen, htmlPath, htmlLen, inPath, inLen, true, 0, 0);
       return 0;
     }
 
@@ -370,17 +570,25 @@ export function compileWasmCli(): i32 {
     }
   }
 
+  if (sarifLen > 0 || ctrfLen > 0 || htmlLen > 0) {
+    setCheckerExitOnError(0);
+  }
   let mergedProg: usize = loadEntryProgramGlr(inPath, inLen);
   let passRc: i32 = runFrontendAndOptPasses(mergedProg, strictMem, safeMem, db);
-  if (passRc != 0) return passRc;
+  let errCnt: i32 = checkErrorCount();
+  if (passRc != 0 || errCnt > 0) {
+    emitCompileReports(sarifPath, sarifLen, ctrfPath, ctrfLen, htmlPath, htmlLen, inPath, inLen, false, errCnt, passRc);
+    return passRc != 0 ? passRc : 1;
+  }
   lowerDeferProgram(mergedProg);
   dceProgram(mergedProg);
 
   let wasmLenPtr: usize = alloc(4);
   let hitsPtr: usize = alloc(4);
   let missesPtr: usize = alloc(4);
-  let wasmPtr: usize = sharedMem
-    ? emitWasmTier1Shared(mergedProg, wasmLenPtr)
+  let memFlags: i32 = (sharedMem ? 1 : 0) | (importMem ? 2 : 0) | (libMode ? 4 : 0);
+  let wasmPtr: usize = (memFlags != 0 || customHeapBase != 0)
+    ? emitWasmTier1WithOptions(mergedProg, wasmLenPtr, db, hitsPtr, missesPtr, memFlags, wasmGc ? 1 : 0, customHeapBase)
     : (wasmGc
       ? emitWasmTier1Gc(mergedProg, wasmLenPtr)
       : (db != 0
@@ -499,5 +707,6 @@ export function compileWasmCli(): i32 {
     }
   }
 
+  emitCompileReports(sarifPath, sarifLen, ctrfPath, ctrfLen, htmlPath, htmlLen, inPath, inLen, true, 0, 0);
   return 0;
 }

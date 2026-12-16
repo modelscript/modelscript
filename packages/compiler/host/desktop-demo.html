@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>ModelScript Desktop Shell Demo</title>
+  <style>
+    body {
+      margin: 0;
+      background: #0d1017;
+      color: #e6edf3;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 12px;
+    }
+    canvas {
+      width: 640px;
+      height: 480px;
+      image-rendering: pixelated;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      cursor: none;
+    }
+    .status {
+      font-size: 13px;
+      color: #8b949e;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="desktop" width="160" height="120" tabindex="0"></canvas>
+  <div class="status" id="status">Loading ModelScript desktop-demo.wasm...</div>
+  <script type="module">
+    import { createMediaHostImports } from "./media-bridge.mjs";
+
+    const canvas = document.getElementById("desktop");
+    const statusEl = document.getElementById("status");
+    const W = 160;
+    const H = 120;
+
+    let wasmMemory = null;
+    const media = createMediaHostImports(() => wasmMemory, canvas, {});
+    const env = {
+      host_print: () => {},
+      host_eprint: () => {},
+      host_read_file: () => -1,
+      host_write_file: () => -1,
+      host_list_dir: () => -1,
+      host_exec: () => -1,
+      host_arg_count: () => 0,
+      host_arg_get: () => -1,
+      host_exit: () => {},
+      host_thread_id: () => 0,
+      host_thread_spawn: () => -1,
+      host_http_post: () => -1,
+    };
+
+    const KEY_MAP = {
+      Escape: 1, Digit1: 2, Digit2: 3, Digit3: 4, Digit4: 5, Digit5: 6, Digit6: 7, Digit7: 8, Digit8: 9, Digit9: 10, Digit0: 11,
+      KeyQ: 16, KeyW: 17, KeyE: 18, KeyR: 19, KeyT: 20, KeyY: 21, KeyU: 22, KeyI: 23, KeyO: 24, KeyP: 25,
+      Enter: 28, ControlLeft: 29, KeyA: 30, KeyS: 31, KeyD: 32, KeyF: 33, KeyG: 34, KeyH: 35, KeyJ: 36, KeyK: 37, KeyL: 38,
+      ShiftLeft: 42, KeyZ: 44, KeyX: 45, KeyC: 46, KeyV: 47, KeyB: 48, KeyN: 49, KeyM: 50, ShiftRight: 54, AltLeft: 56, Space: 57,
+    };
+
+    const bytes = await fetch("./desktop-demo.wasm").then((r) => r.arrayBuffer());
+    const { instance } = await WebAssembly.instantiate(bytes, { env: { ...env, ...media }, media });
+    wasmMemory = instance.exports.memory;
+
+    const ex = instance.exports;
+    ex.demoInit(W, H);
+    statusEl.textContent = "Drag windows, click close button, or type keys (canvas focused).";
+
+    const toLogical = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      return [
+        Math.max(0, Math.min(W - 1, Math.floor(((e.clientX - rect.left) / rect.width) * W))),
+        Math.max(0, Math.min(H - 1, Math.floor(((e.clientY - rect.top) / rect.height) * H))),
+      ];
+    };
+
+    canvas.addEventListener("pointermove", (e) => {
+      const [x, y] = toLogical(e);
+      ex.demoPointerMove(x, y);
+    });
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.focus();
+      const [x, y] = toLogical(e);
+      ex.demoPointerButton(x, y, 1);
+    });
+    canvas.addEventListener("pointerup", (e) => {
+      const [x, y] = toLogical(e);
+      ex.demoPointerButton(x, y, 0);
+    });
+    canvas.addEventListener("keydown", (e) => {
+      const code = KEY_MAP[e.code];
+      if (code !== undefined) ex.demoKey(code, 1);
+    });
+    canvas.addEventListener("keyup", (e) => {
+      const code = KEY_MAP[e.code];
+      if (code !== undefined) ex.demoKey(code, 0);
+    });
+
+    let frame = 0;
+    function loop() {
+      ex.demoTick(frame++);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

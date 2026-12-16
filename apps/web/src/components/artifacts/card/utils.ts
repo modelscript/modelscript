@@ -59,6 +59,10 @@ export function resolvePlaceholder(vt?: string): PlaceholderType {
     v === "olga" ||
     v === "relap5" ||
     v === "eclipse" ||
+    v === "intersect" ||
+    v === "tnavigator" ||
+    v === "cmg" ||
+    v === "nexus" ||
     v === "rocets" ||
     v === "hydraulic" ||
     v === "piping"

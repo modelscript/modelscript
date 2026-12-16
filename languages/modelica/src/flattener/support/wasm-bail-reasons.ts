@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Host-side mirror of the `WasmBailReason` enum in `assembly/flattener.ts`.
+ * Legacy bail-out reason codes from the retired AssemblyScript WASM flattener.
  *
- * The WASM flattening kernel calls `setErrorAt(reason, loc)` when it encounters a
- * construct it cannot lower. The numeric codes cross the WASM boundary via
- * `flattener_getErrorCode` and must stay in sync with the AssemblyScript enum.
+ * Retained for diagnostic metadata compatibility; `wasm`, `hybrid`, and `diff`
+ * backend options now route cleanly to the canonical TypeScript flattener.
  */
 export const WasmBailReason = {
   /** Host-only: the kernel trapped/threw instead of reporting a reason. */

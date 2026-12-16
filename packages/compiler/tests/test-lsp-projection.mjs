@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { applyProjectionEdits, buildProjection, posToOffset } from "../host/lsp-projection.mjs";
+import { applyProjectionEdits, buildProjection, handleRuntimeCommand, posToOffset } from "../host/lsp-projection.mjs";
 
 const pkgDir = path.resolve(import.meta.dirname, "..");
 
@@ -239,4 +239,135 @@ function applyTextEdits(text, edits) {
   assert.equal(invNotif.params.backdatedSemantic, true);
 
   console.log("3. OK: Cross-file @provenance WorkspaceEdit & backdatedSemantic projectionInvalidated verified");
+}
+
+// 4. Composite @view({ ... }) projection & surgical writeback
+{
+  const uri = "file:///view_valve.ms";
+  const src = [
+    "@view({",
+    '  tag: "VLV-160102",',
+    "  d2: { sheet: P204, pos: [520, 410], size: [48, 48], icon: Icon.GateValve, jump3d: true },",
+    "  d3: { pos: [14.8, 0.9, 4.2], mat: { albedo: 0x16a34a, metallic: 0.7, roughness: 0.35 } },",
+    "  vr: { grab: VrGrab.HingeY, limits: [0, 1], bind: self.opening },",
+    "})",
+    "entity GateValve {",
+    "  param opening: f64 = 0.75;",
+    "}",
+    "",
+  ].join("\n");
+
+  const proj = buildProjection({ uri, text: src });
+  assert.equal(proj.entities.length, 1);
+  const ent = proj.entities[0];
+  assert.equal(ent.id, "GateValve");
+  assert.equal(ent.facets.tag, "VLV-160102");
+  assert.equal(ent.facets.d2.sheet, "P204");
+  assert.equal(ent.facets.d2.x, 520);
+  assert.equal(ent.facets.d2.y, 410);
+  assert.equal(ent.facets.d2.w, 48);
+  assert.equal(ent.facets.d2.h, 48);
+  assert.equal(ent.facets.d2.icon, "Icon.GateValve");
+  assert.equal(ent.facets.d2.jump3d, true);
+  assert.deepEqual(ent.facets.d3.pos, [14.8, 0.9, 4.2]);
+  assert.equal(ent.facets.d3.mat.albedo, 0x16a34a);
+  assert.equal(ent.facets.d3.mat.metallic, 0.7);
+  assert.equal(ent.facets.d3.mat.roughness, 0.35);
+  assert.equal(ent.facets.vr.grab, "VrGrab.HingeY");
+  assert.deepEqual(ent.facets.vr.limits, [0, 1]);
+  assert.equal(ent.facets.vr.bind, "self.opening");
+
+  const ed = applyProjectionEdits({
+    uri,
+    text: src,
+    seq: 1,
+    ops: [
+      { op: "setPlacement2D", id: "GateValve", x: 600, y: 450 },
+      { op: "setTransform3D", id: "GateValve", pos: [15.5, 1.2, 4.2] },
+    ],
+  });
+  assert.equal(ed.rejected.length, 0);
+  const updated = applyTextEdits(src, ed.changes[uri]);
+  assert.ok(updated.includes("pos: [600, 450]"), `expected updated d2.pos in:\n${updated}`);
+  assert.ok(updated.includes("pos: [15.5, 1.2, 4.2]"), `expected updated d3.pos in:\n${updated}`);
+  assert.ok(updated.includes("icon: Icon.GateValve"), "expected typed Icon.GateValve preserved");
+  assert.ok(updated.includes("vr: { grab: VrGrab.HingeY, limits: [0, 1], bind: self.opening }"), "expected vr preserved");
+  assert.ok(updated.includes("albedo: 0x16a34a"), "expected hex albedo preserved");
+  assert.ok(!updated.includes("@diagram(") && !updated.includes("@pose3d("), "expected no separate flat annotations inserted");
+
+  console.log("4. OK: Composite @view({ ... }) projection & surgical writeback verified");
+}
+
+// 5. @sheet, @tour, @view connect() setRoute2D surgical writeback, and handleRuntimeCommand (setParam, selectTag)
+{
+  const uri = "file:///view_sheet_tour.ms";
+  const src = [
+    '@sheet({ id: "P204", title: "Main Flowsheet", layout: LayoutKind.Orthogonal, coordSys: CoordSys.YDown })',
+    '@tour(id="plant-tour", title="Valve Walkthrough", stops=[{ tag: "VLV-160102", eye: [16, 2, 6], target: [14, 1, 4], fov: 60 }])',
+    "param globalGain: f64 = 1.5;",
+    "@sheet(id=\"P205\", title=\"Sub Sheet\")",
+    "@view({ tag: \"VLV-160102\", d2: { sheet: P204, pos: [100, 200] } })",
+    "entity ValveA {",
+    "  param opening: f64 = 0.5;",
+    "}",
+    "entity PumpB {",
+    "}",
+    "@view({",
+    "  d2: { sheet: P204, points: [[100, 200], [180, 200]] },",
+    "  d3: { pipe: 0.25, flowSpeed: 1.8 },",
+    "})",
+    "connect(ValveA.out, PumpB.in);",
+    "@view({ d2: { sheet: P204, route: [[10, 20], [30, 40]] }, d3: { pipe: 0.1 } })",
+    "connect(PumpB.out, ValveA.in);",
+    "",
+  ].join("\n");
+
+  const proj = buildProjection({ uri, text: src });
+  assert.equal(proj.sheets.length, 2);
+  assert.equal(proj.sheets[0].id, "P204");
+  assert.equal(proj.sheets[0].title, "Main Flowsheet");
+  assert.equal(proj.sheets[0].layout, "LayoutKind.Orthogonal");
+  assert.equal(proj.sheets[1].id, "P205");
+  assert.equal(proj.sheets[1].entityId, "ValveA");
+
+  assert.equal(proj.tours.length, 1);
+  assert.equal(proj.tours[0].id, "plant-tour");
+  assert.equal(proj.tours[0].title, "Valve Walkthrough");
+  assert.equal(proj.tours[0].stops.length, 1);
+  assert.equal(proj.tours[0].stops[0].tag, "VLV-160102");
+
+  // Ensure foreign adapters default sheets and tours to []
+  const moProj = buildProjection({ uri: "file:///empty.mo", text: "model M\nend M;\n" });
+  assert.deepEqual(moProj.sheets, []);
+  assert.deepEqual(moProj.tours, []);
+
+  // Surgical setRoute2D writeback on @view({ d2: { points: ... } }) and @view({ d2: { route: ... } })
+  const ed = applyProjectionEdits({
+    uri,
+    text: src,
+    seq: 2,
+    ops: [
+      { op: "setRoute2D", edgeId: "ValveA.out->PumpB.in", points: [[100, 200], [140, 260], [180, 200]] },
+      { op: "setRoute2D", edgeId: "PumpB.out->ValveA.in", points: [[10, 20], [20, 35], [30, 40]] },
+    ],
+  });
+  assert.equal(ed.rejected.length, 0);
+  const updated = applyTextEdits(src, ed.changes[uri]);
+  assert.ok(updated.includes("points: [[100, 200], [140, 260], [180, 200]]"), `expected patched d2.points in:\n${updated}`);
+  assert.ok(updated.includes("route: [[10, 20], [20, 35], [30, 40]]"), `expected patched d2.route in:\n${updated}`);
+  assert.ok(updated.includes("d3: { pipe: 0.25, flowSpeed: 1.8 }"), "expected d3 pipe metadata preserved");
+  assert.ok(!updated.includes("@route("), "expected no separate @route(...) annotation inserted");
+
+  // handleRuntimeCommand: setParam & selectTag
+  const r1 = handleRuntimeCommand({ uri, command: "setParam", payload: { path: "ValveA.opening", value: 0.85 } });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.state.paramOverrides["ValveA.opening"], 0.85);
+  const r2 = handleRuntimeCommand({ uri, command: "selectTag", payload: { tag: "VLV-160102" } });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.state.selectedTag, "VLV-160102");
+  assert.equal(r2.state.paramOverrides["ValveA.opening"], 0.85);
+  const r3 = handleRuntimeCommand({ uri, command: "selectTag", payload: {} });
+  assert.equal(r3.state.selectedTag, null);
+
+  console.log("5. OK: @sheet, @tour, @view connect setRoute2D writeback, and runtimeCommand setParam/selectTag verified");
 }

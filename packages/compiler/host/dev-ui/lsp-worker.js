@@ -11,6 +11,55 @@ let baseVfsPromise = null;
 let customDslMod = null;
 let customDslBytes = 0;
 let customDslTblbBytes = 0;
+let persistentLspInst = null;
+let persistentLspMem = null;
+let lspStdout = "";
+let lspStderr = "";
+let lspVfs = null;
+
+async function ensurePersistentWorkerLsp(vfs) {
+  lspVfs = vfs;
+  if (persistentLspInst) return persistentLspInst;
+  let mod;
+  try {
+    mod = await loadMod("/dist/msx-lsp-tblb.wasm");
+  } catch {
+    mod = await loadMod("/dist/msx-lsp.wasm");
+  }
+  const imports = {
+    env: {
+      host_print(ptr, len) {
+        lspStdout += dec.decode(new Uint8Array(persistentLspMem.buffer, ptr, len));
+      },
+      host_eprint(ptr, len) {
+        lspStderr += dec.decode(new Uint8Array(persistentLspMem.buffer, ptr, len));
+      },
+      host_read_file(pathPtr, pathLen, outPtr, maxLen) {
+        const p = dec.decode(new Uint8Array(persistentLspMem.buffer, pathPtr, pathLen));
+        const data = lspVfs && lspVfs.get(p);
+        if (!data) return -1;
+        const n = Math.min(data.length, maxLen);
+        new Uint8Array(persistentLspMem.buffer, outPtr, n).set(data.subarray(0, n));
+        return n;
+      },
+      host_write_file() {
+        return -1;
+      },
+      host_arg_count() {
+        return 0;
+      },
+      host_arg_get() {
+        return -1;
+      },
+      host_exit(code) {
+        throw new ExitSignal(code);
+      },
+    },
+  };
+  persistentLspInst = await WebAssembly.instantiate(mod, imports);
+  persistentLspMem = persistentLspInst.exports.memory;
+  return persistentLspInst;
+}
 
 // Pre-warm VFS & core WASM modules immediately on worker boot (preferring TBLB-patched LSP)
 getBaseVfs();
@@ -117,16 +166,17 @@ async function runCompiledMod(mod, args, vfs) {
 function parseDiagnostics(stderr) {
   const diags = [];
   for (const line of stderr.split(/\r?\n/)) {
-    const m = line.match(/^(\d+):(\d+)(?:-(\d+):(\d+))?:\s*(error|warning):\s*(.*)$/);
+    const m = line.match(/^(\d+):(\d+)(?:-(\d+):(\d+))?:\s*(error|warning|خطأ|تحذير):\s*(.*)$/);
     if (m) {
       const startLine = parseInt(m[1], 10);
       const startCol = parseInt(m[2], 10);
+      const sev = m[5] === "warning" || m[5] === "تحذير" ? "warning" : "error";
       diags.push({
         line: startLine,
         col: startCol,
         endLine: m[3] ? parseInt(m[3], 10) : startLine,
         endCol: m[4] ? parseInt(m[4], 10) : startCol + 1,
-        severity: m[5],
+        severity: sev,
         message: m[6] || "Syntax or type error",
       });
     }
@@ -139,23 +189,57 @@ self.onmessage = async (ev) => {
   try {
     if (msg.type === "lsp") {
       const vfs = await getBaseVfs();
-      vfs.set("main.ms", enc.encode(msg.source || ""));
-      let mod;
+      const src = msg.source || "";
+      vfs.set("main.ms", enc.encode(src));
+      const inst = await ensurePersistentWorkerLsp(vfs);
+      lspStdout = "";
+      lspStderr = "";
+      const srcBytes = enc.encode(src);
       try {
-        mod = await loadMod("/dist/msx-lsp-tblb.wasm");
-      } catch {
-        mod = await loadMod("/dist/msx-lsp.wasm");
+        if (typeof inst.exports.lspAlloc === "function" && typeof inst.exports.lspAnalyzeFile === "function") {
+          const ptr = inst.exports.lspAlloc(srcBytes.length + 1);
+          new Uint8Array(persistentLspMem.buffer, ptr, srcBytes.length).set(srcBytes);
+          new Uint8Array(persistentLspMem.buffer, ptr + srcBytes.length, 1)[0] = 0;
+          inst.exports.lspAnalyzeFile(1, ptr, srcBytes.length, 0);
+        }
+      } catch (e) {
+        if (!(e instanceof ExitSignal)) throw e;
       }
-      const res = await runCompiledMod(mod, ["main.ms"], vfs);
-      const diagnostics = parseDiagnostics(res.stderr);
+      const diagnostics = parseDiagnostics(lspStderr);
       let symbols = [];
+      let locals = [];
+      let completions = [];
       let semanticTokens = [];
       try {
-        const parsed = JSON.parse(res.stdout || "{}");
+        const parsed = JSON.parse(lspStdout || "{}");
         symbols = parsed.symbols || [];
+        locals = parsed.locals || [];
+        completions = parsed.completions || [];
         semanticTokens = parsed.semanticTokens || [];
       } catch {}
-      self.postMessage({ type: "lspResult", id: msg.id, diagnostics, symbols, semanticTokens });
+      self.postMessage({ type: "lspResult", id: msg.id, diagnostics, symbols, locals, completions, semanticTokens });
+    } else if (msg.type === "lspComplete" || msg.type === "lspHover" || msg.type === "lspDefinition") {
+      const vfs = await getBaseVfs();
+      const src = msg.source || "";
+      vfs.set("main.ms", enc.encode(src));
+      const inst = await ensurePersistentWorkerLsp(vfs);
+      lspStdout = "";
+      lspStderr = "";
+      const srcBytes = enc.encode(src);
+      const fnName = msg.type;
+      let result = fnName === "lspComplete" ? [] : null;
+      try {
+        if (typeof inst.exports.lspAlloc === "function" && typeof inst.exports[fnName] === "function") {
+          const ptr = inst.exports.lspAlloc(srcBytes.length + 1);
+          new Uint8Array(persistentLspMem.buffer, ptr, srcBytes.length).set(srcBytes);
+          new Uint8Array(persistentLspMem.buffer, ptr + srcBytes.length, 1)[0] = 0;
+          inst.exports[fnName](1, ptr, srcBytes.length, msg.line1 || 1, msg.col0 || 0);
+          result = JSON.parse(lspStdout || (fnName === "lspComplete" ? "[]" : "null"));
+        }
+      } catch (e) {
+        if (!(e instanceof ExitSignal)) throw e;
+      }
+      self.postMessage({ type: `${fnName}Result`, id: msg.id, result, items: Array.isArray(result) ? result : [] });
     } else if (msg.type === "run") {
       const vfs = await getBaseVfs();
       vfs.set("main.ms", enc.encode(msg.source || ""));

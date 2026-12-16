@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// SMP synchronization primitives: FIFO Ticket IrqSpinLock (with cli/sti & masked variants) and SeqLock.
+// SMP synchronization primitives: FIFO Ticket IrqSpinLock (with cli/sti & HAL IRQ-save variants) and SeqLock.
+import { halIrqRestore, halIrqSave } from "../arch/hal";
 
 const ORDER_RELAXED: i32 = 0;
 const ORDER_ACQUIRE: i32 = 1;
@@ -48,6 +49,21 @@ export function irqSpinLock(lockPtr: usize): void {
 export function irqSpinUnlock(lockPtr: usize): void {
   ticketSpinUnlock(lockPtr);
   sti();
+}
+
+@isr_safe
+export function irqSpinLockSave(lockPtr: usize, halPtr: usize): usize {
+  let savedFlags: usize = halPtr != 0 ? halIrqSave(halPtr) : (0 as usize);
+  ticketSpinLock(lockPtr);
+  return savedFlags;
+}
+
+@isr_safe
+export function irqSpinUnlockRestore(lockPtr: usize, halPtr: usize, savedFlags: usize): void {
+  ticketSpinUnlock(lockPtr);
+  if (halPtr != 0) {
+    halIrqRestore(halPtr, savedFlags);
+  }
 }
 
 export struct SeqLock {

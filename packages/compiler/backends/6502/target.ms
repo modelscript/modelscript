@@ -19,6 +19,7 @@ export struct Mos6502Target {
   ioPutcAddr: i32;  // MMIO putc address (sim/rom) or KERNAL CHROUT (c64)
   ioExitAddr: i32;  // MMIO exit address (sim)
   romSize: i32;     // For ROM / NES PRG-ROM padding (e.g. 32768)
+  mirrorV: i32;     // NES iNES flags6 bit 0: 0 = horizontal, 1 = vertical
 }
 
 export function mos6502TargetNewDefault(): usize {
@@ -34,6 +35,7 @@ export function mos6502TargetNewDefault(): usize {
   t.ioPutcAddr = 0xFFF0;
   t.ioExitAddr = 0xFFF1;
   t.romSize = 0;
+  t.mirrorV = 0;
   return ptr;
 }
 
@@ -121,6 +123,14 @@ export function mos6502TargetParseFlag(tPtr: usize, argBuf: usize, al: i32): boo
   }
   if (hasPrefix(argBuf, al, "--exit-addr=" as ptr<u8>, 12)) {
     t.ioExitAddr = parseHexOrDecI32(argBuf + 12, al - 12) & 0xFFFF;
+    return true;
+  }
+  if (hasPrefix(argBuf, al, "--mirror=v" as ptr<u8>, 10)) {
+    t.mirrorV = 1;
+    return true;
+  }
+  if (hasPrefix(argBuf, al, "--mirror=h" as ptr<u8>, 10)) {
+    t.mirrorV = 0;
     return true;
   }
   return false;

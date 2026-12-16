@@ -39,10 +39,146 @@ let virtualReadText = null;
 const docs = new Map(); // uri -> { text, version, analysis, diagnostics }
 const importedCache = new Map(); // absPath -> { mtimeMs, text, analysis, diagnostics }
 const uriFileIds = new Map();
+const extLangInsts = new Map(); // wasmRel -> WebAssembly.Instance
 let nextFileId = 1;
 let cacheFilePath = process.env.MSX_LSP_CACHE ? path.resolve(pkgDir, process.env.MSX_LSP_CACHE) : null;
 let snapshotHydrated = false;
 let activePrewarmCancel = null;
+
+const POLYGLOT_EXTS = [".mo", ".sysml", ".kerml", ".raw", ".dyr", ".pscx"];
+
+const EXT_LANG_SPECS = {
+  ".raw": { wasmRel: "dist/psse_lang.wasm", fmt: "raw" },
+  ".rawx": { wasmRel: "dist/psse_lang.wasm", fmt: "rawx" },
+  ".dyr": { wasmRel: "dist/psse_lang.wasm", fmt: "dyr" },
+  ".con": { wasmRel: "dist/psse_lang.wasm", fmt: "con" },
+  ".seq": { wasmRel: "dist/psse_lang.wasm", fmt: "seq" },
+  ".pscx": { wasmRel: "dist/pscad_lang.wasm", fmt: "pscx" },
+  ".psc": { wasmRel: "dist/pscad_lang.wasm", fmt: "psc" },
+};
+
+function getExternalLangSpec(uri) {
+  if (typeof uri !== "string" || !uri) return null;
+  const clean = uri.split(/[?#]/)[0];
+  const ext = path.extname(clean).toLowerCase();
+  return EXT_LANG_SPECS[ext] || null;
+}
+
+function offsetToPos(text, offset) {
+  const clamped = Math.max(0, Math.min(offset, text.length));
+  let line = 0;
+  let col = 0;
+  for (let i = 0; i < clamped; i++) {
+    if (text.charCodeAt(i) === 10) {
+      line++;
+      col = 0;
+    } else {
+      col++;
+    }
+  }
+  return { line, character: col };
+}
+
+async function ensureExtLangInst(wasmRel) {
+  let inst = extLangInsts.get(wasmRel);
+  if (inst) return inst;
+  const absWasm = path.join(pkgDir, wasmRel);
+  if (!fs.existsSync(absWasm)) return null;
+  const mod = await WebAssembly.compile(fs.readFileSync(absWasm));
+  inst = await WebAssembly.instantiate(mod, {
+    env: {
+      host_print() {},
+      host_eprint() {},
+      host_read_file() {
+        return -1;
+      },
+      host_write_file() {
+        return 0;
+      },
+      host_list_dir() {
+        return 0;
+      },
+      host_exec() {
+        return -1;
+      },
+      host_arg_count() {
+        return 0;
+      },
+      host_arg_get() {
+        return 0;
+      },
+      host_exit() {},
+      host_thread_id() {
+        return 0;
+      },
+      host_thread_spawn() {
+        return -1;
+      },
+      host_http_post() {
+        return -1;
+      },
+    },
+  });
+  extLangInsts.set(wasmRel, inst);
+  return inst;
+}
+
+function writeExtWasmUtf8(inst, text) {
+  const bytes = enc.encode(text);
+  const ptr = inst.exports.langAlloc(bytes.length + 1);
+  new Uint8Array(inst.exports.memory.buffer, ptr, bytes.length).set(bytes);
+  new Uint8Array(inst.exports.memory.buffer, ptr + bytes.length, 1)[0] = 0;
+  return [ptr, bytes.length];
+}
+
+function readExtWasmStr(inst, fn, minCap, ...args) {
+  if (typeof fn !== "function") return "";
+  const cap = Math.max(131072, minCap || 0);
+  const ptr = inst.exports.langAlloc(cap);
+  const len = fn(...args, ptr, cap);
+  if (len <= 0) return "";
+  return dec.decode(new Uint8Array(inst.exports.memory.buffer, ptr, len));
+}
+
+async function analyzeExtLangDoc(uri, text, version, spec) {
+  const inst = await ensureExtLangInst(spec.wasmRel);
+  if (!inst) return [];
+  const fileId = getFileId(uri);
+  const [srcPtr, srcLen] = writeExtWasmUtf8(inst, text);
+  let fmtPrefixLen = 0;
+  if (spec.fmt && typeof inst.exports.langOpenFileFormat === "function") {
+    const [fmtPtr, fmtLen] = writeExtWasmUtf8(inst, spec.fmt);
+    inst.exports.langOpenFileFormat(fileId, fmtPtr, fmtLen, srcPtr, srcLen);
+    fmtPrefixLen = 9 + fmtLen;
+  } else if (typeof inst.exports.langOpenFile === "function") {
+    inst.exports.langOpenFile(fileId, srcPtr, srcLen);
+  }
+  const errJson = readExtWasmStr(inst, inst.exports.langGetErrorsJson, 131072, fileId);
+  let rawErrs = [];
+  try {
+    rawErrs = errJson ? JSON.parse(errJson) : [];
+  } catch {
+    rawErrs = [];
+  }
+  const sourceName = path.basename(spec.wasmRel, ".wasm");
+  const diagnostics = (Array.isArray(rawErrs) ? rawErrs : []).map((e) => {
+    const rawStart = e.start ?? 0;
+    const rawEnd = e.end ?? rawStart;
+    const adjStart = fmtPrefixLen > 0 ? Math.max(0, rawStart - fmtPrefixLen) : rawStart;
+    const adjEnd = fmtPrefixLen > 0 ? Math.max(adjStart, rawEnd - fmtPrefixLen) : Math.max(adjStart, rawEnd);
+    return {
+      range: {
+        start: offsetToPos(text, adjStart),
+        end: offsetToPos(text, adjEnd),
+      },
+      severity: 1,
+      source: sourceName,
+      message: e.message || "Syntax error",
+    };
+  });
+  docs.set(uri, { text, version, analysis: null, diagnostics, extSpec: spec, fmtPrefixLen });
+  return diagnostics;
+}
 
 function getFileId(key) {
   let id = uriFileIds.get(key);
@@ -90,6 +226,12 @@ async function ensurePersistentLsp() {
         host_write_file() {
           return 0;
         },
+        host_list_dir() {
+          return 0;
+        },
+        host_exec() {
+          return -1;
+        },
         host_arg_count() {
           return 1;
         },
@@ -103,6 +245,15 @@ async function ensurePersistentLsp() {
         host_exit(c) {
           if (suppressExit) return;
           throw new ExitSignal(c);
+        },
+        host_thread_id() {
+          return 0;
+        },
+        host_thread_spawn() {
+          return -1;
+        },
+        host_http_post() {
+          return -1;
         },
       },
     });
@@ -197,6 +348,54 @@ async function runAnalysisRaw(text, baseDir = pkgDir, fileId = 1, durability = 0
   return { analysis, diagnostics };
 }
 
+async function runWasmLspFileQuery(fnName, uri, ...args) {
+  const inst = await ensurePersistentLsp();
+  if (typeof inst.exports[fnName] !== "function") return undefined;
+  curStdout = "";
+  curStderr = "";
+  const fileId = getFileId(uri);
+  suppressExit = true;
+  try {
+    inst.exports[fnName](fileId, ...args);
+  } catch (e) {
+    if (!(e instanceof ExitSignal)) throw e;
+  } finally {
+    suppressExit = false;
+  }
+  try {
+    return JSON.parse(curStdout || "null");
+  } catch {
+    return null;
+  }
+}
+
+async function runWasmLspQuery(fnName, uri, text, line0, char0) {
+  const inst = await ensurePersistentLsp();
+  if (typeof inst.exports[fnName] !== "function" || typeof inst.exports.lspAlloc !== "function") return undefined;
+  curStdout = "";
+  curStderr = "";
+  virtualReadText = text;
+  const srcBytes = enc.encode(text);
+  const fileId = getFileId(uri);
+  suppressExit = true;
+  try {
+    const ptr = inst.exports.lspAlloc(srcBytes.length + 1);
+    new Uint8Array(persistentMem.buffer, ptr, srcBytes.length).set(srcBytes);
+    new Uint8Array(persistentMem.buffer, ptr + srcBytes.length, 1)[0] = 0;
+    inst.exports[fnName](fileId, ptr, srcBytes.length, line0 + 1, char0);
+  } catch (e) {
+    if (!(e instanceof ExitSignal)) throw e;
+  } finally {
+    suppressExit = false;
+    virtualReadText = null;
+  }
+  try {
+    return JSON.parse(curStdout || "null");
+  } catch {
+    return null;
+  }
+}
+
 async function analyzeWithWasm(uri, text, version = 0) {
   let baseDir = pkgDir;
   try {
@@ -251,86 +450,10 @@ function applyContentChanges(text, contentChanges) {
   return cur;
 }
 
-const IDENT_CHAR_RE = /[\p{L}\p{N}_\u064B-\u065F\u0670\u200C\u200D]/u;
-const DOT_RECV_RE = /([\p{L}_][\p{L}\p{N}_\u064B-\u065F\u0670\u200C\u200D]*)\.$/u;
-const DOT_PREFIX_RE =
-  /([\p{L}_][\p{L}\p{N}_\u064B-\u065F\u0670\u200C\u200D]*)\.([\p{L}\p{N}_\u064B-\u065F\u0670\u200C\u200D]*)$/u;
-
-function wordInfoAt(text, line, char) {
-  const lines = text.split(/\r?\n/);
-  const ln = lines[line] || "";
-  let s = Math.min(char, ln.length);
-  while (s > 0 && IDENT_CHAR_RE.test(ln[s - 1])) s--;
-  let e = Math.min(char, ln.length);
-  while (e < ln.length && IDENT_CHAR_RE.test(ln[e])) e++;
-  const word = ln.slice(s, e);
-  const beforeWord = ln.slice(0, s);
-  const dotMatch = beforeWord.match(DOT_RECV_RE);
-  const dotPrefix = ln.slice(0, Math.min(char, ln.length)).match(DOT_PREFIX_RE);
-  return {
-    word,
-    lineText: ln,
-    receiver: dotMatch ? dotMatch[1] : null,
-    dotCompletionReceiver: dotPrefix ? dotPrefix[1] : null,
-    dotCompletionPrefix: dotPrefix ? dotPrefix[2] : "",
-  };
-}
-
-function unwrapTypeName(ty) {
-  if (!ty || typeof ty !== "string") return "";
-  const m = ty.match(/^ptr<(.+)>$/);
-  return m ? m[1] : ty;
-}
-
-function findLocalInScope(analysis, name, line1) {
-  const locals = (analysis?.locals || []).filter((l) => l.name === name && line1 >= l.startLine && line1 <= l.endLine);
-  if (locals.length === 0) return null;
-  locals.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine));
-  return locals[0];
-}
-
-function resolveTypeOfIdent(analysis, name, line1) {
-  const loc = findLocalInScope(analysis, name, line1);
-  if (loc) return loc.type;
-  const sym = (analysis?.symbols || []).find((s) => s.name === name);
-  return sym ? sym.returnType || sym.detail || "" : "";
-}
-
-function findStructSym(analysis, typeName) {
-  const clean = unwrapTypeName(typeName);
-  if (!clean) return null;
-  return (
-    (analysis?.symbols || []).find(
-      (s) => (s.kind === "struct" || s.kind === "entity" || s.kind === "meta") && s.name === clean,
-    ) || null
-  );
-}
-
 function range1To0(line1, col1, len) {
   const l = Math.max(0, (line1 || 1) - 1);
   const c = Math.max(0, (col1 || 1) - 1);
   return { start: { line: l, character: c }, end: { line: l, character: c + Math.max(1, len || 1) } };
-}
-
-function signatureCallAt(lineText, char) {
-  const prefix = lineText.slice(0, Math.min(char, lineText.length));
-  let depth = 0;
-  let commas = 0;
-  for (let i = prefix.length - 1; i >= 0; i--) {
-    const ch = prefix[i];
-    if (ch === ")") depth += 1;
-    else if (ch === "(") {
-      if (depth === 0) {
-        const m = prefix.slice(0, i).match(/([a-zA-Z_][a-zA-Z0-9_]*)\s*$/);
-        if (!m) return null;
-        return { callee: m[1], activeParameter: commas };
-      }
-      depth -= 1;
-    } else if (ch === "," && depth === 0) {
-      commas += 1;
-    }
-  }
-  return null;
 }
 
 async function formatWithUnparser(text) {
@@ -357,6 +480,12 @@ async function formatWithUnparser(text) {
       host_write_file() {
         return 0;
       },
+      host_list_dir() {
+        return 0;
+      },
+      host_exec() {
+        return -1;
+      },
       host_arg_count() {
         return 1;
       },
@@ -370,6 +499,15 @@ async function formatWithUnparser(text) {
       host_exit(c) {
         throw new ExitSignal(c);
       },
+      host_thread_id() {
+        return 0;
+      },
+      host_thread_spawn() {
+        return -1;
+      },
+      host_http_post() {
+        return -1;
+      },
     },
   });
   fMem = inst.exports.memory;
@@ -379,6 +517,37 @@ async function formatWithUnparser(text) {
     if (!(e instanceof ExitSignal)) throw e;
   }
   return out || null;
+}
+
+function polyglotStemName(impPath) {
+  const base = path.basename(impPath, path.extname(impPath));
+  if (!base) return "Model";
+  const norm = base.replace(/[^A-Za-z0-9_]/g, "_");
+  return /^[0-9]/.test(norm) ? `M${norm}` : norm;
+}
+
+function locatePolyglotSymbol(ext, text, targetName) {
+  let line = 1;
+  let col = 1;
+  const esc = targetName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let re = null;
+  if (ext === ".mo") {
+    re = new RegExp(`\\b(?:model|block|connector|record|package|function)\\s+(${esc})\\b`);
+  } else if (ext === ".sysml" || ext === ".kerml") {
+    re = new RegExp(`\\b(?:part|port|calc|attribute|item|action|state|requirement|package)\\s+(?:def\\s+)?(${esc})\\b`);
+  }
+  if (re && text) {
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(re);
+      if (m && m.index !== undefined) {
+        line = i + 1;
+        col = m.index + m[0].length - m[1].length + 1;
+        break;
+      }
+    }
+  }
+  return { line, col };
 }
 
 async function resolveImportedSymbol(uri, analysis, name) {
@@ -391,35 +560,116 @@ async function resolveImportedSymbol(uri, analysis, name) {
   }
   for (const imp of analysis?.imports || []) {
     if (!imp.path) continue;
+    const lowerPath = imp.path.toLowerCase();
+    const polyExt = POLYGLOT_EXTS.find((ext) => lowerPath.endsWith(ext));
+    if (polyExt) {
+      const candidate = path.resolve(docDir, imp.path);
+      const specs = Array.isArray(imp.specs) ? imp.specs : [];
+      let targetName = null;
+      if (specs.length > 0) {
+        const spec = specs.find((s) => (s.alias || s.name) === name);
+        if (!spec) continue;
+        targetName = spec.name;
+      } else {
+        const rawStem = path.basename(imp.path, path.extname(imp.path));
+        const normStem = polyglotStemName(imp.path);
+        if (name !== normStem && name !== rawStem) continue;
+        targetName = rawStem || name;
+      }
+      if (!fs.existsSync(candidate)) continue;
+      let text = "";
+      try {
+        text = fs.readFileSync(candidate, "utf8");
+      } catch {
+        continue;
+      }
+      const { line, col } = locatePolyglotSymbol(polyExt, text, targetName);
+      return {
+        uri: pathToFileURL(candidate).href,
+        sym: {
+          name,
+          kind: "entity",
+          detail: `polyglot ${polyExt.slice(1)} import from ${path.basename(candidate)}`,
+          line,
+          col,
+        },
+        analysis: null,
+      };
+    }
     const raw = imp.path.endsWith(".ms") ? imp.path : `${imp.path}.ms`;
     const candidate = path.resolve(docDir, raw);
     const impAnalysis = await analyzeImportedFile(candidate);
     if (!impAnalysis) continue;
     const targetSym = (impAnalysis.symbols || []).find((s) => s.name === name);
     if (targetSym) {
-      return { uri: pathToFileURL(candidate).href, sym: targetSym };
+      return { uri: pathToFileURL(candidate).href, sym: targetSym, analysis: impAnalysis };
     }
   }
   return null;
 }
 
-function findIdentRangesInText(text, word) {
-  if (!text || !word) return [];
-  const ranges = [];
-  const lines = text.split(/\r?\n/);
-  const re = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&")}\\b`, "g");
-  for (let li = 0; li < lines.length; li++) {
-    const ln = lines[li];
-    let m;
-    re.lastIndex = 0;
-    while ((m = re.exec(ln)) !== null) {
-      ranges.push({
-        start: { line: li, character: m.index },
-        end: { line: li, character: m.index + word.length },
-      });
+async function resolveStructChain(uri, analysis, missingStruct, rest) {
+  let curHit = await resolveImportedSymbol(uri, analysis, missingStruct);
+  let curSym = curHit?.sym || null;
+  let curUri = curHit?.uri || uri;
+  let curAnalysis = curHit?.analysis || analysis;
+  if (Array.isArray(rest)) {
+    for (const fieldName of rest) {
+      const fld = (curSym?.fields || []).find((f) => f.name === fieldName);
+      if (!fld || !fld.type) {
+        curSym = null;
+        break;
+      }
+      const cleanTy = fld.type.startsWith("ptr<") && fld.type.endsWith(">") ? fld.type.slice(4, -1) : fld.type;
+      const localNext = (analysis?.symbols || []).find(
+        (s) => (s.kind === "struct" || s.kind === "entity" || s.kind === "meta") && s.name === cleanTy,
+      );
+      if (localNext) {
+        curSym = localNext;
+        curUri = uri;
+        curAnalysis = analysis;
+      } else {
+        const nextHit = await resolveImportedSymbol(curUri, curAnalysis, cleanTy);
+        curSym = nextHit?.sym || null;
+        curUri = nextHit?.uri || curUri;
+        curAnalysis = nextHit?.analysis || curAnalysis;
+      }
+      if (!curSym) break;
     }
   }
-  return ranges;
+  return { sym: curSym, uri: curUri };
+}
+
+async function findIdentRefsViaCst(text, word) {
+  if (!text || !word) return [];
+  const inst = await ensurePersistentLsp();
+  if (typeof inst.exports.lspFindIdentRefs !== "function" || typeof inst.exports.lspAlloc !== "function") return [];
+  curStdout = "";
+  curStderr = "";
+  const srcBytes = enc.encode(text);
+  const wordBytes = enc.encode(word);
+  suppressExit = true;
+  try {
+    const bufPtr = inst.exports.lspAlloc(srcBytes.length + 1 + wordBytes.length + 1);
+    const wordPtr = bufPtr + srcBytes.length + 1;
+    new Uint8Array(persistentMem.buffer, bufPtr, srcBytes.length).set(srcBytes);
+    new Uint8Array(persistentMem.buffer, bufPtr + srcBytes.length, 1)[0] = 0;
+    new Uint8Array(persistentMem.buffer, wordPtr, wordBytes.length).set(wordBytes);
+    new Uint8Array(persistentMem.buffer, wordPtr + wordBytes.length, 1)[0] = 0;
+    inst.exports.lspFindIdentRefs(bufPtr, srcBytes.length, wordPtr, wordBytes.length);
+  } catch (e) {
+    if (!(e instanceof ExitSignal)) throw e;
+  } finally {
+    suppressExit = false;
+  }
+  try {
+    const arr = JSON.parse(curStdout || "[]");
+    return Array.isArray(arr)
+      ? arr.map((r) => range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + word.length) - r.col)))
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function collectWorkspaceEntries() {
@@ -429,6 +679,7 @@ function collectWorkspaceEntries() {
     map.set(u, { text: c.text, analysis: c.analysis });
   }
   for (const [u, d] of docs.entries()) {
+    if (d.extSpec) continue;
     map.set(u, { text: d.text, analysis: d.analysis });
   }
   return map;
@@ -523,9 +774,11 @@ async function handleRpc(msg) {
           hoverProvider: true,
           definitionProvider: true,
           referencesProvider: true,
+          documentHighlightProvider: true,
+          codeActionProvider: true,
           foldingRangeProvider: true,
           inlayHintProvider: true,
-          completionProvider: { triggerCharacters: ["."] },
+          completionProvider: { triggerCharacters: ["."], resolveProvider: true },
           signatureHelpProvider: { triggerCharacters: ["(", ","] },
           renameProvider: true,
           workspaceSymbolProvider: true,
@@ -558,11 +811,26 @@ async function handleRpc(msg) {
     process.exit(0);
   } else if (msg.method === "textDocument/didOpen") {
     const { uri, text, version } = msg.params.textDocument;
+    const extSpec = getExternalLangSpec(uri);
+    if (extSpec) {
+      const diagnostics = await analyzeExtLangDoc(uri, text ?? "", version ?? 0, extSpec);
+      sendMsg({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { uri, diagnostics } });
+      return;
+    }
     const diagnostics = await analyzeWithWasm(uri, text, version ?? 0);
     sendMsg({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { uri, diagnostics } });
   } else if (msg.method === "textDocument/didChange") {
     if (activePrewarmCancel) activePrewarmCancel.cancel();
     const uri = msg.params.textDocument.uri;
+    const extSpec = getExternalLangSpec(uri);
+    if (extSpec) {
+      const prevDoc = docs.get(uri);
+      const text = applyContentChanges(prevDoc?.text ?? "", msg.params.contentChanges);
+      const version = msg.params.textDocument.version ?? 0;
+      const diagnostics = await analyzeExtLangDoc(uri, text, version, extSpec);
+      sendMsg({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { uri, diagnostics } });
+      return;
+    }
     const prevDoc = docs.get(uri);
     const prevSigAt = prevDoc?.analysis?.query?.sigChangedAt ?? 0;
     const text = applyContentChanges(prevDoc?.text ?? "", msg.params.contentChanges);
@@ -579,7 +847,7 @@ async function handleRpc(msg) {
     if (newSigAt > prevSigAt && uri.startsWith("file://")) {
       const changedPath = fileURLToPath(uri);
       for (const [otherUri, otherDoc] of docs.entries()) {
-        if (otherUri === uri || !otherUri.startsWith("file://")) continue;
+        if (otherUri === uri || !otherUri.startsWith("file://") || otherDoc.extSpec) continue;
         const otherDir = path.dirname(fileURLToPath(otherUri));
         const depends = (otherDoc.analysis?.imports || []).some((imp) => {
           const raw = imp.path?.endsWith(".ms") ? imp.path : `${imp.path}.ms`;
@@ -598,6 +866,21 @@ async function handleRpc(msg) {
   } else if (msg.method === "textDocument/didClose") {
     const closeUri = msg.params.textDocument.uri;
     const closeId = uriFileIds.get(closeUri);
+    const extSpec = getExternalLangSpec(closeUri);
+    if (extSpec) {
+      const inst = extLangInsts.get(extSpec.wasmRel);
+      if (closeId && inst && typeof inst.exports.langCloseFile === "function") {
+        inst.exports.langCloseFile(closeId);
+      }
+      docs.delete(closeUri);
+      uriFileIds.delete(closeUri);
+      sendMsg({
+        jsonrpc: "2.0",
+        method: "textDocument/publishDiagnostics",
+        params: { uri: closeUri, diagnostics: [] },
+      });
+      return;
+    }
     if (closeId && persistentInst && typeof persistentInst.exports.lspDisposeFile === "function") {
       persistentInst.exports.lspDisposeFile(closeId);
     }
@@ -606,52 +889,78 @@ async function handleRpc(msg) {
   } else if (msg.method === "textDocument/documentSymbol") {
     const uri = msg.params.textDocument.uri;
     const doc = docs.get(uri);
-    const syms = (doc?.analysis?.symbols || []).map((s) => ({
-      name: s.name,
-      detail: s.signature || s.detail,
-      kind: s.kind === "fn" ? 12 : s.kind === "struct" || s.kind === "entity" ? 23 : 13,
-      location: { uri, range: range1To0(s.line, s.col, s.name.length) },
-    }));
+    if (doc?.extSpec || getExternalLangSpec(uri)) {
+      const extSpec = doc?.extSpec || getExternalLangSpec(uri);
+      const inst = extLangInsts.get(extSpec.wasmRel);
+      const fid = uriFileIds.get(uri);
+      let syms = [];
+      if (inst && fid && typeof inst.exports.langGetSymbolsJson === "function") {
+        const symJson = readExtWasmStr(inst, inst.exports.langGetSymbolsJson, 131072);
+        try {
+          const parsed = symJson ? JSON.parse(symJson) : [];
+          if (Array.isArray(parsed)) {
+            const docText = doc?.text ?? "";
+            const fmtPrefixLen = doc?.fmtPrefixLen ?? 0;
+            syms = parsed
+              .filter((s) => Math.floor((s.id ?? 0) / 4096) === fid)
+              .map((s) => {
+                const startOff = Math.max(0, (s.start ?? 0) - fmtPrefixLen);
+                const endOff = Math.max(startOff, (s.end ?? s.start ?? 0) - fmtPrefixLen);
+                const range = docText
+                  ? { start: offsetToPos(docText, startOff), end: offsetToPos(docText, endOff) }
+                  : { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+                return { name: s.name, kind: 12, location: { uri, range } };
+              });
+          }
+        } catch {}
+      }
+      sendMsg({ jsonrpc: "2.0", id: msg.id, result: syms });
+      return;
+    }
+    const wasmSyms = doc ? await runWasmLspFileQuery("lspDocumentSymbols", uri) : undefined;
+    const syms = Array.isArray(wasmSyms)
+      ? wasmSyms.map((s) => ({
+          name: s.name,
+          detail: s.detail,
+          kind: s.kind,
+          location: { uri, range: range1To0(s.line, s.col, s.len || s.name.length) },
+        }))
+      : (doc?.analysis?.symbols || []).map((s) => ({
+          name: s.name,
+          detail: s.signature || s.detail,
+          kind: s.kind === "fn" ? 12 : s.kind === "struct" || s.kind === "entity" ? 23 : 13,
+          location: { uri, range: range1To0(s.line, s.col, s.name.length) },
+        }));
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: syms });
   } else if (msg.method === "textDocument/hover") {
     const uri = msg.params.textDocument.uri;
     const doc = docs.get(uri);
     const pos = msg.params.position;
     let result = null;
-    if (doc) {
-      const { word, receiver } = wordInfoAt(doc.text, pos.line, pos.character);
-      const line1 = pos.line + 1;
-      if (receiver && word) {
-        const recvTy = resolveTypeOfIdent(doc.analysis, receiver, line1);
-        const stSym = findStructSym(doc.analysis, recvTy);
-        const fld = (stSym?.fields || []).find((f) => f.name === word);
+    if (doc && !doc.extSpec) {
+      const wasmHover = await runWasmLspQuery("lspHover", uri, doc.text, pos.line, pos.character);
+      if (wasmHover && wasmHover.missingStruct && wasmHover.field) {
+        const resolved = await resolveStructChain(uri, doc.analysis, wasmHover.missingStruct, wasmHover.rest);
+        const fld = (resolved.sym?.fields || []).find((f) => f.name === wasmHover.field);
         if (fld) {
           result = {
-            contents: { kind: "markdown", value: `\`\`\`modelscript\n${stSym.name}.${fld.name}: ${fld.type}\n\`\`\`` },
+            contents: {
+              kind: "markdown",
+              value: `\`\`\`modelscript\n${resolved.sym.name}.${fld.name}: ${fld.type}\n\`\`\``,
+            },
           };
         }
-      }
-      if (!result && word) {
-        const loc = findLocalInScope(doc.analysis, word, line1);
-        if (loc) {
-          result = {
-            contents: { kind: "markdown", value: `\`\`\`modelscript\n(${loc.kind}) ${loc.name}: ${loc.type}\n\`\`\`` },
-          };
-        }
-      }
-      if (!result && word) {
-        const sym = (doc.analysis?.symbols || []).find((s) => s.name === word);
-        if (sym) {
-          const sig = sym.signature || `${sym.kind} ${sym.name}: ${sym.detail}`;
+      } else if (wasmHover && wasmHover.missingSymbol) {
+        const impHit = await resolveImportedSymbol(uri, doc.analysis, wasmHover.missingSymbol);
+        if (impHit && impHit.sym) {
+          const sym = impHit.sym;
+          const sig =
+            sym.signature ||
+            (sym.detail ? `${sym.kind || "entity"} ${sym.name}: ${sym.detail}` : `${sym.kind || "entity"} ${sym.name}`);
           result = { contents: { kind: "markdown", value: `\`\`\`modelscript\n${sig}\n\`\`\`` } };
         }
-      }
-      if (!result && word) {
-        const impHit = await resolveImportedSymbol(uri, doc.analysis, word);
-        if (impHit) {
-          const sig = impHit.sym.signature || `${impHit.sym.kind} ${impHit.sym.name}: ${impHit.sym.detail}`;
-          result = { contents: { kind: "markdown", value: `\`\`\`modelscript\n${sig}\n\`\`\`` } };
-        }
+      } else if (wasmHover !== undefined) {
+        result = wasmHover;
       }
     }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result });
@@ -660,28 +969,20 @@ async function handleRpc(msg) {
     const doc = docs.get(uri);
     const pos = msg.params.position;
     let result = null;
-    if (doc) {
-      const { word, receiver } = wordInfoAt(doc.text, pos.line, pos.character);
-      const line1 = pos.line + 1;
-      if (receiver && word) {
-        const recvTy = resolveTypeOfIdent(doc.analysis, receiver, line1);
-        const stSym = findStructSym(doc.analysis, recvTy);
-        const fld = (stSym?.fields || []).find((f) => f.name === word);
-        if (fld) result = { uri, range: range1To0(fld.line, fld.col, fld.name.length) };
-      }
-      if (!result && word) {
-        const loc = findLocalInScope(doc.analysis, word, line1);
-        if (loc) result = { uri, range: range1To0(loc.line, loc.col, loc.name.length) };
-      }
-      if (!result && word) {
-        const sym = (doc.analysis?.symbols || []).find((s) => s.name === word);
-        if (sym) result = { uri, range: range1To0(sym.line, sym.col, sym.name.length) };
-      }
-      if (!result && word) {
-        const impHit = await resolveImportedSymbol(uri, doc.analysis, word);
-        if (impHit) {
-          result = { uri: impHit.uri, range: range1To0(impHit.sym.line, impHit.sym.col, impHit.sym.name.length) };
+    if (doc && !doc.extSpec) {
+      const wasmDef = await runWasmLspQuery("lspDefinition", uri, doc.text, pos.line, pos.character);
+      if (wasmDef && wasmDef.missingStruct && wasmDef.field) {
+        const resolved = await resolveStructChain(uri, doc.analysis, wasmDef.missingStruct, wasmDef.rest);
+        const fld = (resolved.sym?.fields || []).find((f) => f.name === wasmDef.field);
+        if (fld) result = { uri: resolved.uri, range: range1To0(fld.line, fld.col, fld.name.length) };
+      } else if (wasmDef && wasmDef.missingSymbol) {
+        const impHit = await resolveImportedSymbol(uri, doc.analysis, wasmDef.missingSymbol);
+        if (impHit && impHit.sym) {
+          const symName = impHit.sym.name || wasmDef.missingSymbol;
+          result = { uri: impHit.uri, range: range1To0(impHit.sym.line || 1, impHit.sym.col || 1, symName.length) };
         }
+      } else if (wasmDef && wasmDef.line) {
+        result = { uri, range: range1To0(wasmDef.line, wasmDef.col, wasmDef.len || 1) };
       }
     }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result });
@@ -698,30 +999,57 @@ async function handleRpc(msg) {
         });
       }
     }
+    for (const inst of extLangInsts.values()) {
+      if (typeof inst.exports.langGetSymbolsJson !== "function") continue;
+      const symJson = readExtWasmStr(inst, inst.exports.langGetSymbolsJson, 131072);
+      let syms = [];
+      try {
+        syms = symJson ? JSON.parse(symJson) : [];
+      } catch {
+        syms = [];
+      }
+      if (!Array.isArray(syms)) continue;
+      for (const s of syms) {
+        const name = String(s.name || "");
+        if (query && !name.toLowerCase().includes(query)) continue;
+        const fid = Math.floor((s.id ?? 0) / 4096);
+        const docUri = [...uriFileIds.entries()].find(([, id]) => id === fid)?.[0] || "";
+        const doc = docUri ? docs.get(docUri) : null;
+        const docText = doc?.text ?? "";
+        const fmtPrefixLen = doc?.fmtPrefixLen ?? 0;
+        const startOff = Math.max(0, (s.start ?? 0) - fmtPrefixLen);
+        const endOff = Math.max(startOff, (s.end ?? s.start ?? 0) - fmtPrefixLen);
+        const range = docText
+          ? { start: offsetToPos(docText, startOff), end: offsetToPos(docText, endOff) }
+          : { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+        out.push({
+          name,
+          kind: 12,
+          location: { uri: docUri, range },
+        });
+      }
+    }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: out });
   } else if (msg.method === "textDocument/references") {
     const uri = msg.params.textDocument.uri;
     const doc = docs.get(uri);
     const pos = msg.params.position;
     let locs = [];
-    if (doc) {
-      const { word } = wordInfoAt(doc.text, pos.line, pos.character);
-      const line1 = pos.line + 1;
-      const loc = findLocalInScope(doc.analysis, word, line1);
-      if (loc) {
-        let refs = (doc.analysis?.references || {})[word] || [];
-        refs = refs.filter((r) => r.line >= loc.startLine && r.line <= loc.endLine);
-        locs = refs.map((r) => ({
+    if (doc && !doc.extSpec) {
+      const wasmRefs = await runWasmLspQuery("lspReferences", uri, doc.text, pos.line, pos.character);
+      if (wasmRefs && wasmRefs.scope === "local") {
+        locs = (wasmRefs.ranges || []).map((r) => ({
           uri,
-          range: range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + word.length) - r.col)),
+          range: range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + 1) - r.col)),
         }));
-      } else if (word) {
+      } else if (wasmRefs && wasmRefs.word) {
+        const word = wasmRefs.word;
         for (const [docUri, entry] of collectWorkspaceEntries().entries()) {
           const cstRefs = (entry.analysis?.references || {})[word] || [];
           const ranges =
             cstRefs.length > 0
               ? cstRefs.map((r) => range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + word.length) - r.col)))
-              : findIdentRangesInText(entry.text, word);
+              : await findIdentRefsViaCst(entry.text, word);
           for (const range of dedupRanges(ranges)) {
             locs.push({ uri: docUri, range });
           }
@@ -730,78 +1058,129 @@ async function handleRpc(msg) {
     }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: locs });
   } else if (msg.method === "textDocument/foldingRange") {
-    const doc = docs.get(msg.params.textDocument.uri);
-    const ranges = (doc?.analysis?.foldingRanges || []).map((r) => ({
-      startLine: Math.max(0, r.startLine - 1),
-      endLine: Math.max(0, r.endLine - 1),
-      kind: "region",
-    }));
+    const uri = msg.params.textDocument.uri;
+    const doc = docs.get(uri);
+    const wasmFolds = doc && !doc.extSpec ? await runWasmLspFileQuery("lspFoldingRanges", uri) : undefined;
+    const ranges = Array.isArray(wasmFolds)
+      ? wasmFolds
+      : (doc?.analysis?.foldingRanges || []).map((r) => ({
+          startLine: Math.max(0, r.startLine - 1),
+          endLine: Math.max(0, r.endLine - 1),
+          kind: "region",
+        }));
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: ranges });
   } else if (msg.method === "textDocument/inlayHint") {
-    const doc = docs.get(msg.params.textDocument.uri);
+    const uri = msg.params.textDocument.uri;
+    const doc = docs.get(uri);
     const reqRange = msg.params.range;
-    const hints = (doc?.analysis?.inlayHints || [])
-      .filter((h) => {
-        if (!reqRange) return true;
-        const l0 = Math.max(0, h.line - 1);
-        return l0 >= reqRange.start.line && l0 <= reqRange.end.line;
-      })
-      .map((h) => ({
-        position: { line: Math.max(0, h.line - 1), character: Math.max(0, h.col - 1) },
-        label: h.label,
-        kind: 1,
-      }));
+    const wasmHints =
+      doc && !doc.extSpec
+        ? await runWasmLspFileQuery(
+            "lspInlayHints",
+            uri,
+            reqRange ? reqRange.start.line : 0,
+            reqRange ? reqRange.end.line : -1,
+          )
+        : undefined;
+    const hints = Array.isArray(wasmHints)
+      ? wasmHints
+      : (doc?.analysis?.inlayHints || [])
+          .filter((h) => {
+            if (!reqRange) return true;
+            const l0 = Math.max(0, h.line - 1);
+            return l0 >= reqRange.start.line && l0 <= reqRange.end.line;
+          })
+          .map((h) => ({
+            position: { line: Math.max(0, h.line - 1), character: Math.max(0, h.col - 1) },
+            label: h.label,
+            kind: 1,
+          }));
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: hints });
   } else if (msg.method === "textDocument/completion") {
     const uri = msg.params.textDocument.uri;
     const doc = docs.get(uri);
     const pos = msg.params.position;
     let items = [];
-    if (doc) {
-      const { dotCompletionReceiver, dotCompletionPrefix } = wordInfoAt(doc.text, pos.line, pos.character);
-      const line1 = pos.line + 1;
-      if (dotCompletionReceiver) {
-        const recvTy = resolveTypeOfIdent(doc.analysis, dotCompletionReceiver, line1);
-        const stSym = findStructSym(doc.analysis, recvTy);
-        items = (stSym?.fields || [])
-          .filter((f) => !dotCompletionPrefix || f.name.startsWith(dotCompletionPrefix))
-          .map((f) => ({ label: f.name, kind: 5, detail: f.type }));
-      } else {
-        const inScopeLocals = (doc.analysis?.locals || []).filter((l) => line1 >= l.startLine && line1 <= l.endLine);
+    if (doc && !doc.extSpec) {
+      const wasmComp = await runWasmLspQuery("lspComplete", uri, doc.text, pos.line, pos.character);
+      if (Array.isArray(wasmComp)) {
+        items = wasmComp;
+      } else if (wasmComp && wasmComp.missingStruct) {
+        const resolved = await resolveStructChain(uri, doc.analysis, wasmComp.missingStruct, wasmComp.rest);
+        const prefix = wasmComp.prefix || "";
         items = [
-          ...inScopeLocals.map((l) => ({ label: l.name, kind: 6, detail: l.type })),
-          ...(doc.analysis?.symbols || []).map((s) => ({
-            label: s.name,
-            kind: s.kind === "fn" ? 3 : s.kind === "struct" || s.kind === "entity" ? 22 : 6,
-            detail: s.signature || s.detail,
-          })),
-          ...(doc.analysis?.completions || []).map((c) => ({ label: c, kind: 14 })),
+          ...(resolved.sym?.fields || [])
+            .filter((f) => !prefix || f.name.startsWith(prefix))
+            .map((f) => ({ label: f.name, kind: 5, detail: f.type })),
+          ...(resolved.sym?.methods || [])
+            .filter((m) => !prefix || m.name.startsWith(prefix))
+            .map((m) => ({ label: m.name, kind: 2, detail: m.signature || m.returnType })),
         ];
       }
     }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: items });
+  } else if (msg.method === "completionItem/resolve") {
+    const item = msg.params || {};
+    if (item.detail && !item.documentation) {
+      item.documentation = { kind: "markdown", value: `\`\`\`modelscript\n${item.detail}\n\`\`\`` };
+    }
+    sendMsg({ jsonrpc: "2.0", id: msg.id, result: item });
+  } else if (msg.method === "textDocument/documentHighlight") {
+    const uri = msg.params.textDocument.uri;
+    const doc = docs.get(uri);
+    const pos = msg.params.position;
+    let highlights = [];
+    if (doc && !doc.extSpec) {
+      const wasmHl = await runWasmLspQuery("lspDocumentHighlight", uri, doc.text, pos.line, pos.character);
+      if (Array.isArray(wasmHl)) {
+        highlights = wasmHl.map((r) => ({
+          range: range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + 1) - r.col)),
+          kind: r.kind || 1,
+        }));
+      }
+    }
+    sendMsg({ jsonrpc: "2.0", id: msg.id, result: highlights });
+  } else if (msg.method === "textDocument/codeAction") {
+    const uri = msg.params.textDocument.uri;
+    const doc = docs.get(uri);
+    const range = msg.params.range;
+    let actions = [];
+    if (doc && !doc.extSpec) {
+      const sLine1 = (range?.start?.line ?? 0) + 1;
+      const eLine1 = (range?.end?.line ?? 0) + 1;
+      const wasmCa = await runWasmLspFileQuery("lspCodeAction", uri, sLine1, eLine1);
+      if (Array.isArray(wasmCa)) {
+        actions = wasmCa.map((a) => ({
+          title: a.title,
+          kind: a.kind || "quickfix",
+          edit: {
+            changes: {
+              [uri]: [
+                {
+                  range: {
+                    start: { line: Math.max(0, a.line - 1), character: Math.max(0, a.col - 1) },
+                    end: {
+                      line: Math.max(0, (a.endLine || a.line) - 1),
+                      character: Math.max(0, (a.endCol || a.col) - 1),
+                    },
+                  },
+                  newText: a.newText,
+                },
+              ],
+            },
+          },
+        }));
+      }
+    }
+    sendMsg({ jsonrpc: "2.0", id: msg.id, result: actions });
   } else if (msg.method === "textDocument/signatureHelp") {
-    const doc = docs.get(msg.params.textDocument.uri);
+    const uri = msg.params.textDocument.uri;
+    const doc = docs.get(uri);
     const pos = msg.params.position;
     let result = null;
-    if (doc) {
-      const lines = doc.text.split(/\r?\n/);
-      const callInfo = signatureCallAt(lines[pos.line] || "", pos.character);
-      if (callInfo) {
-        const sym = (doc.analysis?.symbols || []).find((s) => s.kind === "fn" && s.name === callInfo.callee);
-        if (sym) {
-          result = {
-            signatures: [
-              {
-                label: sym.signature || `${sym.name}(...)`,
-                parameters: (sym.paramDetails || []).map((p) => ({ label: `${p.name}: ${p.type}` })),
-              },
-            ],
-            activeSignature: 0,
-            activeParameter: callInfo.activeParameter,
-          };
-        }
-      }
+    if (doc && !doc.extSpec) {
+      const wasmSig = await runWasmLspQuery("lspSignatureHelp", uri, doc.text, pos.line, pos.character);
+      if (wasmSig !== undefined) result = wasmSig;
     }
     sendMsg({ jsonrpc: "2.0", id: msg.id, result });
   } else if (msg.method === "textDocument/rename") {
@@ -810,25 +1189,22 @@ async function handleRpc(msg) {
     const pos = msg.params.position;
     const newName = msg.params.newName;
     let result = null;
-    if (doc && typeof newName === "string") {
-      const { word } = wordInfoAt(doc.text, pos.line, pos.character);
-      const line1 = pos.line + 1;
-      const loc = findLocalInScope(doc.analysis, word, line1);
+    if (doc && !doc.extSpec && typeof newName === "string") {
+      const wasmRefs = await runWasmLspQuery("lspReferences", uri, doc.text, pos.line, pos.character);
       const changes = {};
-      if (loc) {
-        let refs = (doc.analysis?.references || {})[word] || [];
-        refs = refs.filter((r) => r.line >= loc.startLine && r.line <= loc.endLine);
+      if (wasmRefs && wasmRefs.scope === "local") {
         const edits = dedupRanges(
-          refs.map((r) => range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + word.length) - r.col))),
+          (wasmRefs.ranges || []).map((r) => range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + 1) - r.col))),
         ).map((range) => ({ range, newText: newName }));
         if (edits.length > 0) changes[uri] = edits;
-      } else if (word) {
+      } else if (wasmRefs && wasmRefs.word) {
+        const word = wasmRefs.word;
         for (const [docUri, entry] of collectWorkspaceEntries().entries()) {
           const cstRefs = (entry.analysis?.references || {})[word] || [];
           const ranges =
             cstRefs.length > 0
               ? cstRefs.map((r) => range1To0(r.line, r.col, Math.max(1, (r.endCol || r.col + word.length) - r.col)))
-              : findIdentRangesInText(entry.text, word);
+              : await findIdentRefsViaCst(entry.text, word);
           const edits = dedupRanges(ranges).map((range) => ({ range, newText: newName }));
           if (edits.length > 0) changes[docUri] = edits;
         }
@@ -839,7 +1215,31 @@ async function handleRpc(msg) {
   } else if (msg.method === "textDocument/formatting") {
     const uri = msg.params.textDocument.uri;
     const doc = docs.get(uri);
+    const extSpec = getExternalLangSpec(uri);
     let edits = [];
+    if (extSpec) {
+      const inst = await ensureExtLangInst(extSpec.wasmRel);
+      if (doc && inst && typeof inst.exports.langFormatFile === "function") {
+        const fileId = getFileId(uri);
+        const minCap = Buffer.byteLength(doc.text, "utf8") * 2 + 4096;
+        let formatted = readExtWasmStr(inst, inst.exports.langFormatFile, minCap, fileId);
+        const fmtPrefix = extSpec.fmt ? `__FMT_${extSpec.fmt}__ ` : "";
+        if (fmtPrefix && formatted.startsWith(fmtPrefix)) {
+          formatted = formatted.slice(fmtPrefix.length);
+        }
+        if (typeof formatted === "string" && formatted.length > 0) {
+          const endPos = offsetToPos(doc.text, doc.text.length);
+          edits = [
+            {
+              range: { start: { line: 0, character: 0 }, end: endPos },
+              newText: formatted,
+            },
+          ];
+        }
+      }
+      sendMsg({ jsonrpc: "2.0", id: msg.id, result: edits });
+      return;
+    }
     if (doc) {
       const formatted = await formatWithUnparser(doc.text);
       if (typeof formatted === "string" && formatted.length > 0) {
@@ -861,8 +1261,14 @@ async function handleRpc(msg) {
     const res = await prewarmFilesParallel(files, maxWorkers);
     sendMsg({ jsonrpc: "2.0", id: msg.id, result: res });
   } else if (msg.method === "textDocument/semanticTokens/full") {
-    const doc = docs.get(msg.params.textDocument.uri);
-    sendMsg({ jsonrpc: "2.0", id: msg.id, result: { data: doc?.analysis?.semanticTokens || [] } });
+    const uri = msg.params.textDocument.uri;
+    const doc = docs.get(uri);
+    const wasmToks = doc && !doc.extSpec ? await runWasmLspFileQuery("lspSemanticTokens", uri) : undefined;
+    sendMsg({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: wasmToks && Array.isArray(wasmToks.data) ? wasmToks : { data: doc?.analysis?.semanticTokens || [] },
+    });
   } else if (msg.method === "modelscript/getProjection") {
     const p = msg.params || {};
     const uri = p.uri || p.textDocument?.uri;

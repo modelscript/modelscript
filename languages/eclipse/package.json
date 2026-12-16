@@ -65,6 +65,7 @@
   },
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {
@@ -72,7 +73,7 @@
     "typescript": "^5.9.3"
   },
   "modelscript": {
-    "tier": "pre-alpha",
+    "tier": "alpha",
     "category": "language"
   }
 }

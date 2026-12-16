@@ -7,7 +7,7 @@ import {
   TK_RETURN, TK_STRUCT, TK_SWITCH, TK_TRUE, TK_WHILE
 } from "./lexer";
 
-export const GR_RULE_COUNT: i32 = 110;
+export const GR_RULE_COUNT: i32 = 113;
 export const GR_KW_COUNT: i32 = 28;
 
 @unsafe

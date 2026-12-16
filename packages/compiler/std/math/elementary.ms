@@ -57,7 +57,11 @@ export fn truncF64(x: f64): f64 {
 // --- Roots & Exponentials (f64) ---
 
 export fn sqrtF64(x: f64): f64 {
-  if (x <= 0.0) return x == 0.0 ? 0.0 : (0.0 / 0.0);
+  if (x <= 0.0) {
+    if (x == 0.0) return 0.0;
+    let z: f64 = 0.0;
+    return z / z;
+  }
   // Range-reduce x = m * 4^k with m in [0.5, 2.0) for fast 6-iter Heron convergence
   let m: f64 = x;
   let scale: f64 = 1.0;
@@ -89,8 +93,8 @@ export fn exp2F64(x: f64): f64 {
 }
 
 export fn logF64(x: f64): f64 {
-  if (x < 0.0) return 0.0 / 0.0;
-  if (x == 0.0) return -1.0 / 0.0;
+  if (x < 0.0) { let z: f64 = 0.0; return z / z; }
+  if (x == 0.0) { let z: f64 = 0.0; return -1.0 / z; }
   // Range reduce x = m * 2^k with m in [sqrt(0.5), sqrt(2)]
   let m: f64 = x;
   let k: i32 = 0;
@@ -124,7 +128,11 @@ export fn log10F64(x: f64): f64 {
 
 export fn powF64(base: f64, exponent: f64): f64 {
   if (exponent == 0.0) return 1.0;
-  if (base == 0.0) return exponent > 0.0 ? 0.0 : (1.0 / 0.0);
+  if (base == 0.0) {
+    if (exponent > 0.0) return 0.0;
+    let z: f64 = 0.0;
+    return 1.0 / z;
+  }
   if (base == 1.0) return 1.0;
   // Fast integer exponent check
   let ei: i32 = exponent as i32;
@@ -139,7 +147,7 @@ export fn powF64(base: f64, exponent: f64): f64 {
     }
     return ei < 0 ? (1.0 / res) : res;
   }
-  if (base < 0.0) return 0.0 / 0.0;
+  if (base < 0.0) { let z: f64 = 0.0; return z / z; }
   return expApprox(exponent * logF64(base));
 }
 
@@ -233,7 +241,7 @@ export fn atan2F64(y: f64, x: f64): f64 {
 }
 
 export fn asinF64(x: f64): f64 {
-  if (x < -1.0 || x > 1.0) return 0.0 / 0.0;
+  if (x < -1.0 || x > 1.0) { let z: f64 = 0.0; return z / z; }
   if (x == 1.0) return MATH_HALF_PI;
   if (x == -1.0) return -MATH_HALF_PI;
   return atanF64(x / sqrtF64(1.0 - x * x));

@@ -388,7 +388,8 @@
       "from-xml",
       "to-zip",
       "from-zip",
-      "where-check"
+      "where-check",
+      "pr-gate"
     ],
     "capabilities": {
       "parse": true,
@@ -2428,8 +2429,156 @@
     "group": "oil-gas",
     "pkgName": "@modelscript/eclipse",
     "version": "0.1.0",
-    "tier": "pre-alpha",
+    "tier": "alpha",
     "cliCommand": "msx eclipse",
+    "actions": [
+      "inspect",
+      "summary",
+      "lint",
+      "solve",
+      "to-dae",
+      "to-modelica"
+    ],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": true,
+      "projections": [
+        "Modelica"
+      ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "intersect",
+    "name": "SLB INTERSECT + IxPy",
+    "sidebar": "INTERSECT Reservoir + IxPy",
+    "ext": ".ixf, .ixpy",
+    "role": "High-resolution reservoir simulation & Python field management",
+    "group": "oil-gas",
+    "pkgName": "@modelscript/intersect",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": "msx intersect",
+    "actions": [
+      "inspect",
+      "summary",
+      "lint",
+      "solve",
+      "to-dae",
+      "to-modelica"
+    ],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": true,
+      "projections": [
+        "Modelica"
+      ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
+    "ruleCount": 6
+  },
+  {
+    "slug": "tnavigator",
+    "name": "RFD tNavigator",
+    "sidebar": "tNavigator UQ & HM",
+    "ext": ".tnav, .data",
+    "role": "Reservoir simulation, assisted history matching & UQ",
+    "group": "oil-gas",
+    "pkgName": "@modelscript/tnavigator",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": "msx tnavigator",
+    "actions": [
+      "inspect",
+      "summary",
+      "lint",
+      "solve",
+      "to-dae",
+      "to-modelica"
+    ],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": true,
+      "projections": [
+        "Modelica"
+      ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
+    "ruleCount": 6
+  },
+  {
+    "slug": "cmg",
+    "name": "CMG (IMEX / GEM / STARS)",
+    "sidebar": "CMG IMEX / GEM / STARS",
+    "ext": ".dat, .cmg",
+    "role": "Black-oil, compositional EOS, thermal & fractured reservoir",
+    "group": "oil-gas",
+    "pkgName": "@modelscript/cmg",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": "msx cmg",
+    "actions": [
+      "inspect",
+      "summary",
+      "lint",
+      "solve",
+      "to-dae",
+      "to-modelica"
+    ],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": true,
+      "projections": [
+        "Modelica"
+      ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "nexus",
+    "name": "Halliburton Nexus",
+    "sidebar": "Nexus Surface–Subsurface",
+    "ext": ".fcs, .nx",
+    "role": "Coupled subsurface reservoir & surface gathering network",
+    "group": "oil-gas",
+    "pkgName": "@modelscript/nexus",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": "msx nexus",
     "actions": [
       "inspect",
       "summary",

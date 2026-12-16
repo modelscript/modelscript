@@ -1,0 +1,45 @@
+[
+  {
+    "id": "cmg-01-imex-waterflood",
+    "lang": "cmg",
+    "subFormats": ["dat"],
+    "difficulty": 1,
+    "title": "CMG IMEX 3D Quarter Five-Spot Waterflood",
+    "description": "Black-oil 3D Cartesian quarter five-spot sandstone waterflood simulation using CMG IMEX *KEYWORD deck syntax with repeat-count array expansion.",
+    "category": "Reservoir Simulation",
+    "tags": ["cmg", "imex", "waterflood", "black-oil", "tpfa"],
+    "activeFile": "imex_waterflood.dat",
+    "fileNames": ["imex_waterflood.dat"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "** CMG IMEX 3D Quarter Five-Spot Waterflood Example\n*RESULTS *SIMULATOR *IMEX\n*TITLE1 'Quarter Five-Spot Sandstone Waterflood (IMEX)'\n*INUNIT *FIELD\n\n*GRID *CART 9 9 3\n*DI *CON 120.0\n*DJ *CON 120.0\n*DK *CON 30.0\n*POR *ALL 243*0.23\n*PERMI *CON 180.0\n*PERMJ *CON 180.0\n*PERMK *CON 35.0\n\n*PRES *CON 3800.0\n*SW *CON 0.22\n\n*WELL 'INJ_NW'\n*INJECTOR 'INJ_NW'\n*OPERATE *MAX *STW 1800.0\n*PERF *GEO 'INJ_NW'\n  1 1 1 3\n\n*WELL 'PROD_SE'\n*PRODUCER 'PROD_SE'\n*OPERATE *MIN *BHP 1800.0\n*PERF *GEO 'PROD_SE'\n  9 9 1 3\n\n*DATE 2026 1 1\n*DATE 2026 4 1\n*DATE 2026 7 1\n*DATE 2026 10 1\n*DATE 2027 1 1\n*STOP\n"
+  },
+  {
+    "id": "cmg-02-gem-co2-eor",
+    "lang": "cmg",
+    "subFormats": ["dat"],
+    "difficulty": 3,
+    "title": "CMG GEM Compositional CO2 Miscible EOR Flood",
+    "description": "Four-component Peng-Robinson equation-of-state compositional reservoir simulation modeling CO2 miscible enhanced oil recovery with GEM.",
+    "category": "Compositional Reservoir",
+    "tags": ["cmg", "gem", "eos", "co2", "compositional"],
+    "activeFile": "gem_co2.dat",
+    "fileNames": ["gem_co2.dat"],
+    "fileCount": 1,
+    "code": "** CMG GEM Compositional CO2 Enhanced Oil Recovery Example\n*RESULTS *SIMULATOR *GEM\n*TITLE1 'CO2 Miscible Flood Compositional Reservoir (GEM)'\n*INUNIT *SI\n\n*GRID *CART 7 7 2\n*DI *CON 50.0\n*DJ *CON 50.0\n*DK *CON 15.0\n*POR *CON 0.19\n*PERMI *CON 95.0\n*PERMJ *CON 95.0\n*PERMK *CON 18.0\n\n*MODEL *PR\n*COMPNAME 'CO2' 'C1' 'C4' 'C10'\n*ZGLOBAL 0.18 0.32 0.22 0.28\n*MW 44.01 16.04 58.12 142.28\n*PCRIT 7380.0 4600.0 3800.0 2100.0\n*TCRIT 304.2 190.6 425.2 617.7\n*AC 0.225 0.011 0.199 0.489\n\n*PRES *CON 22500.0\n*TEMP *CON 85.0\n*SW *CON 0.20\n\n*WELL 'CO2_INJ'\n*INJECTOR 'CO2_INJ'\n*OPERATE *MAX *STG 120.0\n*PERF *GEO 'CO2_INJ'\n  1 1 1 2\n\n*WELL 'EOR_PROD'\n*PRODUCER 'EOR_PROD'\n*OPERATE *MIN *BHP 12000.0\n*PERF *GEO 'EOR_PROD'\n  7 7 1 2\n\n*DATE 2026 1 1\n*DATE 2026 5 1\n*DATE 2026 9 1\n*DATE 2027 1 1\n*STOP\n"
+  },
+  {
+    "id": "cmg-03-stars-thermal-fractured",
+    "lang": "cmg",
+    "subFormats": ["dat"],
+    "difficulty": 4,
+    "title": "CMG STARS Thermal Steamflood in Dual-Porosity Fractured Carbonate",
+    "description": "Non-isothermal steamflooding in a naturally fractured dual-porosity carbonate reservoir with thermal cracking reactions and Warren-Root matrix-fracture transfer.",
+    "category": "Thermal & Fractured Reservoir",
+    "tags": ["cmg", "stars", "thermal", "dual-porosity", "steamflood"],
+    "activeFile": "stars_steam.dat",
+    "fileNames": ["stars_steam.dat"],
+    "fileCount": 1,
+    "code": "** CMG STARS Thermal Steamflood in Dual-Porosity Fractured Carbonate Example\n*RESULTS *SIMULATOR *STARS\n*TITLE1 'Thermal Steamflood Fractured Carbonate (STARS)'\n*INUNIT *SI\n\n*GRID *CART 8 8 3\n*DI *CON 25.0\n*DJ *CON 25.0\n*DK *CON 10.0\n*DUALPOR\n*DIFRAC *CON 4.0 4.0 2.0\n*POR *MATRIX *CON 0.18\n*POR *FRACTURE *CON 0.02\n*PERMI *CON 240.0\n*PERMJ *CON 240.0\n*PERMK *CON 45.0\n\n*ROCKCP 2.4e6\n*PRES *CON 15000.0\n*TEMP *CON 65.0\n*SW *CON 0.24\n\n*COMPNAME 'WATER' 'HEAVY_OIL' 'LIGHT_OIL' 'GAS'\n*REACTION 'THERMAL_CRACKING'\n*REACTANTS 'HEAVY_OIL' 1.0\n*PRODUCTS 'LIGHT_OIL' 0.65 'GAS' 0.35\n*FREQFAC 1.0e5\n*EACT 42000.0\n*HREACT 180000.0\n\n*WELL 'STEAM_INJ'\n*INJECTOR 'STEAM_INJ'\n*OPERATE *MAX *STEAM 35.0\n*STEAMQUAL 0.85\n*TINJW 265.0\n*PERF *GEO 'STEAM_INJ'\n  2 2 1 2\n\n*WELL 'HOT_PROD'\n*PRODUCER 'HOT_PROD'\n*OPERATE *MIN *BHP 6000.0\n*PERF *GEO 'HOT_PROD'\n  7 7 2 3\n\n*DATE 2026 1 1\n*DATE 2026 4 1\n*DATE 2026 7 1\n*DATE 2027 1 1\n*STOP\n"
+  }
+]

@@ -8,6 +8,7 @@
 
 import type {
   EclipseCompletion,
+  EclipseCompositionalSpec,
   EclipseDeck,
   EclipseDimensions,
   EclipseGrid,
@@ -45,6 +46,8 @@ const FLAG_KEYWORDS = new Set([
   "ECHO",
   "NOECHO",
   "DIFFUSE",
+  "DUALPORO",
+  "DUALPERM",
 ]);
 
 const TABLE_KEYWORDS = new Set(["WELSPECS", "COMPDAT", "WCONPROD", "WCONINJE", "WCONHIST", "WCONINJH"]);
@@ -53,6 +56,11 @@ const KNOWN_DATA_KEYWORDS = new Set([
   "TITLE",
   "DIMENS",
   "START",
+  "COMPS",
+  "EOS",
+  "CNAMES",
+  "ZI",
+  "SIGMA",
   "DX",
   "DY",
   "DZ",
@@ -393,6 +401,14 @@ function parseEclipseInternal(
   const wells = new Map<string, EclipseWell>();
   const timeSteps: number[] = [];
   const rawKeywords: string[] = [];
+  let compositional: EclipseCompositionalSpec | undefined;
+
+  const ensureCompositional = (): EclipseCompositionalSpec => {
+    if (!compositional) {
+      compositional = { components: [] };
+    }
+    return compositional;
+  };
 
   for (const rec of records) {
     const kw = rec.keyword;
@@ -416,6 +432,21 @@ function parseEclipseInternal(
       phases.disgas = true;
     } else if (kw === "VAPOIL") {
       phases.vapoil = true;
+    } else if (kw === "DUALPORO") {
+      grid.dualPorosity = true;
+    } else if (kw === "DUALPERM") {
+      grid.dualPermeability = true;
+    } else if (kw === "COMPS" && tok.length > 0) {
+      const n = parseInt(tok[0] ?? "", 10);
+      if (!isNaN(n)) {
+        ensureCompositional().numComponents = n;
+      }
+    } else if (kw === "EOS" && tok.length > 0) {
+      const rawEos = (tok[0] ?? "").trim().toUpperCase();
+      const comp = ensureCompositional();
+      if (rawEos === "PR" || rawEos === "SRK" || rawEos === "PR3") {
+        comp.eos = rawEos;
+      }
     } else if (kw === "FIELD") {
       units = "FIELD";
     } else if (kw === "METRIC") {
@@ -447,10 +478,19 @@ function parseEclipseInternal(
     } else if (kw === "PERMZ" && tok.length > 0) {
       grid.permZ = parseFloat(tok[0] ?? "15.0");
       grid.permZArray = tok.map((v) => parseNum(v, grid.permZ));
+    } else if (kw === "SIGMA" && tok.length > 0) {
+      const val = parseNum(tok[0], Number.NaN);
+      if (!Number.isNaN(val)) {
+        grid.sigma = val;
+      }
     }
 
-    // PROPS
-    else if (kw === "DENSITY" && tok.length >= 3) {
+    // PROPS (including E300 Compositional)
+    else if (kw === "CNAMES" && tok.length > 0) {
+      ensureCompositional().components = tok.map((c) => c.trim()).filter((c) => c.length > 0);
+    } else if (kw === "ZI" && tok.length > 0) {
+      ensureCompositional().initialComposition = tok.map((v) => parseNum(v, 0));
+    } else if (kw === "DENSITY" && tok.length >= 3) {
       props.density = {
         oil: parseFloat(tok[0] ?? "50.0"),
         water: parseFloat(tok[1] ?? "62.4"),
@@ -598,6 +638,8 @@ function parseEclipseInternal(
     }
   }
 
+  const includeGraph = Array.from(new Set(includes));
+
   return {
     title,
     dimensions,
@@ -610,6 +652,8 @@ function parseEclipseInternal(
     wells,
     timeSteps,
     includes,
+    includeGraph,
+    ...(compositional !== undefined ? { compositional } : {}),
     sourceFile: filename,
     rawKeywords,
   };
@@ -644,6 +688,16 @@ export function serializeEclipse(deck: EclipseDeck): string {
   if (deck.phases.gas) lines.push(`GAS`);
   if (deck.phases.disgas) lines.push(`DISGAS`);
   if (deck.phases.vapoil) lines.push(`VAPOIL`);
+  if (deck.grid.dualPorosity) lines.push(`DUALPORO`);
+  if (deck.grid.dualPermeability) lines.push(`DUALPERM`);
+  if (deck.compositional?.numComponents !== undefined) {
+    lines.push(`COMPS`);
+    lines.push(`  ${deck.compositional.numComponents} /`);
+  }
+  if (deck.compositional?.eos) {
+    lines.push(`EOS`);
+    lines.push(`  ${deck.compositional.eos} /`);
+  }
 
   lines.push(``);
   lines.push(`START`);
@@ -667,9 +721,21 @@ export function serializeEclipse(deck: EclipseDeck): string {
   lines.push(`  ${deck.grid.permY} /`);
   lines.push(`PERMZ`);
   lines.push(`  ${deck.grid.permZ} /`);
+  if (deck.grid.sigma !== undefined) {
+    lines.push(`SIGMA`);
+    lines.push(`  ${deck.grid.sigma} /`);
+  }
 
   lines.push(``);
   lines.push(`PROPS`);
+  if (deck.compositional?.components && deck.compositional.components.length > 0) {
+    lines.push(`CNAMES`);
+    lines.push(`  ${deck.compositional.components.map((c) => `'${c}'`).join(" ")} /`);
+  }
+  if (deck.compositional?.initialComposition && deck.compositional.initialComposition.length > 0) {
+    lines.push(`ZI`);
+    lines.push(`  ${deck.compositional.initialComposition.join(" ")} /`);
+  }
   lines.push(`DENSITY`);
   lines.push(`  ${deck.props.density.oil} ${deck.props.density.water} ${deck.props.density.gas} /`);
   if (deck.props.pvtw) {

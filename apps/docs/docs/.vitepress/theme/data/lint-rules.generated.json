@@ -8469,6 +8469,242 @@
     ]
   },
   {
+    "slug": "intersect",
+    "name": "SLB INTERSECT + IxPy",
+    "packageName": "@modelscript/intersect",
+    "sources": [
+      "languages/intersect/src/errors.ts"
+    ],
+    "cli": "msx intersect lint",
+    "rules": [
+      {
+        "code": "M9201",
+        "rule": "ixpy-undefined-well",
+        "severity": "error",
+        "message": "IxPy script references well '<wellName>' not declared in WELSPECS or Well definitions."
+      },
+      {
+        "code": "M9202",
+        "rule": "ixpy-undefined-group",
+        "severity": "error",
+        "message": "IxPy script references group '<groupName>' not declared in WELSPECS, GRUPTREE, or Group definitions."
+      },
+      {
+        "code": "M9203",
+        "rule": "ixpy-invalid-constraint",
+        "severity": "error",
+        "message": "Invalid negative '<constraintType>' constraint (<value>) for '<target>' in IxPy / WELL_CONSTRAINT."
+      },
+      {
+        "code": "M9204",
+        "rule": "ixf-empty-block",
+        "severity": "error",
+        "message": "IXF '<blockKind>' block '<blockName>' is empty."
+      },
+      {
+        "code": "M9205",
+        "rule": "ixpy-syntax-mismatch",
+        "severity": "error",
+        "message": "Unclosed or mismatched START_PYTHON / END_PYTHON block (<detail>)."
+      },
+      {
+        "code": "M9206",
+        "rule": "conflicting-fm-action",
+        "severity": "error",
+        "message": "Conflicting FM_ACTION target '<target>': <detail>."
+      }
+    ]
+  },
+  {
+    "slug": "tnavigator",
+    "name": "RFD tNavigator",
+    "packageName": "@modelscript/tnavigator",
+    "sources": [
+      "languages/tnavigator/src/errors.ts"
+    ],
+    "cli": "msx tnavigator lint",
+    "rules": [
+      {
+        "code": "M9301",
+        "rule": "invalid-uncertainty-bounds",
+        "severity": "error",
+        "message": "Uncertainty parameter '<name>' has invalid bounds: min (<min>) must be strictly less than max (<max>)."
+      },
+      {
+        "code": "M9302",
+        "rule": "invalid-distribution-stddev",
+        "severity": "error",
+        "message": "Uncertainty parameter '<name>' with distribution '<distribution>' requires strictly positive stdDev (got <stdDev>)."
+      },
+      {
+        "code": "M9303",
+        "rule": "negative-hm-weight",
+        "severity": "error",
+        "message": "History matching objective '<name>' must have strictly positive weight (got <weight>)."
+      },
+      {
+        "code": "M9304",
+        "rule": "undefined-hm-well",
+        "severity": "error",
+        "message": "HM_OBJECTIVE '<name>' targets well '<wellName>' not defined in WELSPECS."
+      },
+      {
+        "code": "M9305",
+        "rule": "empty-arithmetic-block",
+        "severity": "error",
+        "message": "ARITHMETIC block contains no assignment expressions."
+      },
+      {
+        "code": "M9306",
+        "rule": "unclosed-python-workflow",
+        "severity": "error",
+        "message": "Unclosed PYTHON_SCRIPT workflow block: missing matching END_PYTHON_SCRIPT."
+      }
+    ]
+  },
+  {
+    "slug": "cmg",
+    "name": "CMG (IMEX / GEM / STARS)",
+    "packageName": "@modelscript/cmg",
+    "sources": [
+      "languages/cmg/src/errors.ts"
+    ],
+    "cli": "msx cmg lint",
+    "rules": [
+      {
+        "code": "M9401",
+        "rule": "invalid-grid-dimensions",
+        "severity": "error",
+        "message": "CMG grid dimensions must be strictly positive integers (got <ni> x <nj> x <nk>)."
+      },
+      {
+        "code": "M9402",
+        "rule": "porosity-out-of-range",
+        "severity": "error",
+        "message": "CMG reservoir <label> (<val>) must be strictly greater than 0.0 and less than 1.0."
+      },
+      {
+        "code": "M9403",
+        "rule": "non-positive-permeability",
+        "severity": "error",
+        "message": "CMG reservoir permeability '<prop>' (<val> mD) must be strictly positive."
+      },
+      {
+        "code": "M9404",
+        "rule": "mole-fraction-sum-mismatch",
+        "severity": "error",
+        "message": "GEM compositional global mole fractions must sum to 1.0 (got <value>)."
+      },
+      {
+        "code": "M9405",
+        "rule": "missing-eos-model",
+        "severity": "error",
+        "message": "GEM compositional simulation mode requires an Equation of State ('*MODEL *PR' or '*MODEL *SRK')."
+      },
+      {
+        "code": "M9406",
+        "rule": "invalid-thermal-condition",
+        "severity": "error",
+        "message": "STARS thermal condition is non-physical: <detail>."
+      },
+      {
+        "code": "M9407",
+        "rule": "missing-fracture-spacing",
+        "severity": "error",
+        "message": "Dual-porosity/dual-permeability reservoir ('*DUALPOR' / '*DUALPERM') requires fracture spacing ('*DIFRAC')."
+      },
+      {
+        "code": "M9408",
+        "rule": "undefined-well-reference",
+        "severity": "error",
+        "message": "Keyword '<keyword>' references undefined well '<wellName>' not declared via '*WELL', '*PRODUCER', or '*INJECTOR'."
+      },
+      {
+        "code": "M9409",
+        "rule": "perforation-out-of-bounds",
+        "severity": "error",
+        "message": "Well '<wellName>' perforation (<i>, <j>, <k1>:<k2>) exceeds grid bounds (<ni>, <nj>, <nk>)."
+      },
+      {
+        "code": "M9410",
+        "rule": "incomplete-stars-reaction",
+        "severity": "error",
+        "message": "STARS reaction '<reactionName>' is missing <missing>."
+      }
+    ]
+  },
+  {
+    "slug": "nexus",
+    "name": "Halliburton Nexus",
+    "packageName": "@modelscript/nexus",
+    "sources": [
+      "languages/nexus/src/errors.ts"
+    ],
+    "cli": "msx nexus lint",
+    "rules": [
+      {
+        "code": "M9501",
+        "rule": "invalid-grid-dimensions",
+        "severity": "error",
+        "message": "Nexus reservoir grid dimensions must be strictly positive integers (got <nx> x <ny> x <nz>)."
+      },
+      {
+        "code": "M9502",
+        "rule": "porosity-out-of-range",
+        "severity": "error",
+        "message": "Nexus reservoir porosity (<val>) must satisfy 0 < poro < 1."
+      },
+      {
+        "code": "M9503",
+        "rule": "non-positive-permeability",
+        "severity": "error",
+        "message": "Nexus permeability '<prop>' (<val>) must be strictly positive."
+      },
+      {
+        "code": "M9504",
+        "rule": "well-completion-out-of-bounds",
+        "severity": "error",
+        "message": "Well completion for '<wellName>' at (<i>, <j>, <k>) exceeds grid bounds (<nx>, <ny>, <nz>)."
+      },
+      {
+        "code": "M9505",
+        "rule": "undefined-connection-node",
+        "severity": "error",
+        "message": "Surface <contextKeyword> '<connName>' references undefined node '<nodeName>' not declared in NODES."
+      },
+      {
+        "code": "M9506",
+        "rule": "undefined-wellhead-well",
+        "severity": "error",
+        "message": "WELLHEAD coupling for node '<nodeName>' references undefined well '<wellName>' not declared in WELLSPEC."
+      },
+      {
+        "code": "M9507",
+        "rule": "missing-network-sink",
+        "severity": "error",
+        "message": "Surface network has no boundary sink or separator ('SEPARATOR' or 'SINK' node with 'fixedPressure')."
+      },
+      {
+        "code": "M9508",
+        "rule": "invalid-network-parameter",
+        "severity": "error",
+        "message": "Invalid network parameter '<param>' (<val>) for '<target>'."
+      },
+      {
+        "code": "M9509",
+        "rule": "non-monotonic-timesteps",
+        "severity": "error",
+        "message": "Nexus TIME steps must be strictly increasing and non-negative (got <prevT> -> <curT>)."
+      },
+      {
+        "code": "M9510",
+        "rule": "disconnected-wellhead",
+        "severity": "error",
+        "message": "Surface wellhead '<nodeName>' is disconnected and has no incident surface CONNS."
+      }
+    ]
+  },
+  {
     "slug": "las",
     "name": "CWLS LAS Well Logs",
     "packageName": "@modelscript/las",

@@ -74,7 +74,23 @@ export fn main(): i32 {
   if (progPtr == 0) return 2;
   let b: usize = newRBuf(65536);
 
-  // _start at offset 0: set SP = tgt.stackTop (lui + addi)
+  // _start at offset 0: park secondary harts (mhartid != 0) polling 16B mailbox at (stackTop - 0x1000)
+  // Mailbox layout: [0]=entryPc (non-zero wakes), [4]=sp, [8]=arg0
+  let mbAddr: i32 = tgt.stackTop - 0x1000;
+  let mbUpper: i32 = (mbAddr + 0x800) >> 12;
+  let mbLower: i32 = mbAddr - (mbUpper << 12);
+  rU32(b, 0xF14022F3 as i32); // csrr t0, mhartid
+  rU32(b, 0x02028263);        // beqz t0, +36 (Hart 0 continues below)
+  rU32(b, (mbUpper << 12) | (7 << 7) | 0x37); // lui t2, mbUpper
+  rU32(b, ((mbLower & 0xFFF) << 20) | (7 << 15) | (7 << 7) | 0x13); // addi t2, t2, mbLower
+  rU32(b, 0x0330000F);        // fence iorw, iorw (mailbox poll loop)
+  rU32(b, 0x0003A303);        // lw t1, 0(t2)
+  rU32(b, 0xFE030CE3 as i32); // beqz t1, -8
+  rU32(b, 0x0043A103);        // lw sp, 4(t2)
+  rU32(b, 0x0083A503);        // lw a0, 8(t2)
+  rU32(b, 0x00030067);        // jalr zero, t1, 0
+
+  // Hart 0: set SP = tgt.stackTop (lui + addi)
   let spUpper: i32 = (tgt.stackTop + 0x800) >> 12;
   let spLower: i32 = tgt.stackTop - (spUpper << 12);
   rU32(b, (spUpper << 12) | (2 << 7) | 0x37); // lui sp, spUpper

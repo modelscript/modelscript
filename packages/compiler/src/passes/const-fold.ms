@@ -44,6 +44,7 @@ function copyAstNode(dst: AstNode, src: AstNode): void {
   dst.kind = src.kind;
   dst.op = src.op;
   dst.intVal = src.intVal;
+  dst.intVal64 = src.intVal64;
   dst.floatVal = src.floatVal;
   dst.namePtr = src.namePtr;
   dst.nameLen = src.nameLen;

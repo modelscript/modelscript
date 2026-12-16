@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ModelScript GFX2D Browser (&lt;script type="text/modelscript"&gt; + WebGPU/Canvas2D)</title>
+  <style>
+    body {
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      margin: 2rem;
+      background: #0b1120;
+      color: #e5e7eb;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    canvas {
+      border: 1px solid #334155;
+      border-radius: 6px;
+      background: #0f172a;
+      image-rendering: pixelated;
+    }
+    #status {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: #111827;
+      border: 1px solid #1f2937;
+    }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "stage0/arena": "/pkg/stage0/arena.ms",
+      "std/alloc/arena": "/pkg/std/alloc/arena.ms",
+      "std/gfx/math": "/pkg/std/gfx/math.ms",
+      "std/gfx/rhi": "/pkg/std/gfx/rhi.ms",
+      "std/gfx/gfx2d": "/pkg/std/gfx/gfx2d.ms",
+      "std/gfx/backend_webgpu": "/pkg/std/gfx/backend_webgpu.ms"
+    }
+  }
+  </script>
+  <script type="module" src="/host/msx-browser.mjs"></script>
+</head>
+<body>
+  <canvas id="gfx-canvas" width="128" height="128"></canvas>
+  <div id="status">Loading...</div>
+
+  <script type="text/modelscript" data-canvas="#gfx-canvas" data-target="#status">
+    import { host_print } from "stage0/arena";
+    import { stdArenaInit } from "std/alloc/arena";
+    import { packRgba8Bytes } from "std/gfx/math";
+    import { GFX_BACKEND_WEBGPU, gfxCreateDevice } from "std/gfx/rhi";
+    import {
+      gfx2dBegin,
+      gfx2dCreate,
+      gfx2dDrawLine,
+      gfx2dDrawText,
+      gfx2dEncoder,
+      gfx2dFillCircle,
+      gfx2dFillRect,
+      gfx2dFillTriangle,
+      gfx2dFlush,
+      gfx2dStrokeRect,
+    } from "std/gfx/gfx2d";
+    import {
+      gfxWebGpuInit,
+      gfxWebGpuPresent,
+      gfxWebGpuSubmit,
+    } from "std/gfx/backend_webgpu";
+
+    export fn main(): i32 {
+      stdArenaInit(64);
+      let bg: i32 = packRgba8Bytes(15, 23, 42, 255);
+      let dev: usize = gfxCreateDevice(GFX_BACKEND_WEBGPU, 128, 128);
+      if (dev == 0) return 1;
+      let g2d: usize = gfx2dCreate(dev, 256);
+      if (g2d == 0) return 2;
+
+      gfx2dBegin(g2d, bg);
+      gfx2dFillRect(g2d, 10.0 as f32, 10.0 as f32, 42.0 as f32, 32.0 as f32, 1.0 as f32, 0.25 as f32, 0.25 as f32, 1.0 as f32);
+      gfx2dStrokeRect(g2d, 8.0 as f32, 8.0 as f32, 46.0 as f32, 36.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32);
+      gfx2dFillTriangle(g2d, 70.0 as f32, 16.0 as f32, 114.0 as f32, 16.0 as f32, 92.0 as f32, 58.0 as f32, 0.2 as f32, 0.9 as f32, 0.35 as f32, 1.0 as f32);
+      gfx2dFillCircle(g2d, 64.0 as f32, 84.0 as f32, 22.0 as f32, 24, 0.22 as f32, 0.74 as f32, 0.97 as f32, 1.0 as f32);
+      gfx2dDrawLine(g2d, 6.0 as f32, 6.0 as f32, 122.0 as f32, 122.0 as f32, 0.98 as f32, 0.8 as f32, 0.08 as f32, 1.0 as f32);
+      gfx2dDrawText(g2d, "GFX MSX" as usize, 7, 14.0 as f32, 112.0 as f32, 2.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32, 1.0 as f32);
+      gfx2dFlush(g2d);
+
+      if (gfxWebGpuInit(128, 128) != 0) return 3;
+      if (gfxWebGpuSubmit(dev, gfx2dEncoder(g2d), 0, 0, 0, 0) != 0) return 4;
+      if (gfxWebGpuPresent() != 0) return 5;
+
+      host_print("GFX-MSX-OK\n" as usize, 11);
+      return 0;
+    }
+  </script>
+</body>
+</html>

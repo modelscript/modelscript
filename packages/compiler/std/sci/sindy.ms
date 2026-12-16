@@ -6,6 +6,124 @@ import { stdAlloc, stdArenaInit, stdArenaMark, stdArenaReset } from "../alloc/ar
 import { qrFactorF64, qrSolveF64 } from "../linalg/linalg";
 import { cosF64, fabs, sinF64 } from "../math/elementary";
 
+export enum SindyLibraryKind {
+  PolyDeg2 = 0,
+  PolyTrigDeg2 = 1
+}
+
+export enum SindyStatus {
+  Ok = 0,
+  InvalidDimensions = 1,
+  InsufficientSamples = 2,
+  QrFailed = 3
+}
+
+export struct SindyModel {
+  libKind: SindyLibraryKind;
+  nVars: i32;
+  nFeatures: i32;
+  nTargets: i32;
+  threshold: f64;
+  maxIter: i32;
+  lastStatus: SindyStatus;
+  xi: ptr<f64>;
+
+  fn create(
+    libKind: SindyLibraryKind,
+    nVars: i32,
+    nTargets: i32,
+    threshold: f64,
+    maxIter: i32
+  ): ptr<SindyModel> {
+    let nFeat: i32 = 0;
+    match (libKind) {
+      PolyDeg2 => { nFeat = sindyPolyFeatureCountDeg2(nVars); },
+      PolyTrigDeg2 => { nFeat = sindyPolyTrigFeatureCountDeg2(nVars); }
+    }
+    let featCap: i32 = nFeat > 0 ? nFeat : 1;
+    let tgtCap: i32 = nTargets > 0 ? nTargets : 1;
+    let m: ptr<SindyModel> = stdAlloc(sizeof(SindyModel) as i32) as ptr<SindyModel>;
+    m.libKind = libKind;
+    m.nVars = nVars;
+    m.nFeatures = nFeat;
+    m.nTargets = nTargets;
+    m.threshold = threshold;
+    m.maxIter = maxIter > 0 ? maxIter : 5;
+    m.lastStatus = (nVars > 0 && nTargets > 0) ? SindyStatus.Ok : SindyStatus.InvalidDimensions;
+    m.xi = stdAlloc(featCap * tgtCap * 8) as ptr<f64>;
+    return m;
+  }
+
+  fn featureCount(self: ptr<SindyModel>): i32 {
+    return self.nFeatures;
+  }
+
+  fn buildLibrary(self: ptr<SindyModel>, X: ptr<f64>, nSamples: i32, outTheta: ptr<f64>): i32 {
+    let nFeat: i32 = -1;
+    match (self.libKind) {
+      PolyDeg2 => { nFeat = sindyBuildPolyLibDeg2(X, nSamples, self.nVars, outTheta); },
+      PolyTrigDeg2 => { nFeat = sindyBuildPolyTrigLibDeg2(X, nSamples, self.nVars, outTheta); }
+    }
+    return nFeat;
+  }
+
+  fn fit(self: ptr<SindyModel>, X: ptr<f64>, dXdt: ptr<f64>, nSamples: i32): SindyStatus {
+    if (self.nVars <= 0 || self.nTargets <= 0 || self.nFeatures <= 0) {
+      self.lastStatus = SindyStatus.InvalidDimensions;
+      return self.lastStatus;
+    }
+    if (nSamples < self.nFeatures) {
+      self.lastStatus = SindyStatus.InsufficientSamples;
+      return self.lastStatus;
+    }
+    stdArenaInit(64);
+    let mark: usize = stdArenaMark();
+    let theta: ptr<f64> = stdAlloc(nSamples * self.nFeatures * 8) as ptr<f64>;
+    let built: i32 = self.buildLibrary(X, nSamples, theta);
+    if (built != self.nFeatures) {
+      stdArenaReset(mark);
+      self.lastStatus = SindyStatus.InvalidDimensions;
+      return self.lastStatus;
+    }
+    let ok: bool = sindyFitStlsq(
+      theta, dXdt, nSamples, self.nFeatures, self.nTargets, self.threshold, self.maxIter, self.xi
+    );
+    stdArenaReset(mark);
+    self.lastStatus = ok ? SindyStatus.Ok : SindyStatus.QrFailed;
+    return self.lastStatus;
+  }
+
+  fn predict(self: ptr<SindyModel>, thetaRow: ptr<f64>, outDx: ptr<f64>): void {
+    sindyPredictKernel(thetaRow, self.xi, self.nFeatures, self.nTargets, outDx);
+  }
+
+  fn coeffs(self: ptr<SindyModel>): ptr<f64> {
+    return self.xi;
+  }
+
+  fn status(self: ptr<SindyModel>): SindyStatus {
+    return self.lastStatus;
+  }
+}
+
+@no_gc
+export fn sindyPredictKernel(
+  thetaRow: ptr<f64>,
+  xi: ptr<f64>,
+  nFeatures: i32,
+  nTargets: i32,
+  outDx: ptr<f64>
+): void {
+  for (let t: i32 = 0; t < nTargets; t += 1) {
+    let acc: f64 = 0.0;
+    for (let f: i32 = 0; f < nFeatures; f += 1) {
+      acc += thetaRow[f] * xi[f * nTargets + t];
+    }
+    outDx[t] = acc;
+  }
+}
+
+@no_gc
 export fn sindyPolyFeatureCountDeg2(nVars: i32): i32 {
   if (nVars <= 0) return 0;
   return 1 + nVars + (nVars * (nVars + 1)) / 2;
@@ -16,6 +134,7 @@ export fn sindyPolyTrigFeatureCountDeg2(nVars: i32): i32 {
   return sindyPolyFeatureCountDeg2(nVars) + 2 * nVars;
 }
 
+@no_gc
 export fn sindyBuildPolyTrigLibDeg2(
   X: ptr<f64>,
   nSamples: i32,
@@ -53,6 +172,7 @@ export fn sindyBuildPolyTrigLibDeg2(
 
 // Builds degree-2 polynomial library Theta (nSamples x nFeatures) row-major:
 // [1, x_0, ..., x_{d-1}, x_0^2, x_0*x_1, ..., x_{d-1}^2]
+@no_gc
 export fn sindyBuildPolyLibDeg2(
   X: ptr<f64>,
   nSamples: i32,

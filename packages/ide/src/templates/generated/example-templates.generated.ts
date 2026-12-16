@@ -2370,6 +2370,51 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["cif", "carry-lookahead", "pad-ring", "macrocell", "hierarchy"],
   },
   {
+    id: "cmg-01-imex-waterflood",
+    languageId: "cmg",
+    title: "CMG IMEX 3D Quarter Five-Spot Waterflood",
+    summary:
+      "Black-oil 3D Cartesian quarter five-spot sandstone waterflood simulation using CMG IMEX *KEYWORD deck syntax with repeat-count array expansion.",
+    difficulty: 1,
+    ext: ".dat",
+    primaryFile: "imex_waterflood.dat",
+    files: {
+      "imex_waterflood.dat":
+        "** CMG IMEX 3D Quarter Five-Spot Waterflood Example\n*RESULTS *SIMULATOR *IMEX\n*TITLE1 'Quarter Five-Spot Sandstone Waterflood (IMEX)'\n*INUNIT *FIELD\n\n*GRID *CART 9 9 3\n*DI *CON 120.0\n*DJ *CON 120.0\n*DK *CON 30.0\n*POR *ALL 243*0.23\n*PERMI *CON 180.0\n*PERMJ *CON 180.0\n*PERMK *CON 35.0\n\n*PRES *CON 3800.0\n*SW *CON 0.22\n\n*WELL 'INJ_NW'\n*INJECTOR 'INJ_NW'\n*OPERATE *MAX *STW 1800.0\n*PERF *GEO 'INJ_NW'\n  1 1 1 3\n\n*WELL 'PROD_SE'\n*PRODUCER 'PROD_SE'\n*OPERATE *MIN *BHP 1800.0\n*PERF *GEO 'PROD_SE'\n  9 9 1 3\n\n*DATE 2026 1 1\n*DATE 2026 4 1\n*DATE 2026 7 1\n*DATE 2026 10 1\n*DATE 2027 1 1\n*STOP\n",
+    },
+    tags: ["cmg", "imex", "waterflood", "black-oil", "tpfa"],
+  },
+  {
+    id: "cmg-02-gem-co2-eor",
+    languageId: "cmg",
+    title: "CMG GEM Compositional CO2 Miscible EOR Flood",
+    summary:
+      "Four-component Peng-Robinson equation-of-state compositional reservoir simulation modeling CO2 miscible enhanced oil recovery with GEM.",
+    difficulty: 3,
+    ext: ".dat",
+    primaryFile: "gem_co2.dat",
+    files: {
+      "gem_co2.dat":
+        "** CMG GEM Compositional CO2 Enhanced Oil Recovery Example\n*RESULTS *SIMULATOR *GEM\n*TITLE1 'CO2 Miscible Flood Compositional Reservoir (GEM)'\n*INUNIT *SI\n\n*GRID *CART 7 7 2\n*DI *CON 50.0\n*DJ *CON 50.0\n*DK *CON 15.0\n*POR *CON 0.19\n*PERMI *CON 95.0\n*PERMJ *CON 95.0\n*PERMK *CON 18.0\n\n*MODEL *PR\n*COMPNAME 'CO2' 'C1' 'C4' 'C10'\n*ZGLOBAL 0.18 0.32 0.22 0.28\n*MW 44.01 16.04 58.12 142.28\n*PCRIT 7380.0 4600.0 3800.0 2100.0\n*TCRIT 304.2 190.6 425.2 617.7\n*AC 0.225 0.011 0.199 0.489\n\n*PRES *CON 22500.0\n*TEMP *CON 85.0\n*SW *CON 0.20\n\n*WELL 'CO2_INJ'\n*INJECTOR 'CO2_INJ'\n*OPERATE *MAX *STG 120.0\n*PERF *GEO 'CO2_INJ'\n  1 1 1 2\n\n*WELL 'EOR_PROD'\n*PRODUCER 'EOR_PROD'\n*OPERATE *MIN *BHP 12000.0\n*PERF *GEO 'EOR_PROD'\n  7 7 1 2\n\n*DATE 2026 1 1\n*DATE 2026 5 1\n*DATE 2026 9 1\n*DATE 2027 1 1\n*STOP\n",
+    },
+    tags: ["cmg", "gem", "eos", "co2", "compositional"],
+  },
+  {
+    id: "cmg-03-stars-thermal-fractured",
+    languageId: "cmg",
+    title: "CMG STARS Thermal Steamflood in Dual-Porosity Fractured Carbonate",
+    summary:
+      "Non-isothermal steamflooding in a naturally fractured dual-porosity carbonate reservoir with thermal cracking reactions and Warren-Root matrix-fracture transfer.",
+    difficulty: 4,
+    ext: ".dat",
+    primaryFile: "stars_steam.dat",
+    files: {
+      "stars_steam.dat":
+        "** CMG STARS Thermal Steamflood in Dual-Porosity Fractured Carbonate Example\n*RESULTS *SIMULATOR *STARS\n*TITLE1 'Thermal Steamflood Fractured Carbonate (STARS)'\n*INUNIT *SI\n\n*GRID *CART 8 8 3\n*DI *CON 25.0\n*DJ *CON 25.0\n*DK *CON 10.0\n*DUALPOR\n*DIFRAC *CON 4.0 4.0 2.0\n*POR *MATRIX *CON 0.18\n*POR *FRACTURE *CON 0.02\n*PERMI *CON 240.0\n*PERMJ *CON 240.0\n*PERMK *CON 45.0\n\n*ROCKCP 2.4e6\n*PRES *CON 15000.0\n*TEMP *CON 65.0\n*SW *CON 0.24\n\n*COMPNAME 'WATER' 'HEAVY_OIL' 'LIGHT_OIL' 'GAS'\n*REACTION 'THERMAL_CRACKING'\n*REACTANTS 'HEAVY_OIL' 1.0\n*PRODUCTS 'LIGHT_OIL' 0.65 'GAS' 0.35\n*FREQFAC 1.0e5\n*EACT 42000.0\n*HREACT 180000.0\n\n*WELL 'STEAM_INJ'\n*INJECTOR 'STEAM_INJ'\n*OPERATE *MAX *STEAM 35.0\n*STEAMQUAL 0.85\n*TINJW 265.0\n*PERF *GEO 'STEAM_INJ'\n  2 2 1 2\n\n*WELL 'HOT_PROD'\n*PRODUCER 'HOT_PROD'\n*OPERATE *MIN *BHP 6000.0\n*PERF *GEO 'HOT_PROD'\n  7 7 2 3\n\n*DATE 2026 1 1\n*DATE 2026 4 1\n*DATE 2026 7 1\n*DATE 2027 1 1\n*STOP\n",
+    },
+    tags: ["cmg", "stars", "thermal", "dual-porosity", "steamflood"],
+  },
+  {
     id: "comtrade-01-balanced-3ph-sine",
     languageId: "comtrade",
     title: "60 Hz Balanced 3-Phase Steady-State Capture",
@@ -6518,6 +6563,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["ihex", "i32hex", "stm32", "bootloader", "multi-region"],
   },
   {
+    id: "intersect-01-ixf-field-management",
+    languageId: "intersect",
+    title: "INTERSECT Field Management with IXF & Embedded IxPy",
+    summary:
+      "3D two-phase oil-water reservoir simulation combining structured IXF WELL_CONSTRAINT blocks with embedded IxPy field-management rate and BHP limits.",
+    difficulty: 2,
+    ext: ".ixf",
+    primaryFile: "field.ixf",
+    files: {
+      "field.ixf":
+        "-- INTERSECT Multi-Well Field Management Example (.ixf)\nRUNSPEC\nTITLE\n  Offshore Brent INTERSECT Field Management Study\n/\n\nDIMENS\n  6 6 2 /\n\nFIELD\nOIL\nWATER\n\nGRID\nDX\n  72*100.0 /\nDY\n  72*100.0 /\nDZ\n  72*20.0 /\nTOPS\n  36*7500.0 /\nPORO\n  72*0.24 /\nPERMX\n  72*250.0 /\nPERMY\n  72*250.0 /\nPERMZ\n  72*50.0 /\n\nPROPS\nDENSITY\n  50.0 62.4 0.05 /\nPVDO\n  1000.0 1.12 1.45\n  2500.0 1.18 1.25\n  4000.0 1.24 1.10 /\nSWOF\n  0.20 0.00 0.90 4.0\n  0.50 0.22 0.35 1.5\n  0.80 0.78 0.00 0.0 /\n\nSOLUTION\nPRESSURE\n  72*3800.0 /\nSWAT\n  72*0.20 /\n\nSCHEDULE\nWELSPECS\n  'PROD1' 'G1' 2 2 7550.0 'OIL' /\n  'PROD2' 'G1' 5 2 7550.0 'OIL' /\n  'INJ1'  'G1' 4 5 7550.0 'WATER' /\n/\n\nCOMPDAT\n  'PROD1' 2 2 1 2 'OPEN' 1* 15.0 0.5 /\n  'PROD2' 5 2 1 2 'OPEN' 1* 14.0 0.5 /\n  'INJ1'  4 5 1 2 'OPEN' 1* 16.0 0.5 /\n/\n\nWCONPROD\n  'PROD1' 'OPEN' 'ORAT' 2500.0 1* 1* 1* 1800.0 /\n  'PROD2' 'OPEN' 'ORAT' 2000.0 1* 1* 1* 1800.0 /\n/\n\nWCONINJE\n  'INJ1' 'WATER' 'OPEN' 'RATE' 2200.0 1* 4500.0 /\n/\n\nMODEL_DEFINITION \"BrentIntersectField\" {\n  RESERVOIR_MODEL \"BrentSandstone\" {\n    NX = 6\n    NY = 6\n    NZ = 2\n    PORO = 0.24\n    PERMX = 250.0\n    PERMY = 250.0\n    PERMZ = 50.0\n    INITIAL_PRESSURE = 3800.0\n  }\n  FIELD_MANAGEMENT \"MainFM\" {\n    WELL_CONSTRAINT \"PROD1\" {\n      WELL = \"PROD1\"\n      MIN_BHP = 2100.0\n      MAX_OIL_RATE = 1500.0\n      MAX_WATER_CUT = 0.75\n    }\n    START_PYTHON\n      w2 = fm.get_well(\"PROD2\")\n      g1 = fm.get_group(\"G1\")\n      w2.set_constraint(\"MIN_BHP\", 2000.0)\n      w2.set_constraint(\"MAX_OIL_RATE\", 1200.0)\n      fm.set_group_constraint(\"G1\", \"MAX_OIL_RATE\", 2500.0)\n    END_PYTHON\n  }\n}\n\nTSTEP\n  30.0 30.0 30.0 30.0 /\n\nEND\n",
+    },
+    tags: ["intersect", "ixf", "ixpy", "field-management", "tpfa"],
+  },
+  {
+    id: "intersect-02-ixpy-watercut-control",
+    languageId: "intersect",
+    title: "IxPy Sidecar Water-Cut & Gas-Rate Control",
+    summary:
+      "Standalone IxPy field-management policy enforcing minimum BHP, oil/gas rate caps, and automatic water-cut shut-in triggers.",
+    difficulty: 2,
+    ext: ".ixpy",
+    primaryFile: "control.ixpy",
+    files: {
+      "control.ixpy":
+        '# IxPy Sidecar Field-Management Water-Cut & Rate Control Script\nw1 = fm.get_well("PROD1")\ng1 = fm.get_group("G1")\n\n# Enforce minimum BHP floor and maximum oil/gas production targets\nw1.set_constraint("MIN_BHP", 2000.0)\nw1.set_constraint("MAX_OIL_RATE", 1400.0)\nw1.set_constraint("MAX_GAS_RATE", 800.0)\nw1.set_constraint("WATER_CUT", 0.65)\n\n# Shut in producer if water cut exceeds economic threshold\nif w1.water_cut > 0.65:\n    fm.shut_well("PROD1")\n',
+    },
+    tags: ["intersect", "ixpy", "water-cut", "field-management"],
+  },
+  {
     id: "irig106-01-basic-pcm-flight-test",
     languageId: "irig106",
     title: "Basic 4-Channel PCM Flight-Test Telemetry Stream",
@@ -8598,6 +8673,44 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         '// Level-1B Polar-Orbiting Radiometer Swath, Geolocation, Quality Flags & Calibration\nnetcdf viirs_swath_l1b_20260712 {\ndimensions:\n  scanline = UNLIMITED ; // (3 currently)\n  pixel = 4 ;\n  band = 2 ;\nvariables:\n  double scan_time(scanline) ;\n    scan_time:units = "seconds since 2026-07-12 18:00:00 UTC" ;\n    scan_time:long_name = "Scanline Midpoint Acquisition Time" ;\n    scan_time:standard_name = "time" ;\n  float latitude(scanline, pixel) ;\n    latitude:units = "degrees_north" ;\n    latitude:long_name = "Pixel Geodetic Latitude" ;\n    latitude:standard_name = "latitude" ;\n  float longitude(scanline, pixel) ;\n    longitude:units = "degrees_east" ;\n    longitude:long_name = "Pixel Geodetic Longitude" ;\n    longitude:standard_name = "longitude" ;\n  float solar_zenith(scanline, pixel) ;\n    solar_zenith:units = "degree" ;\n    solar_zenith:long_name = "Solar Zenith Angle" ;\n    solar_zenith:standard_name = "solar_zenith_angle" ;\n  short toa_radiance(scanline, band, pixel) ;\n    toa_radiance:units = "W m-2 sr-1 um-1" ;\n    toa_radiance:long_name = "Packed Top-of-Atmosphere Spectral Radiance" ;\n    toa_radiance:standard_name = "toa_outgoing_radiance_per_unit_wavelength" ;\n    toa_radiance:scale_factor = 0.01f ;\n    toa_radiance:add_offset = 0.0f ;\n    toa_radiance:_FillValue = -32768s ;\n  float band_wavelength(band) ;\n    band_wavelength:units = "um" ;\n    band_wavelength:long_name = "Central Channel Wavelength" ;\n  float cal_gain(band) ;\n    cal_gain:units = "W m-2 sr-1 um-1 count-1" ;\n    cal_gain:long_name = "On-Orbit Solar Diffuser Calibration Gain" ;\n  byte quality_flag(scanline, pixel) ;\n    quality_flag:units = "1" ;\n    quality_flag:long_name = "Pixel Radiometric Quality Flag (0=nominal, 1=glint, 2=cloud)" ;\n  int orbit_number ;\n    orbit_number:units = "1" ;\n    orbit_number:long_name = "Spacecraft Ascending Orbit Number" ;\n\n// global attributes:\n  :Conventions = "CF-1.8" ;\n  :title = "VIIRS Level-1B Calibrated Radiance Swath Granule" ;\n  :platform = "NOAA-21" ;\n  :instrument = "VIIRS" ;\n  :processing_level = "L1B" ;\ndata:\n  scan_time = 0.0, 1.786, 3.572 ;\n  latitude =\n    37.10, 37.12, 37.14, 37.16,\n    37.20, 37.22, 37.24, 37.26,\n    37.30, 37.32, 37.34, 37.36 ;\n  longitude =\n    -122.40, -122.30, -122.20, -122.10,\n    -122.42, -122.32, -122.22, -122.12,\n    -122.44, -122.34, -122.24, -122.14 ;\n  solar_zenith =\n    28.4, 28.5, 28.6, 28.7,\n    28.5, 28.6, 28.7, 28.8,\n    28.6, 28.7, 28.8, 28.9 ;\n  toa_radiance =\n    4120s, 4250s, 4390s, 4510s,\n    1820s, 1890s, 1950s, 2010s,\n    4180s, 4310s, 4440s, 4580s,\n    1845s, 1910s, 1980s, 2040s,\n    4210s, 4350s, _,     4620s,\n    1860s, 1930s, _,     2075s ;\n  band_wavelength = 0.672, 0.865 ;\n  cal_gain = 0.0425, 0.0281 ;\n  quality_flag =\n    0b, 0b, 0b, 1b,\n    0b, 0b, 1b, 1b,\n    0b, 0b, 2b, 0b ;\n  orbit_number = 18492 ;\n}\n',
     },
     tags: ["netcdf", "satellite", "swath", "radiance", "calibration", "quality-flags"],
+  },
+  {
+    id: "nexus-01-coupled-offshore-network",
+    languageId: "nexus",
+    title: "Coupled Offshore Multi-Well Reservoir & Gathering Network",
+    summary:
+      "Multi-file Nexus .fcs master control deck coupling a 3D subsurface reservoir grid, three Peaceman production wells, subsea wellheads, manifold chokes, and a fixed-pressure FPSO separator.",
+    difficulty: 4,
+    ext: ".fcs",
+    primaryFile: "field.fcs",
+    files: {
+      "field.fcs":
+        "! Halliburton Landmark Nexus Master Control File (.fcs)\nTITLE Coupled Offshore Multi-Well Field & Subsea Gathering Network\nENGLISH\n\nRUNCONTROL_FILE runcontrol.dat\nGRID_FILE       grid.dat\nWELLS_FILE      wells.dat\nSURFACE_FILE    surface.dat\nRECURRENT_FILE  recurrent.dat\n",
+      "grid.dat":
+        "! 3D Subsurface Reservoir Grid & Initial Conditions\nGRID 8 8 3\nDX CON 160.0\nDY CON 160.0\nDZ CON 30.0\nPORO CON 0.22\nPERMX CON 210.0\nPERMY CON 210.0\nPERMZ CON 35.0\nPINIT CON 4400.0\nSWINIT CON 0.20\n",
+      "recurrent.dat": "! Recurrent Schedule Report Times\nTIME 180 270 365\nEND\n",
+      "runcontrol.dat": "! Runcontrol schedule start\nTIME 30 60 90\n",
+      "surface.dat":
+        "! Subsea Gathering Network Topology & Constraints\nNODES\n  NAME   TYPE      DEPTH  PFIXED\n  WH_N1  WELLHEAD  350.0  NA\n  WH_N2  WELLHEAD  380.0  NA\n  WH_S1  WELLHEAD  420.0  NA\n  MAN_SS MANIFOLD  400.0  NA\n  FPSO_S SEPARATOR 0.0    280.0\nENDNODES\n\nCONNS\n  NAME    NODEIN NODEOUT DIAM  LENGTH  ROUGH   CHOKE\n  FL_N1   WH_N1  MAN_SS  6.0   1800.0  0.00015 2.25\n  FL_N2   WH_N2  MAN_SS  6.0   2100.0  0.00015 2.00\n  FL_S1   WH_S1  MAN_SS  6.0   2400.0  0.00015 2.25\n  RISER_1 MAN_SS FPSO_S  12.0  6500.0  0.00015 NA\nENDCONNS\n\nWELLHEAD\n  WELL     NODE\n  PROD_N1  WH_N1\n  PROD_N2  WH_N2\n  PROD_S1  WH_S1\nENDWELLHEAD\n\nCONSTRAINTS\n  TARGET   MAXRATE  MINP    MAXP\n  PROD_N1  4000.0   1600.0  5200.0\n  PROD_N2  3500.0   1600.0  5200.0\n  PROD_S1  3500.0   1600.0  5200.0\nENDCONSTRAINTS\n",
+      "wells.dat":
+        "! Subsurface Well Completions\nWELLSPEC PROD_N1\n  IW JW L RADW SKIN WI\n  2  2  1 0.25 0.0  18.0\n  2  2  2 0.25 0.0  18.0\nENDWELLSPEC\n\nWELLSPEC PROD_N2\n  IW JW L RADW SKIN WI\n  6  3  1 0.25 0.5  14.0\n  6  3  2 0.25 0.5  14.0\nENDWELLSPEC\n\nWELLSPEC PROD_S1\n  IW JW L RADW SKIN WI\n  4  7  2 0.25 0.0  16.0\nENDWELLSPEC\n",
+    },
+    tags: ["nexus", "fcs", "multi-file", "offshore", "newton-raphson"],
+  },
+  {
+    id: "nexus-02-gas-condensate-manifold",
+    languageId: "nexus",
+    title: "Gas-Condensate Multi-Manifold Gathering Network",
+    summary:
+      "Coupled 3D reservoir depletion and two-stage choked gathering network routing four wells through two cluster manifolds into a central gas-condensate separator.",
+    difficulty: 3,
+    ext: ".nx",
+    primaryFile: "network.nx",
+    files: {
+      "network.nx":
+        "! Halliburton Landmark Nexus Coupled Gas-Condensate Manifold Network\nTITLE Gas-Condensate Multi-Manifold Gathering System\nENGLISH\n\nGRID 6 6 2\nDX CON 600.0\nDY CON 600.0\nDZ CON 60.0\nPORO CON 0.19\nPERMX CON 140.0\nPERMY CON 140.0\nPERMZ CON 20.0\nPRESSURE CON 4800.0\nSW CON 0.18\n\nWELLSPEC GC_W1\n  IW JW L RADW SKIN WI\n  2  2  1 0.25 0.0  12.0\n  2  2  2 0.25 0.0  12.0\nENDWELLSPEC\n\nWELLSPEC GC_W2\n  IW JW L RADW SKIN WI\n  2  5  1 0.25 0.2  10.0\nENDWELLSPEC\n\nWELLSPEC GC_W3\n  IW JW L RADW SKIN WI\n  5  2  1 0.25 0.0  11.0\nENDWELLSPEC\n\nWELLSPEC GC_W4\n  IW JW L RADW SKIN WI\n  5  5  2 0.25 0.5  9.5\nENDWELLSPEC\n\nNODES\n  NAME    TYPE      DEPTH  PFIXED\n  WH_1    WELLHEAD  0.0    NA\n  WH_2    WELLHEAD  0.0    NA\n  WH_3    WELLHEAD  0.0    NA\n  WH_4    WELLHEAD  0.0    NA\n  MAN_W   MANIFOLD  0.0    NA\n  MAN_E   MANIFOLD  0.0    NA\n  JUNC_C  JUNCTION  0.0    NA\n  SEP_GC  SEPARATOR 0.0    350.0\nENDNODES\n\nCONNS\n  NAME    NODEIN  NODEOUT DIAM  LENGTH  ROUGH   CHOKE\n  FL_1    WH_1    MAN_W   6.0   1200.0  0.00015 1.75\n  FL_2    WH_2    MAN_W   6.0   1400.0  0.00015 1.75\n  FL_3    WH_3    MAN_E   6.0   1300.0  0.00015 1.75\n  FL_4    WH_4    MAN_E   6.0   1500.0  0.00015 1.50\n  HDR_W   MAN_W   JUNC_C  8.0   2200.0  0.00015 NA\n  HDR_E   MAN_E   JUNC_C  8.0   2500.0  0.00015 NA\n  TRUNK_C JUNC_C  SEP_GC  12.0  4500.0  0.00015 NA\nENDCONNS\n\nWELLHEAD\n  WELL   NODE\n  GC_W1  WH_1\n  GC_W2  WH_2\n  GC_W3  WH_3\n  GC_W4  WH_4\nENDWELLHEAD\n\nCONSTRAINTS\n  TARGET  MAXRATE  MINP    MAXP\n  GC_W1   3200.0   1200.0  5500.0\n  GC_W2   2800.0   1200.0  5500.0\n  GC_W3   3000.0   1200.0  5500.0\n  GC_W4   2500.0   1200.0  5500.0\nENDCONSTRAINTS\n\nTIME 30 60 90 180 365\nEND\n",
+    },
+    tags: ["nexus", "gas-condensate", "manifold", "choke", "tpfa"],
   },
   {
     id: "nifti-01-brain-phantom-ras",
@@ -13744,6 +13857,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "NOAA 19\n1 33591U 09005A   24001.42100000  .00000112  00000-0  86420-4 0  9997\n2 33591  99.1850  42.3100 0014200 215.4000 144.6000 14.12450000765431\n",
     },
     tags: ["tle"],
+  },
+  {
+    id: "tnavigator-01-uq-ensemble",
+    languageId: "tnavigator",
+    title: "tNavigator 3D Sector LHS Uncertainty Quantification Ensemble",
+    summary:
+      "Three-dimensional North Sea sector model combining ECLIPSE keywords with tNavigator UNCERTAINTY distributions for Latin Hypercube P10/P50/P90 forecasting.",
+    difficulty: 2,
+    ext: ".tnav",
+    primaryFile: "uq_sector.tnav",
+    files: {
+      "uq_sector.tnav":
+        "-- ============================================================================\n-- tNavigator 3D Sector Uncertainty Quantification (UQ) Ensemble Example\n-- ============================================================================\nRUNSPEC\nTITLE\n  North Sea Sector LHS Uncertainty Quantification\n/\n\nDIMENS\n  8 8 3 /\n\nFIELD\nOIL\nWATER\n\nSTART\n  1 'JAN' 2026 /\n\nGRID\nDX\n  192*125.0 /\nDY\n  192*125.0 /\nDZ\n  192*25.0 /\nTOPS\n  64*7800.0 /\nPORO\n  192*0.22 /\nPERMX\n  192*180.0 /\nPERMY\n  192*180.0 /\nPERMZ\n  192*36.0 /\n\nARITHMETIC\n  PERMX = PERMX * 1.10 /\n  PERMY = PERMY * 1.10 /\n/\n\nUSER_FUNCTION\n  effectiveKh(k, h) = k * h * 0.92 /\n/\n\nPROPS\nDENSITY\n  52.0 64.0 0.065 /\n\nPVTW\n  3900.0 1.024 3.0e-6 0.36 0.0 /\n\nPVDO\n  1200.0 1.16 1.42\n  2600.0 1.23 1.12\n  3900.0 1.29 0.94 /\n\nSWOF\n  0.20 0.00 0.88 4.5\n  0.45 0.18 0.36 1.4\n  0.80 0.78 0.00 0.0 /\n\nSOLUTION\nPRESSURE\n  192*3900.0 /\nSWAT\n  192*0.22 /\n\nSCHEDULE\nWELSPECS\n  'PROD_N' 'G1' 2 2 7850.0 'OIL' /\n  'PROD_S' 'G1' 7 2 7850.0 'OIL' /\n  'INJ_W'  'G1' 5 7 7850.0 'WATER' /\n/\n\nCOMPDAT\n  'PROD_N' 2 2 1 3 'OPEN' 1* 16.0 0.5 /\n  'PROD_S' 7 2 1 3 'OPEN' 1* 16.0 0.5 /\n  'INJ_W'  5 7 1 3 'OPEN' 1* 22.0 0.5 /\n/\n\nWCONPROD\n  'PROD_N' 'OPEN' 'ORAT' 2200.0 1* 1* 1* 1900.0 /\n  'PROD_S' 'OPEN' 'ORAT' 2200.0 1* 1* 1* 1900.0 /\n/\n\nWCONINJE\n  'INJ_W' 'WATER' 'OPEN' 'RATE' 3500.0 4600.0 /\n/\n\nTSTEP\n  30.0 60.0 90.0 180.0 /\n\nUNCERTAINTY\n  'poro_mult'  'poro'  'UNIFORM'    0.85 1.15 /\n  'permx_mult' 'permX' 'NORMAL'     0.65 1.35 1.0 0.14 /\n  'permz_mult' 'permZ' 'TRIANGULAR' 0.50 1.50 1.0 /\n/\n\nPYTHON_SCRIPT\ndef summarize_uq(result):\n    return (result[\"p10Oil\"], result[\"p50Oil\"], result[\"p90Oil\"])\nEND_PYTHON_SCRIPT\n\nEND\n",
+    },
+    tags: ["tnavigator", "uq", "lhs", "monte-carlo", "tpfa"],
+  },
+  {
+    id: "tnavigator-02-history-matching",
+    languageId: "tnavigator",
+    title: "tNavigator Five-Spot Waterflood Assisted History Matching",
+    summary:
+      "Assisted history matching deck with UNCERTAINTY multipliers, HM_OBJECTIVE well rate/BHP targets, and Python workflow scripting.",
+    difficulty: 3,
+    ext: ".tnav",
+    primaryFile: "hm_5spot.tnav",
+    files: {
+      "hm_5spot.tnav":
+        "-- ============================================================================\n-- tNavigator Five-Spot Waterflood Assisted History Matching Example\n-- ============================================================================\nRUNSPEC\nTITLE\n  Five-Spot Waterflood Assisted History Matching\n/\n\nDIMENS\n  9 9 2 /\n\nFIELD\nOIL\nWATER\n\nSTART\n  1 'MAR' 2026 /\n\nGRID\nDX\n  162*110.0 /\nDY\n  162*110.0 /\nDZ\n  162*30.0 /\nTOPS\n  81*7400.0 /\nPORO\n  162*0.21 /\nPERMX\n  162*160.0 /\nPERMY\n  162*160.0 /\nPERMZ\n  162*32.0 /\n\nARITHMETIC\n  PORO = PORO * 1.05 /\n/\n\nPROPS\nDENSITY\n  52.5 64.0 0.062 /\n\nPVTW\n  3800.0 1.022 3.0e-6 0.38 0.0 /\n\nPVDO\n  1500.0 1.18 1.48\n  2600.0 1.15 1.28\n  3800.0 1.12 1.18 /\n\nSWOF\n  0.22 0.00 0.86 4.0\n  0.48 0.20 0.32 1.2\n  0.82 0.80 0.00 0.0 /\n\nSOLUTION\nPRESSURE\n  162*3800.0 /\nSWAT\n  162*0.22 /\n\nSCHEDULE\nWELSPECS\n  'INJ_C'  'PAT1' 5 5 7430.0 'WATER' /\n  'PROD_1' 'PAT1' 1 1 7430.0 'OIL' /\n  'PROD_2' 'PAT1' 9 9 7430.0 'OIL' /\n/\n\nCOMPDAT\n  'INJ_C'  5 5 1 2 'OPEN' 1* 20.0 0.5 /\n  'PROD_1' 1 1 1 2 'OPEN' 1* 15.0 0.5 /\n  'PROD_2' 9 9 1 2 'OPEN' 1* 15.0 0.5 /\n/\n\nWCONINJE\n  'INJ_C' 'WATER' 'OPEN' 'RATE' 3000.0 4600.0 /\n/\n\nWCONPROD\n  'PROD_1' 'OPEN' 'ORAT' 1500.0 1* 1* 1* 1850.0 /\n  'PROD_2' 'OPEN' 'ORAT' 1500.0 1* 1* 1* 1850.0 /\n/\n\nTSTEP\n  30.0 60.0 90.0 180.0 /\n\nHM_PARAMETER\n  'hm_poro'  'poro'  'UNIFORM'   0.80 1.20 /\n  'hm_permx' 'permX' 'LOGNORMAL' 0.55 1.75 1.0 0.22 /\n  'hm_permy' 'permY' 'NORMAL'    0.60 1.40 1.0 0.16 /\n/\n\nHM_OBJECTIVE\n  'obj_prod1_wopr' 'PROD_1' 'WOPR' 1350.0 1.0 /\n  'obj_prod2_wopr' 'PROD_2' 'WOPR' 1350.0 1.0 /\n  'obj_field_fpr'  'FPR'    3500.0 0.5 /\n/\n\nEND\n",
+    },
+    tags: ["tnavigator", "history-matching", "hm", "rmse", "waterflood"],
   },
   {
     id: "topas-01-proton-bragg-peak",

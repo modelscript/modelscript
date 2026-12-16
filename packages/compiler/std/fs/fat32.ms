@@ -2,6 +2,7 @@
 // FAT32 Filesystem Driver over VirtIO-Blk (8.3 root directory read/write + cluster chains).
 import { virtioBlkReadSector, virtioBlkWriteSector } from "../sys/drv/virtio_blk";
 import { ahciReadSector, ahciWriteSector } from "../sys/drv/ahci";
+import { blockReadSector, blockWriteSector } from "../sys/drv/block";
 import { utf8EncodeRune, utf8DecodeAt } from "../text/utf8";
 
 export struct Fat32Fs {
@@ -12,17 +13,19 @@ export struct Fat32Fs {
   dataStartLba: i32;
   rootClus: i32;
   secBuf: usize;
-  blkKind: i32; // 0 = virtio_blk, 1 = ahci
+  blkKind: i32; // 0 = virtio_blk, 1 = ahci, 2 = unified BlockDev
 }
 
 function blkRead(fsPtr: usize, lba: i64, buf: usize): i32 {
   let fs: Fat32Fs = changetype<Fat32Fs>(fsPtr);
+  if (fs.blkKind == 2) return blockReadSector(fs.blkDev, lba, buf);
   if (fs.blkKind == 1) return ahciReadSector(fs.blkDev, lba, buf);
   return virtioBlkReadSector(fs.blkDev, lba, buf);
 }
 
 function blkWrite(fsPtr: usize, lba: i64, buf: usize): i32 {
   let fs: Fat32Fs = changetype<Fat32Fs>(fsPtr);
+  if (fs.blkKind == 2) return blockWriteSector(fs.blkDev, lba, buf);
   if (fs.blkKind == 1) return ahciWriteSector(fs.blkDev, lba, buf);
   return virtioBlkWriteSector(fs.blkDev, lba, buf);
 }
@@ -54,6 +57,59 @@ function clusToLba(fs: Fat32Fs, clus: i32): i32 {
   return fs.dataStartLba + (clus - 2) * fs.secPerClus;
 }
 
+function fatReadEntry(fs: Fat32Fs, clus: i32): i32 {
+  if (clus < 2) return -1;
+  let fatSec: i32 = fs.fatStartLba + (clus >> 7);
+  if (blkRead(fs as usize, fatSec as i64, fs.secBuf) != 0) return -1;
+  return readI32(fs.secBuf + (((clus & 127) * 4) as usize)) & 0x0FFFFFFF;
+}
+
+function fatWriteEntry(fs: Fat32Fs, clus: i32, val: i32): i32 {
+  if (clus < 2) return -1;
+  let fatSec: i32 = fs.fatStartLba + (clus >> 7);
+  if (blkRead(fs as usize, fatSec as i64, fs.secBuf) != 0) return -1;
+  writeI32(fs.secBuf + (((clus & 127) * 4) as usize), val);
+  return blkWrite(fs as usize, fatSec as i64, fs.secBuf);
+}
+
+function fatAllocChain(fs: Fat32Fs, numClus: i32): i32 {
+  if (numClus <= 0 || numClus > 1024) return -1;
+  let firstClus: i32 = -1;
+  let prevClus: i32 = -1;
+  let allocated: i32 = 0;
+  for (let secIdx: i32 = 0; secIdx < 16 && allocated < numClus; secIdx++) {
+    let fatSec: i32 = fs.fatStartLba + secIdx;
+    if (blkRead(fs as usize, fatSec as i64, fs.secBuf) != 0) return -1;
+    let dirty: bool = false;
+    let startE: i32 = secIdx == 0 ? 2 : 0;
+    for (let e: i32 = startE; e < 128 && allocated < numClus; e++) {
+      let val: i32 = readI32(fs.secBuf + ((e * 4) as usize)) & 0x0FFFFFFF;
+      if (val == 0) {
+        let c: i32 = (secIdx << 7) + e;
+        writeI32(fs.secBuf + ((e * 4) as usize), 0x0FFFFFFF);
+        dirty = true;
+        if (firstClus < 0) firstClus = c;
+        if (prevClus >= 0) {
+          if ((prevClus >> 7) == secIdx) {
+            writeI32(fs.secBuf + (((prevClus & 127) * 4) as usize), c);
+          } else {
+            if (blkWrite(fs as usize, fatSec as i64, fs.secBuf) != 0) return -1;
+            if (fatWriteEntry(fs, prevClus, c) != 0) return -1;
+            if (blkRead(fs as usize, fatSec as i64, fs.secBuf) != 0) return -1;
+          }
+        }
+        prevClus = c;
+        allocated += 1;
+      }
+    }
+    if (dirty) {
+      if (blkWrite(fs as usize, fatSec as i64, fs.secBuf) != 0) return -1;
+    }
+  }
+  if (allocated < numClus || firstClus < 2) return -1;
+  return firstClus;
+}
+
 function namesMatch11(a: usize, b: usize): i32 {
   for (let i: i32 = 0; i < 11; i++) {
     if (load<u8>(a + (i as usize)) != load<u8>(b + (i as usize))) {
@@ -68,7 +124,9 @@ function fat32MountWithKind(fsPtr: usize, blkDev: usize, secBuf512: usize, blkKi
     return -1;
   }
   let rc: i32 = -1;
-  if (blkKind == 1) {
+  if (blkKind == 2) {
+    rc = blockReadSector(blkDev, 0 as i64, secBuf512);
+  } else if (blkKind == 1) {
     rc = ahciReadSector(blkDev, 0 as i64, secBuf512);
   } else {
     rc = virtioBlkReadSector(blkDev, 0 as i64, secBuf512);
@@ -111,6 +169,10 @@ export function fat32Mount(fsPtr: usize, blkDev: usize, secBuf512: usize): i32 {
 
 export function fat32MountAhci(fsPtr: usize, ahciCtrl: usize, secBuf512: usize): i32 {
   return fat32MountWithKind(fsPtr, ahciCtrl, secBuf512, 1);
+}
+
+export function fat32MountBlock(fsPtr: usize, blockDevPtr: usize, secBuf: usize): i32 {
+  return fat32MountWithKind(fsPtr, blockDevPtr, secBuf, 2);
 }
 
 export function fat32ReadFile(fsPtr: usize, name11: usize, outBuf: usize, maxLen: i32): i32 {
@@ -201,38 +263,8 @@ export function fat32WriteFile(fsPtr: usize, name11: usize, data: usize, len: i3
   let fs: Fat32Fs = changetype<Fat32Fs>(fsPtr);
   let clusBytes: i32 = fs.secPerClus * 512;
   let numClus: i32 = len > 0 ? (len + clusBytes - 1) / clusBytes : 1;
-  if (numClus > 125) {
-    return -1;
-  }
-
-  // 1. Read FAT sector 0 and allocate cluster(s) from entries 2..127
-  if (blkRead(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) {
-    return -1;
-  }
-
-  let firstClus: i32 = -1;
-  let prevClus: i32 = -1;
-  let allocated: i32 = 0;
-  for (let c: i32 = 2; c < 128 && allocated < numClus; c++) {
-    let val: i32 = readI32(fs.secBuf + ((c * 4) as usize)) & 0x0FFFFFFF;
-    if (val == 0) {
-      if (firstClus < 0) {
-        firstClus = c;
-      }
-      if (prevClus >= 0) {
-        writeI32(fs.secBuf + ((prevClus * 4) as usize), c);
-      }
-      writeI32(fs.secBuf + ((c * 4) as usize), 0x0FFFFFFF);
-      prevClus = c;
-      allocated += 1;
-    }
-  }
-  if (allocated < numClus || firstClus < 2) {
-    return -1;
-  }
-  if (blkWrite(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) {
-    return -1;
-  }
+  let firstClus: i32 = fatAllocChain(fs, numClus);
+  if (firstClus < 2) return -1;
 
   // 2. Write data into allocated cluster sector(s) (zero-padded 512-byte blocks)
   let written: i32 = 0;
@@ -262,10 +294,8 @@ export function fat32WriteFile(fsPtr: usize, name11: usize, data: usize, len: i3
       written += chunk;
     }
     if (ci + 1 < numClus) {
-      if (blkRead(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) {
-        return -1;
-      }
-      curClus = readI32(fs.secBuf + ((curClus * 4) as usize)) & 0x0FFFFFFF;
+      curClus = fatReadEntry(fs, curClus);
+      if (curClus < 2) return -1;
     }
   }
 
@@ -426,17 +456,15 @@ export function fat32DeleteFile(fsPtr: usize, name11: usize): i32 {
   }
   if (clus < 0) return -1;
 
-  if (clus >= 2 && clus < 128) {
-    if (blkRead(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
+  if (clus >= 2 && clus < 2048) {
     let guard: i32 = 0;
-    while (clus >= 2 && clus < 128 && guard < 128) {
-      let nxt: i32 = readI32(fs.secBuf + ((clus * 4) as usize)) & 0x0FFFFFFF;
-      writeI32(fs.secBuf + ((clus * 4) as usize), 0);
-      if (nxt >= 0x0FFFFFF8 || nxt == 0) break;
+    while (clus >= 2 && clus < 2048 && guard < 2048) {
+      let nxt: i32 = fatReadEntry(fs, clus);
+      fatWriteEntry(fs, clus, 0);
+      if (nxt < 2 || nxt >= 0x0FFFFFF8) break;
       clus = nxt;
       guard += 1;
     }
-    blkWrite(fs as usize, fs.fatStartLba as i64, fs.secBuf);
   }
   return 0;
 }
@@ -533,24 +561,8 @@ export function fat32ListDirLfn(fsPtr: usize, outBuf: usize, maxLen: i32, lfnScr
 function allocWriteClusters(fs: Fat32Fs, data: usize, len: i32): i32 {
   let clusBytes: i32 = fs.secPerClus * 512;
   let numClus: i32 = len > 0 ? (len + clusBytes - 1) / clusBytes : 1;
-  if (numClus > 125) return -1;
-  if (blkRead(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
-
-  let firstClus: i32 = -1;
-  let prevClus: i32 = -1;
-  let allocated: i32 = 0;
-  for (let c: i32 = 2; c < 128 && allocated < numClus; c++) {
-    let val: i32 = readI32(fs.secBuf + ((c * 4) as usize)) & 0x0FFFFFFF;
-    if (val == 0) {
-      if (firstClus < 0) firstClus = c;
-      if (prevClus >= 0) writeI32(fs.secBuf + ((prevClus * 4) as usize), c);
-      writeI32(fs.secBuf + ((c * 4) as usize), 0x0FFFFFFF);
-      prevClus = c;
-      allocated += 1;
-    }
-  }
-  if (allocated < numClus || firstClus < 2) return -1;
-  if (blkWrite(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
+  let firstClus: i32 = fatAllocChain(fs, numClus);
+  if (firstClus < 2) return -1;
 
   let written: i32 = 0;
   let curClus: i32 = firstClus;
@@ -573,8 +585,8 @@ function allocWriteClusters(fs: Fat32Fs, data: usize, len: i32): i32 {
       written += chunk;
     }
     if (ci + 1 < numClus) {
-      if (blkRead(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
-      curClus = readI32(fs.secBuf + ((curClus * 4) as usize)) & 0x0FFFFFFF;
+      curClus = fatReadEntry(fs, curClus);
+      if (curClus < 2) return -1;
     }
   }
   return firstClus;
@@ -786,18 +798,8 @@ export function fat32Mkdir(fsPtr: usize, name11: usize): i32 {
   }
 
   // Allocate 1 cluster for the new directory
-  if (blkRead(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
-  let newClus: i32 = -1;
-  for (let c: i32 = 2; c < 128; c++) {
-    let val: i32 = readI32(fs.secBuf + ((c * 4) as usize)) & 0x0FFFFFFF;
-    if (val == 0) {
-      writeI32(fs.secBuf + ((c * 4) as usize), 0x0FFFFFFF);
-      newClus = c;
-      break;
-    }
-  }
+  let newClus: i32 = fatAllocChain(fs, 1);
   if (newClus < 2) return -1;
-  if (blkWrite(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
 
   // Initialize '.' and '..' entries in the new directory sector
   for (let i: i32 = 0; i < 512; i++) store<u8>(fs.secBuf + (i as usize), 0 as u8);
@@ -967,32 +969,45 @@ export function fat32WriteFileLfn(
   let numLfn: i32 = (u16Len + 12) / 13;
   let needEnts: i32 = numLfn + 1;
 
-  // Allocate 1 cluster for file data (if size > 0)
+  // Allocate `numClus` clusters for file data (multi-cluster LFN chain)
   let fileClus: i32 = 0;
   if (size > 0) {
+    let clusBytes: i32 = fs.secPerClus * 512;
+    let numClus: i32 = (size + clusBytes - 1) / clusBytes;
+    if (numClus > 125) return -1;
     if (blkRead(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
     let fatEnts: i32 = 512 / 4;
-    for (let c: i32 = 2; c < fatEnts; c++) {
+    let prevClus: i32 = -1;
+    let allocated: i32 = 0;
+    for (let c: i32 = 2; c < fatEnts && allocated < numClus; c++) {
       let val: i32 = readI32(fs.secBuf + ((c * 4) as usize)) & 0x0FFFFFFF;
       if (val == 0) {
+        if (fileClus < 2) fileClus = c;
+        if (prevClus >= 0) writeI32(fs.secBuf + ((prevClus * 4) as usize), c);
         writeI32(fs.secBuf + ((c * 4) as usize), 0x0FFFFFFF);
-        fileClus = c;
-        break;
+        prevClus = c;
+        allocated += 1;
       }
     }
-    if (fileClus < 2) return -1;
+    if (allocated < numClus || fileClus < 2) return -1;
     if (blkWrite(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
-    let clusBytes: i32 = fs.secPerClus * 512;
-    let toWrite: i32 = size < clusBytes ? size : clusBytes;
-    let secBase: i32 = clusToLba(fs, fileClus);
+
     let written: i32 = 0;
-    for (let s: i32 = 0; s < fs.secPerClus && written < toWrite; s++) {
-      for (let i: i32 = 0; i < 512; i++) {
-        let b: u8 = (written + i < toWrite) ? load<u8>(buf + ((written + i) as usize)) : (0 as u8);
-        store<u8>(fs.secBuf + (i as usize), b);
+    let curClus: i32 = fileClus;
+    for (let ci: i32 = 0; ci < numClus; ci++) {
+      let secBase: i32 = clusToLba(fs, curClus);
+      for (let s: i32 = 0; s < fs.secPerClus && written < size; s++) {
+        for (let i: i32 = 0; i < 512; i++) {
+          let b: u8 = (written + i < size) ? load<u8>(buf + ((written + i) as usize)) : (0 as u8);
+          store<u8>(fs.secBuf + (i as usize), b);
+        }
+        if (blkWrite(fs as usize, (secBase + s) as i64, fs.secBuf) != 0) return -1;
+        written += 512;
       }
-      if (blkWrite(fs as usize, (secBase + s) as i64, fs.secBuf) != 0) return -1;
-      written += 512;
+      if (ci + 1 < numClus) {
+        if (blkRead(fs as usize, fs.fatStartLba as i64, fs.secBuf) != 0) return -1;
+        curClus = readI32(fs.secBuf + ((curClus * 4) as usize)) & 0x0FFFFFFF;
+      }
     }
   }
 
@@ -1041,4 +1056,36 @@ export function fat32WriteFileLfn(
   writeU16(sEnt + 26, fileClus & 0xFFFF);
   writeI32(sEnt + 28, size);
   return blkWrite(fs as usize, dirLba as i64, fs.secBuf);
+}
+
+// Nested subdirectory path traversal (e.g., "A\\B\\C" or "/A/B/C").
+// `scratch16` must be >= 16 bytes.
+export function fat32ChdirPath(fsPtr: usize, pathPtr: usize, pathLen: i32, scratch16: usize): i32 {
+  if (fsPtr == 0 || pathPtr == 0 || pathLen <= 0 || scratch16 == 0) return -1;
+  let fs: Fat32Fs = changetype<Fat32Fs>(fsPtr);
+  let i: i32 = 0;
+  let c0: i32 = load<u8>(pathPtr) as i32;
+  if (c0 == 47 || c0 == 92) {
+    fs.rootClus = 2;
+    i = 1;
+  }
+  while (i < pathLen) {
+    while (i < pathLen && ((load<u8>(pathPtr + (i as usize)) as i32) == 47 || (load<u8>(pathPtr + (i as usize)) as i32) == 92)) i += 1;
+    if (i >= pathLen) break;
+    let segStart: i32 = i;
+    while (i < pathLen && (load<u8>(pathPtr + (i as usize)) as i32) != 47 && (load<u8>(pathPtr + (i as usize)) as i32) != 92) i += 1;
+    let segLen: i32 = i - segStart;
+    if (segLen <= 0) continue;
+    for (let k: i32 = 0; k < 11; k++) store<u8>(scratch16 + (k as usize), 32 as u8);
+    let nIdx: i32 = 0; let eIdx: i32 = 8; let inExt: bool = false;
+    for (let k: i32 = 0; k < segLen; k++) {
+      let ch: i32 = load<u8>(pathPtr + ((segStart + k) as usize)) as i32;
+      if (ch == 46 && segLen > 2) { inExt = true; continue; }
+      if (ch >= 97 && ch <= 122) ch -= 32;
+      if (!inExt) { if (nIdx < 8) { store<u8>(scratch16 + (nIdx as usize), ch as u8); nIdx += 1; } }
+      else { if (eIdx < 11) { store<u8>(scratch16 + (eIdx as usize), ch as u8); eIdx += 1; } }
+    }
+    if (fat32Chdir(fsPtr, scratch16) != 0) return -1;
+  }
+  return 0;
 }

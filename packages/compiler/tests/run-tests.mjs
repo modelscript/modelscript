@@ -14,6 +14,11 @@ import { runExtraSuites } from "./suites/dsl-gpu-extra.mjs";
 import { runStdAndPassesSuite } from "./suites/dsl-std-extra.mjs";
 import { runZeroCostStdlibDaeSuite } from "./suites/zero-cost-stdlib-dae.mjs";
 import { runRtosKernelSuite } from "./suites/rtos-kernel.mjs";
+import { runPortedStdlibParitySuite } from "./suites/ported-stdlib-parity.mjs";
+import { runMicrokernelSuite } from "./suites/microkernel.mjs";
+import { runPowerLanguagesSuite } from "./suites/power-languages.mjs";
+import { runSysml2Suite } from "./suites/sysml2.mjs";
+import { runPolyglotImportSuite } from "./suites/polyglot-import.mjs";
 
 const pkgDir = path.resolve(import.meta.dirname, "..");
 const runWasm = path.join(pkgDir, "host/run-wasm.mjs");
@@ -64,6 +69,14 @@ await runExtraSuites(ctx);
 await runStdAndPassesSuite(ctx);
 await runZeroCostStdlibDaeSuite(ctx);
 await runRtosKernelSuite(ctx);
+await runPortedStdlibParitySuite(ctx);
+await runMicrokernelSuite(ctx);
+await runPowerLanguagesSuite(ctx);
+await runSysml2Suite(ctx);
+await runPolyglotImportSuite(ctx);
+if (!isFiltered || onlyStage === 997) {
+  run("node", ["tests/test-gfx.mjs"]);
+}
 if (!isFiltered || onlyStage === 998) {
   run("node", ["tests/test-scicomp-ml-nn.mjs"]);
   run("node", ["tests/test-autodiff-pass.mjs"]);

@@ -29,7 +29,7 @@ export interface CompileArgs {
   paths?: string[] | undefined;
   output?: string | undefined;
   out?: string | undefined;
-  to?: "dae" | "modelica" | "sysml2" | "sysml" | "ssp" | "fmu" | undefined;
+  to?: "dae" | "modelica" | "sysml2" | "sysml" | "ssp" | "fmu" | "hil" | undefined;
   model?: string | undefined;
   language?: string | undefined;
   lang?: string | undefined;
@@ -37,6 +37,7 @@ export interface CompileArgs {
   "memory-profile"?: boolean | undefined;
   memoryProfile?: boolean | undefined;
   flattener?: "ts" | "wasm" | "hybrid" | "diff" | undefined;
+  engine?: "legacy" | "msx" | undefined;
 }
 
 export const Compile: CommandModule<{}, CompileArgs> = {
@@ -63,9 +64,9 @@ export const Compile: CommandModule<{}, CompileArgs> = {
       })
       .option("to", {
         alias: "t",
-        choices: ["dae", "modelica", "sysml2", "sysml", "ssp", "fmu"],
+        choices: ["dae", "modelica", "sysml2", "sysml", "ssp", "fmu", "hil"],
         default: "dae",
-        description: "target output representation (dae, modelica, sysml2, ssp, fmu)",
+        description: "target output representation (dae, modelica, sysml2, ssp, fmu, hil)",
         type: "string",
       })
       .option("model", {
@@ -91,6 +92,13 @@ export const Compile: CommandModule<{}, CompileArgs> = {
           "Flattener backend: 'ts' (reference TS), 'wasm' (zero-GC kernel), 'hybrid' (WASM with TS fallback), or 'diff' (parity comparison)",
         type: "string",
       })
+      .option("engine", {
+        choices: ["legacy", "msx"],
+        default: "legacy",
+        description:
+          "Compilation engine: 'legacy' (default TS/runtime) or 'msx' (native ModelScript Modelica compiler)",
+        type: "string",
+      })
       .option("timing", {
         description: "report timing information for each stage as JSON to stderr",
         type: "boolean",
@@ -109,6 +117,46 @@ export const Compile: CommandModule<{}, CompileArgs> = {
     const target = (args.to ?? "dae").toLowerCase();
 
     let paths = args.paths ? [...args.paths] : [];
+
+    const { isMsxEngineEnabled } = await import("../lib/msx-modelica-bridge.js");
+    if (isMsxEngineEnabled(args.engine)) {
+      const { flattenWithMsx, fmuWithMsx, hilWithMsx, inferMsxModelicaClassName } =
+        await import("../lib/msx-modelica-bridge.js");
+      let filePath = paths[0];
+      let className = args.model ?? args.name;
+      if (!filePath && fs.existsSync(path.resolve(args.name))) {
+        filePath = args.name;
+        const resolved = path.resolve(filePath);
+        if (fs.statSync(resolved).isFile()) {
+          const sourceText = fs.readFileSync(resolved, "utf-8");
+          className = args.model ?? inferMsxModelicaClassName(sourceText, filePath);
+        } else {
+          className = args.model ?? path.basename(resolved);
+        }
+      }
+      if (!filePath) {
+        throw new CliError("Error: Please provide at least one source file path.", {
+          exitCode: 1,
+          code: "MISSING_SOURCE_PATH",
+        });
+      }
+      const libDir = paths.slice(1).find((p) => fs.existsSync(p) && fs.statSync(p).isDirectory());
+      const msxOpts = {
+        ...(libDir ? { libDir } : {}),
+        ...(outputPath ? { outputPath: path.resolve(outputPath) } : {}),
+      };
+      const res =
+        target === "fmu"
+          ? fmuWithMsx(filePath, className, msxOpts)
+          : target === "hil"
+            ? hilWithMsx(filePath, className, msxOpts)
+            : flattenWithMsx(filePath, className, msxOpts);
+      if (!outputPath && res.stdout) {
+        process.stdout.write(res.stdout);
+      }
+      if (args.timing) profiler.report();
+      return;
+    }
 
     // Support single-file and polyglot invocation: `msx compile model.mo` or `msx compile filter.cir --to modelica`
     if (paths.length === 0 && fs.existsSync(path.resolve(args.name))) {

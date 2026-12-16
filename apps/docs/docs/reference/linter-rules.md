@@ -1,6 +1,6 @@
 ---
 title: Linter Rules Reference
-description: Every diagnostic rule ModelScript ships — 3316 rules across 252 languages, with codes, severities and message templates generated from the source.
+description: Every diagnostic rule ModelScript ships — 3348 rules across 256 languages, with codes, severities and message templates generated from the source.
 outline: [2, 2]
 pageClass: lint-reference
 ---
@@ -9,7 +9,7 @@ pageClass: lint-reference
 
 # Linter Rules Reference
 
-ModelScript ships **3316 diagnostic rules** across **252 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **3348 diagnostic rules** across **256 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -93,6 +93,10 @@ The **CLI** column below shows which command reports each language's rules.
 | [OLGA-compat](#olga)                             | `@modelscript/olga`          |    13 | `msx olga lint`         |
 | [PipelineStudio-compat](#lps)                    | `@modelscript/lps`           |    12 | `msx lint`              |
 | [ECLIPSE-compat](#eclipse)                       | `@modelscript/eclipse`       |    10 | `msx eclipse lint`      |
+| [SLB INTERSECT + IxPy](#intersect)               | `@modelscript/intersect`     |     6 | `msx intersect lint`    |
+| [RFD tNavigator](#tnavigator)                    | `@modelscript/tnavigator`    |     6 | `msx tnavigator lint`   |
+| [CMG (IMEX / GEM / STARS)](#cmg)                 | `@modelscript/cmg`           |    10 | `msx cmg lint`          |
+| [Halliburton Nexus](#nexus)                      | `@modelscript/nexus`         |    10 | `msx nexus lint`        |
 | [CWLS LAS Well Logs](#las)                       | `@modelscript/las`           |     7 | `msx lint`              |
 | [RELAP5-3D-compat](#relap5)                      | `@modelscript/relap5`        |    10 | `msx relap5 lint`       |
 | [SIMA / SIMO / RIFLEX-compat](#sima)             | `@modelscript/sima`          |    15 | `msx lint`              |
@@ -2083,6 +2087,66 @@ Reservoir engineering. **10 rules** · `@modelscript/eclipse` · Source: `langua
 | <span id="eclipse-m8708"></span>`M8708` | `undefined-well-reference`         | <Badge type="danger" text="error" /> | Keyword '<code>&lt;contextKeyword&gt;</code>' references well '<code>&lt;wellName&gt;</code>' not defined in WELSPECS.                                                                                                         |
 | <span id="eclipse-m8709"></span>`M8709` | `invalid-well-control-target`      | <Badge type="danger" text="error" /> | Well '<code>&lt;wellName&gt;</code>' specifies invalid control target for '<code>&lt;mode&gt;</code>' (<code>&lt;val&gt;</code>).                                                                                              |
 | <span id="eclipse-m8710"></span>`M8710` | `negative-formation-volume-factor` | <Badge type="danger" text="error" /> | PVT property specifies non-positive formation volume factor B&#95;<code>&lt;phase&gt;</code> (<code>&lt;fvf&gt;</code>).                                                                                                       |
+
+## SLB INTERSECT + IxPy {#intersect}
+
+High-resolution reservoir simulation & Python field management. **6 rules** · `@modelscript/intersect` · Source: `languages/intersect/src/errors.ts`
+
+| Code                                      | Rule                      | Severity                             | Message                                                                                                                                                         |
+| :---------------------------------------- | :------------------------ | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="intersect-m9201"></span>`M9201` | `ixpy-undefined-well`     | <Badge type="danger" text="error" /> | IxPy script references well '<code>&lt;wellName&gt;</code>' not declared in WELSPECS or Well definitions.                                                       |
+| <span id="intersect-m9202"></span>`M9202` | `ixpy-undefined-group`    | <Badge type="danger" text="error" /> | IxPy script references group '<code>&lt;groupName&gt;</code>' not declared in WELSPECS, GRUPTREE, or Group definitions.                                         |
+| <span id="intersect-m9203"></span>`M9203` | `ixpy-invalid-constraint` | <Badge type="danger" text="error" /> | Invalid negative '<code>&lt;constraintType&gt;</code>' constraint (<code>&lt;value&gt;</code>) for '<code>&lt;target&gt;</code>' in IxPy / WELL&#95;CONSTRAINT. |
+| <span id="intersect-m9204"></span>`M9204` | `ixf-empty-block`         | <Badge type="danger" text="error" /> | IXF '<code>&lt;blockKind&gt;</code>' block '<code>&lt;blockName&gt;</code>' is empty.                                                                           |
+| <span id="intersect-m9205"></span>`M9205` | `ixpy-syntax-mismatch`    | <Badge type="danger" text="error" /> | Unclosed or mismatched START&#95;PYTHON / END&#95;PYTHON block (<code>&lt;detail&gt;</code>).                                                                   |
+| <span id="intersect-m9206"></span>`M9206` | `conflicting-fm-action`   | <Badge type="danger" text="error" /> | Conflicting FM&#95;ACTION target '<code>&lt;target&gt;</code>': <code>&lt;detail&gt;</code>.                                                                    |
+
+## RFD tNavigator {#tnavigator}
+
+Reservoir simulation, assisted history matching & UQ. **6 rules** · `@modelscript/tnavigator` · Source: `languages/tnavigator/src/errors.ts`
+
+| Code                                       | Rule                          | Severity                             | Message                                                                                                                                                                      |
+| :----------------------------------------- | :---------------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="tnavigator-m9301"></span>`M9301` | `invalid-uncertainty-bounds`  | <Badge type="danger" text="error" /> | Uncertainty parameter '<code>&lt;name&gt;</code>' has invalid bounds: min (<code>&lt;min&gt;</code>) must be strictly less than max (<code>&lt;max&gt;</code>).              |
+| <span id="tnavigator-m9302"></span>`M9302` | `invalid-distribution-stddev` | <Badge type="danger" text="error" /> | Uncertainty parameter '<code>&lt;name&gt;</code>' with distribution '<code>&lt;distribution&gt;</code>' requires strictly positive stdDev (got <code>&lt;stdDev&gt;</code>). |
+| <span id="tnavigator-m9303"></span>`M9303` | `negative-hm-weight`          | <Badge type="danger" text="error" /> | History matching objective '<code>&lt;name&gt;</code>' must have strictly positive weight (got <code>&lt;weight&gt;</code>).                                                 |
+| <span id="tnavigator-m9304"></span>`M9304` | `undefined-hm-well`           | <Badge type="danger" text="error" /> | HM&#95;OBJECTIVE '<code>&lt;name&gt;</code>' targets well '<code>&lt;wellName&gt;</code>' not defined in WELSPECS.                                                           |
+| <span id="tnavigator-m9305"></span>`M9305` | `empty-arithmetic-block`      | <Badge type="danger" text="error" /> | ARITHMETIC block contains no assignment expressions.                                                                                                                         |
+| <span id="tnavigator-m9306"></span>`M9306` | `unclosed-python-workflow`    | <Badge type="danger" text="error" /> | Unclosed PYTHON&#95;SCRIPT workflow block: missing matching END&#95;PYTHON&#95;SCRIPT.                                                                                       |
+
+## CMG (IMEX / GEM / STARS) {#cmg}
+
+Black-oil, compositional EOS, thermal & fractured reservoir. **10 rules** · `@modelscript/cmg` · Source: `languages/cmg/src/errors.ts`
+
+| Code                                | Rule                         | Severity                             | Message                                                                                                                                                                                                                                             |
+| :---------------------------------- | :--------------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="cmg-m9401"></span>`M9401` | `invalid-grid-dimensions`    | <Badge type="danger" text="error" /> | CMG grid dimensions must be strictly positive integers (got <code>&lt;ni&gt;</code> x <code>&lt;nj&gt;</code> x <code>&lt;nk&gt;</code>).                                                                                                           |
+| <span id="cmg-m9402"></span>`M9402` | `porosity-out-of-range`      | <Badge type="danger" text="error" /> | CMG reservoir <code>&lt;label&gt;</code> (<code>&lt;val&gt;</code>) must be strictly greater than 0.0 and less than 1.0.                                                                                                                            |
+| <span id="cmg-m9403"></span>`M9403` | `non-positive-permeability`  | <Badge type="danger" text="error" /> | CMG reservoir permeability '<code>&lt;prop&gt;</code>' (<code>&lt;val&gt;</code> mD) must be strictly positive.                                                                                                                                     |
+| <span id="cmg-m9404"></span>`M9404` | `mole-fraction-sum-mismatch` | <Badge type="danger" text="error" /> | GEM compositional global mole fractions must sum to 1.0 (got <code>&lt;value&gt;</code>).                                                                                                                                                           |
+| <span id="cmg-m9405"></span>`M9405` | `missing-eos-model`          | <Badge type="danger" text="error" /> | GEM compositional simulation mode requires an Equation of State ('&#42;MODEL &#42;PR' or '&#42;MODEL &#42;SRK').                                                                                                                                    |
+| <span id="cmg-m9406"></span>`M9406` | `invalid-thermal-condition`  | <Badge type="danger" text="error" /> | STARS thermal condition is non-physical: <code>&lt;detail&gt;</code>.                                                                                                                                                                               |
+| <span id="cmg-m9407"></span>`M9407` | `missing-fracture-spacing`   | <Badge type="danger" text="error" /> | Dual-porosity/dual-permeability reservoir ('&#42;DUALPOR' / '&#42;DUALPERM') requires fracture spacing ('&#42;DIFRAC').                                                                                                                             |
+| <span id="cmg-m9408"></span>`M9408` | `undefined-well-reference`   | <Badge type="danger" text="error" /> | Keyword '<code>&lt;keyword&gt;</code>' references undefined well '<code>&lt;wellName&gt;</code>' not declared via '&#42;WELL', '&#42;PRODUCER', or '&#42;INJECTOR'.                                                                                 |
+| <span id="cmg-m9409"></span>`M9409` | `perforation-out-of-bounds`  | <Badge type="danger" text="error" /> | Well '<code>&lt;wellName&gt;</code>' perforation (<code>&lt;i&gt;</code>, <code>&lt;j&gt;</code>, <code>&lt;k1&gt;</code>:<code>&lt;k2&gt;</code>) exceeds grid bounds (<code>&lt;ni&gt;</code>, <code>&lt;nj&gt;</code>, <code>&lt;nk&gt;</code>). |
+| <span id="cmg-m9410"></span>`M9410` | `incomplete-stars-reaction`  | <Badge type="danger" text="error" /> | STARS reaction '<code>&lt;reactionName&gt;</code>' is missing <code>&lt;missing&gt;</code>.                                                                                                                                                         |
+
+## Halliburton Nexus {#nexus}
+
+Coupled subsurface reservoir & surface gathering network. **10 rules** · `@modelscript/nexus` · Source: `languages/nexus/src/errors.ts`
+
+| Code                                  | Rule                            | Severity                             | Message                                                                                                                                                                                                                          |
+| :------------------------------------ | :------------------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="nexus-m9501"></span>`M9501` | `invalid-grid-dimensions`       | <Badge type="danger" text="error" /> | Nexus reservoir grid dimensions must be strictly positive integers (got <code>&lt;nx&gt;</code> x <code>&lt;ny&gt;</code> x <code>&lt;nz&gt;</code>).                                                                            |
+| <span id="nexus-m9502"></span>`M9502` | `porosity-out-of-range`         | <Badge type="danger" text="error" /> | Nexus reservoir porosity (<code>&lt;val&gt;</code>) must satisfy 0 &lt; poro &lt; 1.                                                                                                                                             |
+| <span id="nexus-m9503"></span>`M9503` | `non-positive-permeability`     | <Badge type="danger" text="error" /> | Nexus permeability '<code>&lt;prop&gt;</code>' (<code>&lt;val&gt;</code>) must be strictly positive.                                                                                                                             |
+| <span id="nexus-m9504"></span>`M9504` | `well-completion-out-of-bounds` | <Badge type="danger" text="error" /> | Well completion for '<code>&lt;wellName&gt;</code>' at (<code>&lt;i&gt;</code>, <code>&lt;j&gt;</code>, <code>&lt;k&gt;</code>) exceeds grid bounds (<code>&lt;nx&gt;</code>, <code>&lt;ny&gt;</code>, <code>&lt;nz&gt;</code>). |
+| <span id="nexus-m9505"></span>`M9505` | `undefined-connection-node`     | <Badge type="danger" text="error" /> | Surface <code>&lt;contextKeyword&gt;</code> '<code>&lt;connName&gt;</code>' references undefined node '<code>&lt;nodeName&gt;</code>' not declared in NODES.                                                                     |
+| <span id="nexus-m9506"></span>`M9506` | `undefined-wellhead-well`       | <Badge type="danger" text="error" /> | WELLHEAD coupling for node '<code>&lt;nodeName&gt;</code>' references undefined well '<code>&lt;wellName&gt;</code>' not declared in WELLSPEC.                                                                                   |
+| <span id="nexus-m9507"></span>`M9507` | `missing-network-sink`          | <Badge type="danger" text="error" /> | Surface network has no boundary sink or separator ('SEPARATOR' or 'SINK' node with 'fixedPressure').                                                                                                                             |
+| <span id="nexus-m9508"></span>`M9508` | `invalid-network-parameter`     | <Badge type="danger" text="error" /> | Invalid network parameter '<code>&lt;param&gt;</code>' (<code>&lt;val&gt;</code>) for '<code>&lt;target&gt;</code>'.                                                                                                             |
+| <span id="nexus-m9509"></span>`M9509` | `non-monotonic-timesteps`       | <Badge type="danger" text="error" /> | Nexus TIME steps must be strictly increasing and non-negative (got <code>&lt;prevT&gt;</code> -&gt; <code>&lt;curT&gt;</code>).                                                                                                  |
+| <span id="nexus-m9510"></span>`M9510` | `disconnected-wellhead`         | <Badge type="danger" text="error" /> | Surface wellhead '<code>&lt;nodeName&gt;</code>' is disconnected and has no incident surface CONNS.                                                                                                                              |
 
 ## CWLS LAS Well Logs {#las}
 

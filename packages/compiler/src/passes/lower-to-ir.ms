@@ -8,13 +8,17 @@ import {
   NK_CONTINUE,
   NK_DEFER,
   NK_EXPR_STMT,
+  NK_FLOAT,
   NK_FN,
   NK_FOR,
+  NK_IDENT,
   NK_IF,
   NK_INT,
   NK_JUMP,
   NK_LABEL,
+  NK_LET,
   NK_RETURN,
+  NK_STR,
   NK_UNARY,
   NK_WHILE,
   appendChild,
@@ -37,6 +41,8 @@ struct LowerCtx {
   deferHead: usize;
   blockDepth: i32;
   loopDepth: i32;
+  fnNodePtr: usize;
+  retLocalIdx: i32;
 }
 
 @unsafe
@@ -119,16 +125,10 @@ function emitDefersAboveDepth(ctx: LowerCtx, minDepth: i32, isReturn: bool, retE
 }
 
 @unsafe
-function makeLabel(ctx: LowerCtx, line: i32, col: i32): usize {
-  let id = ctx.nextLabelId;
-  ctx.nextLabelId += 1;
-  let lPtr = newNode(NK_LABEL, line, col);
-  let l = changetype<AstNode>(lPtr);
-  l.resolvedIdx = id;
-  // Generate unique label name `_b<id>` for C99 emitter compatibility
-  let nameBuf = alloc(16);
-  store<u8>(nameBuf, 95);  // '_'
-  store<u8>(nameBuf + 1, 98); // 'b'
+function formatIdxName(p0: u8, p1: u8, id: i32, outLenPtr: usize): usize {
+  let nameBuf = alloc(20);
+  store<u8>(nameBuf, p0);
+  store<u8>(nameBuf + 1, p1);
   let pos = 2;
   if (id == 0) {
     store<u8>(nameBuf + 2, 48);
@@ -148,8 +148,84 @@ function makeLabel(ctx: LowerCtx, line: i32, col: i32): usize {
       pos += 1;
     }
   }
-  l.namePtr = nameBuf;
-  l.nameLen = pos;
+  store<u8>(nameBuf + (pos as usize), 0);
+  store<i32>(outLenPtr, pos);
+  return nameBuf;
+}
+
+@unsafe
+function needsRetHoist(exprPtr: usize): bool {
+  if (exprPtr == 0) return false;
+  let n = changetype<AstNode>(exprPtr);
+  let k = n.kind;
+  if (k == NK_INT || k == NK_FLOAT || k == NK_BOOL || k == NK_STR) return false;
+  if (k == NK_UNARY && n.left != 0 && changetype<AstNode>(n.left).kind == NK_INT) return false;
+  return true;
+}
+
+@unsafe
+function allocRetLocal(ctx: LowerCtx, valType: i32): i32 {
+  let fnN = changetype<AstNode>(ctx.fnNodePtr);
+  let idx = fnN.intVal;
+  let newTypes = alloc((idx + 1) * 4);
+  if (fnN.extPtr != 0) {
+    for (let i: i32 = 0; i < idx; i += 1) {
+      let off = (i * 4) as usize;
+      store<i32>(newTypes + off, load<i32>(fnN.extPtr + off));
+    }
+  }
+  store<i32>(newTypes + ((idx * 4) as usize), valType);
+  fnN.extPtr = newTypes;
+  fnN.intVal = idx + 1;
+  ctx.retLocalIdx = idx;
+  return idx;
+}
+
+@unsafe
+function hoistReturnExpr(ctx: LowerCtx, dstBlkPtr: usize, retNodePtr: usize): usize {
+  let ret = changetype<AstNode>(retNodePtr);
+  if (ret.left == 0 || ctx.fnNodePtr == 0 || !needsRetHoist(ret.left)) {
+    return ret.left;
+  }
+  let fnN = changetype<AstNode>(ctx.fnNodePtr);
+  let exprTy = changetype<AstNode>(ret.left).resolvedType;
+  let ty = fnN.resolvedType != 0 ? fnN.resolvedType : exprTy;
+  let retIdx = allocRetLocal(ctx, ty);
+  let lenBuf = alloc(4);
+  let namePtr = formatIdxName(95, 114, retIdx, lenBuf); // "_r<id>"
+  let nameLen = load<i32>(lenBuf);
+
+  let letPtr = newNode(NK_LET, ret.line, ret.col);
+  let letN = changetype<AstNode>(letPtr);
+  letN.namePtr = namePtr;
+  letN.nameLen = nameLen;
+  letN.resolvedIdx = retIdx;
+  letN.resolvedType = ty;
+  letN.right = ret.left;
+  appendChild(dstBlkPtr, letPtr);
+
+  let idPtr = newNode(NK_IDENT, ret.line, ret.col);
+  let idN = changetype<AstNode>(idPtr);
+  idN.namePtr = namePtr;
+  idN.nameLen = nameLen;
+  idN.resolvedIdx = retIdx;
+  idN.resolvedType = ty;
+
+  ret.left = idPtr;
+  return idPtr;
+}
+
+@unsafe
+function makeLabel(ctx: LowerCtx, line: i32, col: i32): usize {
+  let id = ctx.nextLabelId;
+  ctx.nextLabelId += 1;
+  let lPtr = newNode(NK_LABEL, line, col);
+  let l = changetype<AstNode>(lPtr);
+  l.resolvedIdx = id;
+  // Generate unique label name `_b<id>` for C99 emitter compatibility
+  let lenBuf = alloc(4);
+  l.namePtr = formatIdxName(95, 98, id, lenBuf);
+  l.nameLen = load<i32>(lenBuf);
   return lPtr;
 }
 
@@ -220,7 +296,18 @@ function lowerStmt(ctx: LowerCtx, stmtPtr: usize): void {
   }
 
   if (k == NK_RETURN) {
-    emitDefersAboveDepth(ctx, 0, true, node.left);
+    let hasAny = false;
+    let dc = ctx.deferHead;
+    while (dc != 0) {
+      let de = changetype<DeferEntry>(dc);
+      if (de.isErrDefer == 0 || classifyReturnExpr(node.left) != 1) {
+        hasAny = true;
+        break;
+      }
+      dc = de.next;
+    }
+    let retExpr = hasAny ? hoistReturnExpr(ctx, ctx.irBody, stmtPtr) : node.left;
+    emitDefersAboveDepth(ctx, 0, true, retExpr);
     node.next = 0;
     appendChild(ctx.irBody, stmtPtr);
     return;
@@ -338,6 +425,8 @@ export function lowerFnToIr(fnNodePtr: usize): void {
   ctx.deferHead = 0;
   ctx.blockDepth = 0;
   ctx.loopDepth = 0;
+  ctx.fnNodePtr = fnNodePtr;
+  ctx.retLocalIdx = -1;
 
   let entryLbl = makeLabel(ctx, fnNode.line, fnNode.col);
   appendChild(ctx.irBody, entryLbl);
@@ -399,10 +488,21 @@ function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
           ctx.deferHead = entPtr;
         }
       } else if (s.kind == NK_RETURN) {
+        let hasAny = false;
         let dc = ctx.deferHead;
         while (dc != 0) {
           let de = changetype<DeferEntry>(dc);
-          let st = buildDeferForReturn(de, s.left);
+          if (de.isErrDefer == 0 || classifyReturnExpr(s.left) != 1) {
+            hasAny = true;
+            break;
+          }
+          dc = de.next;
+        }
+        let retExpr = hasAny ? hoistReturnExpr(ctx, newList, cur) : s.left;
+        dc = ctx.deferHead;
+        while (dc != 0) {
+          let de = changetype<DeferEntry>(dc);
+          let st = buildDeferForReturn(de, retExpr);
           if (st != 0) appendStmtOrUnwrapBlock(newList, st);
           dc = de.next;
         }
@@ -459,12 +559,13 @@ function lowerDeferInStmt(ctx: LowerCtx, stmtPtr: usize): usize {
     }
     if (!hasAny) return stmtPtr;
     let blk = newNode(NK_BLOCK, n.line, n.col);
+    let retExpr = k == NK_RETURN ? hoistReturnExpr(ctx, blk, stmtPtr) : n.left;
     dc = ctx.deferHead;
     while (dc != 0) {
       let de = changetype<DeferEntry>(dc);
       if (de.blockDepth <= minD) break;
       if (k == NK_RETURN) {
-        let st = buildDeferForReturn(de, n.left);
+        let st = buildDeferForReturn(de, retExpr);
         if (st != 0) appendStmtOrUnwrapBlock(blk, st);
       } else if (de.isErrDefer == 0) {
         appendStmtOrUnwrapBlock(blk, cloneAstSubtree(de.stmtPtr, false));
@@ -507,6 +608,8 @@ export function lowerDeferProgram(progPtr: usize): void {
       ctx.deferHead = 0;
       ctx.blockDepth = 0;
       ctx.loopDepth = 0;
+      ctx.fnNodePtr = cur;
+      ctx.retLocalIdx = -1;
       d.right = lowerDeferInStmt(ctx, d.right);
     }
     cur = d.next;

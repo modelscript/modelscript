@@ -11,7 +11,7 @@ import {
   locBytes,
   locMatches,
   locFindLastDescendant,
-} from "../flattener";
+} from "./cst";
 import {
   FILL_NONE,
   FILL_SOLID,

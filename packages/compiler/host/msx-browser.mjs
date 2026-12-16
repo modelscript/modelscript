@@ -2,6 +2,9 @@
 // Browser runtime for <script type="text/modelscript"> tags.
 // Compiles inline or `src="..."` ModelScript using msx.wasm and executes with DOM + VFS host bindings.
 
+import { createMediaHostImports } from "./media-bridge.mjs";
+import { createWebGpuImports } from "./wgpu-bridge.mjs";
+
 const DEFAULT_MSX_WASM_URL = new URL("../dist/msx.wasm", import.meta.url).href;
 
 let cachedCompilerBytes = null;
@@ -110,6 +113,8 @@ function makeEnv(getMem, getTable, vfs, args, outTargetEl) {
       vfs.set(key, copy);
       return 0;
     },
+    host_list_dir: () => -1,
+    host_exec: () => -1,
     host_arg_count: () => args.length,
     host_arg_get(idx, outPtr, maxLen) {
       if (idx < 0 || idx >= args.length) return -1;
@@ -166,6 +171,8 @@ export async function runModelScriptElement(scriptEl, opts = {}) {
 
   const targetSel = scriptEl.getAttribute("data-target");
   const outTargetEl = targetSel ? document.querySelector(targetSel) : null;
+  const canvasSel = scriptEl.getAttribute("data-canvas");
+  const canvasEl = canvasSel ? document.querySelector(canvasSel) : document.querySelector("canvas");
 
   const vfs = new Map();
   const importMap = parseImportMap();
@@ -201,7 +208,13 @@ export async function runModelScriptElement(scriptEl, opts = {}) {
     [],
     outTargetEl,
   );
-  const { instance: progInst } = await WebAssembly.instantiate(programBytes, { env: progEnv });
+  const wgpuEnv = createWebGpuImports(() => progMem, canvasEl);
+  const mediaEnv = createMediaHostImports(() => progMem, canvasEl);
+  const { instance: progInst } = await WebAssembly.instantiate(programBytes, {
+    env: { ...wgpuEnv, ...mediaEnv, ...progEnv },
+    wgpu: wgpuEnv,
+    media: mediaEnv,
+  });
   progMem = progInst.exports.memory;
   progTable = progInst.exports.__indirect_function_table || progInst.exports.table || null;
   if (typeof progInst.exports._start === "function") {

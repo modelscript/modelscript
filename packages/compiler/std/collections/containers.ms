@@ -791,3 +791,156 @@ export function ringLen(rPtr: usize): i32 {
 export function ringCap(rPtr: usize): i32 {
   return rPtr != 0 ? changetype<RingBufU8>(rPtr).cap : 0;
 }
+
+// ---------------------------------------------------------------------------
+// Generic Zero-Cost Views & Growable Vectors: Span<T>, Vec<T>
+// ---------------------------------------------------------------------------
+
+export struct Span<T> {
+  ptr: ptr<T>;
+  count: i32;
+
+  fn create(p: ptr<T>, len: i32): Span<T> {
+    return Span<T> { ptr: p, count: len > 0 ? len : 0 };
+  }
+
+  fn get(self: Span<T>, idx: i32): T {
+    return self.ptr[idx];
+  }
+
+  fn set(self: Span<T>, idx: i32, val: T): void {
+    self.ptr[idx] = val;
+  }
+
+  fn len(self: Span<T>): i32 {
+    return self.count;
+  }
+
+  fn isEmpty(self: Span<T>): bool {
+    return self.count <= 0;
+  }
+
+  fn sub(self: Span<T>, start: i32, end: i32): Span<T> {
+    let s: i32 = start < 0 ? 0 : start;
+    if (s > self.count) s = self.count;
+    let e: i32 = end > self.count ? self.count : end;
+    if (e < s) e = s;
+    let zp: ptr<T> = 0 as ptr<T>;
+    let p1: ptr<T> = &zp[1];
+    let elemBytes: i32 = (p1 as usize) as i32;
+    let subP: ptr<T> = ((self.ptr as usize) + ((s * elemBytes) as usize)) as ptr<T>;
+    return Span<T> { ptr: subP, count: e - s };
+  }
+}
+
+export struct Vec<T> {
+  data: ptr<T>;
+  count: i32;
+  cap: i32;
+  allocPtr: usize;
+
+  fn create(initCap: i32): ptr<Vec<T>> {
+    let c: i32 = initCap > 0 ? initCap : 8;
+    let zp: ptr<T> = 0 as ptr<T>;
+    let p1: ptr<T> = &zp[1];
+    let elemBytes: i32 = (p1 as usize) as i32;
+    let vp: usize = memAlloc(0 as usize, sizeof(VecI32) as i32);
+    if (vp == (0 as usize)) return 0 as ptr<Vec<T>>;
+    let dp: usize = memAlloc(0 as usize, c * elemBytes);
+    if (dp == (0 as usize)) return 0 as ptr<Vec<T>>;
+    let v: ptr<Vec<T>> = vp as ptr<Vec<T>>;
+    v.data = dp as ptr<T>;
+    v.count = 0;
+    v.cap = c;
+    v.allocPtr = 0 as usize;
+    return v;
+  }
+
+  fn createWithAlloc(allocPtr: usize, initCap: i32): ptr<Vec<T>> {
+    let c: i32 = initCap > 0 ? initCap : 8;
+    let zp: ptr<T> = 0 as ptr<T>;
+    let p1: ptr<T> = &zp[1];
+    let elemBytes: i32 = (p1 as usize) as i32;
+    let vp: usize = memAlloc(allocPtr, sizeof(VecI32) as i32);
+    if (vp == (0 as usize)) return 0 as ptr<Vec<T>>;
+    let dp: usize = memAlloc(allocPtr, c * elemBytes);
+    if (dp == (0 as usize)) {
+      memFree(allocPtr, vp);
+      return 0 as ptr<Vec<T>>;
+    }
+    let v: ptr<Vec<T>> = vp as ptr<Vec<T>>;
+    v.data = dp as ptr<T>;
+    v.count = 0;
+    v.cap = c;
+    v.allocPtr = allocPtr;
+    return v;
+  }
+
+  fn push(me: ptr<Vec<T>>, val: T): bool {
+    if ((me as usize) == (0 as usize)) return false;
+    if (me.count >= me.cap) {
+      let newCap: i32 = me.cap > 0 ? me.cap * 2 : 8;
+      let zp: ptr<T> = 0 as ptr<T>;
+      let p1: ptr<T> = &zp[1];
+      let elemBytes: i32 = (p1 as usize) as i32;
+      let newData: usize = memAlloc(me.allocPtr, newCap * elemBytes);
+      if (newData == (0 as usize)) return false;
+      if ((me.data as usize) != (0 as usize) && me.count > 0) {
+        copyMem(newData, me.data as usize, me.count * elemBytes);
+        memFree(me.allocPtr, me.data as usize);
+      }
+      me.data = newData as ptr<T>;
+      me.cap = newCap;
+    }
+    me.data[me.count] = val;
+    me.count += 1;
+    return true;
+  }
+
+  fn get(me: ptr<Vec<T>>, idx: i32): T {
+    return me.data[idx];
+  }
+
+  fn set(me: ptr<Vec<T>>, idx: i32, val: T): void {
+    if ((me as usize) == (0 as usize)) return;
+    if (idx < 0 || idx >= me.count) return;
+    me.data[idx] = val;
+  }
+
+  fn len(me: ptr<Vec<T>>): i32 {
+    return (me as usize) != (0 as usize) ? me.count : 0;
+  }
+
+  fn asSpan(me: ptr<Vec<T>>): Span<T> {
+    if ((me as usize) == (0 as usize)) {
+      return Span<T> { ptr: 0 as ptr<T>, count: 0 };
+    }
+    return Span<T> { ptr: me.data, count: me.count };
+  }
+
+  fn clear(me: ptr<Vec<T>>): void {
+    if ((me as usize) == (0 as usize)) return;
+    me.count = 0;
+  }
+}
+
+export fn spanCreate<T>(p: ptr<T>, len: i32): Span<T> {
+  return Span<T> { ptr: p, count: len > 0 ? len : 0 };
+}
+
+export fn vecCreate<T>(initCap: i32): ptr<Vec<T>> {
+  let c: i32 = initCap > 0 ? initCap : 8;
+  let zp: ptr<T> = 0 as ptr<T>;
+  let p1: ptr<T> = &zp[1];
+  let elemBytes: i32 = (p1 as usize) as i32;
+  let vp: usize = memAlloc(0 as usize, sizeof(VecI32) as i32);
+  if (vp == (0 as usize)) return 0 as ptr<Vec<T>>;
+  let dp: usize = memAlloc(0 as usize, c * elemBytes);
+  if (dp == (0 as usize)) return 0 as ptr<Vec<T>>;
+  let v: ptr<Vec<T>> = vp as ptr<Vec<T>>;
+  v.data = dp as ptr<T>;
+  v.count = 0;
+  v.cap = c;
+  v.allocPtr = 0 as usize;
+  return v;
+}

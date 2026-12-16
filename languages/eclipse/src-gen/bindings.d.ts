@@ -1465,16 +1465,16 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 41,
-  DeckToken = 42,
-  DeckKeyword = 43,
-  START = 44,
-  _START = 44,
-  DeckNumber = 47,
-  DeckString = 48,
-  DeckIdentifier = 49,
-  DeckPunct = 50,
-  DeckComment = 52,
+  Document = 48,
+  DeckToken = 49,
+  DeckKeyword = 50,
+  START = 51,
+  _START = 51,
+  DeckNumber = 54,
+  DeckString = 55,
+  DeckIdentifier = 56,
+  DeckPunct = 57,
+  DeckComment = 59,
   EOF = 1023,
 }
 

@@ -67,20 +67,23 @@ export fn main(): i32 {
   xByte(b, 0xfa); // cli
   xByte(b, 0xfc); // cld
 
-  // Zero 3x4KB pages at 0x00180000 (PML4, PDPT, PD)
+  // Zero 6x4KB pages at 0x00080000..0x00085FFF (PML4, PDPT, PD0..PD3)
   xByte(b, 0x31); xByte(b, 0xc0);                   // xor eax, eax
-  xByte(b, 0xbf); xU32(b, 0x00180000);              // mov edi, 0x00180000
-  xByte(b, 0xb9); xU32(b, 3072);                    // mov ecx, 3072 (12KB / 4)
+  xByte(b, 0xbf); xU32(b, 0x00080000);              // mov edi, 0x00080000
+  xByte(b, 0xb9); xU32(b, 6144);                    // mov ecx, 6144 (24KB / 4)
   xByte(b, 0xf3); xByte(b, 0xab);                   // rep stosd
 
-  // PML4[0] = 0x00181003, PDPT[0] = 0x00182003
-  xByte(b, 0xc7); xByte(b, 0x05); xU32(b, 0x00180000); xU32(b, 0x00181003);
-  xByte(b, 0xc7); xByte(b, 0x05); xU32(b, 0x00181000); xU32(b, 0x00182003);
+  // PML4[0] = 0x00081003; PDPT[0..3] -> PD0..PD3 (4GB identity map incl. PCI MMIO hole)
+  xByte(b, 0xc7); xByte(b, 0x05); xU32(b, 0x00080000); xU32(b, 0x00081003);
+  xByte(b, 0xc7); xByte(b, 0x05); xU32(b, 0x00081000); xU32(b, 0x00082003);
+  xByte(b, 0xc7); xByte(b, 0x05); xU32(b, 0x00081008); xU32(b, 0x00083003);
+  xByte(b, 0xc7); xByte(b, 0x05); xU32(b, 0x00081010); xU32(b, 0x00084003);
+  xByte(b, 0xc7); xByte(b, 0x05); xU32(b, 0x00081018); xU32(b, 0x00085003);
 
-  // Identity-map first 1GB with 512 x 2MB pages in PD (0x00182000)
-  xByte(b, 0xbf); xU32(b, 0x00182000);              // mov edi, 0x00182000
+  // Identity-map full 4GB with 2048 x 2MB pages across PD0..PD3 (0x00082000..0x00085FFF)
+  xByte(b, 0xbf); xU32(b, 0x00082000);              // mov edi, 0x00082000
   xByte(b, 0xb8); xU32(b, 0x00000083);              // mov eax, 0x83 (P | RW | PS)
-  xByte(b, 0xb9); xU32(b, 512);                     // mov ecx, 512
+  xByte(b, 0xb9); xU32(b, 2048);                    // mov ecx, 2048
   // loop (13 bytes):
   xByte(b, 0x89); xByte(b, 0x07);                   // mov [edi], eax
   xByte(b, 0x05); xU32(b, 0x00200000);              // add eax, 2MB
@@ -88,13 +91,13 @@ export fn main(): i32 {
   xByte(b, 0x49);                                   // dec ecx
   xByte(b, 0x75); xByte(b, 0xf3);                   // jnz -13
 
-  // Load CR3 = 0x00180000
-  xByte(b, 0xb8); xU32(b, 0x00180000);
+  // Load CR3 = 0x00080000
+  xByte(b, 0xb8); xU32(b, 0x00080000);
   xByte(b, 0x0f); xByte(b, 0x22); xByte(b, 0xd8);   // mov cr3, eax
 
-  // Enable PAE (CR4.PAE = bit 5)
+  // Enable PAE (bit 5) + SSE OSFXSR (bit 9) + OSXMMEXCPT (bit 10) in CR4
   xByte(b, 0x0f); xByte(b, 0x20); xByte(b, 0xe0);   // mov eax, cr4
-  xByte(b, 0x83); xByte(b, 0xc8); xByte(b, 0x20);   // or eax, 0x20
+  xByte(b, 0x0d); xU32(b, 0x00000620);              // or eax, 0x620
   xByte(b, 0x0f); xByte(b, 0x22); xByte(b, 0xe0);   // mov cr4, eax
 
   // Enable IA32_EFER.LME (MSR 0xC0000080, bit 8)
@@ -103,9 +106,10 @@ export fn main(): i32 {
   xByte(b, 0x0d); xU32(b, 0x00000100);              // or eax, 0x100
   xByte(b, 0x0f); xByte(b, 0x30);                   // wrmsr
 
-  // Enable Paging + Protected Mode (CR0.PG | CR0.PE)
+  // Enable Paging + Protected Mode + SSE MP, clearing EM (CR0.PG | CR0.MP | CR0.PE, ~CR0.EM)
   xByte(b, 0x0f); xByte(b, 0x20); xByte(b, 0xc0);   // mov eax, cr0
-  xByte(b, 0x0d); xU32(b, 0x80000001 as i32);       // or eax, 0x80000001
+  xByte(b, 0x83); xByte(b, 0xe0); xByte(b, 0xfb);   // and eax, ~0x4 (clear EM)
+  xByte(b, 0x0d); xU32(b, 0x80000003 as i32);       // or eax, 0x80000003 (PG | MP | PE)
   xByte(b, 0x0f); xByte(b, 0x22); xByte(b, 0xc0);   // mov cr0, eax
 
   // lgdt [gdtDescAddr]

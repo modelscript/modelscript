@@ -3,6 +3,7 @@
 // Ported from packages/dsl/src/xml/{parser.ts,streaming.ts,splices.ts}.
 import { alloc } from "../stage0/arena";
 import { bufByte, bufBytes, bufLen, bufStr } from "../src/buf";
+import { cstAddChild, cstNewArena, cstNewNode } from "./linear-cst";
 import { symStrEq } from "./sym";
 import { unparseSessionAdd, unparseSessionApply, unparseSessionNew } from "./unparser";
 
@@ -722,4 +723,383 @@ export fn xmlSpliceAdd(
 
 export fn xmlSpliceApply(splicePtr: usize, outBuf: usize): i32 {
   return unparseSessionApply(splicePtr, outBuf);
+}
+
+// ---------------------------------------------------------------------------
+// XML Ranges (ported from packages/dsl/src/xml/ranges.ts)
+// ---------------------------------------------------------------------------
+
+function toLowerAscii(c: i32): i32 {
+  if (c >= 65 && c <= 90) return c + 32;
+  return c;
+}
+
+function eqIgnoreCase(p1: usize, l1: i32, p2: usize, l2: i32): i32 {
+  if (l1 != l2) return 0;
+  let a: ptr<u8> = p1 as ptr<u8>;
+  let b: ptr<u8> = p2 as ptr<u8>;
+  for (let i: i32 = 0; i < l1; i++) {
+    if (toLowerAscii(a[i] as i32) != toLowerAscii(b[i] as i32)) return 0;
+  }
+  return 1;
+}
+
+@unsafe
+export fn xmlAttrGetLocal(docPtr: usize, elemId: i32, namePtr: usize, nameLen: i32): i32 {
+  if (docPtr == 0 || elemId < 0) return -1;
+  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  if (elemId >= d.elemCount) return -1;
+  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  let cur: i32 = el.firstAttr;
+  while (cur >= 0) {
+    let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, cur));
+    let fullPtr: usize = d.srcPtr + (a.nameOff as usize);
+    if (eqIgnoreCase(fullPtr, a.nameLen, namePtr, nameLen) != 0) return cur;
+    let fp: ptr<u8> = fullPtr as ptr<u8>;
+    let colon: i32 = -1;
+    for (let i: i32 = 0; i < a.nameLen; i++) {
+      if ((fp[i] as i32) == 58) { colon = i; break; }
+    }
+    if (colon >= 0) {
+      let locPtr: usize = fullPtr + ((colon + 1) as usize);
+      let locLen: i32 = a.nameLen - (colon + 1);
+      if (eqIgnoreCase(locPtr, locLen, namePtr, nameLen) != 0) return cur;
+    }
+    cur = a.nextAttr;
+  }
+  return -1;
+}
+
+@unsafe
+export fn xmlGetAttrValueSpan(
+  docPtr: usize,
+  elemId: i32,
+  namePtr: usize,
+  nameLen: i32,
+  outStart: ptr<i32>,
+  outEnd: ptr<i32>
+): i32 {
+  let attrId: i32 = xmlAttrGetLocal(docPtr, elemId, namePtr, nameLen);
+  if (attrId < 0) return 0;
+  let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, attrId));
+  outStart[0] = a.valOff;
+  outEnd[0] = a.valOff + a.valLen;
+  return 1;
+}
+
+@unsafe
+export fn xmlGetTextContentSpan(
+  docPtr: usize,
+  elemId: i32,
+  outStart: ptr<i32>,
+  outEnd: ptr<i32>
+): i32 {
+  if (docPtr == 0 || elemId < 0) return 0;
+  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  if (elemId >= d.elemCount) return 0;
+  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  if (el.selfClosing != 0 || el.closeStart <= el.openEnd) {
+    outStart[0] = el.start;
+    outEnd[0] = el.openEnd > el.start ? el.openEnd : el.end;
+    return 1;
+  }
+  let s: i32 = el.openEnd;
+  let e: i32 = el.closeStart;
+  let p: ptr<u8> = d.srcPtr as ptr<u8>;
+  while (s < e && isWs(p[s] as i32) != 0) s += 1;
+  while (e > s && isWs(p[e - 1] as i32) != 0) e -= 1;
+  if (s >= e) {
+    outStart[0] = el.openEnd;
+    outEnd[0] = el.closeStart;
+  } else {
+    outStart[0] = s;
+    outEnd[0] = e;
+  }
+  return 1;
+}
+
+@unsafe
+export fn xmlGetOpenTagSpan(
+  docPtr: usize,
+  elemId: i32,
+  outStart: ptr<i32>,
+  outEnd: ptr<i32>
+): i32 {
+  if (docPtr == 0 || elemId < 0) return 0;
+  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  if (elemId >= d.elemCount) return 0;
+  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  outStart[0] = el.start;
+  outEnd[0] = el.openEnd > el.start ? el.openEnd : el.end;
+  return 1;
+}
+
+// ---------------------------------------------------------------------------
+// XML CST Adapter (XmlDoc -> CstArena, ported from packages/dsl/src/xml/cst-adapter.ts)
+// ---------------------------------------------------------------------------
+
+export const XML_CST_DOCUMENT: i32 = 1;
+export const XML_CST_ELEMENT: i32 = 2;
+export const XML_CST_ATTRIBUTE: i32 = 3;
+
+@unsafe
+fn xmlLowerElemToCst(docPtr: usize, elemId: i32, arenaPtr: usize): i32 {
+  if (elemId < 0) return -1;
+  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  let nodeId: i32 = cstNewNode(arenaPtr, XML_CST_ELEMENT, el.start, el.end);
+  let attrId: i32 = el.firstAttr;
+  while (attrId >= 0) {
+    let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, attrId));
+    let aNode: i32 = cstNewNode(arenaPtr, XML_CST_ATTRIBUTE, a.start, a.end);
+    cstAddChild(arenaPtr, nodeId, aNode);
+    attrId = a.nextAttr;
+  }
+  let childId: i32 = el.firstChild;
+  while (childId >= 0) {
+    let cNode: i32 = xmlLowerElemToCst(docPtr, childId, arenaPtr);
+    if (cNode >= 0) cstAddChild(arenaPtr, nodeId, cNode);
+    let cEl: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, childId));
+    childId = cEl.nextSibling;
+  }
+  return nodeId;
+}
+
+@unsafe
+export fn xmlDocToCstArena(docPtr: usize, outRootId: ptr<i32>): usize {
+  if (docPtr == 0) return 0;
+  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let initCap: i32 = d.elemCount + d.attrCount + 8;
+  let arenaPtr: usize = cstNewArena(d.srcPtr, d.srcLen, initCap);
+  let docNode: i32 = cstNewNode(arenaPtr, XML_CST_DOCUMENT, 0, d.srcLen);
+  if (d.rootId >= 0) {
+    let rootNode: i32 = xmlLowerElemToCst(docPtr, d.rootId, arenaPtr);
+    if (rootNode >= 0) cstAddChild(arenaPtr, docNode, rootNode);
+  }
+  if (outRootId != (0 as ptr<i32>)) outRootId[0] = docNode;
+  return arenaPtr;
+}
+
+// ---------------------------------------------------------------------------
+// XML Schema Validator (ported from packages/dsl/src/xml/schema.ts)
+// ---------------------------------------------------------------------------
+
+export const XML_ATTR_STRING: i32 = 0;
+export const XML_ATTR_NUMBER: i32 = 1;
+export const XML_ATTR_BOOLEAN: i32 = 2;
+
+export const XML_CARD_ONE: i32 = 0;
+export const XML_CARD_OPTIONAL: i32 = 1;
+export const XML_CARD_REPEAT: i32 = 2;
+
+export struct XmlAttrRule {
+  namePtr: usize;
+  nameLen: i32;
+  attrType: i32;
+  required: i32;
+}
+
+export struct XmlChildRule {
+  tagPtr: usize;
+  tagLen: i32;
+  cardinality: i32;
+}
+
+export struct XmlElemSchema {
+  tagPtr: usize;
+  tagLen: i32;
+  attrsPtr: usize;
+  attrCount: i32;
+  attrCap: i32;
+  childrenPtr: usize;
+  childCount: i32;
+  childCap: i32;
+}
+
+export struct XmlLangSchema {
+  rootTagPtr: usize;
+  rootTagLen: i32;
+  elemsPtr: usize;
+  elemCount: i32;
+  elemCap: i32;
+}
+
+export fn xmlLangSchemaNew(rootTagPtr: usize, rootTagLen: i32): usize {
+  let p: usize = alloc(sizeof(XmlLangSchema));
+  let s: XmlLangSchema = changetype<XmlLangSchema>(p);
+  s.rootTagPtr = rootTagPtr;
+  s.rootTagLen = rootTagLen;
+  s.elemCap = 16;
+  s.elemsPtr = alloc(s.elemCap * sizeof(XmlElemSchema));
+  s.elemCount = 0;
+  return p;
+}
+
+export fn xmlElemSchemaAdd(schemaPtr: usize, tagPtr: usize, tagLen: i32): i32 {
+  if (schemaPtr == 0) return -1;
+  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  if (s.elemCount >= s.elemCap) {
+    let nc: i32 = s.elemCap * 2;
+    let np: usize = alloc(nc * sizeof(XmlElemSchema));
+    let bytes: i32 = s.elemCount * sizeof(XmlElemSchema);
+    for (let i: i32 = 0; i < bytes; i++) store<u8>(np + (i as usize), load<u8>(s.elemsPtr + (i as usize)));
+    s.elemsPtr = np;
+    s.elemCap = nc;
+  }
+  let idx: i32 = s.elemCount;
+  let es: XmlElemSchema = changetype<XmlElemSchema>(s.elemsPtr + ((idx * sizeof(XmlElemSchema)) as usize));
+  es.tagPtr = tagPtr;
+  es.tagLen = tagLen;
+  es.attrCap = 8;
+  es.attrsPtr = alloc(es.attrCap * sizeof(XmlAttrRule));
+  es.attrCount = 0;
+  es.childCap = 8;
+  es.childrenPtr = alloc(es.childCap * sizeof(XmlChildRule));
+  es.childCount = 0;
+  s.elemCount = idx + 1;
+  return idx;
+}
+
+export fn xmlElemSchemaAddAttr(
+  schemaPtr: usize,
+  elemSchemaIdx: i32,
+  namePtr: usize,
+  nameLen: i32,
+  attrType: i32,
+  required: i32
+): void {
+  if (schemaPtr == 0 || elemSchemaIdx < 0) return;
+  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  if (elemSchemaIdx >= s.elemCount) return;
+  let es: XmlElemSchema = changetype<XmlElemSchema>(s.elemsPtr + ((elemSchemaIdx * sizeof(XmlElemSchema)) as usize));
+  if (es.attrCount >= es.attrCap) {
+    let nc: i32 = es.attrCap * 2;
+    let np: usize = alloc(nc * sizeof(XmlAttrRule));
+    let bytes: i32 = es.attrCount * sizeof(XmlAttrRule);
+    for (let i: i32 = 0; i < bytes; i++) store<u8>(np + (i as usize), load<u8>(es.attrsPtr + (i as usize)));
+    es.attrsPtr = np;
+    es.attrCap = nc;
+  }
+  let r: XmlAttrRule = changetype<XmlAttrRule>(es.attrsPtr + ((es.attrCount * sizeof(XmlAttrRule)) as usize));
+  r.namePtr = namePtr;
+  r.nameLen = nameLen;
+  r.attrType = attrType;
+  r.required = required;
+  es.attrCount += 1;
+}
+
+export fn xmlElemSchemaAddChild(
+  schemaPtr: usize,
+  elemSchemaIdx: i32,
+  tagPtr: usize,
+  tagLen: i32,
+  cardinality: i32
+): void {
+  if (schemaPtr == 0 || elemSchemaIdx < 0) return;
+  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  if (elemSchemaIdx >= s.elemCount) return;
+  let es: XmlElemSchema = changetype<XmlElemSchema>(s.elemsPtr + ((elemSchemaIdx * sizeof(XmlElemSchema)) as usize));
+  if (es.childCount >= es.childCap) {
+    let nc: i32 = es.childCap * 2;
+    let np: usize = alloc(nc * sizeof(XmlChildRule));
+    let bytes: i32 = es.childCount * sizeof(XmlChildRule);
+    for (let i: i32 = 0; i < bytes; i++) store<u8>(np + (i as usize), load<u8>(es.childrenPtr + (i as usize)));
+    es.childrenPtr = np;
+    es.childCap = nc;
+  }
+  let r: XmlChildRule = changetype<XmlChildRule>(es.childrenPtr + ((es.childCount * sizeof(XmlChildRule)) as usize));
+  r.tagPtr = tagPtr;
+  r.tagLen = tagLen;
+  r.cardinality = cardinality;
+  es.childCount += 1;
+}
+
+fn isValidNumBytes(p: ptr<u8>, len: i32): i32 {
+  if (len <= 0) return 0;
+  let i: i32 = 0;
+  if ((p[0] as i32) == 45 || (p[0] as i32) == 43) i = 1;
+  if (i >= len) return 0;
+  let digits: i32 = 0;
+  let dots: i32 = 0;
+  while (i < len) {
+    let c: i32 = p[i] as i32;
+    if (c >= 48 && c <= 57) digits += 1;
+    else if (c == 46 && dots == 0) dots = 1;
+    else return 0;
+    i += 1;
+  }
+  return digits > 0 ? 1 : 0;
+}
+
+fn isValidBoolBytes(ptr: usize, len: i32): i32 {
+  if (symStrEq(ptr, len, "true" as usize, 4)) return 1;
+  if (symStrEq(ptr, len, "false" as usize, 5)) return 1;
+  if (symStrEq(ptr, len, "1" as usize, 1)) return 1;
+  if (symStrEq(ptr, len, "0" as usize, 1)) return 1;
+  return 0;
+}
+
+@unsafe
+fn validateElemRec(docPtr: usize, elemId: i32, schemaPtr: usize): i32 {
+  if (elemId < 0) return 0;
+  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let el: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, elemId));
+  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  let errs: i32 = 0;
+
+  let elemNamePtr: usize = d.srcPtr + (el.nameOff as usize);
+  for (let i: i32 = 0; i < s.elemCount; i++) {
+    let es: XmlElemSchema = changetype<XmlElemSchema>(s.elemsPtr + ((i * sizeof(XmlElemSchema)) as usize));
+    if (symStrEq(elemNamePtr, el.nameLen, es.tagPtr, es.tagLen)) {
+      for (let ai: i32 = 0; ai < es.attrCount; ai++) {
+        let ar: XmlAttrRule = changetype<XmlAttrRule>(es.attrsPtr + ((ai * sizeof(XmlAttrRule)) as usize));
+        let attrId: i32 = xmlAttrGet(docPtr, elemId, ar.namePtr, ar.nameLen);
+        if (attrId < 0) {
+          if (ar.required != 0) errs += 1;
+        } else {
+          let a: XmlAttr = changetype<XmlAttr>(xmlAttrPtr(docPtr, attrId));
+          let vp: usize = d.srcPtr + (a.valOff as usize);
+          if (ar.attrType == XML_ATTR_NUMBER && isValidNumBytes(vp as ptr<u8>, a.valLen) == 0) errs += 1;
+          else if (ar.attrType == XML_ATTR_BOOLEAN && isValidBoolBytes(vp, a.valLen) == 0) errs += 1;
+        }
+      }
+      for (let ci: i32 = 0; ci < es.childCount; ci++) {
+        let cr: XmlChildRule = changetype<XmlChildRule>(es.childrenPtr + ((ci * sizeof(XmlChildRule)) as usize));
+        let cnt: i32 = 0;
+        let ch: i32 = el.firstChild;
+        while (ch >= 0) {
+          let cel: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, ch));
+          if (symStrEq(d.srcPtr + (cel.nameOff as usize), cel.nameLen, cr.tagPtr, cr.tagLen)) cnt += 1;
+          ch = cel.nextSibling;
+        }
+        if (cr.cardinality == XML_CARD_ONE && cnt != 1) errs += 1;
+        else if (cr.cardinality == XML_CARD_OPTIONAL && cnt > 1) errs += 1;
+      }
+      break;
+    }
+  }
+
+  let ch: i32 = el.firstChild;
+  while (ch >= 0) {
+    errs += validateElemRec(docPtr, ch, schemaPtr);
+    let cel: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, ch));
+    ch = cel.nextSibling;
+  }
+  return errs;
+}
+
+@unsafe
+export fn xmlValidateDocAgainstSchema(docPtr: usize, schemaPtr: usize): i32 {
+  if (docPtr == 0 || schemaPtr == 0) return 1;
+  let d: XmlDoc = changetype<XmlDoc>(docPtr);
+  let s: XmlLangSchema = changetype<XmlLangSchema>(schemaPtr);
+  let errs: i32 = d.errorCount;
+  if (d.rootId < 0) return errs + 1;
+  let rootEl: XmlElem = changetype<XmlElem>(xmlElemPtr(docPtr, d.rootId));
+  if (s.rootTagLen > 0) {
+    if (!symStrEq(d.srcPtr + (rootEl.nameOff as usize), rootEl.nameLen, s.rootTagPtr, s.rootTagLen)) {
+      errs += 1;
+    }
+  }
+  errs += validateElemRec(docPtr, d.rootId, schemaPtr);
+  return errs;
 }

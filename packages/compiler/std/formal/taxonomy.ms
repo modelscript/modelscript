@@ -2,6 +2,15 @@
 // Pre-Order Interval Taxonomy Encoding for O(1) Polymorphic Subtyping.
 import { stdAlloc } from "../alloc/arena";
 
+export newtype TaxClassId = i32;
+
+export enum TaxonomyRelation {
+  Unrelated = 0,
+  Subtype = 1,
+  Supertype = 2,
+  Equal = 3,
+}
+
 export struct TaxonomyIndex {
   maxClasses: i32;
   edgeCap: i32;
@@ -13,6 +22,69 @@ export struct TaxonomyIndex {
   lowPtr: usize;
   highPtr: usize;
   visitedPtr: usize;
+
+  fn create(maxClasses: i32): ptr<TaxonomyIndex> {
+    return taxNew(maxClasses) as ptr<TaxonomyIndex>;
+  }
+
+  fn addSubtype(self: ptr<TaxonomyIndex>, parentId: i32, childId: i32): bool {
+    return taxAddSubtype(self as usize, parentId, childId);
+  }
+
+  fn computeIntervals(self: ptr<TaxonomyIndex>): void {
+    taxComputeIntervals(self as usize);
+  }
+
+  fn isSubtype(self: ptr<TaxonomyIndex>, childId: i32, parentId: i32): bool {
+    return taxIsSubtype(self as usize, childId, parentId);
+  }
+
+  fn relation(self: ptr<TaxonomyIndex>, a: i32, b: i32): TaxonomyRelation {
+    if (a == b && a >= 0) return 3 as TaxonomyRelation;
+    let sub: bool = taxIsSubtype(self as usize, a, b);
+    let sup: bool = taxIsSubtype(self as usize, b, a);
+    if (sub && sup) return 3 as TaxonomyRelation;
+    if (sub) return 1 as TaxonomyRelation;
+    if (sup) return 2 as TaxonomyRelation;
+    return 0 as TaxonomyRelation;
+  }
+}
+
+export struct Taxonomy {
+  maxClasses: i32;
+  edgeCap: i32;
+  edgeCount: i32;
+  edgeParents: usize;
+  edgeChildren: usize;
+  hasParentPtr: usize;
+  definedPtr: usize;
+  lowPtr: usize;
+  highPtr: usize;
+  visitedPtr: usize;
+
+  fn create(maxClasses: i32): ptr<Taxonomy> {
+    return taxNew(maxClasses) as ptr<Taxonomy>;
+  }
+
+  fn asIndex(self: ptr<Taxonomy>): ptr<TaxonomyIndex> {
+    return self as ptr<TaxonomyIndex>;
+  }
+
+  fn addSubtype(self: ptr<Taxonomy>, parentId: i32, childId: i32): bool {
+    return taxAddSubtype(self as usize, parentId, childId);
+  }
+
+  fn computeIntervals(self: ptr<Taxonomy>): void {
+    taxComputeIntervals(self as usize);
+  }
+
+  fn isSubtype(self: ptr<Taxonomy>, childId: i32, parentId: i32): bool {
+    return taxIsSubtype(self as usize, childId, parentId);
+  }
+
+  fn relation(self: ptr<Taxonomy>, a: i32, b: i32): TaxonomyRelation {
+    return (self as ptr<TaxonomyIndex>).relation(a, b);
+  }
 }
 
 export function taxNew(maxClasses: i32): usize {

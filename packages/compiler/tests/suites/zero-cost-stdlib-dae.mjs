@@ -904,6 +904,8 @@ export async function runZeroCostStdlibDaeSuite(ctx) {
           host_eprint() {},
           host_read_file() { return -1; },
           host_write_file() { return 0; },
+          host_list_dir() { return 0; },
+          host_exec() { return -1; },
           host_arg_count() { return 0; },
           host_arg_get() { return 0; },
           host_exit() {},
@@ -2544,6 +2546,659 @@ export async function runZeroCostStdlibDaeSuite(ctx) {
       console.log("   OK: all 10 ported DSL modules (glr-disambig, topology, lsp-runtime, codec-indexes, xml, unparser-tx, tgg, tgg-verify, wcoj, datalog-sat) executed & verified (=> 42)");
     } finally {
       for (const p of [srcPath, wasmPath]) {
+        if (fs.existsSync(p)) fs.unlinkSync(p);
+      }
+    }
+  }
+
+  if (shouldRun(200)) {
+    console.log("200. Testing @annotations reification, extends + nested overrides, optim/rule lowerers, & unit/HDL passes...");
+    const modelPath = path.join(pkgDir, "dist", "tmp_s200_model.ms");
+    const modelWasm = path.join(pkgDir, "dist", "tmp_s200_model.wasm");
+    const daeLowWasm = path.join(pkgDir, "dist", "tmp_s200_dae_low.wasm");
+    const optLowWasm = path.join(pkgDir, "dist", "tmp_s200_opt_low.wasm");
+    const ruleLowWasm = path.join(pkgDir, "dist", "tmp_s200_rule_low.wasm");
+    const badUnitPath = path.join(pkgDir, "dist", "tmp_s200_bad_unit.ms");
+    const badUnitWasm = path.join(pkgDir, "dist", "tmp_s200_bad_unit.wasm");
+    const badHdlPath = path.join(pkgDir, "dist", "tmp_s200_bad_hdl.ms");
+    const badHdlWasm = path.join(pkgDir, "dist", "tmp_s200_bad_hdl.wasm");
+    try {
+      fs.writeFileSync(
+        modelPath,
+        [
+          "entity BaseRes {",
+          '  @parameter @unit("Ohm") R: f64 = 100.0,',
+          '  @unit("V") v: f64 = 0.0,',
+          '  @flow @unit("A") i: f64 = 0.0,',
+          "  equation {",
+          "    v = i * R;",
+          "  }",
+          "}",
+          "entity DerivedRes : BaseRes {",
+          "  @parameter k: f64 = 2.0,",
+          "}",
+          "entity SubNet {",
+          "  r1: DerivedRes { R = 200.0 },",
+          "}",
+          "entity TopNet {",
+          "  sub: SubNet { r1: { R = 250.0 } },",
+          "}",
+          "entity OptProb {",
+          "  @var @nonneg @integer x: f64 = 1.0,",
+          "  @var @binary y: f64 = 0.0,",
+          "  @minimize objective {",
+          "    x + 2.0 * y;",
+          "  }",
+          "  @subject_to constraint {",
+          "    x + y >= 1.0;",
+          "  }",
+          "}",
+          "entity ChemNet {",
+          "  A: f64 = 100.0,",
+          "  B: f64 = 50.0,",
+          "  C: f64 = 0.0,",
+          "  @rate(2) rule {",
+          "    A + B = C;",
+          "  }",
+          "}",
+          "entity SyncCell {",
+          "  y: f64 = 0.0,",
+          "  @comb process {",
+          "    y = pre(y);",
+          "  }",
+          "}",
+          "export fn main(): i32 { return 0; }",
+        ].join("\n") + "\n"
+      );
+
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s200_model.ms", "-o", "dist/tmp_s200_model.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/dae-lowerer.ms", "-o", "dist/tmp_s200_dae_low.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/optim-lowerer.ms", "-o", "dist/tmp_s200_opt_low.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/rule-lowerer.ms", "-o", "dist/tmp_s200_rule_low.wasm"]);
+
+      const modelBytes = fs.readFileSync(modelWasm);
+      const modelMod = await WebAssembly.compile(modelBytes);
+      const modelInst = await WebAssembly.instantiate(modelMod, {});
+      assert.equal(typeof modelInst.exports.__ms_ann_ptr, "function", "Expected __ms_ann_ptr export");
+      assert.equal(typeof modelInst.exports.__ms_ann_count, "function", "Expected __ms_ann_count export");
+      assert.ok(modelInst.exports.__ms_ann_count() > 0, "Expected non-zero annotation count");
+
+      const withHostStubs = (mod, env) => {
+        for (const imp of WebAssembly.Module.imports(mod)) {
+          if (imp.module === "env" && imp.kind === "function" && !(imp.name in env)) env[imp.name] = () => 0;
+        }
+        return { env };
+      };
+
+      // 1. Verify extends + nested override resolution in dae-lowerer.ms
+      const daeVars = new Map();
+      const daeEqs = [];
+      const daeLowMod = await WebAssembly.compile(fs.readFileSync(daeLowWasm));
+      let daeLowMem;
+      const dec = new TextDecoder();
+      const readLowStr = (p, l) => dec.decode(new Uint8Array(daeLowMem.buffer, p, l));
+      const daeLowInst = await WebAssembly.instantiate(daeLowMod, withHostStubs(daeLowMod, {
+        dae_add_var: (np, nl, startVal, isParam) => { const n = readLowStr(np, nl); if (!daeVars.has(n)) daeVars.set(n, { startVal, isParam }); return daeVars.size - 1; },
+        dae_real: () => 1,
+        dae_var_expr: () => 2,
+        dae_neg: () => 3,
+        dae_bin: () => 4,
+        dae_der: () => 5,
+        dae_eq: (l, r) => { daeEqs.push([l, r]); },
+      }));
+      daeLowMem = daeLowInst.exports.memory;
+      const modelMem = new Uint8Array(modelInst.exports.memory.buffer);
+      const copyEnd = modelMem.length;
+      const targetBuf = Buffer.from("TopNet");
+      const needed = copyEnd + targetBuf.length + 1024;
+      if (daeLowMem.buffer.byteLength < needed) daeLowMem.grow(Math.ceil((needed - daeLowMem.buffer.byteLength) / 65536));
+      new Uint8Array(daeLowMem.buffer, 1024, copyEnd - 1024).set(modelMem.subarray(1024, copyEnd));
+      new Uint8Array(daeLowMem.buffer, copyEnd, targetBuf.length).set(targetBuf);
+      const daeEqCount = daeLowInst.exports.lowerHierarchicalToDaeEx(
+        modelInst.exports.__ms_prop_ptr(),
+        modelInst.exports.__ms_prop_count(),
+        modelInst.exports.__ms_sym_ptr(),
+        modelInst.exports.__ms_sym_count(),
+        modelInst.exports.__ms_ann_ptr(),
+        modelInst.exports.__ms_ann_count(),
+        copyEnd,
+        targetBuf.length
+      );
+      assert.equal(daeEqCount, 1, `Expected 1 inherited equation from DerivedRes -> BaseRes, got ${daeEqCount}`);
+      assert.equal(daeVars.get("sub_r1_R")?.startVal, 250.0, "Expected nested override sub.r1.R = 250.0");
+      assert.equal(daeVars.get("sub_r1_R")?.isParam, 1, "Expected @parameter R to be parameter");
+      assert.equal(daeVars.get("sub_r1_i")?.isParam, 0, "Expected @flow i to be continuous var");
+
+      // 2. Verify optim-lowerer.ms
+      const optVars = [];
+      const optObjs = [];
+      const optCons = [];
+      let optMem;
+      const optLowMod = await WebAssembly.compile(fs.readFileSync(optLowWasm));
+      const optLowInst = await WebAssembly.instantiate(optLowMod, withHostStubs(optLowMod, {
+        opt_add_var: (np, nl, initVal, isInt, lb, ub) => { optVars.push({ name: dec.decode(new Uint8Array(optMem.buffer, np, nl)), initVal, isInt, lb, ub }); return optVars.length - 1; },
+        opt_real: () => 1,
+        opt_var_expr: () => 2,
+        opt_neg: () => 3,
+        opt_bin: () => 4,
+        opt_set_objective: (isMax, e) => { optObjs.push({ isMax, e }); },
+        opt_add_constraint: (op, l, r) => { optCons.push({ op, l, r }); },
+      }));
+      optMem = optLowInst.exports.memory;
+      const optTarget = Buffer.from("OptProb");
+      if (optMem.buffer.byteLength < copyEnd + optTarget.length + 1024) optMem.grow(Math.ceil((copyEnd + optTarget.length + 1024 - optMem.buffer.byteLength) / 65536));
+      new Uint8Array(optMem.buffer, 1024, copyEnd - 1024).set(modelMem.subarray(1024, copyEnd));
+      new Uint8Array(optMem.buffer, copyEnd, optTarget.length).set(optTarget);
+      const optCnt = optLowInst.exports.lowerToOptim(
+        modelInst.exports.__ms_prop_ptr(),
+        modelInst.exports.__ms_prop_count(),
+        modelInst.exports.__ms_sym_ptr(),
+        modelInst.exports.__ms_sym_count(),
+        modelInst.exports.__ms_ann_ptr(),
+        modelInst.exports.__ms_ann_count(),
+        copyEnd,
+        optTarget.length
+      );
+      assert.equal(optCnt, 2, `Expected 1 objective + 1 constraint, got ${optCnt} (objs=${JSON.stringify(optObjs)}, cons=${JSON.stringify(optCons)})`);
+      assert.equal(optObjs.length, 1);
+      assert.equal(optObjs[0].isMax, 0, "Expected @minimize objective");
+      assert.equal(optCons.length, 1);
+      assert.equal(optVars.find((v) => v.name === "x")?.isInt, 1);
+      assert.equal(optVars.find((v) => v.name === "x")?.lb, 0.0);
+      assert.equal(optVars.find((v) => v.name === "y")?.ub, 1.0);
+
+      // 3. Verify rule-lowerer.ms
+      const species = [];
+      const rules = [];
+      let curRule = null;
+      let ruleMem;
+      const ruleLowMod = await WebAssembly.compile(fs.readFileSync(ruleLowWasm));
+      const ruleLowInst = await WebAssembly.instantiate(ruleLowMod, withHostStubs(ruleLowMod, {
+        rule_add_species: (np, nl, initPop) => { species.push({ name: dec.decode(new Uint8Array(ruleMem.buffer, np, nl)), initPop }); return species.length - 1; },
+        rule_begin: (np, nl, rate) => { curRule = { rate, reactants: [], products: [] }; },
+        rule_add_reactant: (np, nl) => { curRule.reactants.push(dec.decode(new Uint8Array(ruleMem.buffer, np, nl))); },
+        rule_add_product: (np, nl) => { curRule.products.push(dec.decode(new Uint8Array(ruleMem.buffer, np, nl))); },
+        rule_end: () => { rules.push(curRule); curRule = null; },
+      }));
+      ruleMem = ruleLowInst.exports.memory;
+      const ruleTarget = Buffer.from("ChemNet");
+      if (ruleMem.buffer.byteLength < copyEnd + ruleTarget.length + 1024) ruleMem.grow(Math.ceil((copyEnd + ruleTarget.length + 1024 - ruleMem.buffer.byteLength) / 65536));
+      new Uint8Array(ruleMem.buffer, 1024, copyEnd - 1024).set(modelMem.subarray(1024, copyEnd));
+      new Uint8Array(ruleMem.buffer, copyEnd, ruleTarget.length).set(ruleTarget);
+      const ruleCnt = ruleLowInst.exports.lowerToRules(
+        modelInst.exports.__ms_prop_ptr(),
+        modelInst.exports.__ms_prop_count(),
+        modelInst.exports.__ms_sym_ptr(),
+        modelInst.exports.__ms_sym_count(),
+        modelInst.exports.__ms_ann_ptr(),
+        modelInst.exports.__ms_ann_count(),
+        copyEnd,
+        ruleTarget.length
+      );
+      assert.equal(ruleCnt, 1, "Expected 1 stochastic reaction rule");
+      assert.equal(rules[0].rate, 2);
+      assert.deepEqual(rules[0].reactants, ["A", "B"]);
+      assert.deepEqual(rules[0].products, ["C"]);
+
+      // 4. Verify unit mismatch rejection & HDL @comb loop rejection
+      fs.writeFileSync(
+        badUnitPath,
+        [
+          "entity BadUnit {",
+          '  @unit("V") v: f64 = 1.0,',
+          '  @unit("A") i: f64 = 1.0,',
+          "  equation { v = i; }",
+          "}",
+          "export fn main(): i32 { return 0; }",
+        ].join("\n") + "\n"
+      );
+      runExpectExit("node", [runWasm, "dist/msx.wasm", "dist/tmp_s200_bad_unit.ms", "-o", "dist/tmp_s200_bad_unit.wasm"], 1);
+
+      fs.writeFileSync(
+        badHdlPath,
+        [
+          "entity BadComb {",
+          "  y: f64 = 0.0,",
+          "  @comb process { y = y + 1.0; }",
+          "}",
+          "export fn main(): i32 { return 0; }",
+        ].join("\n") + "\n"
+      );
+      runExpectExit("node", [runWasm, "dist/msx.wasm", "dist/tmp_s200_bad_hdl.ms", "-o", "dist/tmp_s200_bad_hdl.wasm"], 1);
+
+      console.log("   OK: @annotations reification, extends + nested overrides, optim/rule lowerers, & unit/HDL passes verified");
+    } finally {
+      for (const p of [modelPath, modelWasm, daeLowWasm, optLowWasm, ruleLowWasm, badUnitPath, badUnitWasm, badHdlPath, badHdlWasm]) {
+        if (fs.existsSync(p)) fs.unlinkSync(p);
+      }
+    }
+  }
+
+  if (shouldRun(201)) {
+    console.log("201. Testing compound SI units, Quantity<T,U>, transitive @comb/Bits<N>, hdl-lowerer, for-loop DAE/optim, & new std/ modules...");
+    const mPath = path.join(pkgDir, "dist", "tmp_s201_m.ms");
+    const mWasm = path.join(pkgDir, "dist", "tmp_s201_m.wasm");
+    const hdlLowWasm = path.join(pkgDir, "dist", "tmp_s201_hdl_low.wasm");
+    const daeLowWasm = path.join(pkgDir, "dist", "tmp_s201_dae_low.wasm");
+    const optLowWasm = path.join(pkgDir, "dist", "tmp_s201_opt_low.wasm");
+    const stdPath = path.join(pkgDir, "dist", "tmp_s201_std.ms");
+    const stdWasm = path.join(pkgDir, "dist", "tmp_s201_std.wasm");
+    const badCombPath = path.join(pkgDir, "dist", "tmp_s201_bad_comb.ms");
+    const badCombWasm = path.join(pkgDir, "dist", "tmp_s201_bad_comb.wasm");
+    const badBitsPath = path.join(pkgDir, "dist", "tmp_s201_bad_bits.ms");
+    const badBitsWasm = path.join(pkgDir, "dist", "tmp_s201_bad_bits.wasm");
+    try {
+      fs.writeFileSync(
+        mPath,
+        [
+          "type m = f64; type s = f64; type mps = f64;",
+          "type Quantity<T, U> = f64;",
+          "fn speed(d: Quantity<f64, m>, t: Quantity<f64, s>): Quantity<f64, mps> {",
+          "  return d / t;",
+          "}",
+          "entity PowerCell {",
+          '  @unit("kV") v: f64 = 1.0,',
+          '  @unit("mA") i: f64 = 2.0,',
+          '  @unit("kg*m^2/s^3") p: f64 = 0.0,',
+          "  equation {",
+          "    p = v * i;",
+          "    for (k in 0..3) {",
+          "      p = k + 1.0;",
+          "    }",
+          "  }",
+          "}",
+          "entity CounterHdl {",
+          "  @reg @bits(8) q: u64 = 0,",
+          "  @bits(8) d: u64 = 1,",
+          "  process {",
+          "    q = pre(q) + d;",
+          "  }",
+          "}",
+          "entity GridOpt {",
+          "  @var @nonneg x: f64 = 1.0,",
+          "  @subject_to constraint {",
+          "    for (i in 0..2) {",
+          "      x >= i;",
+          "    }",
+          "  }",
+          "}",
+          "export fn main(): i32 { return 0; }",
+        ].join("\n") + "\n"
+      );
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s201_m.ms", "-o", "dist/tmp_s201_m.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/hdl-lowerer.ms", "-o", "dist/tmp_s201_hdl_low.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/dae-lowerer.ms", "-o", "dist/tmp_s201_dae_low.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/optim-lowerer.ms", "-o", "dist/tmp_s201_opt_low.wasm"]);
+
+      const mInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(mWasm)), {});
+      const modelMem = new Uint8Array(mInst.exports.memory.buffer);
+      const copyEnd = modelMem.length;
+      const dec = new TextDecoder();
+      const withHostStubs = (mod, env) => {
+        for (const imp of WebAssembly.Module.imports(mod)) {
+          if (imp.module === "env" && imp.kind === "function" && !(imp.name in env)) env[imp.name] = () => 0;
+        }
+        return { env };
+      };
+
+      // 1. HDL lowerer
+      const hdlSigs = [];
+      const hdlAssigns = [];
+      let hdlMem;
+      const hdlMod = await WebAssembly.compile(fs.readFileSync(hdlLowWasm));
+      const hdlInst = await WebAssembly.instantiate(hdlMod, withHostStubs(hdlMod, {
+        hdl_add_signal: (np, nl, iv, isReg) => { hdlSigs.push({ name: dec.decode(new Uint8Array(hdlMem.buffer, np, nl)), iv, isReg }); return hdlSigs.length - 1; },
+        hdl_begin_block: () => {},
+        hdl_const: () => 1,
+        hdl_var: () => 2,
+        hdl_pre: () => 3,
+        hdl_unary: () => 4,
+        hdl_bin: () => 5,
+        hdl_emit_assign: (lp, ll, eid) => { hdlAssigns.push({ lhs: dec.decode(new Uint8Array(hdlMem.buffer, lp, ll)), eid }); },
+        hdl_end_block: () => {},
+      }));
+      hdlMem = hdlInst.exports.memory;
+      const hdlTarget = Buffer.from("CounterHdl");
+      if (hdlMem.buffer.byteLength < copyEnd + hdlTarget.length + 1024) hdlMem.grow(Math.ceil((copyEnd + hdlTarget.length + 1024 - hdlMem.buffer.byteLength) / 65536));
+      new Uint8Array(hdlMem.buffer, 1024, copyEnd - 1024).set(modelMem.subarray(1024, copyEnd));
+      new Uint8Array(hdlMem.buffer, copyEnd, hdlTarget.length).set(hdlTarget);
+      const hdlCnt = hdlInst.exports.lowerToHdl(
+        mInst.exports.__ms_prop_ptr(), mInst.exports.__ms_prop_count(),
+        mInst.exports.__ms_sym_ptr(), mInst.exports.__ms_sym_count(),
+        mInst.exports.__ms_ann_ptr(), mInst.exports.__ms_ann_count(),
+        copyEnd, hdlTarget.length
+      );
+      assert.equal(hdlCnt, 1);
+      assert.equal(hdlSigs.find((s) => s.name === "q")?.isReg, 1);
+      assert.equal(hdlAssigns[0].lhs, "q");
+
+      // 2. DAE for-loop expansion (1 + 3 = 4 equations)
+      let daeEqs = 0;
+      const daeMod = await WebAssembly.compile(fs.readFileSync(daeLowWasm));
+      const daeInst = await WebAssembly.instantiate(daeMod, withHostStubs(daeMod, {
+        dae_add_var: () => 0,
+        dae_real: () => 1,
+        dae_var_expr: () => 2,
+        dae_neg: () => 3,
+        dae_bin: () => 4,
+        dae_der: () => 5,
+        dae_eq: () => { daeEqs += 1; },
+      }));
+      const daeMem = daeInst.exports.memory;
+      const daeTarget = Buffer.from("PowerCell");
+      if (daeMem.buffer.byteLength < copyEnd + daeTarget.length + 1024) daeMem.grow(Math.ceil((copyEnd + daeTarget.length + 1024 - daeMem.buffer.byteLength) / 65536));
+      new Uint8Array(daeMem.buffer, 1024, copyEnd - 1024).set(modelMem.subarray(1024, copyEnd));
+      new Uint8Array(daeMem.buffer, copyEnd, daeTarget.length).set(daeTarget);
+      const dCnt = daeInst.exports.lowerHierarchicalToDaeEx(
+        mInst.exports.__ms_prop_ptr(), mInst.exports.__ms_prop_count(),
+        mInst.exports.__ms_sym_ptr(), mInst.exports.__ms_sym_count(),
+        mInst.exports.__ms_ann_ptr(), mInst.exports.__ms_ann_count(),
+        copyEnd, daeTarget.length
+      );
+      assert.equal(dCnt, 4, `Expected 1 + 3 = 4 equations from for-loop expansion, got ${dCnt}`);
+
+      // 3. Optim for-loop constraint expansion (2 constraints)
+      let optCons = 0;
+      const optMod = await WebAssembly.compile(fs.readFileSync(optLowWasm));
+      const optInst = await WebAssembly.instantiate(optMod, withHostStubs(optMod, {
+        opt_add_var: () => 0,
+        opt_real: () => 1,
+        opt_var_expr: () => 2,
+        opt_neg: () => 3,
+        opt_bin: () => 4,
+        opt_set_objective: () => {},
+        opt_add_constraint: () => { optCons += 1; },
+      }));
+      const optMem = optInst.exports.memory;
+      const optTarget = Buffer.from("GridOpt");
+      if (optMem.buffer.byteLength < copyEnd + optTarget.length + 1024) optMem.grow(Math.ceil((copyEnd + optTarget.length + 1024 - optMem.buffer.byteLength) / 65536));
+      new Uint8Array(optMem.buffer, 1024, copyEnd - 1024).set(modelMem.subarray(1024, copyEnd));
+      new Uint8Array(optMem.buffer, copyEnd, optTarget.length).set(optTarget);
+      const oCnt = optInst.exports.lowerToOptim(
+        mInst.exports.__ms_prop_ptr(), mInst.exports.__ms_prop_count(),
+        mInst.exports.__ms_sym_ptr(), mInst.exports.__ms_sym_count(),
+        mInst.exports.__ms_ann_ptr(), mInst.exports.__ms_ann_count(),
+        copyEnd, optTarget.length
+      );
+      assert.equal(oCnt, 2, `Expected 2 constraints from for-loop expansion, got ${oCnt}`);
+
+      // 4. Reject transitive @comb loop & Bits<0>
+      fs.writeFileSync(
+        badCombPath,
+        [
+          "entity TransLoop {",
+          "  a: f64 = 0.0, b: f64 = 0.0,",
+          "  @comb process { a = b; b = a; }",
+          "}",
+          "export fn main(): i32 { return 0; }",
+        ].join("\n") + "\n"
+      );
+      runExpectExit("node", [runWasm, "dist/msx.wasm", "dist/tmp_s201_bad_comb.ms", "-o", "dist/tmp_s201_bad_comb.wasm"], 1);
+
+      fs.writeFileSync(
+        badBitsPath,
+        [
+          "entity BadWidth { @bits(0) w: u64 = 0 }",
+          "export fn main(): i32 { return 0; }",
+        ].join("\n") + "\n"
+      );
+      runExpectExit("node", [runWasm, "dist/msx.wasm", "dist/tmp_s201_bad_bits.ms", "-o", "dist/tmp_s201_bad_bits.wasm"], 1);
+
+      // 5. Compile & run new std/ modules (des, ssa, bitcodec, field, dsp, dl)
+      fs.writeFileSync(
+        stdPath,
+        [
+          'import { stdAlloc, stdArenaInit } from "../std/alloc/arena";',
+          'import { desNew, desSchedule, desPopNext, desResourceNew, desSeize, desRelease, DesEvent } from "../std/sci/des";',
+          'import { ssaNew, ssaAddSpecies, ssaAddReaction, ssaGetPop, ssaRun } from "../std/sci/ssa";',
+          'import { bitStreamNew, bitWriteBe, bitReadBe, crc16Ccitt } from "../std/data/bitcodec";',
+          'import { fieldLaplacian1d, fieldApplyDirichlet1d } from "../std/sci/field";',
+          'import { dspOscSine, dspLowpass1p } from "../std/sci/dsp";',
+          'import { ontoDynamicNew, ontoIntern, ontoIsSubtype, ontoClassify } from "../std/formal/ontology";',
+          'import { dlUnionOf } from "../std/formal/dl";',
+          "export fn main(): i32 {",
+          "  stdArenaInit(4);",
+          "  // DES",
+          "  let des: usize = desNew(16);",
+          "  desSchedule(des, 5.0, 1, 10, 0);",
+          "  desSchedule(des, 2.0, 2, 20, 0);",
+          "  let evPtr: usize = stdAlloc(sizeof(DesEvent) as i32);",
+          "  if (!desPopNext(des, evPtr)) return 1;",
+          "  if (changetype<DesEvent>(evPtr).kind != 2) return 2;",
+          "  let res: usize = desResourceNew(1, 8);",
+          "  if (!desSeize(res, 1) || desSeize(res, 2)) return 3;",
+          "  if (desRelease(res) != 2) return 4;",
+          "  // SSA",
+          "  let ssa: usize = ssaNew(8, 8, 12345);",
+          "  let sA: i32 = ssaAddSpecies(ssa, 50);",
+          "  let sB: i32 = ssaAddSpecies(ssa, 0);",
+          "  ssaAddReaction(ssa, 0.5, sA, -1, sB, -1);",
+          "  if (ssaRun(ssa, 1.0, 200) <= 0) return 5;",
+          "  if (ssaGetPop(ssa, sA) + ssaGetPop(ssa, sB) != 50) return 6;",
+          "  // BitCodec",
+          "  let buf: usize = stdAlloc(8);",
+          "  let bw: usize = bitStreamNew(buf, 8);",
+          "  bitWriteBe(bw, 0xABC, 12);",
+          "  let br: usize = bitStreamNew(buf, 8);",
+          "  if (bitReadBe(br, 12) != 0xABC) return 7;",
+          "  if (crc16Ccitt(buf, 2) == 0) return 8;",
+          "  // Field PDE",
+          "  let u: usize = stdAlloc(40);",
+          "  let lap: usize = stdAlloc(40);",
+          "  for (let i: i32 = 0; i < 5; i++) store<f64>(u + ((i * 8) as usize), (i * i) as f64);",
+          "  fieldLaplacian1d(u, lap, 5, 1.0);",
+          "  if ((load<f64>(lap + 16) as i32) != 2) return 9;",
+          "  fieldApplyDirichlet1d(u, 5, 7.0, 9.0);",
+          "  if ((load<f64>(u) as i32) != 7) return 10;",
+          "  // DSP",
+          "  let ph: usize = stdAlloc(8); store<f64>(ph, 0.0);",
+          "  let st: usize = stdAlloc(8); store<f64>(st, 0.0);",
+          "  let abuf: usize = stdAlloc(64);",
+          "  let obuf: usize = stdAlloc(64);",
+          "  dspOscSine(abuf, 8, 440.0, 1.0, 48000.0, ph);",
+          "  dspLowpass1p(abuf, obuf, 8, 0.5, st);",
+          "  if (load<f64>(obuf + 8) <= 0.0) return 11;",
+          "  // OWL2 DL",
+          "  let onto: usize = ontoDynamicNew();",
+          '  let carId: i32 = ontoIntern(onto, "Car" as usize, 3);',
+          '  let uId: i32 = dlUnionOf(onto, "Vehicle" as usize, 7, "Car" as usize, 3, "Bike" as usize, 4);',
+          "  ontoClassify(onto);",
+          "  if (!ontoIsSubtype(onto, carId, uId)) return 12;",
+          "  return 0;",
+          "}",
+        ].join("\n") + "\n"
+      );
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s201_std.ms", "-o", "dist/tmp_s201_std.wasm"]);
+      runExpectExit("node", [runWasm, "dist/tmp_s201_std.wasm"], 0);
+
+      console.log("   OK: compound SI units, Quantity<T,U>, transitive @comb/Bits<N>, hdl-lowerer, for-loop DAE/optim, & new std/ modules verified");
+    } finally {
+      for (const p of [mPath, mWasm, hdlLowWasm, daeLowWasm, optLowWasm, stdPath, stdWasm, badCombPath, badCombWasm, badBitsPath, badBitsWasm]) {
+        if (fs.existsSync(p)) fs.unlinkSync(p);
+      }
+    }
+  }
+
+  if (shouldRun(202)) {
+    console.log("202. Testing CLI drivers (ms opt/ssa/hdl), inline sum(), generic @flow/@across connect(), & @pack auto-codec...");
+    const optIn = path.join(pkgDir, "dist", "tmp_s202_opt.ms");
+    const ssaIn = path.join(pkgDir, "dist", "tmp_s202_ssa.ms");
+    const hdlIn = path.join(pkgDir, "dist", "tmp_s202_hdl.ms");
+    const mPath = path.join(pkgDir, "dist", "tmp_s202_m.ms");
+    const mWasm = path.join(pkgDir, "dist", "tmp_s202_m.wasm");
+    const daeLowWasm = path.join(pkgDir, "dist", "tmp_s202_dae_low.wasm");
+    const optLowWasm = path.join(pkgDir, "dist", "tmp_s202_opt_low.wasm");
+    const packPath = path.join(pkgDir, "dist", "tmp_s202_pack.ms");
+    const packWasm = path.join(pkgDir, "dist", "tmp_s202_pack.wasm");
+    try {
+      // Build CLI binaries
+      run("node", [runWasm, "dist/msx.wasm", "domains/optim-cli.ms", "-o", "dist/optim_cli.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/ssa-cli.ms", "-o", "dist/ssa_cli.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/hdl-cli.ms", "-o", "dist/hdl_cli.wasm"]);
+
+      // 1. ms opt
+      fs.writeFileSync(
+        optIn,
+        [
+          "entity LpTest {",
+          "  x: f64 = 0.0, y: f64 = 0.0,",
+          "  @maximize objective { 3.0 * x + 2.0 * y; }",
+          "  @subject_to constraint { x + y <= 4.0; x <= 2.0; }",
+          "}",
+        ].join("\n") + "\n"
+      );
+      const optOut = execFileSync("node", ["host/ms.mjs", "opt", "dist/tmp_s202_opt.ms", "LpTest"], { cwd: pkgDir, encoding: "utf8" });
+      const optJson = JSON.parse(optOut.trim());
+      assert.equal(optJson.status, 1, `Expected optimal LP status 1, got ${optOut}`);
+      assert.ok(Math.abs(optJson.opt - 10.0) < 1e-3, `Expected LP opt=10.0, got ${optOut}`);
+
+      // 2. ms ssa
+      fs.writeFileSync(
+        ssaIn,
+        [
+          "entity BioTest {",
+          "  A: f64 = 40.0, B: f64 = 0.0,",
+          "  @rate(2) rule { A = B; }",
+          "}",
+        ].join("\n") + "\n"
+      );
+      const ssaOut = execFileSync("node", ["host/ms.mjs", "ssa", "dist/tmp_s202_ssa.ms", "BioTest"], { cwd: pkgDir, encoding: "utf8" });
+      const ssaJson = JSON.parse(ssaOut.trim());
+      assert.ok(ssaJson.steps > 0, `Expected SSA steps > 0, got ${ssaOut}`);
+      assert.equal(ssaJson.A + ssaJson.B, 40, `Expected mass conservation A+B=40, got ${ssaOut}`);
+
+      // 3. ms hdl
+      fs.writeFileSync(
+        hdlIn,
+        [
+          "entity AccHdl {",
+          "  q: i32 = 0,",
+          "  process { q = pre(q) + 2; }",
+          "}",
+        ].join("\n") + "\n"
+      );
+      const hdlOut = execFileSync("node", ["host/ms.mjs", "hdl", "dist/tmp_s202_hdl.ms", "AccHdl"], { cwd: pkgDir, encoding: "utf8" });
+      const hdlJson = JSON.parse(hdlOut.trim());
+      assert.equal(hdlJson.cycles, 5);
+      assert.equal(hdlJson.q, 10, `Expected q=10 after 5 cycles, got ${hdlOut}`);
+
+      // 4. Inline sum() + generic @across/@flow connect()
+      fs.writeFileSync(
+        mPath,
+        [
+          "entity HeatPort {",
+          "  @across T: f64 = 300.0,",
+          "  @flow q: f64 = 0.0,",
+          "}",
+          "entity ThermalLink {",
+          "  a: HeatPort,",
+          "  b: HeatPort,",
+          "  total: f64 = 0.0,",
+          "  equation {",
+          "    connect(a, b);",
+          "    total = sum(k, 0, 3, k + 1.0);",
+          "  }",
+          "}",
+          "entity SumOpt {",
+          "  @var x: f64 = 1.0,",
+          "  @minimize objective {",
+          "    sum(i, 0, 3, x * (i + 1.0));",
+          "  }",
+          "}",
+          "export fn main(): i32 { return 0; }",
+        ].join("\n") + "\n"
+      );
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s202_m.ms", "-o", "dist/tmp_s202_m.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/dae-lowerer.ms", "-o", "dist/tmp_s202_dae_low.wasm"]);
+      run("node", [runWasm, "dist/msx.wasm", "domains/optim-lowerer.ms", "-o", "dist/tmp_s202_opt_low.wasm"]);
+
+      const mInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(mWasm)), {});
+      const modelMem = new Uint8Array(mInst.exports.memory.buffer);
+      const copyEnd = modelMem.length;
+      const dec = new TextDecoder();
+      const withHostStubs = (mod, env) => {
+        for (const imp of WebAssembly.Module.imports(mod)) {
+          if (imp.module === "env" && imp.kind === "function" && !(imp.name in env)) env[imp.name] = () => 0;
+        }
+        return { env };
+      };
+
+      const daeVars = [];
+      let daeMem;
+      const daeMod = await WebAssembly.compile(fs.readFileSync(daeLowWasm));
+      const daeInst = await WebAssembly.instantiate(daeMod, withHostStubs(daeMod, {
+        dae_add_var: (np, nl) => { daeVars.push(dec.decode(new Uint8Array(daeMem.buffer, np, nl))); return daeVars.length - 1; },
+        dae_real: () => 1,
+        dae_var_expr: () => 2,
+        dae_neg: () => 3,
+        dae_bin: () => 4,
+        dae_der: () => 5,
+        dae_eq: () => {},
+      }));
+      daeMem = daeInst.exports.memory;
+      const daeTarget = Buffer.from("ThermalLink");
+      if (daeMem.buffer.byteLength < copyEnd + daeTarget.length + 1024) daeMem.grow(Math.ceil((copyEnd + daeTarget.length + 1024 - daeMem.buffer.byteLength) / 65536));
+      new Uint8Array(daeMem.buffer, 1024, copyEnd - 1024).set(modelMem.subarray(1024, copyEnd));
+      new Uint8Array(daeMem.buffer, copyEnd, daeTarget.length).set(daeTarget);
+      const dCnt = daeInst.exports.lowerHierarchicalToDaeEx(
+        mInst.exports.__ms_prop_ptr(), mInst.exports.__ms_prop_count(),
+        mInst.exports.__ms_sym_ptr(), mInst.exports.__ms_sym_count(),
+        mInst.exports.__ms_ann_ptr(), mInst.exports.__ms_ann_count(),
+        copyEnd, daeTarget.length
+      );
+      assert.equal(dCnt, 3, `Expected 2 HeatPort connect eqs + 1 sum eq = 3, got ${dCnt}`);
+      assert.ok(daeVars.includes("a_T") && daeVars.includes("b_q"), `Expected @across T and @flow q vars, got ${daeVars}`);
+
+      let optBins = 0;
+      const optMod = await WebAssembly.compile(fs.readFileSync(optLowWasm));
+      const optInst = await WebAssembly.instantiate(optMod, withHostStubs(optMod, {
+        opt_add_var: () => 0,
+        opt_real: () => 1,
+        opt_var_expr: () => 2,
+        opt_neg: () => 3,
+        opt_bin: () => { optBins += 1; return 4; },
+        opt_set_objective: () => {},
+        opt_add_constraint: () => {},
+      }));
+      const optMem = optInst.exports.memory;
+      const optTarget = Buffer.from("SumOpt");
+      if (optMem.buffer.byteLength < copyEnd + optTarget.length + 1024) optMem.grow(Math.ceil((copyEnd + optTarget.length + 1024 - optMem.buffer.byteLength) / 65536));
+      new Uint8Array(optMem.buffer, 1024, copyEnd - 1024).set(modelMem.subarray(1024, copyEnd));
+      new Uint8Array(optMem.buffer, copyEnd, optTarget.length).set(optTarget);
+      const oCnt = optInst.exports.lowerToOptim(
+        mInst.exports.__ms_prop_ptr(), mInst.exports.__ms_prop_count(),
+        mInst.exports.__ms_sym_ptr(), mInst.exports.__ms_sym_count(),
+        mInst.exports.__ms_ann_ptr(), mInst.exports.__ms_ann_count(),
+        copyEnd, optTarget.length
+      );
+      assert.equal(oCnt, 1);
+      assert.ok(optBins >= 6, `Expected unrolled sum() binary ops >= 6, got ${optBins}`);
+
+      // 5. @pack auto-codec
+      fs.writeFileSync(
+        packPath,
+        [
+          "@pack",
+          "struct CanHdr {",
+          "  @bits(11) id: u32;",
+          "  @bits(4) dlc: u32;",
+          "}",
+          "export fn main(): i32 {",
+          "  if (CanHdr_bitSize() != 15) return 1;",
+          "  if (CanHdr_byteSize() != 2) return 2;",
+          "  let h: CanHdr = CanHdr { id: 0x123, dlc: 8 };",
+          "  let packed: u32 = CanHdr_packU32(h);",
+          "  if (packed != ((0x123 << 4) | 8)) return 3;",
+          "  return 0;",
+          "}",
+        ].join("\n") + "\n"
+      );
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s202_pack.ms", "-o", "dist/tmp_s202_pack.wasm"]);
+      runExpectExit("node", [runWasm, "dist/tmp_s202_pack.wasm"], 0);
+
+      console.log("   OK: ms opt/ssa/hdl CLIs, inline sum(), generic @flow/@across connect(), & @pack auto-codec verified");
+    } finally {
+      for (const p of [optIn, ssaIn, hdlIn, mPath, mWasm, daeLowWasm, optLowWasm, packPath, packWasm]) {
         if (fs.existsSync(p)) fs.unlinkSync(p);
       }
     }

@@ -1273,20 +1273,6 @@ export function finishBinaryCSTExpression(
           const realRight = isRealExpr(rightId, dae) ? rightId : castToRealExpr(rightId, dae);
           return dae.addBinaryExpr(BinOp.Div, aId, dae.addBinaryExpr(BinOp.Mul, bId, realRight));
         }
-        if (leftKind === ExprKind.Call && rightKind === ExprKind.Call) {
-          const leftFn = dae.interner.resolve(dae.getExprData1(leftId));
-          const rightFn = dae.interner.resolve(dae.getExprData1(rightId));
-          if (leftFn === "sin" && rightFn === "cos") {
-            const leftArg = dae.getExprLeft(leftId);
-            const rightArg = dae.getExprLeft(rightId);
-            const leftArgCount = dae.getExprRight(leftId);
-            const rightArgCount = dae.getExprRight(rightId);
-            const sameArg = leftArg === rightArg || areExpressionsEqual(dae, leftArg, rightArg);
-            if (leftArgCount === 1 && rightArgCount === 1 && sameArg) {
-              return dae.addCallExpr("tan", [leftArg]);
-            }
-          }
-        }
         const leftDims = getExprDims(leftId, dae, flattener?.db, flattener);
         const rightDims = getExprDims(rightId, dae, flattener?.db, flattener);
         let effectiveLeftId = leftId;

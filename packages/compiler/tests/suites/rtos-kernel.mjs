@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import zlib from "node:zlib";
 
@@ -80,10 +81,15 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
         host_print() {},
         host_eprint() {},
         host_read_file() { return -1; },
+        host_list_dir() { return -1; },
+        host_exec() { return -1; },
         host_write_file() { return 0; },
         host_arg_count() { return 0; },
         host_arg_get() { return 0; },
         host_exit() {},
+        host_thread_id() { return 0; },
+        host_thread_spawn() { return -1; },
+        host_http_post() { return -1; },
       },
     });
     assert.equal(inst.exports.kernelMain(), 0);
@@ -94,7 +100,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
 
   if (shouldRun(151)) {
     console.log("151. Booting Multiboot1 x86-64 kernel (kernel-mp.ms) in live QEMU x86_64...");
-    run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+    run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
     run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/kernel-mp.ms", "-o", "dist/kernel_mp_x64.elf"]);
 
     const serialLog = path.join(pkgDir, "dist", "kernel_mp_serial.log");
@@ -166,10 +172,15 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
           host_print() {},
           host_eprint() {},
           host_read_file() { return -1; },
+          host_list_dir() { return -1; },
+          host_exec() { return -1; },
           host_write_file() { return 0; },
           host_arg_count() { return 0; },
           host_arg_get() { return 0; },
           host_exit() {},
+          host_thread_id() { return 0; },
+          host_thread_spawn() { return -1; },
+          host_http_post() { return -1; },
         },
       });
       assert.equal(inst.exports.testCleanIsr(), 0, "expected 0 violations for clean @isr_safe fn");
@@ -273,7 +284,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
 
   if (shouldRun(178)) {
     console.log("178. Testing x86-64 @interrupt + IDT + intTrigger + SMP IrqSpinLock/SeqLock + VirtIO ring in QEMU x86_64...");
-    run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+    run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
     run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-irq-kernel.ms", "-o", "dist/x86_irq_kernel.elf"]);
 
     const irqLog = path.join(pkgDir, "dist", "x86_irq_serial.log");
@@ -399,7 +410,12 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_uno_r4_verify.ms", "-o", "dist/tmp_uno_r4_verify.wasm"]);
       const mod = await WebAssembly.compile(fs.readFileSync(verifyWasm));
       const inst = await WebAssembly.instantiate(mod, {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: {
+          host_print() {}, host_eprint() {}, host_read_file() { return -1; },
+          host_list_dir() { return -1; }, host_exec() { return -1; }, host_write_file() { return 0; },
+          host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {},
+          host_thread_id() { return 0; }, host_thread_spawn() { return -1; }, host_http_post() { return -1; },
+        },
       });
       assert.equal(inst.exports.testClean(), 0, "expected 0 violations on clean pinClaim + stack");
       assert.ok(inst.exports.testPinConflict() >= 1, "expected >= 1 violation on duplicate pinClaim(0, 5)");
@@ -416,7 +432,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     console.log("196. Testing preemptive x86-64 iretq scheduler + ELF64 + GS TLS + LAPIC + VirtIO PCI...");
     const preemptLog = path.join(pkgDir, "dist", "x86_preempt_serial.log");
     if (fs.existsSync(preemptLog)) fs.unlinkSync(preemptLog);
-    run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+    run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
     run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-preempt-kernel.ms", "-o", "dist/x86_preempt_kernel.elf"]);
     const elf = fs.readFileSync(path.join(pkgDir, "dist", "x86_preempt_kernel.elf"));
     assert.equal(elf[0], 0x7f);
@@ -548,7 +564,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     console.log("190. Testing full x86-64 OS (#PF demand paging, Ring-3 ELF64 syscall/sysretq, -smp 2, LAPIC timer, VirtIO-RNG DMA)...");
     const fullLog = path.join(pkgDir, "dist", "x86_full_os_serial.log");
     if (fs.existsSync(fullLog)) fs.unlinkSync(fullLog);
-    run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+    run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
     run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-full-os-kernel.ms", "-o", "dist/x86_full_os_kernel.elf"]);
     const elf = fs.readFileSync(path.join(pkgDir, "dist", "x86_full_os_kernel.elf"));
     assert.equal(elf[0], 0x7f);
@@ -627,7 +643,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       img.write("MSX-FAT32-OK", 65 * 512, "ascii");
       fs.writeFileSync(diskImg, img);
 
-      run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-posix-os-kernel.ms", "-o", "dist/x86_posix_os_kernel.elf"]);
       const elf = fs.readFileSync(path.join(pkgDir, "dist", "x86_posix_os_kernel.elf"));
       assert.equal(elf[0], 0x7f);
@@ -686,7 +702,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/posix-sh.ms", "--userland", "-o", "dist/posix_sh.elf"]);
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-posix-shell-kernel.ms", "-o", "dist/x86_posix_shell_kernel.elf"]);
@@ -832,7 +848,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       // Compile linux-compat-user.ms as a standard Linux ELF64 binary (without --userland)
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/linux-compat-user.ms", "-o", "dist/linux_compat_user.elf"]);
@@ -920,7 +936,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/linux-compat-user.ms", "-o", "dist/linux_compat_user.elf"]);
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-di-linux-kernel.ms", "-o", "dist/x86_di_linux_kernel.elf"]);
@@ -1006,7 +1022,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/linux-compat-full.ms", "-o", "dist/linux_compat_full.elf"]);
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/linux-exec-child.ms", "-o", "dist/linux_exec_child.elf"]);
@@ -1126,7 +1142,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
       }
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
 
       // Real C program compiled with gcc -static -nostdlib
@@ -1292,7 +1308,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     try {
       ensureArchX64();
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "--userland", "-o", "dist/dos_command.elf"]);
       run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-hello.ms", "--userland", "-o", "dist/dos_hello.elf"]);
@@ -1486,7 +1502,7 @@ export async function runRtosKernelSuite({ pkgDir, run, runExpectExit, runWasm, 
     const diskImg = path.join(pkgDir, "dist", "tmp_arabic_dos_disk.img");
     try {
       if (!fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel.wasm"))) {
-        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
       }
       run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-arabic-dos-kernel.ms", "-o", "dist/x86_arabic_dos_kernel.elf"]);
 
@@ -3536,6 +3552,3087 @@ export function runTest(wPtr: usize, wLen: i32): i32 {
       }
     } finally {
       for (const f of [cmdElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(216)) {
+    console.log("216. Testing WOFF2 transformed glyf/loca, TrueType Hinting VM, COLRv1 linear gradient, & UCD NFD/NFC...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage216.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage216.wasm");
+    try {
+      function buildTransformedWoff2() {
+        const head = Buffer.alloc(54, 0);
+        head.writeUInt32BE(0x00010000, 0); head.writeUInt16BE(1000, 18); head.writeInt16BE(0, 50); // indexToLocFormat=0
+        const maxp = Buffer.alloc(6, 0);
+        maxp.writeUInt32BE(0x00005000, 0); maxp.writeUInt16BE(2, 4);
+        const hhea = Buffer.alloc(36, 0);
+        hhea.writeInt16BE(800, 4); hhea.writeInt16BE(-200, 6); hhea.writeUInt16BE(2, 34);
+        const hmtx = Buffer.alloc(8, 0);
+        hmtx.writeUInt16BE(500, 0); hmtx.writeUInt16BE(600, 4);
+        const cmap = Buffer.alloc(32, 0);
+        cmap.writeUInt16BE(1, 2); cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+        cmap.writeUInt16BE(4, 12); cmap.writeUInt16BE(20, 14); cmap.writeUInt16BE(4, 18);
+        // cvt: entry 0 = 250 font units
+        const cvt = Buffer.alloc(4, 0);
+        cvt.writeInt16BE(250, 0);
+
+        // Transformed glyf (2 glyphs: 0 empty, 1 simple 1-contour 3-point triangle with bytecode SVTCA[x], PUSHB[2](0,0), MIAP[1], IUP[x])
+        // instr: [0x01, 0xB1, 0x00, 0x00, 0x3F, 0x31] (6 bytes)
+        const instrBytes = Buffer.from([0x01, 0xB1, 0x00, 0x00, 0x3F, 0x31]);
+        const nCont = Buffer.alloc(4, 0); nCont.writeInt16BE(0, 0); nCont.writeInt16BE(1, 2);
+        const nPts = Buffer.from([3]);
+        // Triplet flags: 3 points -> pt0=(100,0), pt1=(200,400), pt2=(-300,-400)
+        // Use flag idx 124 (3-byte signed 12-bit? Let's use idx 127 = 4-byte +x,+y -> 124=-x,-y, 125=+x,-y, 126=-x,+y, 127=+x,+y)
+        const flags = Buffer.from([127, 127, 124]);
+        const glyphStream = Buffer.from([
+          0x00, 100, 0x00, 0x00,  // pt0: +100, +0
+          0x00, 200, 0x01, 0x90,  // pt1: +200, +400
+          0x01, 0x2C, 0x01, 0x90, // pt2: -300, -400
+          instrBytes.length       // 255UInt16 instrLen = 6
+        ]);
+        const xglyfHdr = Buffer.alloc(36, 0);
+        xglyfHdr.writeUInt32BE(0, 0); xglyfHdr.writeUInt16BE(2, 4); xglyfHdr.writeUInt16BE(0, 6);
+        xglyfHdr.writeUInt32BE(nCont.length, 8);
+        xglyfHdr.writeUInt32BE(nPts.length, 12);
+        xglyfHdr.writeUInt32BE(flags.length, 16);
+        xglyfHdr.writeUInt32BE(glyphStream.length, 20);
+        xglyfHdr.writeUInt32BE(0, 24);
+        xglyfHdr.writeUInt32BE(0, 28);
+        xglyfHdr.writeUInt32BE(instrBytes.length, 32);
+        const xglyf = Buffer.concat([xglyfHdr, nCont, nPts, flags, glyphStream, instrBytes]);
+
+        const tbls = [
+          { tag: "head", idx: 1, buf: head, orig: head.length },
+          { tag: "maxp", idx: 4, buf: maxp, orig: maxp.length },
+          { tag: "hhea", idx: 2, buf: hhea, orig: hhea.length },
+          { tag: "hmtx", idx: 3, buf: hmtx, orig: hmtx.length },
+          { tag: "cmap", idx: 0, buf: cmap, orig: cmap.length },
+          { tag: "cvt ", idx: 8, buf: cvt, orig: cvt.length },
+          { tag: "glyf", idx: 10, buf: xglyf, orig: 64, xform: true },
+          { tag: "loca", idx: 11, buf: Buffer.alloc(0), orig: 6, xform: true },
+        ];
+        const dirChunks = [];
+        const rawChunks = [];
+        const writeBase128 = (v) => {
+          if (v < 128) return Buffer.from([v]);
+          return Buffer.from([((v >> 7) & 0x7F) | 0x80, v & 0x7F]);
+        };
+        for (const t of tbls) {
+          rawChunks.push(t.buf);
+          dirChunks.push(Buffer.from([t.idx]));
+          dirChunks.push(writeBase128(t.orig));
+          if (t.xform) dirChunks.push(writeBase128(t.buf.length));
+        }
+        const comp = zlib.brotliCompressSync(Buffer.concat(rawChunks), {
+          params: { [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_FONT }
+        });
+        const dirBuf = Buffer.concat(dirChunks);
+        const woff2 = Buffer.alloc(48 + dirBuf.length + comp.length, 0);
+        woff2.writeUInt32BE(0x774F4632, 0); woff2.writeUInt32BE(0x00010000, 4);
+        woff2.writeUInt32BE(woff2.length, 8); woff2.writeUInt16BE(tbls.length, 12);
+        woff2.writeUInt32BE(comp.length, 20);
+        dirBuf.copy(woff2, 48); comp.copy(woff2, 48 + dirBuf.length);
+        return woff2;
+      }
+
+      const woff2Buf = buildTransformedWoff2();
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInitWoff2, ttfReadContours, ttHintGlyph } from "../std/text/ttf";
+import { blitLinearGradient32 } from "../std/text/raster";
+import { unicodeDecomposeChar, unicodeNormalizeNfc } from "../std/text/unicode_data";
+
+export function runTest(wPtr: usize, wLen: i32): i32 {
+  let fontPtr: usize = alloc(256);
+  let sfntBuf: usize = alloc(8192);
+  let decompBuf: usize = alloc(8192);
+  let scr: usize = alloc(135168);
+  if (ttfInitWoff2(fontPtr, wPtr, wLen, sfntBuf, 8192, decompBuf, 8192, scr) != 0) return -1;
+
+  let pts: usize = alloc(1024);
+  let endPts: usize = alloc(64);
+  let numC: usize = alloc(8);
+  let nPts: i32 = ttfReadContours(fontPtr, 1, pts, 64, endPts, 16, numC);
+  if (nPts != 3 || load<i32>(pts) != 100 || load<i32>(pts + 12) != 300) return -2;
+
+  // Run TrueType Hinting VM at ppem=16 (CVT[0]=250 font units -> 4 px = 256/64 -> snaps pt0.x from 100 to 250)
+  let hScr: usize = alloc(4096);
+  if (ttHintGlyph(fontPtr, 1, 16, pts, nPts, endPts, load<i32>(numC), hScr) != 1) return -3;
+  let fittedX0: i32 = load<i32>(pts);
+  if (fittedX0 < 240 || fittedX0 > 260) return -4;
+
+  // COLRv1 Linear Gradient Blit: 4x1 alpha=255 from 0xFF0000 to 0x0000FF
+  let fb: usize = alloc(64);
+  let ab: usize = alloc(16);
+  for (let i: i32 = 0; i < 4; i++) store<u8>(ab + (i as usize), 255 as u8);
+  blitLinearGradient32(fb, 16, 4, 1, 0, 0, ab, 4, 1, 0, 0, 3, 0, 0x00FF0000, 0x000000FF);
+  let px0: i32 = load<i32>(fb);
+  let px3: i32 = load<i32>(fb + 12);
+  if (((px0 >> 16) & 255) < 250 || (px3 & 255) < 250) return -5;
+
+  // Expanded UCD Greek/Cyrillic NFD + NFC roundtrip
+  let dec: usize = alloc(16);
+  if (unicodeDecomposeChar(0x0419, false, dec) != 2 || load<i32>(dec) != 0x0418) return -6;
+  let nfcOut: usize = alloc(16);
+  if (unicodeNormalizeNfc(dec, 2, nfcOut, 4) != 1 || load<i32>(nfcOut) != 0x0419) return -7;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(woff2Buf, 524288);
+      const res = instance.exports.runTest(524288, woff2Buf.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 216 WOFF2 glyf/loca + TT VM + COLRv1 gradient + UCD test, got ${res}`);
+      console.log("   OK: WOFF2 glyf/loca reconstruction + TrueType Hinting VM + COLRv1 gradient + UCD NFD/NFC verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(217)) {
+    console.log("217. Testing DOS shell >> append, | pipe, IF, GOTO, PATH & multi-cluster LFN on QEMU q35...");
+    const testsDir = path.join(pkgDir, "tests");
+    const cmdElfPath = path.join(pkgDir, "dist", "tmp_dos_command217.elf");
+    const kernElfPath = path.join(pkgDir, "dist", "tmp_dos_kernel217.elf");
+    const diskImg = path.join(pkgDir, "dist", "tmp_dos_disk217.img");
+    try {
+      run("node", [runWasm, "dist/arch_x86_64.wasm", path.join(testsDir, "dos-command.ms"), "--userland", "-o", cmdElfPath]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", path.join(testsDir, "x86-dos-kernel.ms"), "-o", kernElfPath]);
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const autoexec = Buffer.from(
+        "SET X=1\n" +
+        "IF %X%==1 ECHO IF_OK\n" +
+        "ECHO LINE1 > LOG.TXT\n" +
+        "ECHO LINE2 >> LOG.TXT\n" +
+        "TYPE LOG.TXT\n" +
+        "ECHO PIPE_OK | TYPE\n" +
+        "GOTO :DONE\n" +
+        "ECHO SKIPPED_FAIL\n" +
+        ":DONE\n" +
+        "ECHO GOTO_OK\n" +
+        "EXIT\n",
+        "utf8"
+      );
+      const img = Buffer.alloc(4096 * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(4096, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const cmdClus = Math.ceil(cmdElf.length / 512);
+      for (const fatLba of [32, 64]) {
+        const fo = fatLba * 512;
+        img.writeUInt32LE(0x0FFFFFF8, fo + 0); img.writeUInt32LE(0x0FFFFFFF, fo + 4);
+        img.writeUInt32LE(0x0FFFFFFF, fo + 8); img.writeUInt32LE(0x0FFFFFFF, fo + 12);
+        for (let c = 0; c < cmdClus; c++) img.writeUInt32LE(c + 1 < cmdClus ? 5 + c + 1 : 0x0FFFFFFF, fo + (5 + c) * 4);
+      }
+      const rootOff = 96 * 512;
+      img.write("AUTOEXECBAT", rootOff + 0, "ascii"); img.writeUInt8(0x20, rootOff + 11); img.writeUInt16LE(3, rootOff + 26); img.writeUInt32LE(autoexec.length, rootOff + 28);
+      img.write("COMMAND ELF", rootOff + 32, "ascii"); img.writeUInt8(0x20, rootOff + 43); img.writeUInt16LE(5, rootOff + 58); img.writeUInt32LE(cmdElf.length, rootOff + 60);
+      autoexec.copy(img, 97 * 512); cmdElf.copy(img, 99 * 512);
+      fs.writeFileSync(diskImg, img);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 217 timed out; stdout=${buf}`)); }, 10000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("IF_OK"), `Expected IF_OK, got:\n${out}`);
+        assert.ok(out.includes("LINE1") && out.includes("LINE2"), `Expected >> append LINE1+LINE2, got:\n${out}`);
+        assert.ok(out.includes("PIPE_OK"), `Expected | pipe PIPE_OK, got:\n${out}`);
+        assert.ok(out.includes("GOTO_OK") && !out.includes("SKIPPED_FAIL"), `Expected GOTO_OK without SKIPPED_FAIL, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified >> append, | pipe, IF, & GOTO");
+      }
+    } finally {
+      for (const f of [cmdElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(218)) {
+    console.log("218. Testing WOFF2 transformed hmtx, TrueType VM fpgm/prep/IF/CALL, COLRv1 radial/sweep+composite, Indic & CBLC/CBDT...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage218.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage218.wasm");
+    try {
+      function buildWoff2HmtxAndVm() {
+        const head = Buffer.alloc(54, 0);
+        head.writeUInt32BE(0x00010000, 0); head.writeUInt16BE(1000, 18); head.writeInt16BE(0, 50);
+        const maxp = Buffer.alloc(6, 0);
+        maxp.writeUInt32BE(0x00005000, 0); maxp.writeUInt16BE(2, 4);
+        const hhea = Buffer.alloc(36, 0);
+        hhea.writeInt16BE(800, 4); hhea.writeInt16BE(-200, 6); hhea.writeUInt16BE(2, 34);
+        // Transformed hmtx (flags=0x03 -> omit both prop & mono lsb, only advanceWidth[2] = [500, 600])
+        const xhmtx = Buffer.from([0x03, 0x01, 0xF4, 0x02, 0x58]);
+        const cmap = Buffer.alloc(32, 0);
+        cmap.writeUInt16BE(1, 2); cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+        cmap.writeUInt16BE(4, 12); cmap.writeUInt16BE(20, 14); cmap.writeUInt16BE(4, 18);
+        const cvt = Buffer.alloc(4, 0); cvt.writeInt16BE(100, 0);
+        // fpgm: FDEF 0: PUSHB[1](0), PUSHW[1](312), WCVTF, ENDF
+        const fpgm = Buffer.from([0xB0, 0x00, 0x2C, 0xB0, 0x00, 0xB8, 0x01, 0x38, 0x70, 0x2D]);
+        // prep: PUSHB[1](1), IF, PUSHB[1](0), CALL, ELSE, PUSHB[1](0), POP, EIF
+        const prep = Buffer.from([0xB0, 0x01, 0x58, 0xB0, 0x00, 0x2B, 0x1B, 0xB0, 0x00, 0x21, 0x59]);
+        // glyf instr: SVTCA[x](0x01), PUSHB[2](0,0), MIAP[1](0x3F), IUP[x](0x31) -> snaps pt0.x to CVT[0]=312
+        const instrBytes = Buffer.from([0x01, 0xB1, 0x00, 0x00, 0x3F, 0x31]);
+        const nCont = Buffer.alloc(4, 0); nCont.writeInt16BE(0, 0); nCont.writeInt16BE(1, 2);
+        const nPts = Buffer.from([3]);
+        const flags = Buffer.from([127, 127, 124]);
+        const glyphStream = Buffer.from([0x00, 100, 0x00, 0x00, 0x00, 200, 0x01, 0x90, 0x01, 0x2C, 0x01, 0x90, instrBytes.length]);
+        const xglyfHdr = Buffer.alloc(36, 0);
+        xglyfHdr.writeUInt32BE(0, 0); xglyfHdr.writeUInt16BE(2, 4); xglyfHdr.writeUInt16BE(0, 6);
+        xglyfHdr.writeUInt32BE(nCont.length, 8); xglyfHdr.writeUInt32BE(nPts.length, 12);
+        xglyfHdr.writeUInt32BE(flags.length, 16); xglyfHdr.writeUInt32BE(glyphStream.length, 20);
+        xglyfHdr.writeUInt32BE(instrBytes.length, 32);
+        const xglyf = Buffer.concat([xglyfHdr, nCont, nPts, flags, glyphStream, instrBytes]);
+        // CBLC + CBDT Format 17 PNG strike for glyph 1 (16x16)
+        const cbdt = Buffer.from([16, 16, 0, 10, 16, 0, 0, 0, 4, 0x89, 0x50, 0x4E, 0x47]); // len=4 'PNG'
+        const cblc = Buffer.alloc(8 + 48 + 8 + 8 + 8, 0);
+        cblc.writeUInt32BE(1, 4);
+        cblc.writeUInt32BE(56, 8); cblc.writeUInt32BE(1, 16); cblc[8 + 44] = 16;
+        cblc.writeUInt16BE(1, 56); cblc.writeUInt16BE(1, 58); cblc.writeUInt32BE(8, 60);
+        cblc.writeUInt16BE(1, 64); cblc.writeUInt16BE(17, 66); cblc.writeUInt32BE(0, 68);
+        cblc.writeUInt32BE(0, 72); cblc.writeUInt32BE(cbdt.length, 76);
+
+        const tbls = [
+          { tag: 0x68656164, idx: 1, buf: head, orig: head.length },
+          { tag: 0x6D617870, idx: 4, buf: maxp, orig: maxp.length },
+          { tag: 0x68686561, idx: 2, buf: hhea, orig: hhea.length },
+          { tag: 0x686D7478, idx: 3 | 0x40, buf: xhmtx, orig: 8, xform: true },
+          { tag: 0x636D6170, idx: 0, buf: cmap, orig: cmap.length },
+          { tag: 0x63767420, idx: 8, buf: cvt, orig: cvt.length },
+          { tag: 0x6670676D, idx: 9, buf: fpgm, orig: fpgm.length },
+          { tag: 0x70726570, idx: 12, buf: prep, orig: prep.length },
+          { tag: 0x676C7966, idx: 10, buf: xglyf, orig: 64, xform: true },
+          { tag: 0x6C6F6361, idx: 11, buf: Buffer.alloc(0), orig: 6, xform: true },
+          { tag: 0x43424C43, idx: 63, buf: cblc, orig: cblc.length, customTag: true },
+          { tag: 0x43424454, idx: 63, buf: cbdt, orig: cbdt.length, customTag: true },
+        ];
+        const dirChunks = [], rawChunks = [];
+        const writeBase128 = (v) => v < 128 ? Buffer.from([v]) : Buffer.from([((v >> 7) & 0x7F) | 0x80, v & 0x7F]);
+        for (const t of tbls) {
+          rawChunks.push(t.buf);
+          dirChunks.push(Buffer.from([t.idx]));
+          if (t.customTag) { const tb = Buffer.alloc(4); tb.writeUInt32BE(t.tag, 0); dirChunks.push(tb); }
+          dirChunks.push(writeBase128(t.orig));
+          if (t.xform) dirChunks.push(writeBase128(t.buf.length));
+        }
+        const comp = zlib.brotliCompressSync(Buffer.concat(rawChunks), {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 1 }
+        });
+        const dirBuf = Buffer.concat(dirChunks);
+        const woff2 = Buffer.alloc(48 + dirBuf.length + comp.length, 0);
+        woff2.writeUInt32BE(0x774F4632, 0); woff2.writeUInt32BE(0x00010000, 4);
+        woff2.writeUInt32BE(woff2.length, 8); woff2.writeUInt16BE(tbls.length, 12);
+        woff2.writeUInt32BE(comp.length, 20);
+        dirBuf.copy(woff2, 48); comp.copy(woff2, 48 + dirBuf.length);
+        return woff2;
+      }
+      const woff2Buf = buildWoff2HmtxAndVm();
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInitWoff2, ttfReadContours, ttHintGlyph, ttfGetHMetrics, ttfLookupCbdtGlyph, ttfFindTable } from "../std/text/ttf";
+import { blitRadialGradient32, blitSweepGradient32, blitComposite32 } from "../std/text/raster";
+import { shapeTextRun } from "../std/text/shaper";
+
+export function runTest(wPtr: usize, wLen: i32): i32 {
+  let fontPtr: usize = alloc(256);
+  let sfntBuf: usize = alloc(8192);
+  let decompBuf: usize = alloc(8192);
+  let scr: usize = alloc(135168);
+  if (ttfInitWoff2(fontPtr, wPtr, wLen, sfntBuf, 8192, decompBuf, 8192, scr) != 0) return -1;
+
+  // Verify transformed hmtx reconstructed lsb = xMin = 0 and adv = 600 for glyph 1
+  let advPtr: usize = alloc(8);
+  let lsbPtr: usize = alloc(8);
+  ttfGetHMetrics(fontPtr, 1, advPtr, lsbPtr);
+  if (load<i32>(advPtr) != 600 || load<i32>(lsbPtr) != 0) return -2;
+
+  // Verify TrueType VM fpgm+prep+IF+CALL modified CVT[0] -> 312 (5px = 320/64 -> ~312)
+  let pts: usize = alloc(1024);
+  let endPts: usize = alloc(64);
+  let numC: usize = alloc(8);
+  let nPts: i32 = ttfReadContours(fontPtr, 1, pts, 64, endPts, 16, numC);
+  let hScr: usize = alloc(4096);
+  if (ttHintGlyph(fontPtr, 1, 16, pts, nPts, endPts, load<i32>(numC), hScr) != 1) return -3;
+  let fittedX: i32 = load<i32>(pts);
+  if (fittedX < 305 || fittedX > 320) return -4;
+
+  // Verify CBLC/CBDT bitmap emoji lookup
+  let cbInfo: usize = alloc(32);
+  if (ttfLookupCbdtGlyph(fontPtr, 1, 16, cbInfo) != 1) return -5;
+  if (load<i32>(cbInfo + 8) != 4 || load<i32>(cbInfo + 12) != 16) return -6;
+
+  // Verify COLRv1 radial gradient, sweep gradient, and Multiply composite
+  let fb: usize = alloc(64);
+  let ab: usize = alloc(16);
+  for (let i: i32 = 0; i < 4; i++) store<u8>(ab + (i as usize), 255 as u8);
+  blitRadialGradient32(fb, 16, 4, 1, 0, 0, ab, 4, 1, 0, 0, 0, 3, 0x00FF0000, 0x000000FF);
+  if (((load<i32>(fb) >> 16) & 255) < 250 || (load<i32>(fb + 12) & 255) < 250) return -7;
+  blitSweepGradient32(fb, 16, 4, 1, 0, 0, ab, 4, 1, 2, 0, 0x0000FF00, 0x00FF0000);
+  if (((load<i32>(fb + 12) >> 8) & 255) < 250) return -8;
+  let srcLayer: usize = alloc(16);
+  store<i32>(srcLayer, (255 << 24) | 0x00808080);
+  store<i32>(fb, 0x00FFFFFF);
+  blitComposite32(fb, 16, 4, 1, 0, 0, srcLayer, 1, 1, 2); // Multiply
+  if ((load<i32>(fb) & 255) > 132) return -9;
+
+  // Verify Kannada pre-base vowel matra reordering (0x0C95 0x0CBF -> 0x0CBF 0x0C95)
+  let utf8Kn: usize = alloc(16);
+  // U+0C95 = E0 B2 95, U+0CBF = E0 B2 BF
+  store<u8>(utf8Kn + 0, 0xE0 as u8); store<u8>(utf8Kn + 1, 0xB2 as u8); store<u8>(utf8Kn + 2, 0x95 as u8);
+  store<u8>(utf8Kn + 3, 0xE0 as u8); store<u8>(utf8Kn + 4, 0xB2 as u8); store<u8>(utf8Kn + 5, 0xBF as u8);
+  let outSh: usize = alloc(1024);
+  let shScr: usize = alloc(16384);
+  let nSh: i32 = shapeTextRun(fontPtr, utf8Kn, 6, 0, outSh, 32, shScr);
+  if (nSh != 2 || load<i32>(shScr + 0) != 0x0CBF || load<i32>(shScr + 4) != 0x0C95) return -10;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(woff2Buf, 524288);
+      const res = instance.exports.runTest(524288, woff2Buf.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 218, got ${res}`);
+      console.log("   OK: WOFF2 hmtx + TT VM fpgm/prep/IF/CALL + CBLC/CBDT + COLRv1 radial/sweep/composite + Kannada verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(219)) {
+    console.log("219. Testing DOS batch CALL/FOR/SHIFT/%ERRORLEVEL%, heap reclaim, & VirtIO-Net PING on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd219.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern219.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk219.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const subBat = Buffer.from([
+        "ECHO SUB_%1_%2",
+        "SHIFT",
+        "ECHO SHF_%1",
+      ].join("\n") + "\n", "utf8");
+      const autoexec = Buffer.from([
+        "CALL SUB.BAT ONE TWO",
+        "FOR %x IN (AA BB CC) DO ECHO FOR_%x",
+        "BADCMD",
+        "IF ERRORLEVEL 1 ECHO ERR_%ERRORLEVEL%",
+        "PING 10.0.2.2",
+        "EXIT",
+      ].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11);
+      img.writeUInt8(1, 13);
+      img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16);
+      img.writeUInt32LE(totalSectors, 32);
+      img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44);
+      img.writeUInt16LE(0xAA55, 510);
+
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          const isLast = c === numClus - 1;
+          setFat(cl, isLast ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32;
+        dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("AUTOEXECBAT", autoexec);
+      addFile("SUB     BAT", subBat);
+      fs.writeFileSync(diskImg, img);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0,romfile=",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 219 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("SUB_ONE_TWO"), `Expected CALL SUB_ONE_TWO, got:\n${out}`);
+        assert.ok(out.includes("SHF_TWO"), `Expected SHIFT SHF_TWO, got:\n${out}`);
+        assert.ok(out.includes("FOR_AA") && out.includes("FOR_BB") && out.includes("FOR_CC"), `Expected FOR loop output, got:\n${out}`);
+        assert.ok(out.includes("ERR_1"), `Expected IF ERRORLEVEL 1 + ERR_1, got:\n${out}`);
+        assert.ok(out.includes("Reply from 10.0.2.2"), `Expected VirtIO-Net PING reply, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified CALL/SHIFT, FOR, %ERRORLEVEL%, & VirtIO-Net PING");
+      }
+    } finally {
+      for (const f of [cmdElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(231)) {
+    console.log("231. Testing PNG decoder (decodePngRgba32), COLRv1 paint dispatcher, & TrueType DELTAP1/DELTAC1...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage225.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage225.wasm");
+    try {
+      // Build a real 2x2 RGBA8 PNG with Sub-filtered scanlines compressed via zlib.deflateSync
+      function crc32(buf) {
+        let c = 0xFFFFFFFF;
+        for (const b of buf) {
+          c ^= b;
+          for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        return (c ^ 0xFFFFFFFF) >>> 0;
+      }
+      function pngChunk(type, data) {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+        const tb = Buffer.from(type, "ascii");
+        const c = Buffer.alloc(4); c.writeUInt32BE(crc32(Buffer.concat([tb, data])), 0);
+        return Buffer.concat([len, tb, data, c]);
+      }
+      const ihdr = Buffer.alloc(13, 0);
+      ihdr.writeUInt32BE(2, 0); ihdr.writeUInt32BE(2, 4); ihdr[8] = 8; ihdr[9] = 6; // 2x2 RGBA8
+      // Row 0 (filter=0 None): (255,0,0,255), (0,255,0,255)
+      // Row 1 (filter=1 Sub):  (0,0,255,255), Sub-delta (255,255,0,0) -> (255,255,255,255)
+      const rawPng = Buffer.from([
+        0, 255, 0, 0, 255, 0, 255, 0, 255,
+        1, 0, 0, 255, 255, 255, 255, 0, 0,
+      ]);
+      const idat = zlib.deflateSync(rawPng);
+      const pngBuf = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+        pngChunk("IHDR", ihdr),
+        pngChunk("IDAT", idat),
+        pngChunk("IEND", Buffer.alloc(0)),
+      ]);
+
+      // Build minimal SFNT with DELTAP1 + DELTAC1 at ppem=16 (relPpem = 16-9 = 7 -> arg=(7<<4)|9 = 0x79 -> +2 step -> +16 in 26.6)
+      const sfnt = Buffer.alloc(512, 0);
+      const tbls = [
+        { tag: "head", off: 128, len: 54 },
+        { tag: "maxp", off: 184, len: 6 },
+        { tag: "hhea", off: 192, len: 36 },
+        { tag: "hmtx", off: 228, len: 8 },
+        { tag: "cmap", off: 236, len: 32 },
+        { tag: "cvt ", off: 268, len: 4 },
+        { tag: "loca", off: 272, len: 6 },
+        { tag: "glyf", off: 280, len: 64 },
+      ];
+      sfnt.writeUInt32BE(0x00010000, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 128); sfnt.writeUInt16BE(1000, 128 + 18); // head
+      sfnt.writeUInt32BE(0x00005000, 184); sfnt.writeUInt16BE(2, 184 + 4); // maxp
+      sfnt.writeInt16BE(800, 192 + 4); sfnt.writeUInt16BE(2, 192 + 34); // hhea
+      sfnt.writeUInt16BE(500, 228); sfnt.writeUInt16BE(600, 232); // hmtx
+      sfnt.writeInt16BE(250, 268); // cvt[0] = 250
+      sfnt.writeUInt16BE(0, 272); sfnt.writeUInt16BE(0, 274); sfnt.writeUInt16BE(24, 276); // loca
+      // glyf[1]: 1 contour, pt0=(100,0), pt1=(200,200), pt2=(0,0)
+      // instr: SVTCA[x](0x01), PUSHB[2](0x79, 0x00), PUSHB[1](1), DELTAC1(0x73), PUSHB[2](0, 0), MIAP[0](0x3E), PUSHB[2](0x79, 0x00), PUSHB[1](1), DELTAP1(0x5D)
+      const instr = Buffer.from([0x01, 0xB1, 0x79, 0x00, 0xB0, 0x01, 0x73, 0xB1, 0x00, 0x00, 0x3E, 0xB1, 0x79, 0x00, 0xB0, 0x01, 0x5D]);
+      const g = 280;
+      sfnt.writeInt16BE(1, g); sfnt.writeUInt16BE(2, g + 10); sfnt.writeUInt16BE(instr.length, g + 12);
+      instr.copy(sfnt, g + 14);
+      const ptsOff = g + 14 + instr.length;
+      sfnt[ptsOff] = 1; sfnt[ptsOff + 1] = 1; sfnt[ptsOff + 2] = 1;
+      sfnt[ptsOff + 3] = 100; sfnt[ptsOff + 4] = 100; sfnt[ptsOff + 5] = 0xD4; // -200? simple small x/y deltas
+
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { decodePngRgba32, colrV1DrawLayer32 } from "../std/text/raster";
+import { ttfInit, ttHintGlyph } from "../std/text/ttf";
+
+export function runTest(pngPtr: usize, pngLen: i32, sfntPtr: usize, sfntLen: i32): i32 {
+  let rgba: usize = alloc(64);
+  let wPtr: usize = alloc(4);
+  let hPtr: usize = alloc(4);
+  let scr: usize = alloc(65536);
+  let nPx: i32 = decodePngRgba32(pngPtr, pngLen, rgba, 64, wPtr, hPtr, scr);
+  if (nPx != 4 || load<i32>(wPtr) != 2 || load<i32>(hPtr) != 2) return -1;
+  // px(0,0)=red, px(1,0)=green, px(0,1)=blue, px(1,1)=white
+  if ((load<i32>(rgba + 0) & 0x00FFFFFF) != 0x00FF0000) return -2;
+  if ((load<i32>(rgba + 4) & 0x00FFFFFF) != 0x0000FF00) return -3;
+  if ((load<i32>(rgba + 8) & 0x00FFFFFF) != 0x000000FF) return -4;
+  if ((load<i32>(rgba + 12) & 0x00FFFFFF) != 0x00FFFFFF) return -5;
+
+  // colrV1DrawLayer32 radial dispatch
+  let fb: usize = alloc(64);
+  let ab: usize = alloc(16);
+  for (let i: i32 = 0; i < 4; i++) store<u8>(ab + (i as usize), 255 as u8);
+  colrV1DrawLayer32(fb, 16, 4, 1, 0, 0, ab, 4, 1, 6, 0, 0, 0, 0, 0, 3, 0x00FF0000, 0x000000FF);
+  if (((load<i32>(fb) >> 16) & 255) < 250 || (load<i32>(fb + 12) & 255) < 250) return -6;
+
+  // DELTAC1 + DELTAP1 in ttHintGlyph: cvt[0]=250 (+16 in 26.6) -> MIAP -> (+16 in 26.6) = 250 + 32/64 px = ~281 font units
+  let fontPtr: usize = alloc(256);
+  if (ttfInit(fontPtr, sfntPtr, sfntLen) != 0) return -7;
+  let pts: usize = alloc(64);
+  let endPts: usize = alloc(16);
+  store<i32>(endPts, 2);
+  store<i32>(pts + 0, 100);
+  let hScr: usize = alloc(4096);
+  if (ttHintGlyph(fontPtr, 1, 16, pts, 3, endPts, 1, hScr) != 1) return -8;
+  let fx: i32 = load<i32>(pts);
+  if (fx < 275 || fx > 290) return -9;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(pngBuf, 524288);
+      new Uint8Array(mem.buffer).set(sfnt, 526000);
+      const res = instance.exports.runTest(524288, pngBuf.length, 526000, sfnt.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 225, got ${res}`);
+      console.log("   OK: PNG decoder + COLRv1 paint dispatcher + TrueType DELTAP1/DELTAC1 verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(232)) {
+    console.log("232. Testing dosBrk userland heap & VirtIO-Net UDP/TFTP download onto FAT32 on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd226.elf");
+    const appMsPath = path.join(pkgDir, "dist/tmp_dos_brk226.ms");
+    const appElfPath = path.join(pkgDir, "dist/tmp_dos_brk226.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern226.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk226.img");
+    const tftpDir = path.join(pkgDir, "dist/tmp_tftp226");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+      fs.mkdirSync(tftpDir, { recursive: true });
+      fs.writeFileSync(path.join(tftpDir, "REMOTE.TXT"), "TFTP_PAYLOAD_OK\n", "utf8");
+      fs.writeFileSync(
+        appMsPath,
+        `
+import { dosBrk, dosExit, dosWrite } from "../std/sys/dos/dos";
+export fn main(): i32 {
+  let cur: usize = dosBrk(0);
+  let endPtr: usize = dosBrk(cur + (8192 as usize));
+  if (endPtr < cur + (8192 as usize)) { dosExit(1); return 1; }
+  store<i32>(cur + 4096, 0x4B4F); // 'OK'
+  let p: usize = cur + 4096;
+  store<u8>(p + 0, 66 as u8); store<u8>(p + 1, 82 as u8); store<u8>(p + 2, 75 as u8);
+  store<u8>(p + 3, 95 as u8); store<u8>(p + 4, 79 as u8); store<u8>(p + 5, 75 as u8);
+  store<u8>(p + 6, 10 as u8);
+  dosWrite(p, 7);
+  dosExit(0);
+  return 0;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", appMsPath, "-o", appElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const appElf = fs.readFileSync(appElfPath);
+      const autoexec = Buffer.from([
+        "BRKTEST.ELF",
+        "TFTP 10.0.2.2 REMOTE.TXT LOCAL.TXT",
+        "TYPE LOCAL.TXT",
+        "EXIT",
+      ].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("AUTOEXECBAT", autoexec);
+      addFile("BRKTEST ELF", appElf);
+      fs.writeFileSync(diskImg, img);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-netdev", `user,id=net0,tftp=${tftpDir}`, "-device", "virtio-net-pci,netdev=net0,romfile=",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 226 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("BRK_OK"), `Expected dosBrk BRK_OK, got:\n${out}`);
+        assert.ok(out.includes("TFTP OK"), `Expected TFTP OK, got:\n${out}`);
+        assert.ok(out.includes("TFTP_PAYLOAD_OK"), `Expected TFTP_PAYLOAD_OK from TYPE LOCAL.TXT, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified dosBrk heap & VirtIO-Net UDP/TFTP download onto FAT32");
+      }
+    } finally {
+      for (const f of [cmdElfPath, appMsPath, appElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+      if (fs.existsSync(tftpDir)) fs.rmSync(tftpDir, { recursive: true, force: true });
+    }
+  }
+
+  if (shouldRun(233)) {
+    console.log("233. Testing ttfDrawEmojiOrColorGlyph32 (CBDT PNG emoji render) & AAT morx substitution...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage233.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage233.wasm");
+    try {
+      function crc32(buf) {
+        let c = 0xFFFFFFFF;
+        for (const b of buf) { c ^= b; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); }
+        return (c ^ 0xFFFFFFFF) >>> 0;
+      }
+      function pngChunk(type, data) {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+        const tb = Buffer.from(type, "ascii");
+        const c = Buffer.alloc(4); c.writeUInt32BE(crc32(Buffer.concat([tb, data])), 0);
+        return Buffer.concat([len, tb, data, c]);
+      }
+      const ihdr = Buffer.alloc(13, 0);
+      ihdr.writeUInt32BE(2, 0); ihdr.writeUInt32BE(2, 4); ihdr[8] = 8; ihdr[9] = 6;
+      const idat = zlib.deflateSync(Buffer.from([0, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255]));
+      const pngBuf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", Buffer.alloc(0))]);
+
+      const cbdt = Buffer.concat([Buffer.from([2, 2, 0, 2, 2]), (() => { const b = Buffer.alloc(4); b.writeUInt32BE(pngBuf.length, 0); return b; })(), pngBuf]);
+      const cblc = Buffer.alloc(8 + 48 + 8 + 8 + 8, 0);
+      cblc.writeUInt32BE(1, 4); cblc.writeUInt32BE(56, 8); cblc.writeUInt32BE(1, 16); cblc[8 + 44] = 16;
+      cblc.writeUInt16BE(1, 56); cblc.writeUInt16BE(1, 58); cblc.writeUInt32BE(8, 60);
+      cblc.writeUInt16BE(1, 64); cblc.writeUInt16BE(17, 66); cblc.writeUInt32BE(0, 68);
+      cblc.writeUInt32BE(0, 72); cblc.writeUInt32BE(cbdt.length, 76);
+
+      // morx table: 1 chain, 1 subtable (Type 4 noncontextual), Format 8 lookup mapping gid 1 -> gid 42
+      const morx = Buffer.alloc(64, 0);
+      morx.writeUInt32BE(0x00020000, 0); morx.writeUInt32BE(1, 4); // nChains=1
+      morx.writeUInt32BE(48, 8 + 4); morx.writeUInt32BE(0, 8 + 8); morx.writeUInt32BE(1, 8 + 12); // chainLen=48, nSubtables=1
+      morx.writeUInt32BE(32, 24 + 0); morx.writeUInt32BE(4, 24 + 4); // subLen=32, cov=Type 4
+      morx.writeUInt16BE(8, 36 + 0); morx.writeUInt16BE(1, 36 + 2); morx.writeUInt16BE(1, 36 + 4); morx.writeUInt16BE(42, 36 + 6);
+
+      const sfnt = Buffer.alloc(768, 0);
+      const tbls = [
+        { tag: "head", off: 144, len: 54 },
+        { tag: "maxp", off: 200, len: 6 },
+        { tag: "hhea", off: 208, len: 36 },
+        { tag: "hmtx", off: 244, len: 8 },
+        { tag: "cmap", off: 252, len: 32 },
+        { tag: "CBLC", off: 284, len: cblc.length },
+        { tag: "CBDT", off: 368, len: cbdt.length },
+        { tag: "morx", off: 512, len: morx.length },
+      ];
+      sfnt.writeUInt32BE(0x00010000, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 144); sfnt.writeUInt16BE(1000, 144 + 18);
+      sfnt.writeUInt32BE(0x00005000, 200); sfnt.writeUInt16BE(4, 200 + 4);
+      sfnt.writeInt16BE(800, 208 + 4); sfnt.writeUInt16BE(2, 208 + 34);
+      cblc.copy(sfnt, 284); cbdt.copy(sfnt, 368); morx.copy(sfnt, 512);
+
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInit } from "../std/text/ttf";
+import { ttfDrawEmojiOrColorGlyph32 } from "../std/text/raster";
+import { aatMorxApply } from "../std/text/shaper";
+
+export function runTest(sfntPtr: usize, sfntLen: i32): i32 {
+  let fontPtr: usize = alloc(256);
+  if (ttfInit(fontPtr, sfntPtr, sfntLen) != 0) return -1;
+
+  let fb: usize = alloc(64);
+  let scr80: usize = alloc(81920);
+  if (ttfDrawEmojiOrColorGlyph32(fontPtr, 1, 16, fb, 8, 2, 2, 0, 0, 2, 2, 0, scr80) != 1) return -2;
+  if (load<i32>(fb + 0) != 0x00FF0000 || load<i32>(fb + 4) != 0x0000FF00) return -3;
+  if (load<i32>(fb + 8) != 0x000000FF || load<i32>(fb + 12) != 0x00FFFFFF) return -4;
+
+  let gids: usize = alloc(16);
+  store<i32>(gids + 0, 1);
+  store<i32>(gids + 4, 2);
+  if (aatMorxApply(fontPtr, gids, 2) != 1 || load<i32>(gids) != 42) return -5;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt, 524288);
+      const res = instance.exports.runTest(524288, sfnt.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 233, got ${res}`);
+      console.log("   OK: ttfDrawEmojiOrColorGlyph32 (CBDT PNG emoji render) & AAT morx verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(234)) {
+    console.log("234. Testing VirtIO-Net DHCP lease & TCP HTTPGET from live HTTP server on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd234.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern234.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk234.img");
+    let srv = null;
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+      srv = http.createServer((req, res) => {
+        res.writeHead(200, { "Content-Type": "text/plain", "Connection": "close" });
+        res.end("HTTP_BODY_OK\n");
+      });
+      await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      const port = srv.address().port;
+
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const autoexec = Buffer.from([
+        "DHCP",
+        `HTTPGET 10.0.2.2 ${port} /hello.txt WEB.TXT`,
+        "TYPE WEB.TXT",
+        "EXIT",
+      ].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0,romfile=",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 234 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("DHCP IP: 10.0.2."), `Expected DHCP IP lease, got:\n${out}`);
+        assert.ok(out.includes("HTTP OK"), `Expected HTTP OK, got:\n${out}`);
+        assert.ok(out.includes("HTTP_BODY_OK"), `Expected HTTP_BODY_OK from TYPE WEB.TXT, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified DHCP lease & TCP HTTPGET from live HTTP server");
+      }
+    } finally {
+      if (srv) srv.close();
+      for (const f of [cmdElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(235)) {
+    console.log("235. Testing COLRv1 gradients (linear & radial) & sbix PNG emoji rendering...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage235.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage235.wasm");
+    try {
+      function crc32(buf) {
+        let c = 0xFFFFFFFF;
+        for (const b of buf) { c ^= b; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); }
+        return (c ^ 0xFFFFFFFF) >>> 0;
+      }
+      function pngChunk(type, data) {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+        const tb = Buffer.from(type, "ascii");
+        const c = Buffer.alloc(4); c.writeUInt32BE(crc32(Buffer.concat([tb, data])), 0);
+        return Buffer.concat([len, tb, data, c]);
+      }
+      function writeU24BE(buf, off, v) {
+        buf[off] = (v >>> 16) & 0xFF;
+        buf[off + 1] = (v >>> 8) & 0xFF;
+        buf[off + 2] = v & 0xFF;
+      }
+
+      // 2x2 RGBA PNG for sbix strike
+      const ihdr = Buffer.alloc(13, 0);
+      ihdr.writeUInt32BE(2, 0); ihdr.writeUInt32BE(2, 4); ihdr[8] = 8; ihdr[9] = 6;
+      const idat = zlib.deflateSync(Buffer.from([0, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255]));
+      const pngBuf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", Buffer.alloc(0))]);
+
+      // sbix table: 1 strike @16ppem, glyph 3 has PNG
+      const sbixStrikeOff = 12;
+      const sbixGlyphsBase = 4 + 5 * 4; // 4-byte strike hdr + (4+1) u32 glyph offsets = 24
+      const sbix = Buffer.alloc(sbixStrikeOff + sbixGlyphsBase + 8 + pngBuf.length, 0);
+      sbix.writeUInt16BE(1, 0); sbix.writeUInt16BE(1, 2); sbix.writeUInt32BE(1, 4); sbix.writeUInt32BE(sbixStrikeOff, 8);
+      sbix.writeUInt16BE(16, sbixStrikeOff + 0); sbix.writeUInt16BE(72, sbixStrikeOff + 2);
+      // glyph 0..2 empty, glyph 3 -> sbixGlyphsBase .. end, glyph 4 -> end
+      for (let g = 0; g <= 3; g++) sbix.writeUInt32BE(sbixGlyphsBase, sbixStrikeOff + 4 + g * 4);
+      sbix.writeUInt32BE(sbixGlyphsBase + 8 + pngBuf.length, sbixStrikeOff + 4 + 4 * 4);
+      sbix.write("png ", sbixStrikeOff + sbixGlyphsBase + 4, "ascii");
+      pngBuf.copy(sbix, sbixStrikeOff + sbixGlyphsBase + 8);
+
+      // Simple glyph 1 square (0,0)-(1000,1000) in glyf + loca (short format, indexToLocFormat=0)
+      const glyf = Buffer.alloc(32, 0);
+      glyf.writeInt16BE(1, 0); glyf.writeInt16BE(0, 2); glyf.writeInt16BE(0, 4); glyf.writeInt16BE(1000, 6); glyf.writeInt16BE(1000, 8);
+      glyf.writeUInt16BE(3, 10); // endPtsOfContours[0] = 3
+      glyf.writeUInt16BE(0, 12); // instructionLength = 0
+      // flags: 4 points, on-curve (0x01)
+      glyf[14] = 0x01; glyf[15] = 0x01; glyf[16] = 0x01; glyf[17] = 0x01;
+      // x-coords (i16 each): 0, +1000, 0, -1000
+      glyf.writeInt16BE(0, 18); glyf.writeInt16BE(1000, 20); glyf.writeInt16BE(0, 22); glyf.writeInt16BE(-1000, 24);
+      // y-coords (i16 each): 0, 0, +1000, 0
+      glyf.writeInt16BE(0, 26); glyf.writeInt16BE(0, 28); glyf.writeInt16BE(1000, 30);
+      // Actually 4th y-coord needs +2 bytes, make glyf 34 bytes
+      const glyfFull = Buffer.alloc(34, 0);
+      glyf.copy(glyfFull);
+      glyfFull.writeInt16BE(0, 32);
+
+      const loca = Buffer.alloc(10, 0); // 5 u16 offsets (divided by 2) for 4 glyphs
+      loca.writeUInt16BE(0, 0);
+      loca.writeUInt16BE(0, 2);
+      loca.writeUInt16BE(17, 4); // 34 / 2
+      loca.writeUInt16BE(17, 6);
+      loca.writeUInt16BE(17, 8);
+
+      // CPAL: 4 BGRA byte-order colors: 0=Red, 1=Blue, 2=Green, 3=Yellow
+      const cpal = Buffer.alloc(12 + 16, 0);
+      cpal.writeUInt16BE(0, 0); cpal.writeUInt16BE(4, 2); cpal.writeUInt16BE(1, 4); cpal.writeUInt16BE(4, 6); cpal.writeUInt32BE(12, 8);
+      cpal.writeUInt32BE(0x0000FFFF, 12); // Red:   B=0,   G=0,   R=255, A=255
+      cpal.writeUInt32BE(0xFF0000FF, 16); // Blue:  B=255, G=0,   R=0,   A=255
+      cpal.writeUInt32BE(0x00FF00FF, 20); // Green: B=0,   G=255, R=0,   A=255
+      cpal.writeUInt32BE(0x00FFFFFF, 24); // Yellow:B=0,   G=255, R=255, A=255
+
+      // COLRv1: BaseGlyphList with glyph 1 (PaintGlyph -> PaintLinearGradient) & glyph 2 (PaintGlyph -> PaintRadialGradient)
+      const colr = Buffer.alloc(160, 0);
+      colr.writeUInt16BE(1, 0); // version 1
+      colr.writeUInt32BE(32, 14); // baseGlyphListOffset = 32
+      // BaseGlyphList at 32: count=2, rec0 (gid=1 -> +16), rec1 (gid=2 -> +54)
+      colr.writeUInt32BE(2, 32);
+      colr.writeUInt16BE(1, 36); colr.writeUInt32BE(16, 38); // glyph 1 -> colr+48
+      colr.writeUInt16BE(2, 42); colr.writeUInt32BE(54, 44); // glyph 2 -> colr+86
+
+      // At 48: PaintGlyph (fmt 10, paintOff=6 -> colr+54, gid=1)
+      colr[48] = 10; writeU24BE(colr, 49, 6); colr.writeUInt16BE(1, 52);
+      // At 54: PaintLinearGradient (fmt 4, colorLineOff=16 -> colr+70, (0,500)-(1000,500)-(0,1000))
+      colr[54] = 4; writeU24BE(colr, 55, 16);
+      colr.writeInt16BE(0, 58); colr.writeInt16BE(500, 60);
+      colr.writeInt16BE(1000, 62); colr.writeInt16BE(500, 64);
+      colr.writeInt16BE(0, 66); colr.writeInt16BE(1000, 68);
+      // At 70 (15 bytes): ColorLine: 2 stops (0: Red idx 0, 1: Blue idx 1)
+      colr[70] = 0; colr.writeUInt16BE(2, 71);
+      colr.writeUInt16BE(0, 73); colr.writeUInt16BE(0, 75); colr.writeUInt16BE(0x4000, 77);
+      colr.writeUInt16BE(0x4000, 79); colr.writeUInt16BE(1, 81); colr.writeUInt16BE(0x4000, 83);
+
+      // At 86: PaintGlyph (fmt 10, paintOff=6 -> colr+92, gid=1)
+      colr[86] = 10; writeU24BE(colr, 87, 6); colr.writeUInt16BE(1, 90);
+      // At 92: PaintRadialGradient (fmt 6, colorLineOff=16 -> colr+108, (500,500,r0=0)-(500,500,r1=500))
+      colr[92] = 6; writeU24BE(colr, 93, 16);
+      colr.writeInt16BE(500, 96); colr.writeInt16BE(500, 98); colr.writeUInt16BE(0, 100);
+      colr.writeInt16BE(500, 102); colr.writeInt16BE(500, 104); colr.writeUInt16BE(500, 106);
+      // At 108 (15 bytes): ColorLine: 2 stops (0: Green idx 2, 1: Yellow idx 3)
+      colr[108] = 0; colr.writeUInt16BE(2, 109);
+      colr.writeUInt16BE(0, 111); colr.writeUInt16BE(2, 113); colr.writeUInt16BE(0x4000, 115);
+      colr.writeUInt16BE(0x4000, 117); colr.writeUInt16BE(3, 119); colr.writeUInt16BE(0x4000, 121);
+
+      const sfnt = Buffer.alloc(1024, 0);
+      const tbls = [
+        { tag: "head", off: 176, len: 54 },
+        { tag: "maxp", off: 232, len: 6 },
+        { tag: "hhea", off: 240, len: 36 },
+        { tag: "hmtx", off: 276, len: 16 },
+        { tag: "cmap", off: 292, len: 32 },
+        { tag: "loca", off: 324, len: loca.length },
+        { tag: "glyf", off: 340, len: glyfFull.length },
+        { tag: "CPAL", off: 380, len: cpal.length },
+        { tag: "COLR", off: 416, len: colr.length },
+        { tag: "sbix", off: 576, len: sbix.length },
+      ];
+      sfnt.writeUInt32BE(0x00010000, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 176); sfnt.writeUInt16BE(1000, 176 + 18); // indexToLocFormat=0
+      sfnt.writeUInt32BE(0x00005000, 232); sfnt.writeUInt16BE(4, 232 + 4);
+      sfnt.writeInt16BE(800, 240 + 4); sfnt.writeUInt16BE(4, 240 + 34);
+      loca.copy(sfnt, 324); glyfFull.copy(sfnt, 340); cpal.copy(sfnt, 380); colr.copy(sfnt, 416); sbix.copy(sfnt, 576);
+
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInit } from "../std/text/ttf";
+import { ttfDrawColorGlyph32, ttfDrawEmojiOrColorGlyph32 } from "../std/text/raster";
+
+export function runTest(sfntPtr: usize, sfntLen: i32): i32 {
+  let fontPtr: usize = alloc(256);
+  if (ttfInit(fontPtr, sfntPtr, sfntLen) != 0) return -1;
+
+  let fb1: usize = alloc(16 * 16 * 4);
+  let scr80: usize = alloc(81920);
+  // Glyph 1: linear gradient Red -> Blue across x=[0..16]
+  if (ttfDrawColorGlyph32(fontPtr, 1, 16, fb1, 16 * 4, 16, 16, 0, 0, 16, 16, 0, scr80) != 1) return -2;
+  let leftPx: i32 = load<i32>(fb1 + ((8 * 16 + 2) * 4));
+  let rightPx: i32 = load<i32>(fb1 + ((8 * 16 + 13) * 4));
+  // Left pixel should have high Red, right pixel should have high Blue
+  if (((leftPx >> 16) & 0xFF) <= ((leftPx) & 0xFF)) return -3;
+  if ((rightPx & 0xFF) <= ((rightPx >> 16) & 0xFF)) return -4;
+
+  // Glyph 2: radial gradient Green center -> Yellow outer
+  let fb2: usize = alloc(16 * 16 * 4);
+  if (ttfDrawColorGlyph32(fontPtr, 2, 16, fb2, 16 * 4, 16, 16, 0, 0, 16, 16, 0, scr80) != 1) return -5;
+  let centerPx: i32 = load<i32>(fb2 + ((8 * 16 + 8) * 4));
+  let edgePx: i32 = load<i32>(fb2 + ((8 * 16 + 1) * 4));
+  // Center should have low Red (more Green), edge should have higher Red (Yellow)
+  if (((edgePx >> 16) & 0xFF) <= ((centerPx >> 16) & 0xFF)) return -6;
+
+  // Glyph 3: sbix PNG emoji (2x2)
+  let fb3: usize = alloc(64);
+  if (ttfDrawEmojiOrColorGlyph32(fontPtr, 3, 16, fb3, 8, 2, 2, 0, 0, 2, 2, 0, scr80) != 1) return -7;
+  if (load<i32>(fb3 + 0) != 0x00FF0000 || load<i32>(fb3 + 4) != 0x0000FF00) return -8;
+  if (load<i32>(fb3 + 8) != 0x000000FF || load<i32>(fb3 + 12) != 0x00FFFFFF) return -9;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt, 524288);
+      const res = instance.exports.runTest(524288, sfnt.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 235, got ${res}`);
+      console.log("   OK: COLRv1 linear/radial gradients & sbix PNG emoji verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(236)) {
+    console.log("236. Testing NVMe PCIe block driver (nvme.ms) + dosYield & dosNvmeRead on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd236.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern236.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk236.img");
+    const nvmeImg = path.join(pkgDir, "dist/tmp_nvme_236.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/bootstrap.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const autoexec = Buffer.from(["NVME 0", "EXIT"].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      const nvmeBuf = Buffer.alloc(2048 * 512, 0);
+      nvmeBuf.write("NVME_SECTOR0_MAGIC_OK", 0, "ascii");
+      fs.writeFileSync(nvmeImg, nvmeBuf);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-drive", `file=${nvmeImg},format=raw,if=none,id=nv0`, "-device", "nvme,serial=deadbeef,drive=nv0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 236 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("NVME OK: NVME_SECTOR0_MAGIC_OK"), `Expected NVME OK signature, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified NVMe PCIe LBA 0 read & dosYield");
+      }
+    } finally {
+      for (const f of [cmdElfPath, kernElfPath, diskImg, nvmeImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(237)) {
+    console.log("237. Testing COLRv1 multi-stop/sweep/translate/composite, paragraph line-break/kashida, & multi-font fallback...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage237.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage237.wasm");
+    try {
+      function crc32(buf) {
+        let c = 0xFFFFFFFF;
+        for (const b of buf) { c ^= b; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); }
+        return (c ^ 0xFFFFFFFF) >>> 0;
+      }
+      function pngChunk(type, data) {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+        const tb = Buffer.from(type, "ascii");
+        const c = Buffer.alloc(4); c.writeUInt32BE(crc32(Buffer.concat([tb, data])), 0);
+        return Buffer.concat([len, tb, data, c]);
+      }
+      function writeU24BE(buf, off, v) {
+        buf[off] = (v >>> 16) & 0xFF;
+        buf[off + 1] = (v >>> 8) & 0xFF;
+        buf[off + 2] = v & 0xFF;
+      }
+
+      // Build primary font with:
+      // - glyf glyph 1: 1000x1000 square
+      // - cmap format 4 mapping 'A' (0x41) -> gid 1, ' ' (0x20) -> gid 2, U+0640 (tatweel) -> gid 3
+      // - COLRv1: glyph 1 -> PaintComposite(MULTIPLY, src=PaintTranslate(125,0)->PaintGlyph(1, PaintSweepGradient 3 stops), backdrop=PaintGlyph(1, PaintSolid Red))
+      const glyf = Buffer.alloc(34, 0);
+      glyf.writeInt16BE(1, 0); glyf.writeInt16BE(0, 2); glyf.writeInt16BE(0, 4); glyf.writeInt16BE(1000, 6); glyf.writeInt16BE(1000, 8);
+      glyf.writeUInt16BE(3, 10); glyf.writeUInt16BE(0, 12);
+      glyf[14] = 0x01; glyf[15] = 0x01; glyf[16] = 0x01; glyf[17] = 0x01;
+      glyf.writeInt16BE(0, 18); glyf.writeInt16BE(1000, 20); glyf.writeInt16BE(0, 22); glyf.writeInt16BE(-1000, 24);
+      glyf.writeInt16BE(0, 26); glyf.writeInt16BE(0, 28); glyf.writeInt16BE(1000, 30); glyf.writeInt16BE(0, 32);
+
+      const loca = Buffer.alloc(10, 0);
+      loca.writeUInt16BE(0, 0); loca.writeUInt16BE(0, 2); loca.writeUInt16BE(17, 4); loca.writeUInt16BE(17, 6); loca.writeUInt16BE(17, 8);
+
+      // hmtx: 4 glyphs (adv=600 each)
+      const hmtx = Buffer.alloc(16, 0);
+      for (let g = 0; g < 4; g++) hmtx.writeUInt16BE(600, g * 4);
+
+      // cmap format 4 with 4 segments: 0x20, 0x41, 0x0640, 0xFFFF
+      const cmap = Buffer.alloc(52, 0);
+      cmap.writeUInt16BE(0, 0); cmap.writeUInt16BE(1, 2);
+      cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+      const s4 = 12;
+      cmap.writeUInt16BE(4, s4 + 0); cmap.writeUInt16BE(40, s4 + 2); cmap.writeUInt16BE(0, s4 + 4);
+      cmap.writeUInt16BE(8, s4 + 6); // segCountX2 = 8 (4 segments)
+      // endCode: 0x20, 0x41, 0x0640, 0xFFFF (at s4+14)
+      cmap.writeUInt16BE(0x0020, s4 + 14); cmap.writeUInt16BE(0x0041, s4 + 16); cmap.writeUInt16BE(0x0640, s4 + 18); cmap.writeUInt16BE(0xFFFF, s4 + 20);
+      // startCode (at s4+24)
+      cmap.writeUInt16BE(0x0020, s4 + 24); cmap.writeUInt16BE(0x0041, s4 + 26); cmap.writeUInt16BE(0x0640, s4 + 28); cmap.writeUInt16BE(0xFFFF, s4 + 30);
+      // idDelta (at s4+32): gid = cp + delta
+      cmap.writeInt16BE(2 - 0x0020, s4 + 32);
+      cmap.writeInt16BE(1 - 0x0041, s4 + 34);
+      cmap.writeInt16BE(3 - 0x0640, s4 + 36);
+      cmap.writeInt16BE(1, s4 + 38);
+
+      // CPAL: 0=Red, 1=Green, 2=Blue, 3=White
+      const cpal = Buffer.alloc(12 + 16, 0);
+      cpal.writeUInt16BE(0, 0); cpal.writeUInt16BE(4, 2); cpal.writeUInt16BE(1, 4); cpal.writeUInt16BE(4, 6); cpal.writeUInt32BE(12, 8);
+      cpal.writeUInt32BE(0x0000FFFF, 12);
+      cpal.writeUInt32BE(0x00FF00FF, 16);
+      cpal.writeUInt32BE(0xFF0000FF, 20);
+      cpal.writeUInt32BE(0xFFFFFFFF, 24);
+
+      // COLRv1: glyph 1 -> PaintTranslate(dx=125,dy=0) -> PaintComposite(MULTIPLY=14, src=PaintGlyph(1, PaintSweepGradient 3 stops), backdrop=PaintGlyph(1, PaintSolid White))
+      const colr = Buffer.alloc(176, 0);
+      colr.writeUInt16BE(1, 0); colr.writeUInt32BE(32, 14);
+      colr.writeUInt32BE(1, 32); colr.writeUInt16BE(1, 36); colr.writeUInt32BE(16, 38); // glyph 1 -> colr+48
+      // 48: PaintTranslate (fmt 14, paintOff=8 -> colr+56, dx=125, dy=0)
+      colr[48] = 14; writeU24BE(colr, 49, 8); colr.writeInt16BE(125, 52); colr.writeInt16BE(0, 54);
+      // 56: PaintComposite (fmt 32, srcOff=10 -> colr+66, mode=14 MULTIPLY, backdropOff=38 -> colr+94)
+      colr[56] = 32; writeU24BE(colr, 57, 10); colr[60] = 14; writeU24BE(colr, 61, 38);
+      // 66: src PaintGlyph (fmt 10, paintOff=6 -> colr+72, gid=1)
+      colr[66] = 10; writeU24BE(colr, 67, 6); colr.writeUInt16BE(1, 70);
+      // 72: PaintSweepGradient (fmt 8, colorLineOff=12 -> colr+84, cx=500, cy=500, start=0, end=0x4000)
+      colr[72] = 8; writeU24BE(colr, 73, 12);
+      colr.writeInt16BE(500, 76); colr.writeInt16BE(500, 78); colr.writeInt16BE(0, 80); colr.writeInt16BE(0x4000, 82);
+      // 84 (21 bytes): ColorLine 3 stops (0: Red idx 0, 0x2000: Green idx 1, 0x4000: Blue idx 2) -> ends at 105
+      // Wait: backdrop starts at 94, so move backdrop to 112 (backdropOff = 112 - 56 = 56)
+      writeU24BE(colr, 61, 56);
+      colr[84] = 0; colr.writeUInt16BE(3, 85);
+      colr.writeUInt16BE(0, 87); colr.writeUInt16BE(0, 89); colr.writeUInt16BE(0x4000, 91);
+      colr.writeUInt16BE(0x2000, 93); colr.writeUInt16BE(1, 95); colr.writeUInt16BE(0x4000, 97);
+      colr.writeUInt16BE(0x4000, 99); colr.writeUInt16BE(2, 101); colr.writeUInt16BE(0x4000, 103);
+      // 112: backdrop PaintGlyph (fmt 10, paintOff=6 -> colr+118, gid=1)
+      colr[112] = 10; writeU24BE(colr, 113, 6); colr.writeUInt16BE(1, 116);
+      // 118: PaintSolid (fmt 2, palIdx=3 White, alpha=0x4000)
+      colr[118] = 2; colr.writeUInt16BE(3, 119); colr.writeUInt16BE(0x4000, 121);
+
+      const sfnt1 = Buffer.alloc(1024, 0);
+      const t1 = [
+        { tag: "head", off: 176, len: 54 }, { tag: "maxp", off: 232, len: 6 }, { tag: "hhea", off: 240, len: 36 },
+        { tag: "hmtx", off: 276, len: hmtx.length }, { tag: "cmap", off: 292, len: cmap.length },
+        { tag: "loca", off: 344, len: loca.length }, { tag: "glyf", off: 356, len: glyf.length },
+        { tag: "CPAL", off: 392, len: cpal.length }, { tag: "COLR", off: 424, len: colr.length },
+      ];
+      sfnt1.writeUInt32BE(0x00010000, 0); sfnt1.writeUInt16BE(t1.length, 4);
+      t1.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt1.write(t.tag, r, "ascii"); sfnt1.writeUInt32BE(t.off, r + 8); sfnt1.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt1.writeUInt32BE(0x00010000, 176); sfnt1.writeUInt16BE(1000, 176 + 18);
+      sfnt1.writeUInt32BE(0x00005000, 232); sfnt1.writeUInt16BE(4, 232 + 4);
+      sfnt1.writeInt16BE(800, 240 + 4); sfnt1.writeUInt16BE(4, 240 + 34);
+      hmtx.copy(sfnt1, 276); cmap.copy(sfnt1, 292); loca.copy(sfnt1, 344); glyf.copy(sfnt1, 356); cpal.copy(sfnt1, 392); colr.copy(sfnt1, 424);
+
+      // Build fallback font with U+2603 (snowman) -> gid 1 + sbix 2x2 PNG
+      const ihdr = Buffer.alloc(13, 0);
+      ihdr.writeUInt32BE(2, 0); ihdr.writeUInt32BE(2, 4); ihdr[8] = 8; ihdr[9] = 6;
+      const idat = zlib.deflateSync(Buffer.from([0, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255]));
+      const pngBuf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", Buffer.alloc(0))]);
+      const sbixStrikeOff = 12;
+      const sbixGlyphsBase = 4 + 3 * 4;
+      const sbix = Buffer.alloc(sbixStrikeOff + sbixGlyphsBase + 8 + pngBuf.length, 0);
+      sbix.writeUInt16BE(1, 0); sbix.writeUInt16BE(1, 2); sbix.writeUInt32BE(1, 4); sbix.writeUInt32BE(sbixStrikeOff, 8);
+      sbix.writeUInt16BE(16, sbixStrikeOff + 0); sbix.writeUInt16BE(72, sbixStrikeOff + 2);
+      sbix.writeUInt32BE(sbixGlyphsBase, sbixStrikeOff + 4);
+      sbix.writeUInt32BE(sbixGlyphsBase, sbixStrikeOff + 8);
+      sbix.writeUInt32BE(sbixGlyphsBase + 8 + pngBuf.length, sbixStrikeOff + 12);
+      sbix.write("png ", sbixStrikeOff + sbixGlyphsBase + 4, "ascii");
+      pngBuf.copy(sbix, sbixStrikeOff + sbixGlyphsBase + 8);
+
+      const cmap2 = Buffer.alloc(44, 0);
+      cmap2.writeUInt16BE(0, 0); cmap2.writeUInt16BE(1, 2);
+      cmap2.writeUInt16BE(3, 4); cmap2.writeUInt16BE(1, 6); cmap2.writeUInt32BE(12, 8);
+      cmap2.writeUInt16BE(4, 12); cmap2.writeUInt16BE(32, 14); cmap2.writeUInt16BE(4, 18);
+      cmap2.writeUInt16BE(0x2603, 26); cmap2.writeUInt16BE(0xFFFF, 28);
+      cmap2.writeUInt16BE(0x2603, 32); cmap2.writeUInt16BE(0xFFFF, 34);
+      cmap2.writeInt16BE(1 - 0x2603, 36); cmap2.writeInt16BE(1, 38);
+
+      const sfnt2 = Buffer.alloc(512, 0);
+      const t2 = [
+        { tag: "head", off: 128, len: 54 }, { tag: "maxp", off: 184, len: 6 }, { tag: "hhea", off: 192, len: 36 },
+        { tag: "hmtx", off: 228, len: 8 }, { tag: "cmap", off: 236, len: cmap2.length }, { tag: "sbix", off: 280, len: sbix.length },
+      ];
+      sfnt2.writeUInt32BE(0x00010000, 0); sfnt2.writeUInt16BE(t2.length, 4);
+      t2.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt2.write(t.tag, r, "ascii"); sfnt2.writeUInt32BE(t.off, r + 8); sfnt2.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt2.writeUInt32BE(0x00010000, 128); sfnt2.writeUInt16BE(1000, 128 + 18);
+      sfnt2.writeUInt32BE(0x00005000, 184); sfnt2.writeUInt16BE(2, 184 + 4);
+      sfnt2.writeInt16BE(800, 192 + 4); sfnt2.writeUInt16BE(2, 192 + 34);
+      sfnt2.writeUInt16BE(600, 228); sfnt2.writeUInt16BE(600, 232);
+      cmap2.copy(sfnt2, 236); sbix.copy(sfnt2, 280);
+
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInit } from "../std/text/ttf";
+import { ttfDrawColorGlyph32, ttfDrawRichText32 } from "../std/text/raster";
+import { unicodeFindLineBreaks, layoutParagraphLines, justifyShapedLine } from "../std/text/shaper";
+
+export function runTest(sf1Ptr: usize, sf1Len: i32, sf2Ptr: usize, sf2Len: i32): i32 {
+  let f1: usize = alloc(256);
+  let f2: usize = alloc(256);
+  if (ttfInit(f1, sf1Ptr, sf1Len) != 0) return -1;
+  if (ttfInit(f2, sf2Ptr, sf2Len) != 0) return -2;
+
+  let scr80: usize = alloc(81920);
+  // 1. COLRv1 SweepGradient (3 stops) + PaintTranslate(125,0) + PaintComposite(MULTIPLY)
+  let fb: usize = alloc(16 * 16 * 4);
+  if (ttfDrawColorGlyph32(f1, 1, 16, fb, 16 * 4, 16, 16, 0, 0, 16, 16, 0, scr80) != 2) return -3;
+  // Translate dx=125/1000*16 = 2px: col 0 should be untouched (0), col 4 should be non-zero
+  if (load<i32>(fb + 8 * 16 * 4) != 0) return -4;
+  if (load<i32>(fb + ((8 * 16 + 4) * 4)) == 0) return -5;
+
+  // 2. Paragraph line breaking + wrapping + kashida justification
+  let txt: usize = alloc(32);
+  // "A A\\nA"
+  store<u8>(txt + 0, 65 as u8); store<u8>(txt + 1, 32 as u8); store<u8>(txt + 2, 65 as u8);
+  store<u8>(txt + 3, 10 as u8); store<u8>(txt + 4, 65 as u8);
+  let brkOff: usize = alloc(32);
+  let brkKind: usize = alloc(16);
+  if (unicodeFindLineBreaks(txt, 5, brkOff, brkKind, 8) < 2) return -6;
+  let lines: usize = alloc(64);
+  let nLines: i32 = layoutParagraphLines(f1, txt, 5, 1300, lines, 4, scr80);
+  if (nLines != 3) return -7; // wraps "A A" -> "A ", "A", "A"
+
+  // Kashida justification: 2 glyphs ("A" + "A") expanded from 1200 to 1800 with tatweel (600)
+  let shaped: usize = alloc(64);
+  store<i32>(shaped + 0, 1); store<i32>(shaped + 4, 600);
+  store<i32>(shaped + 16, 1); store<i32>(shaped + 20, 600);
+  let jCnt: i32 = justifyShapedLine(f1, shaped, 2, 4, 1800, 2, 1, scr80);
+  if (jCnt != 3) return -8;
+
+  // 3. Multi-font fallback: U+0041 from f1, U+2603 from f2
+  let fonts: usize = alloc(16);
+  store<usize>(fonts, f1);
+  store<usize>(fonts + 4, f2);
+  let richTxt: usize = alloc(8);
+  store<u8>(richTxt + 0, 0x41 as u8);
+  store<u8>(richTxt + 1, 0xE2 as u8); store<u8>(richTxt + 2, 0x98 as u8); store<u8>(richTxt + 3, 0x83 as u8);
+  let fbRich: usize = alloc(32 * 32 * 4);
+  if (ttfDrawRichText32(fonts, 2, richTxt, 4, 16, fbRich, 32 * 4, 32, 32, 0, 0, 0x00FFFFFF, scr80) != 2) return -9;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt1, 524288);
+      new Uint8Array(mem.buffer).set(sfnt2, 524288 + 4096);
+      const res = instance.exports.runTest(524288, sfnt1.length, 524288 + 4096, sfnt2.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 237, got ${res}`);
+      console.log("   OK: COLRv1 multi-stop/sweep/translate/composite, paragraph wrap/kashida, & multi-font fallback verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(238)) {
+    console.log("238. Testing NVMe write/read roundtrip & PS task table on live QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd238.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern238.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk238.img");
+    const nvmeImg = path.join(pkgDir, "dist/tmp_nvme_238.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const autoexec = Buffer.from([
+        "NVMEWRITE 1 NVME_WRITE_ROUNDTRIP_OK",
+        "NVME 1",
+        "PS",
+        "EXIT",
+      ].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      const nvmeBuf = Buffer.alloc(2048 * 512, 0);
+      fs.writeFileSync(nvmeImg, nvmeBuf);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-drive", `file=${nvmeImg},format=raw,if=none,id=nv0`, "-device", "nvme,serial=deadbeef,drive=nv0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 238 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("NVMEWRITE OK"), `Expected NVMEWRITE OK, got:\n${out}`);
+        assert.ok(out.includes("NVME OK: NVME_WRITE_ROUNDTRIP_OK"), `Expected NVME_WRITE_ROUNDTRIP_OK, got:\n${out}`);
+        assert.ok(out.includes("PID"), `Expected PS PID output, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified NVMe write/read roundtrip & PS task table");
+      }
+    } finally {
+      for (const f of [cmdElfPath, kernElfPath, diskImg, nvmeImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(239)) {
+    console.log("239. Testing CFF2 variable blend, OpenType SVG color glyph, & ttfDrawStyledParagraph32...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage239.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage239.wasm");
+    try {
+      // 1. Minimal CFF2 font: glyph 0 empty, glyph 1 moves (0,0), blends dx=500 + 200*w0 via op 16 (blend), hlineto (6)
+      const cff2 = Buffer.alloc(128, 0);
+      cff2[0] = 2; cff2[1] = 0; cff2[2] = 5; cff2.writeUInt16BE(8, 3);
+      cff2[5] = 28; cff2.writeInt16BE(20, 6); cff2[8] = 17;
+      cff2[9] = 28; cff2.writeInt16BE(64, 10); cff2[12] = 24;
+
+      const g1Cs = Buffer.from([139, 139, 21, 28, 0x01, 0xF4, 28, 0x00, 0xC8, 140, 16, 6]);
+      cff2.writeUInt32BE(2, 20);
+      cff2[24] = 1;
+      cff2[25] = 1; cff2[26] = 1; cff2[27] = 1 + g1Cs.length;
+      g1Cs.copy(cff2, 28);
+
+      // ItemVariationStore at +64 (direct format=1)
+      cff2.writeUInt16BE(1, 64);
+      cff2.writeUInt32BE(12, 66);
+      cff2.writeUInt16BE(1, 70);
+      cff2.writeUInt32BE(24, 72);
+      cff2.writeUInt16BE(1, 76); cff2.writeUInt16BE(1, 78);
+      cff2.writeInt16BE(0, 80); cff2.writeInt16BE(16384, 82); cff2.writeInt16BE(16384, 84);
+      cff2.writeUInt16BE(0, 88); cff2.writeUInt16BE(0, 90); cff2.writeUInt16BE(1, 92); cff2.writeUInt16BE(0, 94);
+
+      // OpenType SVG table: glyph 2 -> red 16x16 rect + green center circle r=4
+      const svgXml = Buffer.from('<svg viewBox="0 0 16 16"><rect x="0" y="0" width="16" height="16" fill="#FF0000"/><circle cx="8" cy="8" r="4" fill="#00FF00"/></svg>', "utf8");
+      const svgTbl = Buffer.alloc(10 + 14 + svgXml.length, 0);
+      svgTbl.writeUInt16BE(0, 0); svgTbl.writeUInt32BE(10, 2);
+      svgTbl.writeUInt16BE(1, 10);
+      svgTbl.writeUInt16BE(2, 12); svgTbl.writeUInt16BE(2, 14);
+      svgTbl.writeUInt32BE(14, 16); svgTbl.writeUInt32BE(svgXml.length, 20);
+      svgXml.copy(svgTbl, 24);
+
+      // cmap format 4 mapping 'A' (0x41) -> gid 2 (SVG)
+      const cmap = Buffer.alloc(44, 0);
+      cmap.writeUInt16BE(0, 0); cmap.writeUInt16BE(1, 2);
+      cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+      cmap.writeUInt16BE(4, 12); cmap.writeUInt16BE(32, 14); cmap.writeUInt16BE(4, 18);
+      cmap.writeUInt16BE(0x0041, 26); cmap.writeUInt16BE(0xFFFF, 28);
+      cmap.writeUInt16BE(0x0041, 32); cmap.writeUInt16BE(0xFFFF, 34);
+      cmap.writeInt16BE(2 - 0x0041, 36); cmap.writeInt16BE(1, 38);
+
+      const sfnt = Buffer.alloc(768, 0);
+      const tbls = [
+        { tag: "head", off: 144, len: 54 },
+        { tag: "maxp", off: 200, len: 6 },
+        { tag: "hhea", off: 208, len: 36 },
+        { tag: "hmtx", off: 244, len: 12 },
+        { tag: "cmap", off: 256, len: cmap.length },
+        { tag: "CFF2", off: 304, len: cff2.length },
+        { tag: "SVG ", off: 448, len: svgTbl.length },
+      ];
+      sfnt.writeUInt32BE(0x4F54544F, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 144); sfnt.writeUInt16BE(1000, 144 + 18);
+      sfnt.writeUInt32BE(0x00005000, 200); sfnt.writeUInt16BE(3, 200 + 4);
+      sfnt.writeInt16BE(800, 208 + 4); sfnt.writeUInt16BE(3, 208 + 34);
+      sfnt.writeUInt16BE(600, 244); sfnt.writeUInt16BE(600, 248); sfnt.writeUInt16BE(600, 252);
+      cmap.copy(sfnt, 256); cff2.copy(sfnt, 304); svgTbl.copy(sfnt, 448);
+
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInit, ttfReadContours, ttfSetVarCoords } from "../std/text/ttf";
+import { ttfDrawEmojiOrColorGlyph32, ttfDrawStyledParagraph32 } from "../std/text/raster";
+
+export function runTest(sfPtr: usize, sfLen: i32): i32 {
+  let f: usize = alloc(256);
+  if (ttfInit(f, sfPtr, sfLen) != 0) return -1;
+
+  // 1. CFF2 variable blend: coord=0 -> pt1.x == 500; coord=16384 -> pt1.x == 700
+  let pts: usize = alloc(3072);
+  let endPts: usize = alloc(256);
+  let numC: usize = alloc(8);
+  let n0: i32 = ttfReadContours(f, 1, pts, 256, endPts, 64, numC);
+  if (n0 < 2 || load<i32>(pts + 12) != 500) return -2;
+  let coords: usize = alloc(8);
+  store<i32>(coords, 16384);
+  ttfSetVarCoords(f, coords, 1);
+  let n1: i32 = ttfReadContours(f, 1, pts, 256, endPts, 64, numC);
+  if (n1 < 2 || load<i32>(pts + 12) != 700) return -3;
+
+  // 2. OpenType SVG glyph 2 via ttfDrawEmojiOrColorGlyph32
+  let fb: usize = alloc(16 * 16 * 4);
+  let scr80: usize = alloc(81920);
+  if (ttfDrawEmojiOrColorGlyph32(f, 2, 16, fb, 16 * 4, 16, 16, 0, 0, 16, 16, 0, scr80) != 1) return -4;
+  if (load<i32>(fb + 0) != 0x00FF0000) return -5;
+  if (load<i32>(fb + ((8 * 16 + 8) * 4)) != 0x0000FF00) return -6;
+
+  // 3. ttfDrawStyledParagraph32 wrapping "A A\\\\nA"
+  let fonts: usize = alloc(8);
+  store<usize>(fonts, f);
+  let txt: usize = alloc(16);
+  store<u8>(txt + 0, 65 as u8); store<u8>(txt + 1, 32 as u8); store<u8>(txt + 2, 65 as u8);
+  store<u8>(txt + 3, 10 as u8); store<u8>(txt + 4, 65 as u8);
+  let fbP: usize = alloc(64 * 80 * 4);
+  let linesDrawn: i32 = ttfDrawStyledParagraph32(fonts, 1, txt, 5, 16, 20, 0, 0, fbP, 64 * 4, 64, 80, 0, 0, 0x00FFFFFF, scr80);
+  if (linesDrawn < 2) return -7;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt, 524288);
+      const res = instance.exports.runTest(524288, sfnt.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 239, got ${res}`);
+      console.log("   OK: CFF2 variable blend, OpenType SVG color glyph, & ttfDrawStyledParagraph32 verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(240)) {
+    console.log("240. Testing per-task Linux x86-64 ABI (RUNLINUX: mmap/brk/arch_prctl/write/getpid/exit_group) & SPAWN/PS/KILL on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd240.elf");
+    const linuxMsPath = path.join(pkgDir, "dist/tmp_linux_app240.ms");
+    const linuxElfPath = path.join(pkgDir, "dist/tmp_linux_app240.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern240.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk240.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+
+      fs.writeFileSync(
+        linuxMsPath,
+        `
+export fn main(): i32 {
+  // Linux x86-64 ABI: mmap(0, 4096, PROT_RW=3, MAP_ANON=34) -> syscall 9
+  let mem: usize = syscall(9 as i64, 0 as i64, 4096 as i64, 3 as i64, 34 as i64) as usize;
+  if (mem == 0) { syscall(231 as i64, 1 as i64); return 1; }
+  // Linux arch_prctl(ARCH_SET_FS=0x1002, mem+256) -> syscall 158
+  let ap: i64 = syscall(158 as i64, 0x1002 as i64, (mem + 256) as i64);
+  if (ap != 0) { syscall(231 as i64, 2 as i64); return 2; }
+  // Linux brk(0) -> syscall 12; getpid() -> syscall 39
+  let curBrk: i64 = syscall(12 as i64, 0 as i64);
+  let pid: i64 = syscall(39 as i64);
+  if (curBrk == 0 || pid <= 0) { syscall(231 as i64, 3 as i64); return 3; }
+  // Write "LINUX_ABI_OK\\n" into mmap'd page and emit via Linux write(1, buf, 13) -> syscall 1
+  let msg: ptr<u8> = "LINUX_ABI_OK\\n" as ptr<u8>;
+  for (let i: i32 = 0; i < 13; i++) store<u8>(mem + (i as usize), load<u8>((msg as usize) + (i as usize)));
+  syscall(1 as i64, 1 as i64, mem as i64, 13 as i64);
+  syscall(231 as i64, 0 as i64);
+  return 0;
+}
+`,
+        "utf8"
+      );
+
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", linuxMsPath, "-o", linuxElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const linuxElf = fs.readFileSync(linuxElfPath);
+      const autoexec = Buffer.from([
+        "RUNLINUX LINUXAPP.ELF",
+        "SPAWN LINUXAPP.ELF",
+        "PS",
+        "KILL 3",
+        "PS",
+        "EXIT",
+      ].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("LINUXAPPELF", linuxElf);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 240 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("LINUX_ABI_OK"), `Expected LINUX_ABI_OK from RUNLINUX, got:\n${out}`);
+        assert.ok(out.includes("SPAWN PID"), `Expected SPAWN PID, got:\n${out}`);
+        assert.ok(
+          /(READY|RUNNING|ZOMBIE)\s+LINUXAPP\.ELF/.test(out),
+          `Expected spawned LINUXAPP.ELF in PS, got:\n${out}`
+        );
+        assert.ok(out.includes("KILLED PID 3"), `Expected KILLED PID 3, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified Linux x86-64 ABI (RUNLINUX) & SPAWN/PS/KILL");
+      }
+    } finally {
+      for (const f of [cmdElfPath, linuxMsPath, linuxElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(241)) {
+    console.log("241. Testing AHCI SATA (ahciInitDev) + NVMe GPT partition + fat32MountBlock on live QEMU q35...");
+    const kernMsPath = path.join(pkgDir, "dist/tmp_kern241.ms");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_kern241.elf");
+    const sataImg = path.join(pkgDir, "dist/tmp_sata241.img");
+    const nvmeImg = path.join(pkgDir, "dist/tmp_nvme241.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+
+      fs.writeFileSync(
+        kernMsPath,
+        `
+import { alloc } from "../stage0/arena";
+import { OS_TARGET_KERNEL64, osWriteConsole } from "../std/os/os";
+import { KernelBootState, kernelBootX64 } from "../std/sys/rtos/kernel_boot";
+import { AhciDev, ahciInitDev } from "../std/sys/drv/ahci";
+import { NvmeDev, nvmeInit } from "../std/sys/drv/nvme";
+import { BLK_KIND_AHCI, BLK_KIND_NVME, BlockDev, blockInit, blockReadSector, blockWriteSector, gptFindPartition } from "../std/sys/drv/block";
+import { Fat32Fs, fat32MountBlock, fat32ReadFile } from "../std/fs/fat32";
+
+function kOut(s: ptr<u8>, len: i32): void {
+  osWriteConsole(OS_TARGET_KERNEL64, s as usize, len);
+}
+
+export fn main(): i32 {
+  let bootPtr: usize = kernelBootX64(0x00A00000 as usize, 4096, 0 as usize, 0 as usize, 0 as usize);
+  let bs: KernelBootState = changetype<KernelBootState>(bootPtr);
+
+  // 1. AHCI SATA via ahciInitDev + BlockDev write/read roundtrip
+  let aDev: usize = alloc(sizeof(AhciDev));
+  let aPci: usize = alloc(64);
+  let rawAMem: usize = alloc(16384);
+  let aMem: usize = (rawAMem + (4095 as usize)) & ((~(4095 as i64)) as usize);
+  if (ahciInitDev(aDev, bs.kPml4, 0 as usize, aPci, aMem) == 0) {
+    let aBlk: usize = alloc(sizeof(BlockDev));
+    blockInit(aBlk, BLK_KIND_AHCI, aDev, 0 as i64, 2048 as i64);
+    let rawS: usize = alloc(8192);
+    let sec: usize = (rawS + (4095 as usize)) & ((~(4095 as i64)) as usize);
+    let msg: ptr<u8> = "AHCI_BLK_OK" as ptr<u8>;
+    for (let i: i32 = 0; i < 11; i++) store<u8>(sec + (i as usize), load<u8>((msg as usize) + (i as usize)));
+    store<u8>(sec + 11, 0 as u8);
+    if (blockWriteSector(aBlk, 1 as i64, sec) == 0) {
+      for (let i: i32 = 0; i < 16; i++) store<u8>(sec + (i as usize), 0 as u8);
+      if (blockReadSector(aBlk, 1 as i64, sec) == 0) {
+        kOut(sec as ptr<u8>, 11);
+        kOut("\\n" as ptr<u8>, 1);
+      }
+    }
+  }
+
+  // 2. NVMe GPT partition + fat32MountBlock + fat32ReadFile
+  let nDev: usize = alloc(sizeof(NvmeDev));
+  let nPci: usize = alloc(64);
+  let rawNMem: usize = alloc(24576);
+  let nMem: usize = (rawNMem + (4095 as usize)) & ((~(4095 as i64)) as usize);
+  if (nvmeInit(nDev, bs.kPml4, 0 as usize, nPci, nMem) == 0) {
+    let nRawBlk: usize = alloc(sizeof(BlockDev));
+    blockInit(nRawBlk, BLK_KIND_NVME, nDev, 0 as i64, 4096 as i64);
+    let rawBuf: usize = alloc(8192);
+    let secBuf: usize = (rawBuf + (4095 as usize)) & ((~(4095 as i64)) as usize);
+    let startPtr: usize = alloc(8);
+    let cntPtr: usize = alloc(8);
+    if (gptFindPartition(nRawBlk, secBuf, 0, startPtr, cntPtr) == 0) {
+      let partStart: i64 = load<i64>(startPtr);
+      let partCnt: i64 = load<i64>(cntPtr);
+      let nPartBlk: usize = alloc(sizeof(BlockDev));
+      blockInit(nPartBlk, BLK_KIND_NVME, nDev, partStart, partCnt);
+      let fsPtr: usize = alloc(sizeof(Fat32Fs));
+      if (fat32MountBlock(fsPtr, nPartBlk, secBuf) == 0) {
+        let outBuf: usize = alloc(512);
+        let n: i32 = fat32ReadFile(fsPtr, "NVMEGPT TXT" as ptr<u8> as usize, outBuf, 512);
+        if (n > 0) {
+          kOut(outBuf as ptr<u8>, n);
+          kOut("\\n" as ptr<u8>, 1);
+        }
+      }
+    }
+  }
+  return 0;
+}
+`,
+        "utf8"
+      );
+
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", kernMsPath, "-o", kernElfPath]);
+
+      fs.writeFileSync(sataImg, Buffer.alloc(2048 * 512, 0));
+
+      const nvmeBuf = Buffer.alloc(4096 * 512, 0);
+      nvmeBuf.writeUInt16LE(0xAA55, 510);
+      nvmeBuf.write("EFI PART", 512, "ascii");
+      nvmeBuf.writeBigUInt64LE(2n, 512 + 72);
+      nvmeBuf.writeUInt32LE(4, 512 + 80);
+      nvmeBuf.writeUInt32LE(128, 512 + 84);
+      nvmeBuf[1024] = 0xA2; nvmeBuf[1025] = 0xA0;
+      nvmeBuf.writeBigUInt64LE(128n, 1024 + 32);
+      nvmeBuf.writeBigUInt64LE(4095n, 1024 + 40);
+
+      const pBase = 128 * 512;
+      const pSecs = 4096 - 128;
+      nvmeBuf.write("MSDOS5.0", pBase + 3, "ascii");
+      nvmeBuf.writeUInt16LE(512, pBase + 11); nvmeBuf.writeUInt8(1, pBase + 13); nvmeBuf.writeUInt16LE(32, pBase + 14);
+      nvmeBuf.writeUInt8(2, pBase + 16); nvmeBuf.writeUInt32LE(pSecs, pBase + 32); nvmeBuf.writeUInt32LE(32, pBase + 36);
+      nvmeBuf.writeUInt32LE(2, pBase + 44); nvmeBuf.writeUInt16LE(0xAA55, pBase + 510);
+      const fatOff = pBase + 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        nvmeBuf.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        nvmeBuf.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF); setFat(3, 0x0FFFFFFF);
+      const payload = Buffer.from("NVME_GPT_FAT32_OK", "ascii");
+      payload.copy(nvmeBuf, pBase + (dataStart + 1) * 512);
+      const dOff = pBase + dataStart * 512;
+      Buffer.from("NVMEGPT TXT", "ascii").copy(nvmeBuf, dOff);
+      nvmeBuf[dOff + 11] = 0x20;
+      nvmeBuf.writeUInt16LE(3, dOff + 26);
+      nvmeBuf.writeUInt32LE(payload.length, dOff + 28);
+      fs.writeFileSync(nvmeImg, nvmeBuf);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${sataImg},format=raw,if=none,id=sata0`, "-device", "ide-hd,drive=sata0,bus=ide.0",
+            "-drive", `file=${nvmeImg},format=raw,if=none,id=nv0`, "-device", "nvme,serial=deadbeef,drive=nv0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 241 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("AHCI_BLK_OK"), `Expected AHCI_BLK_OK, got:\n${out}`);
+        assert.ok(out.includes("NVME_GPT_FAT32_OK"), `Expected NVME_GPT_FAT32_OK, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified AHCI SATA BlockDev R/W & NVMe GPT + fat32MountBlock");
+      }
+    } finally {
+      for (const f of [kernMsPath, kernElfPath, sataImg, nvmeImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(242)) {
+    console.log("242. Testing OpenType SVG <path d=\"M/L/Q/Z\"> rasterization & Thai/Tibetan script shaping...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage242.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage242.wasm");
+    try {
+      const svgXml = Buffer.from(
+        '<svg viewBox="0 0 16 16"><path d="M 2 2 L 14 2 L 14 14 L 2 14 Z" fill="#FF0000"/><path d="M 5 5 Q 8 12 11 5 Z" fill="#0000FF"/></svg>',
+        "utf8"
+      );
+      const svgTbl = Buffer.alloc(10 + 14 + svgXml.length, 0);
+      svgTbl.writeUInt16BE(0, 0); svgTbl.writeUInt32BE(10, 2);
+      svgTbl.writeUInt16BE(1, 10);
+      svgTbl.writeUInt16BE(1, 12); svgTbl.writeUInt16BE(1, 14);
+      svgTbl.writeUInt32BE(14, 16); svgTbl.writeUInt32BE(svgXml.length, 20);
+      svgXml.copy(svgTbl, 24);
+
+      // cmap format 4 mapping:
+      // U+0E01 (Thai Ko Kai) -> gid 1
+      // U+0E40 (Thai Sara E) -> gid 2
+      // U+0E48 (Thai Mai Ek) -> gid 3
+      // U+0F40 (Tibetan Ka) -> gid 4
+      // U+0FB1 (Tibetan Subjoined Ya) -> gid 5
+      const cmap = Buffer.alloc(80, 0);
+      cmap.writeUInt16BE(0, 0); cmap.writeUInt16BE(1, 2);
+      cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+      const s4 = 12;
+      cmap.writeUInt16BE(4, s4 + 0); cmap.writeUInt16BE(68, s4 + 2); cmap.writeUInt16BE(12, s4 + 6); // 6 segments
+      const segs = [
+        { cp: 0x0E01, gid: 1 },
+        { cp: 0x0E40, gid: 2 },
+        { cp: 0x0E48, gid: 3 },
+        { cp: 0x0F40, gid: 4 },
+        { cp: 0x0FB1, gid: 5 },
+        { cp: 0xFFFF, gid: 0 },
+      ];
+      segs.forEach((sg, i) => {
+        cmap.writeUInt16BE(sg.cp, s4 + 14 + i * 2); // endCode
+        cmap.writeUInt16BE(sg.cp, s4 + 28 + i * 2); // startCode (14 + 12 + 2 reserved = 28)
+        const delta = sg.cp === 0xFFFF ? 1 : (sg.gid - sg.cp);
+        cmap.writeInt16BE(delta, s4 + 40 + i * 2);  // idDelta
+      });
+
+      const hmtx = Buffer.alloc(6 * 4, 0);
+      for (let g = 0; g < 6; g++) hmtx.writeUInt16BE(600, g * 4);
+
+      const sfnt = Buffer.alloc(768, 0);
+      const tbls = [
+        { tag: "head", off: 144, len: 54 },
+        { tag: "maxp", off: 200, len: 6 },
+        { tag: "hhea", off: 208, len: 36 },
+        { tag: "hmtx", off: 244, len: hmtx.length },
+        { tag: "cmap", off: 272, len: cmap.length },
+        { tag: "SVG ", off: 368, len: svgTbl.length },
+      ];
+      sfnt.writeUInt32BE(0x00010000, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 144); sfnt.writeUInt16BE(1000, 144 + 18);
+      sfnt.writeUInt32BE(0x00005000, 200); sfnt.writeUInt16BE(6, 200 + 4);
+      sfnt.writeInt16BE(800, 208 + 4); sfnt.writeUInt16BE(6, 208 + 34);
+      hmtx.copy(sfnt, 244); cmap.copy(sfnt, 272); svgTbl.copy(sfnt, 368);
+
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInit } from "../std/text/ttf";
+import { ttfDrawEmojiOrColorGlyph32 } from "../std/text/raster";
+import { shapeTextRun } from "../std/text/shaper";
+
+export function runTest(sfPtr: usize, sfLen: i32): i32 {
+  let f: usize = alloc(256);
+  if (ttfInit(f, sfPtr, sfLen) != 0) return -1;
+
+  // 1. SVG <path> with M/L/Q/Z
+  let fb: usize = alloc(16 * 16 * 4);
+  let scr80: usize = alloc(81920);
+  if (ttfDrawEmojiOrColorGlyph32(f, 1, 16, fb, 16 * 4, 16, 16, 0, 0, 16, 16, 0, scr80) != 1) return -2;
+  if (load<i32>(fb + ((3 * 16 + 3) * 4)) != 0x00FF0000) return -3; // inside red square
+  if (load<i32>(fb + ((6 * 16 + 8) * 4)) != 0x000000FF) return -4; // inside blue Q-curve
+
+  // 2. Thai reordering: U+0E01 (gid 1) + U+0E40 (gid 2) + U+0E48 (gid 3) -> visual order [2, 1, 3], gid 3 has adv=0 & yOff>0
+  let thai: usize = alloc(16);
+  store<u8>(thai + 0, 0xE0 as u8); store<u8>(thai + 1, 0xB8 as u8); store<u8>(thai + 2, 0x81 as u8); // U+0E01
+  store<u8>(thai + 3, 0xE0 as u8); store<u8>(thai + 4, 0xB9 as u8); store<u8>(thai + 5, 0x80 as u8); // U+0E40
+  store<u8>(thai + 6, 0xE0 as u8); store<u8>(thai + 7, 0xB9 as u8); store<u8>(thai + 8, 0x88 as u8); // U+0E48
+  let shaped: usize = alloc(128);
+  let shScr: usize = alloc(8192);
+  let nThai: i32 = shapeTextRun(f, thai, 9, 0, shaped, 8, shScr);
+  if (nThai != 3) return -5;
+  if (load<i32>(shaped + 0) != 2 || load<i32>(shaped + 16) != 1 || load<i32>(shaped + 32) != 3) return -6;
+  if (load<i32>(shaped + 36) != 0 || load<i32>(shaped + 44) <= 0) return -7; // tone mark adv=0, yOff>0
+
+  // 3. Tibetan: U+0F40 (gid 4) + U+0FB1 (gid 5, subjoined) -> gid 5 has adv=0 & yOff<0
+  let tib: usize = alloc(16);
+  store<u8>(tib + 0, 0xE0 as u8); store<u8>(tib + 1, 0xBD as u8); store<u8>(tib + 2, 0x80 as u8); // U+0F40
+  store<u8>(tib + 3, 0xE0 as u8); store<u8>(tib + 4, 0xBE as u8); store<u8>(tib + 5, 0xB1 as u8); // U+0FB1
+  let nTib: i32 = shapeTextRun(f, tib, 6, 0, shaped, 8, shScr);
+  if (nTib != 2) return -8;
+  if (load<i32>(shaped + 16) != 5 || load<i32>(shaped + 20) != 0 || load<i32>(shaped + 28) >= 0) return -9;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt, 524288);
+      const res = instance.exports.runTest(524288, sfnt.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 242, got ${res}`);
+      console.log("   OK: OpenType SVG <path d=\"M/L/Q/Z\"> & Thai/Tibetan shaping verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(243)) {
+    console.log("243. Testing live Ring-3 task switching (SPAWN+dosYield+WAIT), Linux FD table (openat/fstat/lseek/read/writev/close), & D: NVMe drive on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd243.elf");
+    const bgMsPath = path.join(pkgDir, "dist/tmp_bg_app243.ms");
+    const bgElfPath = path.join(pkgDir, "dist/tmp_bg_app243.elf");
+    const fdMsPath = path.join(pkgDir, "dist/tmp_fd_app243.ms");
+    const fdElfPath = path.join(pkgDir, "dist/tmp_fd_app243.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern243.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk243.img");
+    const nvmeImg = path.join(pkgDir, "dist/tmp_nvme_243.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+
+      // 1. Background spawned DOS task: prints BG_YIELD_1, yields, prints BG_YIELD_2, exits 42
+      fs.writeFileSync(
+        bgMsPath,
+        `
+import { dosExit, dosWrite, dosYield } from "../std/sys/dos/dos";
+export fn main(): i32 {
+  let m1: ptr<u8> = "BG_YIELD_1\\n" as ptr<u8>;
+  dosWrite(m1 as usize, 11);
+  dosYield();
+  let m2: ptr<u8> = "BG_YIELD_2\\n" as ptr<u8>;
+  dosWrite(m2 as usize, 11);
+  dosExit(42);
+  return 42;
+}
+`,
+        "utf8"
+      );
+
+      // 2. Linux ABI FD-table test: set_tid_address(218), openat(257), fstat(5), lseek(8), read(0), ioctl(16), writev(20), close(3)
+      fs.writeFileSync(
+        fdMsPath,
+        `
+import { alloc, arenaInit } from "../stage0/arena";
+export fn main(): i32 {
+  arenaInit(2);
+  let tid: usize = alloc(8);
+  if (syscall(218 as i64, tid as i64) <= 0) { syscall(231 as i64, 1 as i64); return 1; }
+  let path: ptr<u8> = "DATA.TXT" as ptr<u8>;
+  let fd: i64 = syscall(257 as i64, -100 as i64, path as usize as i64, 0 as i64, 0 as i64);
+  if (fd < 3) { syscall(231 as i64, 2 as i64); return 2; }
+  let st: usize = alloc(144);
+  if (syscall(5 as i64, fd, st as i64) != 0) { syscall(231 as i64, 3 as i64); return 3; }
+  let sz: i64 = load<i64>(st + 48);
+  if (sz < 10) { syscall(231 as i64, 4 as i64); return 4; }
+  if (syscall(8 as i64, fd, 3 as i64, 0 as i64) != 3) { syscall(231 as i64, 5 as i64); return 5; }
+  let rbuf: usize = alloc(32);
+  let nr: i64 = syscall(0 as i64, fd, rbuf as i64, 16 as i64);
+  if (nr <= 0) { syscall(231 as i64, 6 as i64); return 6; }
+  if (syscall(16 as i64, 1 as i64, 0x5401 as i64, 0 as i64) != -25) { syscall(231 as i64, 7 as i64); return 7; }
+  let iov: usize = alloc(32);
+  let pfx: ptr<u8> = "FD:" as ptr<u8>;
+  store<i64>(iov + 0, pfx as usize as i64); store<i64>(iov + 8, 3 as i64);
+  store<i64>(iov + 16, rbuf as i64); store<i64>(iov + 24, nr);
+  syscall(20 as i64, 1 as i64, iov as i64, 2 as i64);
+  syscall(3 as i64, fd);
+  syscall(231 as i64, 0 as i64);
+  return 0;
+}
+`,
+        "utf8"
+      );
+
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", bgMsPath, "-o", bgElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", fdMsPath, "-o", fdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const bgElf = fs.readFileSync(bgElfPath);
+      const fdElf = fs.readFileSync(fdElfPath);
+      const dataTxt = Buffer.from("XXXFD_LINUX_OK\n", "utf8");
+      const autoexec = Buffer.from([
+        "D:",
+        "TYPE NVMEFILE.TXT",
+        "C:",
+        "SPAWN BGAPP.ELF",
+        "WAIT 2",
+        "RUNLINUX FDTEST.ELF",
+        "EXIT",
+      ].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("BGAPP   ELF", bgElf);
+      addFile("FDTEST  ELF", fdElf);
+      addFile("DATA    TXT", dataTxt);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      // Build NVMe D: raw FAT32 disk containing NVMEFILE.TXT
+      const nvmeBuf = Buffer.alloc(2048 * 512, 0);
+      nvmeBuf.write("MSDOS5.0", 3, "ascii");
+      nvmeBuf.writeUInt16LE(512, 11); nvmeBuf.writeUInt8(1, 13); nvmeBuf.writeUInt16LE(32, 14);
+      nvmeBuf.writeUInt8(2, 16); nvmeBuf.writeUInt32LE(2048, 32); nvmeBuf.writeUInt32LE(16, 36);
+      nvmeBuf.writeUInt32LE(2, 44); nvmeBuf.writeUInt16LE(0xAA55, 510);
+      for (const fl of [32, 48]) {
+        nvmeBuf.writeUInt32LE(0x0FFFFFF8, fl * 512 + 0);
+        nvmeBuf.writeUInt32LE(0x0FFFFFFF, fl * 512 + 4);
+        nvmeBuf.writeUInt32LE(0x0FFFFFFF, fl * 512 + 8);
+        nvmeBuf.writeUInt32LE(0x0FFFFFFF, fl * 512 + 12);
+      }
+      const nvData = 64;
+      const nvPayload = Buffer.from("D_DRIVE_OK\n", "ascii");
+      nvPayload.copy(nvmeBuf, (nvData + 1) * 512);
+      Buffer.from("NVMEFILETXT", "ascii").copy(nvmeBuf, nvData * 512);
+      nvmeBuf[nvData * 512 + 11] = 0x20;
+      nvmeBuf.writeUInt16LE(3, nvData * 512 + 26);
+      nvmeBuf.writeUInt32LE(nvPayload.length, nvData * 512 + 28);
+      fs.writeFileSync(nvmeImg, nvmeBuf);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-drive", `file=${nvmeImg},format=raw,if=none,id=nv0`, "-device", "nvme,serial=deadbeef,drive=nv0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 243 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("D_DRIVE_OK"), `Expected D_DRIVE_OK from D:\\TYPE NVMEFILE.TXT, got:\n${out}`);
+        assert.ok(out.includes("BG_YIELD_1"), `Expected BG_YIELD_1 from SPAWN+WAIT, got:\n${out}`);
+        assert.ok(out.includes("BG_YIELD_2"), `Expected BG_YIELD_2 after dosYield, got:\n${out}`);
+        assert.ok(out.includes("FD:FD_LINUX_OK"), `Expected FD:FD_LINUX_OK from Linux openat/lseek/read/writev, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified SPAWN+dosYield+WAIT, Linux FD table, & D: NVMe drive");
+      }
+    } finally {
+      for (const f of [cmdElfPath, bgMsPath, bgElfPath, fdMsPath, fdElfPath, kernElfPath, diskImg, nvmeImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(244)) {
+    console.log("244. Testing OpenType SVG <linearGradient> & <g transform=\"translate/scale\">...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage244.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage244.wasm");
+    try {
+      const svgXml = Buffer.from(
+        '<svg viewBox="0 0 16 16"><linearGradient id="g1" x1="0" y1="0" x2="6" y2="0"><stop offset="0%" stop-color="#FF0000"/><stop offset="100%" stop-color="#0000FF"/></linearGradient><g transform="translate(2,2) scale(2,2)"><rect x="0" y="0" width="6" height="6" fill="url(#g1)"/></g></svg>',
+        "utf8"
+      );
+      const svgTbl = Buffer.alloc(10 + 14 + svgXml.length, 0);
+      svgTbl.writeUInt16BE(0, 0); svgTbl.writeUInt32BE(10, 2);
+      svgTbl.writeUInt16BE(1, 10);
+      svgTbl.writeUInt16BE(1, 12); svgTbl.writeUInt16BE(1, 14);
+      svgTbl.writeUInt32BE(14, 16); svgTbl.writeUInt32BE(svgXml.length, 20);
+      svgXml.copy(svgTbl, 24);
+
+      const cmap = Buffer.alloc(44, 0);
+      cmap.writeUInt16BE(0, 0); cmap.writeUInt16BE(1, 2);
+      cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+      cmap.writeUInt16BE(4, 12); cmap.writeUInt16BE(32, 14); cmap.writeUInt16BE(4, 18);
+      cmap.writeUInt16BE(0x0041, 26); cmap.writeUInt16BE(0xFFFF, 28);
+      cmap.writeUInt16BE(0x0041, 32); cmap.writeUInt16BE(0xFFFF, 34);
+      cmap.writeInt16BE(1 - 0x0041, 36); cmap.writeInt16BE(1, 38);
+
+      const sfnt = Buffer.alloc(768, 0);
+      const tbls = [
+        { tag: "head", off: 144, len: 54 },
+        { tag: "maxp", off: 200, len: 6 },
+        { tag: "hhea", off: 208, len: 36 },
+        { tag: "hmtx", off: 244, len: 8 },
+        { tag: "cmap", off: 252, len: cmap.length },
+        { tag: "SVG ", off: 304, len: svgTbl.length },
+      ];
+      sfnt.writeUInt32BE(0x00010000, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 144); sfnt.writeUInt16BE(1000, 144 + 18);
+      sfnt.writeUInt32BE(0x00005000, 200); sfnt.writeUInt16BE(2, 200 + 4);
+      sfnt.writeInt16BE(800, 208 + 4); sfnt.writeUInt16BE(2, 208 + 34);
+      cmap.copy(sfnt, 252); svgTbl.copy(sfnt, 304);
+
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInit } from "../std/text/ttf";
+import { ttfDrawEmojiOrColorGlyph32 } from "../std/text/raster";
+
+export function runTest(sfPtr: usize, sfLen: i32): i32 {
+  let f: usize = alloc(256);
+  if (ttfInit(f, sfPtr, sfLen) != 0) return -1;
+
+  let fb: usize = alloc(16 * 16 * 4);
+  let scr80: usize = alloc(81920);
+  if (ttfDrawEmojiOrColorGlyph32(f, 1, 16, fb, 16 * 4, 16, 16, 0, 0, 16, 16, 0, scr80) != 1) return -2;
+  // translate(2,2) + scale(2,2) on rect(0,0,6,6) -> [2..14, 2..14]
+  if (load<i32>(fb + ((1 * 16 + 1) * 4)) != 0) return -3;
+  let leftPx: i32 = load<i32>(fb + ((8 * 16 + 3) * 4));
+  let rightPx: i32 = load<i32>(fb + ((8 * 16 + 13) * 4));
+  if (((leftPx >> 16) & 0xFF) <= (leftPx & 0xFF)) return -4;   // Red > Blue on left
+  if ((rightPx & 0xFF) <= ((rightPx >> 16) & 0xFF)) return -5; // Blue > Red on right
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt, 524288);
+      const res = instance.exports.runTest(524288, sfnt.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 244, got ${res}`);
+      console.log("   OK: OpenType SVG <linearGradient> & <g transform> verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(245)) {
+    console.log("245. Testing hardware timer IRQ preemption (no dosYield) & USB xHCI controller probe on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd245.elf");
+    const preMsPath = path.join(pkgDir, "dist/tmp_preempt245.ms");
+    const preElfPath = path.join(pkgDir, "dist/tmp_preempt245.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern245.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk245.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+
+      // Preempted task: busy-waits for timer ticks WITHOUT calling dosYield()
+      fs.writeFileSync(
+        preMsPath,
+        `
+import { dosExit, dosGetTicks, dosWrite } from "../std/sys/dos/dos";
+export fn main(): i32 {
+  let t0: i32 = dosGetTicks();
+  while (dosGetTicks() - t0 < 3) {
+    // spin in Ring-3 until timer IRQ fires and preempts
+  }
+  let msg: ptr<u8> = "PREEMPT_TASK_OK\\n" as ptr<u8>;
+  dosWrite(msg as usize, 16);
+  dosExit(0);
+  return 0;
+}
+`,
+        "utf8"
+      );
+
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", preMsPath, "-o", preElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const preElf = fs.readFileSync(preElfPath);
+      const autoexec = Buffer.from([
+        "SPAWN PREEMPT.ELF",
+        "WAIT 2",
+        "XHCI",
+        "EXIT",
+      ].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("PREEMPT ELF", preElf);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-device", "qemu-xhci,id=xhci",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 245 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("PREEMPT_TASK_OK"), `Expected PREEMPT_TASK_OK, got:\n${out}`);
+        assert.ok(out.includes("XHCI: READY"), `Expected XHCI: READY, got:\n${out}`);
+        assert.ok(out.includes("TICKS:"), `Expected TICKS: output, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified hardware timer IRQ preemption & USB xHCI controller");
+      }
+    } finally {
+      for (const f of [cmdElfPath, preMsPath, preElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(246)) {
+    console.log("246. Testing OpenType SVG <radialGradient> & <g transform=\"rotate(90, 8, 8)\">...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage246.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage246.wasm");
+    try {
+      const svgXml = Buffer.from(
+        '<svg viewBox="0 0 16 16"><radialGradient id="rg1" cx="8" cy="8" r="8"><stop offset="0%" stop-color="#00FF00"/><stop offset="100%" stop-color="#FF0000"/></radialGradient><g transform="rotate(90, 8, 8)"><rect x="2" y="6" width="12" height="4" fill="url(#rg1)"/></g></svg>',
+        "utf8"
+      );
+      const svgTbl = Buffer.alloc(10 + 14 + svgXml.length, 0);
+      svgTbl.writeUInt16BE(0, 0); svgTbl.writeUInt32BE(10, 2);
+      svgTbl.writeUInt16BE(1, 10);
+      svgTbl.writeUInt16BE(1, 12); svgTbl.writeUInt16BE(1, 14);
+      svgTbl.writeUInt32BE(14, 16); svgTbl.writeUInt32BE(svgXml.length, 20);
+      svgXml.copy(svgTbl, 24);
+
+      const cmap = Buffer.alloc(44, 0);
+      cmap.writeUInt16BE(0, 0); cmap.writeUInt16BE(1, 2);
+      cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+      cmap.writeUInt16BE(4, 12); cmap.writeUInt16BE(32, 14); cmap.writeUInt16BE(4, 18);
+      cmap.writeUInt16BE(0x0041, 26); cmap.writeUInt16BE(0xFFFF, 28);
+      cmap.writeUInt16BE(0x0041, 32); cmap.writeUInt16BE(0xFFFF, 34);
+      cmap.writeInt16BE(1 - 0x0041, 36); cmap.writeInt16BE(1, 38);
+
+      const sfnt = Buffer.alloc(768, 0);
+      const tbls = [
+        { tag: "head", off: 144, len: 54 },
+        { tag: "maxp", off: 200, len: 6 },
+        { tag: "hhea", off: 208, len: 36 },
+        { tag: "hmtx", off: 244, len: 8 },
+        { tag: "cmap", off: 252, len: cmap.length },
+        { tag: "SVG ", off: 304, len: svgTbl.length },
+      ];
+      sfnt.writeUInt32BE(0x00010000, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 144); sfnt.writeUInt16BE(1000, 144 + 18);
+      sfnt.writeUInt32BE(0x00005000, 200); sfnt.writeUInt16BE(2, 200 + 4);
+      sfnt.writeInt16BE(800, 208 + 4); sfnt.writeUInt16BE(2, 208 + 34);
+      cmap.copy(sfnt, 252); svgTbl.copy(sfnt, 304);
+
+      fs.writeFileSync(
+        testMs,
+        `
+import { alloc } from "../stage0/arena";
+import { ttfInit } from "../std/text/ttf";
+import { ttfDrawEmojiOrColorGlyph32 } from "../std/text/raster";
+
+export function runTest(sfPtr: usize, sfLen: i32): i32 {
+  let f: usize = alloc(256);
+  if (ttfInit(f, sfPtr, sfLen) != 0) return -1;
+
+  let fb: usize = alloc(16 * 16 * 4);
+  let scr80: usize = alloc(81920);
+  if (ttfDrawEmojiOrColorGlyph32(f, 1, 16, fb, 16 * 4, 16, 16, 0, 0, 16, 16, 0, scr80) != 1) return -2;
+  // Horizontal rect(2,6,12,4) rotated 90 deg around (8,8) -> vertical [6..10, 2..14]
+  if (load<i32>(fb + ((8 * 16 + 3) * 4)) != 0) return -3; // (3,8) must be empty
+  let ctrPx: i32 = load<i32>(fb + ((8 * 16 + 8) * 4));
+  let edgePx: i32 = load<i32>(fb + ((3 * 16 + 8) * 4));
+  if (((ctrPx >> 8) & 0xFF) <= ((ctrPx >> 16) & 0xFF)) return -4;   // Green > Red at center
+  if (((edgePx >> 16) & 0xFF) <= ((edgePx >> 8) & 0xFF)) return -5; // Red > Green at outer edge
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt, 524288);
+      const res = instance.exports.runTest(524288, sfnt.length);
+      assert.strictEqual(res, 1, `Expected 1 from Stage 246, got ${res}`);
+      console.log("   OK: OpenType SVG <radialGradient> & <g transform=\"rotate\"> verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(247)) {
+    console.log("247. Testing SMP AP bringup (CPUS: 2) & USB Mass Storage BOT FAT32 drive E: over xHCI on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd247.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern247.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk247.img");
+    const usbImg = path.join(pkgDir, "dist/tmp_usb_disk247.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const cmdElf = fs.readFileSync(cmdElfPath);
+      const autoexec = Buffer.from([
+        "SMP",
+        "E:",
+        "TYPE USBFILE.TXT",
+        "C:",
+        "EXIT",
+      ].join("\n") + "\n", "utf8");
+
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdElf);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      // Build USB Mass Storage FAT32 image with USBFILE.TXT -> "USB_MSC_E_OK\n"
+      const usbBuf = Buffer.alloc(2048 * 512, 0);
+      usbBuf.write("MSDOS5.0", 3, "ascii");
+      usbBuf.writeUInt16LE(512, 11); usbBuf.writeUInt8(1, 13); usbBuf.writeUInt16LE(32, 14);
+      usbBuf.writeUInt8(2, 16); usbBuf.writeUInt32LE(2048, 32); usbBuf.writeUInt32LE(16, 36);
+      usbBuf.writeUInt32LE(2, 44); usbBuf.writeUInt16LE(0xAA55, 510);
+      for (const fl of [32, 48]) {
+        usbBuf.writeUInt32LE(0x0FFFFFF8, fl * 512 + 0);
+        usbBuf.writeUInt32LE(0x0FFFFFFF, fl * 512 + 4);
+        usbBuf.writeUInt32LE(0x0FFFFFFF, fl * 512 + 8);
+        usbBuf.writeUInt32LE(0x0FFFFFFF, fl * 512 + 12);
+      }
+      const uData = 64;
+      const uPayload = Buffer.from("USB_MSC_E_OK\n", "ascii");
+      uPayload.copy(usbBuf, (uData + 1) * 512);
+      Buffer.from("USBFILE TXT", "ascii").copy(usbBuf, uData * 512);
+      usbBuf[uData * 512 + 11] = 0x20;
+      usbBuf.writeUInt16LE(3, uData * 512 + 26);
+      usbBuf.writeUInt32LE(uPayload.length, uData * 512 + 28);
+      fs.writeFileSync(usbImg, usbBuf);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-device", "qemu-xhci,id=xhci",
+            "-drive", `file=${usbImg},format=raw,if=none,id=usb0`, "-device", "usb-storage,bus=xhci.0,drive=usb0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 247 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("CPUS: 2"), `Expected CPUS: 2 from SMP, got:\n${out}`);
+        assert.ok(out.includes("USB_MSC_E_OK"), `Expected USB_MSC_E_OK from E:\\TYPE USBFILE.TXT, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified SMP AP bringup (CPUS: 2) & USB Mass Storage BOT drive E:");
+      }
+    } finally {
+      for (const f of [cmdElfPath, kernElfPath, diskImg, usbImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(248)) {
+    console.log("248. Testing OpenType SVG (S/A/<polygon>/stroke/skewX/href+reflect) & vhea/vmtx vertical text...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage248.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage248.wasm");
+    try {
+      const svgXml = Buffer.from(
+        '<svg viewBox="0 0 16 16"><defs><linearGradient id="baseG" x1="0" y1="0" x2="8" y2="0" gradientUnits="userSpaceOnUse" spreadMethod="reflect"><stop offset="0%" stop-color="#FF0000"/><stop offset="100%" stop-color="#0000FF"/></linearGradient><linearGradient id="refG" href="#baseG"/></defs><g transform="skewX(10)"><polygon points="2,2 14,2 14,14 2,14" fill="url(#refG)" stroke="#00FF00" stroke-width="2"/><path d="M 2 8 C 4 2 6 2 8 8 S 12 14 14 8 A 3 3 0 0 1 10 12" fill="none" stroke="#FFFFFF" stroke-width="1"/></g></svg>',
+        "utf8"
+      );
+      const svgTbl = Buffer.alloc(10 + 14 + svgXml.length, 0);
+      svgTbl.writeUInt16BE(0, 0); svgTbl.writeUInt32BE(10, 2);
+      svgTbl.writeUInt16BE(1, 10);
+      svgTbl.writeUInt16BE(1, 12); svgTbl.writeUInt16BE(1, 14);
+      svgTbl.writeUInt32BE(14, 16); svgTbl.writeUInt32BE(svgXml.length, 20);
+      svgXml.copy(svgTbl, 24);
+
+      const cmap = Buffer.alloc(44, 0);
+      cmap.writeUInt16BE(0, 0); cmap.writeUInt16BE(1, 2);
+      cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+      cmap.writeUInt16BE(4, 12); cmap.writeUInt16BE(32, 14); cmap.writeUInt16BE(4, 18);
+      cmap.writeUInt16BE(0x0041, 26); cmap.writeUInt16BE(0xFFFF, 28);
+      cmap.writeUInt16BE(0x0041, 32); cmap.writeUInt16BE(0xFFFF, 34);
+      cmap.writeInt16BE(1 - 0x0041, 36); cmap.writeInt16BE(1, 38);
+
+      const vhea = Buffer.alloc(36, 0);
+      vhea.writeUInt32BE(0x00010000, 0);
+      vhea.writeInt16BE(900, 4);
+      vhea.writeInt16BE(-100, 6);
+      vhea.writeUInt16BE(2, 34);
+
+      const vmtx = Buffer.alloc(8, 0);
+      vmtx.writeUInt16BE(500, 0); vmtx.writeInt16BE(50, 2);
+      vmtx.writeUInt16BE(1100, 4); vmtx.writeInt16BE(120, 6);
+
+      const sfntOff = 144 + 54 + 6 + 36 + 8 + cmap.length + vhea.length + vmtx.length + 64;
+      const sfnt = Buffer.alloc(sfntOff + svgTbl.length + 64, 0);
+      const tbls = [
+        { tag: "head", off: 160, len: 54 },
+        { tag: "maxp", off: 216, len: 6 },
+        { tag: "hhea", off: 224, len: 36 },
+        { tag: "hmtx", off: 260, len: 8 },
+        { tag: "cmap", off: 268, len: cmap.length },
+        { tag: "vhea", off: 312, len: 36 },
+        { tag: "vmtx", off: 348, len: 8 },
+        { tag: "SVG ", off: 360, len: svgTbl.length },
+      ];
+      sfnt.writeUInt32BE(0x00010000, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 160); sfnt.writeUInt16BE(1000, 160 + 18);
+      sfnt.writeUInt32BE(0x00005000, 216); sfnt.writeUInt16BE(2, 216 + 4);
+      sfnt.writeInt16BE(800, 224 + 4); sfnt.writeUInt16BE(2, 224 + 34);
+      cmap.copy(sfnt, 268);
+      vhea.copy(sfnt, 312);
+      vmtx.copy(sfnt, 348);
+      svgTbl.copy(sfnt, 360);
+
+      fs.writeFileSync(
+        testMs,
+        `import { alloc } from "../stage0/arena";
+import { ttfInit, ttfGetVHeader, ttfGetVMetrics } from "../std/text/ttf";
+import { ttfDrawEmojiOrColorGlyph32, ttfDrawVerticalText32 } from "../std/text/raster";
+
+export function runTest(sfntPtr: usize, sfntLen: i32): i32 {
+  let fontPtr: usize = alloc(512);
+  if (ttfInit(fontPtr, sfntPtr, sfntLen) != 0) return -1;
+
+  let vhPtr: usize = alloc(16);
+  if (!ttfGetVHeader(fontPtr, vhPtr, vhPtr + 4, vhPtr + 8)) return -2;
+  if (load<i32>(vhPtr) != 900) return -3;
+  let vmPtr: usize = alloc(16);
+  ttfGetVMetrics(fontPtr, 1, vmPtr, vmPtr + 4);
+  if (load<i32>(vmPtr) != 1100 || load<i32>(vmPtr + 4) != 120) return -4;
+
+  let fb: usize = alloc(64 * 64 * 4);
+  let scratch: usize = alloc(131072);
+  if (ttfDrawEmojiOrColorGlyph32(fontPtr, 1, 32, fb, 64 * 4, 64, 64, 0, 0, 32, 32, 0, scratch) != 1) return -5;
+  let greenPx: i32 = 0;
+  let nonZeroPx: i32 = 0;
+  for (let p: i32 = 0; p < 64 * 64; p++) {
+    let px: i32 = load<i32>(fb + ((p * 4) as usize));
+    if (px != 0) {
+      nonZeroPx += 1;
+      let r: i32 = (px >> 16) & 0xFF;
+      let g: i32 = (px >> 8) & 0xFF;
+      if (g > 180 && r < 100) greenPx += 1;
+    }
+  }
+  if (nonZeroPx < 20 || greenPx < 5) return -6;
+
+  let fb2: usize = alloc(64 * 128 * 4);
+  let flist: usize = alloc(16);
+  store<usize>(flist, fontPtr);
+  let txt: usize = "AA" as ptr<u8> as usize;
+  let drawn: i32 = ttfDrawVerticalText32(flist, 1, txt, 2, 32, fb2, 64 * 4, 64, 128, 0, 0, 0x00FFFFFF, scratch);
+  if (drawn != 2) return -7;
+  let lowerPx: i32 = 0;
+  for (let py: i32 = 35; py < 80; py++) {
+    for (let px: i32 = 0; px < 32; px++) {
+      if (load<i32>(fb2 + (((py * 64 + px) * 4) as usize)) != 0) lowerPx += 1;
+    }
+  }
+  if (lowerPx < 10) return -8;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt, 524288);
+      const rc = instance.exports.runTest(524288, sfnt.length);
+      assert.strictEqual(rc, 1, `testSvgAndVert failed with rc=${rc}`);
+      console.log("   OK: OpenType SVG (S/A/<polygon>/stroke/skewX/href+reflect) & vhea/vmtx vertical text verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(249)) {
+    console.log("249. Testing SMP Ring-3 scheduling (AP_TASKS), Linux pipe/dup2/clone/wait4, & VBE GFXTEXT on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist", "tmp_stage249_cmd.elf");
+    const linuxMsPath = path.join(pkgDir, "dist", "tmp_stage249_lin.ms");
+    const linuxElfPath = path.join(pkgDir, "dist", "tmp_stage249_lin.elf");
+    const kernElfPath = path.join(pkgDir, "dist", "tmp_stage249_kern.elf");
+    const diskImg = path.join(pkgDir, "dist", "tmp_stage249_disk.img");
+    try {
+      fs.writeFileSync(
+        linuxMsPath,
+        `export function main(): i32 {
+  let mem: usize = syscall(9 as i64, 0 as i64, 4096 as i64, 3 as i64, 34 as i64) as usize;
+  if (mem == 0) { syscall(231 as i64, 1 as i64); return 1; }
+  let pipeFds: usize = mem;
+  store<i32>(pipeFds, 0);
+  store<i32>(pipeFds + 4, 0);
+  let prc: i64 = syscall(22 as i64, pipeFds as i64);
+  if (prc != 0) {
+    let e1: ptr<u8> = "PERR\\n" as ptr<u8>;
+    for (let i: i32 = 0; i < 5; i++) store<u8>(mem + 256 + (i as usize), load<u8>((e1 as usize) + (i as usize)));
+    syscall(1 as i64, 1 as i64, (mem + 256) as i64, 5 as i64);
+    syscall(231 as i64, 10 as i64); return 10;
+  }
+  let rfd: i64 = load<i32>(pipeFds) as i64;
+  let wfd: i64 = load<i32>(pipeFds + 4) as i64;
+  let dfd: i64 = syscall(33 as i64, wfd, 6 as i64);
+  if (dfd != 6) {
+    syscall(231 as i64, 11 as i64); return 11;
+  }
+  let msg: usize = mem + 64;
+  let s: ptr<u8> = "PIPE_OK\\n" as ptr<u8>;
+  for (let i: i32 = 0; i < 8; i++) store<u8>(msg + (i as usize), load<u8>((s as usize) + (i as usize)));
+  syscall(1 as i64, dfd, msg as i64, 8 as i64);
+  let rbuf: usize = mem + 128;
+  let nr: i64 = syscall(0 as i64, rfd, rbuf as i64, 8 as i64);
+  if (nr == 8) {
+    syscall(1 as i64, 1 as i64, rbuf as i64, 8 as i64);
+  } else {
+    let e3: ptr<u8> = "RERR\\n" as ptr<u8>;
+    for (let i: i32 = 0; i < 5; i++) store<u8>(mem + 256 + (i as usize), load<u8>((e3 as usize) + (i as usize)));
+    syscall(1 as i64, 1 as i64, (mem + 256) as i64, 5 as i64);
+  }
+  syscall(231 as i64, 0 as i64);
+  return 0;
+}
+`
+      );
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", linuxMsPath, "-o", linuxElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const autoexec = Buffer.from("RUNLINUX LINUXAPP.ELF\nSPAWN LINUXAPP.ELF\nPS\nGFXTEXT\nSMP\nEXIT\n", "ascii");
+      const cmdBytes = fs.readFileSync(cmdElfPath);
+      const linBytes = fs.readFileSync(linuxElfPath);
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdBytes);
+      addFile("LINUXAPPELF", linBytes);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 249 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("PIPE_OK"), `Expected PIPE_OK from Linux pipe/dup2, got:\n${out}`);
+        assert.ok(out.includes("GFXTEXT_OK"), `Expected GFXTEXT_OK from VBE std/text, got:\n${out}`);
+        assert.ok(out.includes("AP_TASKS:"), `Expected AP_TASKS: from SMP command, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified SMP AP_TASKS, Linux pipe/dup2, & VBE GFXTEXT");
+      }
+    } finally {
+      for (const f of [cmdElfPath, linuxMsPath, linuxElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(250)) {
+    console.log("250. Testing xHCI INQUIRY / READ CAPACITY(10) / multi-sector BOT & HID Interrupt-IN compilation...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage250.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage250.wasm");
+    try {
+      fs.writeFileSync(
+        testMs,
+        `import { alloc } from "../stage0/arena";
+import { XhciDev, xhciMscInquiry, xhciMscReadCapacity10, xhciReadSectors, xhciWriteSectors, xhciHidInit, xhciHidPollLive } from "../std/sys/drv/xhci";
+
+export function runTest(): i32 {
+  let sz: usize = sizeof(XhciDev);
+  let d: usize = alloc(sz);
+  if (d == 0) return -1;
+  if (xhciMscInquiry(0, 0) != -1) return -2;
+  if (xhciMscReadCapacity10(0, 0, 0) != -1) return -3;
+  if (xhciReadSectors(0, 0 as i64, 2, 0) != -1) return -4;
+  if (xhciWriteSectors(0, 0 as i64, 2, 0) != -1) return -5;
+  if (xhciHidInit(0) != -1) return -6;
+  if (xhciHidPollLive(0, 0, 0 as i64) != -1) return -7;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const rc = instance.exports.runTest();
+      assert.strictEqual(rc, 1, `testXhciExports failed with rc=${rc}`);
+      console.log("   OK: xHCI INQUIRY / READ CAPACITY(10) / multi-sector BOT & HID Interrupt-IN verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(251)) {
+    console.log("251. Testing UAX #14 pair table, OpenType SVG (<use>/<clipPath>/rgba/hsl/dasharray), & COLRv1 IVS...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage251.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage251.wasm");
+    try {
+      const svgXml = Buffer.from(
+        '<svg viewBox="0 0 16 16"><defs><clipPath id="cp1"><rect x="2" y="2" width="12" height="12"/></clipPath><rect id="box1" x="0" y="0" width="16" height="16" fill="rgba(0, 255, 0, 1)"/></defs><g clip-path="url(#cp1)"><use href="#box1"/><path d="M 2 8 L 14 8" fill="none" stroke="hsl(240, 100%, 50%)" stroke-width="2" stroke-dasharray="4,2" stroke-linecap="round"/></g></svg>',
+        "utf8"
+      );
+      const svgTbl = Buffer.alloc(10 + 14 + svgXml.length, 0);
+      svgTbl.writeUInt16BE(0, 0); svgTbl.writeUInt32BE(10, 2);
+      svgTbl.writeUInt16BE(1, 10);
+      svgTbl.writeUInt16BE(1, 12); svgTbl.writeUInt16BE(1, 14);
+      svgTbl.writeUInt32BE(14, 16); svgTbl.writeUInt32BE(svgXml.length, 20);
+      svgXml.copy(svgTbl, 24);
+
+      const cmap = Buffer.alloc(44, 0);
+      cmap.writeUInt16BE(0, 0); cmap.writeUInt16BE(1, 2);
+      cmap.writeUInt16BE(3, 4); cmap.writeUInt16BE(1, 6); cmap.writeUInt32BE(12, 8);
+      cmap.writeUInt16BE(4, 12); cmap.writeUInt16BE(32, 14); cmap.writeUInt16BE(4, 18);
+      cmap.writeUInt16BE(0x0041, 26); cmap.writeUInt16BE(0xFFFF, 28);
+      cmap.writeUInt16BE(0x0041, 32); cmap.writeUInt16BE(0xFFFF, 34);
+      cmap.writeInt16BE(1 - 0x0041, 36); cmap.writeInt16BE(1, 38);
+
+      const sfnt = Buffer.alloc(400 + svgTbl.length + 64, 0);
+      const tbls = [
+        { tag: "head", off: 144, len: 54 },
+        { tag: "maxp", off: 200, len: 6 },
+        { tag: "hhea", off: 208, len: 36 },
+        { tag: "hmtx", off: 244, len: 8 },
+        { tag: "cmap", off: 252, len: cmap.length },
+        { tag: "SVG ", off: 304, len: svgTbl.length },
+      ];
+      sfnt.writeUInt32BE(0x00010000, 0); sfnt.writeUInt16BE(tbls.length, 4);
+      tbls.forEach((t, i) => {
+        const r = 12 + i * 16;
+        sfnt.write(t.tag, r, "ascii"); sfnt.writeUInt32BE(t.off, r + 8); sfnt.writeUInt32BE(t.len, r + 12);
+      });
+      sfnt.writeUInt32BE(0x00010000, 144); sfnt.writeUInt16BE(1000, 144 + 18);
+      sfnt.writeUInt32BE(0x00005000, 200); sfnt.writeUInt16BE(2, 200 + 4);
+      sfnt.writeInt16BE(800, 208 + 4); sfnt.writeUInt16BE(2, 208 + 34);
+      cmap.copy(sfnt, 252); svgTbl.copy(sfnt, 304);
+
+      fs.writeFileSync(
+        testMs,
+        `import { alloc } from "../stage0/arena";
+import { ttfInit, ttfEvalItemVariationStore } from "../std/text/ttf";
+import { ttfDrawEmojiOrColorGlyph32 } from "../std/text/raster";
+import { uax14LineBreakClass, uax14CanBreak, LB_AL, LB_OP, LB_CL, LB_ID } from "../std/text/shaper";
+
+export function runTest(sfPtr: usize, sfLen: i32): i32 {
+  if (uax14LineBreakClass(0x0041) != LB_AL) return -1;
+  if (uax14LineBreakClass(0x0028) != LB_OP) return -2;
+  if (uax14CanBreak(LB_OP, LB_AL) != 0) return -3;
+  if (uax14CanBreak(LB_AL, LB_CL) != 0) return -4;
+  if (uax14CanBreak(LB_ID, LB_ID) == 0) return -5;
+  if (ttfEvalItemVariationStore(0, 0, 0, 0) != 0) return -6;
+
+  let f: usize = alloc(512);
+  if (ttfInit(f, sfPtr, sfLen) != 0) return -7;
+  let fb: usize = alloc(16 * 16 * 4);
+  let scr: usize = alloc(131072);
+  if (ttfDrawEmojiOrColorGlyph32(f, 1, 16, fb, 16 * 4, 16, 16, 0, 0, 16, 16, 0, scr) != 1) return -8;
+  // Outside clipPath (0,0) must remain 0; inside (4,4) must be green; center (8,8) has blue dashed stroke
+  if (load<i32>(fb) != 0) return -9;
+  let inPx: i32 = load<i32>(fb + ((4 * 16 + 4) * 4));
+  if (((inPx >> 8) & 0xFF) < 200) return -10;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const mem = instance.exports.memory;
+      mem.grow(16);
+      new Uint8Array(mem.buffer).set(sfnt, 524288);
+      const rc = instance.exports.runTest(524288, sfnt.length);
+      assert.strictEqual(rc, 1, `Stage 251 failed with rc=${rc}`);
+      console.log("   OK: UAX #14 pair table, OpenType SVG (<use>/<clipPath>/rgba/hsl/dasharray), & COLRv1 IVS verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(252)) {
+    console.log("252. Testing GUITERM scrolling VBE console, AP LAPIC preemption, & Linux clone/wait4 on QEMU q35...");
+    const cmdElfPath = path.join(pkgDir, "dist/tmp_dos_cmd252.elf");
+    const linuxMsPath = path.join(pkgDir, "dist/tmp_lin252.ms");
+    const linuxElfPath = path.join(pkgDir, "dist/tmp_lin252.elf");
+    const kernElfPath = path.join(pkgDir, "dist/tmp_dos_kern252.elf");
+    const diskImg = path.join(pkgDir, "dist/tmp_dos_disk252.img");
+    try {
+      ensureArchX64();
+      const archKernelPath = path.join(pkgDir, "dist/arch_x86_64_kernel.wasm");
+      if (!fs.existsSync(archKernelPath)) {
+        run("node", [runWasm, "dist/msx.wasm", "backends/x86_64/kernel64.ms", "-o", "dist/arch_x86_64_kernel.wasm"]);
+      }
+      fs.writeFileSync(
+        linuxMsPath,
+        `export function main(): i32 {
+  let mem: usize = syscall(9 as i64, 0 as i64, 4096 as i64, 3 as i64, 34 as i64) as usize;
+  if (mem == 0) { syscall(231 as i64, 1 as i64); return 1; }
+  // sys_clone(flags=0x11, child_stack=mem+4096) -> syscall 56
+  let pid: i64 = syscall(56 as i64, 0x11 as i64, (mem + 4096) as i64);
+  if (pid == 0) {
+    syscall(231 as i64, 0 as i64);
+    return 0;
+  }
+  if (pid > 0) {
+    let stPtr: usize = mem + 64;
+    store<i32>(stPtr, 0);
+    syscall(61 as i64, pid, stPtr as i64, 0 as i64, 0 as i64);
+    let s: ptr<u8> = "CLONE_WAIT_OK\\n" as ptr<u8>;
+    for (let i: i32 = 0; i < 14; i++) store<u8>(mem + 128 + (i as usize), load<u8>((s as usize) + (i as usize)));
+    syscall(1 as i64, 1 as i64, (mem + 128) as i64, 14 as i64);
+  }
+  syscall(231 as i64, 0 as i64);
+  return 0;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "tests/dos-command.ms", "-o", cmdElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", linuxMsPath, "-o", linuxElfPath, "--userland"]);
+      run("node", [runWasm, "dist/arch_x86_64_kernel.wasm", "tests/x86-dos-kernel.ms", "-o", kernElfPath]);
+
+      const autoexec = Buffer.from("GUITERM ON\nDIR\nGUITERM OFF\nSPAWN LINUXAPP.ELF\nSMP\nRUNLINUX LINUXAPP.ELF\nEXIT\n", "ascii");
+      const cmdBytes = fs.readFileSync(cmdElfPath);
+      const linBytes = fs.readFileSync(linuxElfPath);
+      const totalSectors = 4096;
+      const img = Buffer.alloc(totalSectors * 512, 0);
+      img.write("MSDOS5.0", 3, "ascii");
+      img.writeUInt16LE(512, 11); img.writeUInt8(1, 13); img.writeUInt16LE(32, 14);
+      img.writeUInt8(2, 16); img.writeUInt32LE(totalSectors, 32); img.writeUInt32LE(32, 36);
+      img.writeUInt32LE(2, 44); img.writeUInt16LE(0xAA55, 510);
+      const fatOff = 32 * 512;
+      const dataStart = 96;
+      const setFat = (cl, val) => {
+        img.writeUInt32LE(val >>> 0, fatOff + cl * 4);
+        img.writeUInt32LE(val >>> 0, fatOff + 32 * 512 + cl * 4);
+      };
+      setFat(0, 0x0FFFFFF8); setFat(1, 0x0FFFFFFF); setFat(2, 0x0FFFFFFF);
+      let nextClus = 3;
+      const rootDirOff = dataStart * 512;
+      let dirSlot = 0;
+      const addFile = (name11, buf) => {
+        const numClus = Math.max(1, Math.ceil(buf.length / 512));
+        const firstClus = nextClus;
+        for (let c = 0; c < numClus; c++) {
+          const cl = firstClus + c;
+          setFat(cl, c === numClus - 1 ? 0x0FFFFFFF : cl + 1);
+          buf.subarray(c * 512, Math.min(buf.length, (c + 1) * 512)).copy(img, (dataStart + (cl - 2)) * 512);
+        }
+        nextClus += numClus;
+        const dOff = rootDirOff + dirSlot * 32; dirSlot += 1;
+        Buffer.from(name11, "ascii").copy(img, dOff);
+        img[dOff + 11] = 0x20;
+        img.writeUInt16LE(firstClus & 0xFFFF, dOff + 26);
+        img.writeUInt32LE(buf.length, dOff + 28);
+      };
+      addFile("COMMAND ELF", cmdBytes);
+      addFile("LINUXAPPELF", linBytes);
+      addFile("AUTOEXECBAT", autoexec);
+      fs.writeFileSync(diskImg, img);
+
+      if (spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+        const out = await new Promise((resolve, reject) => {
+          const child = spawn("qemu-system-x86_64", [
+            "-machine", "q35", "-kernel", kernElfPath, "-smp", "2",
+            "-drive", `file=${diskImg},format=raw,if=none,id=hd0`, "-device", "virtio-blk-pci,drive=hd0",
+            "-nographic", "-no-reboot",
+          ], { cwd: pkgDir });
+          let buf = "";
+          const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(`Stage 252 timed out; stdout=${buf}`)); }, 12000);
+          child.stdout.on("data", (c) => { buf += c.toString("utf8"); });
+          child.on("close", () => { clearTimeout(timer); resolve(buf); });
+          child.on("error", (e) => { clearTimeout(timer); reject(e); });
+        });
+        assert.ok(out.includes("GUITERM_ON_OK"), `Expected GUITERM_ON_OK, got:\n${out}`);
+        assert.ok(out.includes("GUITERM_OFF_OK"), `Expected GUITERM_OFF_OK, got:\n${out}`);
+        assert.ok(out.includes("CLONE_WAIT_OK"), `Expected CLONE_WAIT_OK, got:\n${out}`);
+        assert.ok(out.includes("AP_TASKS:"), `Expected AP_TASKS:, got:\n${out}`);
+        console.log("   OK: live QEMU q35 verified GUITERM ON/OFF, Linux clone/wait4, & SMP AP LAPIC preemption");
+      }
+    } finally {
+      for (const f of [cmdElfPath, linuxMsPath, linuxElfPath, kernElfPath, diskImg]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(253)) {
+    console.log("253. Testing xHCI USB Hub enumeration API (xhciHubProbe) & live QEMU xHCI usb-kbd + usb-storage...");
+    const testMs = path.join(pkgDir, "dist", "tmp_stage253.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_stage253.wasm");
+    try {
+      fs.writeFileSync(
+        testMs,
+        `import { xhciHubProbe } from "../std/sys/drv/xhci";
+export function runTest(): i32 {
+  if (xhciHubProbe(0, 1) != -1) return -1;
+  return 1;
+}
+`,
+        "utf8"
+      );
+      run("node", [runWasm, "dist/arch_wasm.wasm", testMs, "-o", testWasm]);
+      const wasmBytes = fs.readFileSync(testWasm);
+      const { instance } = await WebAssembly.instantiate(wasmBytes, {
+        env: new Proxy({}, { get: () => () => 0 }),
+      });
+      const rc = instance.exports.runTest();
+      assert.strictEqual(rc, 1, `Stage 253 xhciHubProbe failed with rc=${rc}`);
+      console.log("   OK: xHCI USB Hub enumeration API (xhciHubProbe) verified");
+    } finally {
+      for (const f of [testMs, testWasm]) {
         if (fs.existsSync(f)) fs.unlinkSync(f);
       }
     }

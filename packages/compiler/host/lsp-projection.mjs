@@ -168,6 +168,9 @@ function parseLiteralValue(raw) {
   const t = raw.trim();
   if (t === "true") return { value: true, literal: true };
   if (t === "false") return { value: false, literal: true };
+  if (/^0[xX][0-9a-fA-F]+$/.test(t)) {
+    return { value: Number(t), literal: true };
+  }
   if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(t)) {
     return { value: Number(t), literal: true };
   }
@@ -205,6 +208,62 @@ function parseLiteralValue(raw) {
     return { value: obj, literal: allLit };
   }
   return { value: t, literal: false };
+}
+
+function parseRecordKeySpans(text, openBraceIdx, closeBraceIdx) {
+  const spans = {};
+  if (openBraceIdx < 0 || closeBraceIdx <= openBraceIdx) return spans;
+  const inner = text.slice(openBraceIdx + 1, closeBraceIdx);
+  const parts = splitTopLevelArgs(inner, openBraceIdx + 1);
+  for (const part of parts) {
+    let colon = -1;
+    let depth = 0;
+    for (let i = 0; i < part.text.length; i++) {
+      const ch = part.text[i];
+      if (ch === '"' || ch === "'") {
+        const q = ch;
+        i++;
+        while (i < part.text.length) {
+          if (part.text[i] === "\\") {
+            i += 2;
+            continue;
+          }
+          if (part.text[i] === q) break;
+          i++;
+        }
+        continue;
+      }
+      if (ch === "{" || ch === "[" || ch === "(") depth++;
+      else if (ch === "}" || ch === "]" || ch === ")") depth = Math.max(0, depth - 1);
+      else if (ch === ":" && depth === 0) {
+        colon = i;
+        break;
+      }
+    }
+    if (colon <= 0) continue;
+    const key = part.text
+      .slice(0, colon)
+      .trim()
+      .replace(/^["']|["']$/g, "");
+    const rawVal = part.text.slice(colon + 1);
+    const trimmedVal = rawVal.trim();
+    const lead = rawVal.indexOf(trimmedVal);
+    const valStart = part.start + colon + 1 + (lead >= 0 ? lead : 0);
+    const valEnd = valStart + trimmedVal.length;
+    const entry = {
+      start: part.start,
+      end: part.end,
+      valStart,
+      valEnd,
+      raw: trimmedVal,
+    };
+    if (trimmedVal.startsWith("{") && trimmedVal.endsWith("}")) {
+      entry.openBraceIdx = valStart;
+      entry.closeBraceIdx = valEnd - 1;
+    }
+    spans[key] = entry;
+  }
+  return spans;
 }
 
 function formatMsValue(val) {
@@ -260,6 +319,10 @@ function scanModelScriptDocument(uri, text) {
   const primitives = [];
   const streamBindings = [];
   const uiApps = [];
+  const sheets = [];
+  const tours = [];
+  const seenSheetStarts = new Set();
+  const seenTourStarts = new Set();
 
   // Collect all @annotation(...) occurrences with spans
   const allAnns = [];
@@ -337,11 +400,139 @@ function scanModelScriptDocument(uri, text) {
     return matched;
   }
 
-  function buildFacetsFromAnns(anns) {
+  function recordSheetAnn(a, entityId = null) {
+    if (seenSheetStarts.has(a.start)) return;
+    seenSheetStarts.add(a.start);
+    const raw =
+      a.props._default && typeof a.props._default === "object" && !Array.isArray(a.props._default)
+        ? a.props._default
+        : a.props;
+    const id =
+      raw.id ?? raw.sheet ?? (typeof a.props._default === "string" ? a.props._default : `sheet_${sheets.length}`);
+    const sheetObj = {
+      ...raw,
+      id,
+      title: raw.title ?? raw.name ?? id,
+      ...(entityId ? { entityId } : {}),
+      annSpan: spanToRange(text, a.start, a.end),
+    };
+    delete sheetObj._default;
+    sheets.push(sheetObj);
+  }
+
+  function recordTourAnn(a, entityId = null) {
+    if (seenTourStarts.has(a.start)) return;
+    seenTourStarts.add(a.start);
+    const raw =
+      a.props._default && typeof a.props._default === "object" && !Array.isArray(a.props._default)
+        ? a.props._default
+        : a.props;
+    const id = raw.id ?? raw.name ?? (typeof a.props._default === "string" ? a.props._default : `tour_${tours.length}`);
+    const stops = Array.isArray(raw.stops) ? raw.stops : Array.isArray(raw.camStops) ? raw.camStops : [];
+    const tourObj = {
+      ...raw,
+      id,
+      title: raw.title ?? raw.name ?? id,
+      stops,
+      ...(entityId ? { entityId } : {}),
+      annSpan: spanToRange(text, a.start, a.end),
+    };
+    delete tourObj._default;
+    tours.push(tourObj);
+  }
+
+  function buildFacetsFromAnns(anns, ownerEntityId = null) {
     const facets = {};
     let origin = null;
+    let viewAnn = null;
     for (const a of anns) {
-      if (a.name === "diagram") {
+      if (a.name === "view") {
+        viewAnn = a;
+        const v =
+          a.props._default && typeof a.props._default === "object" && !Array.isArray(a.props._default)
+            ? a.props._default
+            : a.props;
+        if (v.tag !== undefined) facets.tag = v.tag;
+        if (v.d2 && typeof v.d2 === "object") {
+          const d2 = v.d2;
+          facets.d2 = {
+            ...(facets.d2 || {}),
+            ...(d2.sheet !== undefined ? { sheet: d2.sheet } : {}),
+            ...(d2.coordSys !== undefined ? { coordSys: d2.coordSys } : {}),
+            ...(d2.layer !== undefined ? { layer: d2.layer } : {}),
+            ...(d2.group !== undefined ? { group: d2.group } : {}),
+            x: Array.isArray(d2.pos) ? (d2.pos[0] ?? 0) : (d2.x ?? 0),
+            y: Array.isArray(d2.pos) ? (d2.pos[1] ?? 0) : (d2.y ?? 0),
+            w: Array.isArray(d2.size) ? (d2.size[0] ?? 80) : (d2.w ?? 80),
+            h: Array.isArray(d2.size) ? (d2.size[1] ?? 60) : (d2.h ?? 60),
+            rot: d2.rot ?? 0,
+            ...(d2.flipX !== undefined ? { flipX: d2.flipX } : {}),
+            ...(d2.flipY !== undefined ? { flipY: d2.flipY } : {}),
+            ...(d2.icon !== undefined ? { icon: d2.icon } : {}),
+            ...(d2.graphics !== undefined ? { graphics: d2.graphics } : {}),
+            ...(d2.jump3d !== undefined ? { jump3d: d2.jump3d } : {}),
+            ...(d2.edge !== undefined ? { edge: d2.edge } : {}),
+            ...(d2.widget !== undefined ? { widget: d2.widget } : {}),
+            annSpan: spanToRange(text, a.start, a.end),
+            _ann: a,
+          };
+        }
+        if (v.d3 && typeof v.d3 === "object") {
+          const d3 = v.d3;
+          facets.d3 = {
+            ...(facets.d3 || {}),
+            pos: d3.pos ?? [0, 0, 0],
+            rot: d3.rot ?? [0, 0, 0],
+            scale: d3.scale ?? [1, 1, 1],
+            ...(d3.geom !== undefined ? { geom: d3.geom } : {}),
+            ...(d3.mesh !== undefined ? { mesh: d3.mesh } : {}),
+            ...(d3.mat !== undefined ? { mat: d3.mat } : {}),
+            ...(d3.cam !== undefined ? { cam: d3.cam } : {}),
+            ...(d3.pipe !== undefined ? { pipe: d3.pipe } : {}),
+            ...(d3.flowSpeed !== undefined ? { flowSpeed: d3.flowSpeed } : {}),
+            annSpan: spanToRange(text, a.start, a.end),
+            _ann: a,
+          };
+        }
+        if (v.vr && typeof v.vr === "object") {
+          const vr = v.vr;
+          facets.vr = {
+            grab: vr.grab ?? "free-3d",
+            ...(vr.axis !== undefined ? { axis: vr.axis } : {}),
+            ...(vr.limits !== undefined ? { limits: vr.limits } : {}),
+            snap: vr.snap ?? 0,
+            bounds: vr.bounds ?? null,
+            ...(vr.bind !== undefined ? { bind: vr.bind } : {}),
+            annSpan: spanToRange(text, a.start, a.end),
+            _ann: a,
+          };
+        }
+        if (v.provenance && typeof v.provenance === "object") {
+          origin = {
+            uri: v.provenance.uri ?? v.provenance.originUri ?? null,
+            line: v.provenance.line ?? v.provenance.originLine ?? null,
+            col: v.provenance.col ?? v.provenance.originCol ?? null,
+          };
+        }
+        if (Array.isArray(v.anim)) {
+          for (const animItem of v.anim) {
+            if (!animItem || typeof animItem !== "object") continue;
+            streamBindings.push({
+              bufferId: animItem.bufferId ?? `${uri}#anim_${streamBindings.length}`,
+              kind: "animation",
+              stride: animItem.stride ?? 1,
+              layout: Array.isArray(animItem.layout) ? animItem.layout : [animItem.var ?? "state"],
+              targets: Array.isArray(animItem.targets)
+                ? animItem.targets
+                : animItem.target !== undefined
+                  ? [animItem.target]
+                  : [],
+              ...(animItem.gain !== undefined ? { gain: animItem.gain } : {}),
+              annSpan: spanToRange(text, a.start, a.end),
+            });
+          }
+        }
+      } else if (a.name === "diagram") {
         facets.d2 = {
           ...(facets.d2 || {}),
           x: a.props.x ?? 0,
@@ -398,9 +589,13 @@ function scanModelScriptDocument(uri, text) {
           targets: Array.isArray(a.props.targets) ? a.props.targets : [],
           annSpan: spanToRange(text, a.start, a.end),
         });
+      } else if (a.name === "sheet") {
+        recordSheetAnn(a, ownerEntityId);
+      } else if (a.name === "tour") {
+        recordTourAnn(a, ownerEntityId);
       }
     }
-    return { facets, origin };
+    return { facets, origin, viewAnn };
   }
 
   // Scan top-level and nested entity / struct / component declarations
@@ -427,7 +622,7 @@ function scanModelScriptDocument(uri, text) {
     if (braceEnd < 0) continue;
 
     const anns = takeLeadingAnnotations(declStart);
-    const { facets, origin } = buildFacetsFromAnns(anns);
+    const { facets, origin, viewAnn } = buildFacetsFromAnns(anns, name);
     const bodyText = text.slice(braceStart + 1, braceEnd);
     const bodyBase = braceStart + 1;
 
@@ -449,6 +644,7 @@ function scanModelScriptDocument(uri, text) {
           : undefined,
       facets,
       _anns: anns,
+      _viewAnn: viewAnn,
       _startOffset: declStart,
       _endOffset: braceEnd + 1,
     };
@@ -581,42 +777,68 @@ function scanModelScriptDocument(uri, text) {
       const lineStart = text.lastIndexOf("\n", cm.index) + 1;
       const cAnns = takeLeadingAnnotations(cm.index);
       const routeAnn = cAnns.find((a) => a.name === "route");
+      const viewAnn = cAnns.find((a) => a.name === "view");
+      const viewVal =
+        viewAnn?.props?._default && typeof viewAnn.props._default === "object"
+          ? viewAnn.props._default
+          : viewAnn?.props || null;
+      const d2Edge = viewVal?.d2 && typeof viewVal.d2 === "object" ? viewVal.d2 : null;
+      const d3Pipe = viewVal?.d3 && typeof viewVal.d3 === "object" ? viewVal.d3 : null;
       connections.push({
         id: `${from}->${to}`,
         from,
         to,
-        route: routeAnn?.props?.points ?? [],
+        route: d2Edge?.points ?? d2Edge?.route ?? routeAnn?.props?.points ?? [],
+        ...(d2Edge ? { d2: d2Edge } : {}),
+        ...(d3Pipe ? { d3: d3Pipe } : {}),
+        ...(Array.isArray(viewVal?.anim) ? { anim: viewVal.anim } : {}),
         edgeSpan: spanToRange(text, cAnns[0]?.start ?? lineStart, stmtEnd),
         _startOffset: cAnns[0]?.start ?? cm.index,
         _endOffset: stmtEnd,
         _routeAnn: routeAnn ?? null,
+        _viewAnn: viewAnn ?? null,
       });
     }
   }
 
-  return { entities, connections, params, layers, primitives, streamBindings, uiApps };
+  for (const a of allAnns) {
+    if (a.name === "sheet") recordSheetAnn(a, null);
+    else if (a.name === "tour") recordTourAnn(a, null);
+  }
+  sheets.sort(
+    (a, b) => a.annSpan.start.line - b.annSpan.start.line || a.annSpan.start.character - b.annSpan.start.character,
+  );
+  tours.sort(
+    (a, b) => a.annSpan.start.line - b.annSpan.start.line || a.annSpan.start.character - b.annSpan.start.character,
+  );
+
+  return { entities, connections, params, layers, primitives, streamBindings, uiApps, sheets, tours };
 }
 
 function stripInternalFields(proj) {
   return {
     version: proj.version,
     languageId: proj.languageId,
-    entities: proj.entities.map(({ _anns, _startOffset, _endOffset, insertHeadOffset, bodyInsertOffset, ...rest }) => ({
-      ...rest,
-      facets: Object.fromEntries(
-        Object.entries(rest.facets || {}).map(([k, v]) => {
-          if (!v || typeof v !== "object") return [k, v];
-          const { _ann, ...cleanFacet } = v;
-          return [k, cleanFacet];
-        }),
-      ),
-    })),
-    connections: proj.connections.map(({ _startOffset, _endOffset, _routeAnn, ...rest }) => rest),
+    entities: proj.entities.map(
+      ({ _anns, _viewAnn, _startOffset, _endOffset, insertHeadOffset, bodyInsertOffset, ...rest }) => ({
+        ...rest,
+        facets: Object.fromEntries(
+          Object.entries(rest.facets || {}).map(([k, v]) => {
+            if (!v || typeof v !== "object") return [k, v];
+            const { _ann, ...cleanFacet } = v;
+            return [k, cleanFacet];
+          }),
+        ),
+      }),
+    ),
+    connections: proj.connections.map(({ _startOffset, _endOffset, _routeAnn, _viewAnn, ...rest }) => rest),
     layers: proj.layers,
     primitives: proj.primitives.map(({ _featureStart, _featureEnd, _argSpans, ...rest }) => rest),
     params: proj.params.map(({ _startOffset, _endOffset, ...rest }) => rest),
     streamBindings: proj.streamBindings,
     uiApps: proj.uiApps,
+    sheets: proj.sheets || [],
+    tours: proj.tours || [],
     diagnostics: proj.diagnostics || [],
   };
 }
@@ -708,6 +930,8 @@ registerLanguageProjectionAdapter("modelica", {
       params,
       streamBindings: [],
       uiApps: [],
+      sheets: [],
+      tours: [],
       diagnostics: [],
     };
   },
@@ -781,6 +1005,8 @@ registerLanguageProjectionAdapter("urdf", {
       params: [],
       streamBindings: [],
       uiApps: [],
+      sheets: [],
+      tours: [],
       diagnostics: [],
     };
   },
@@ -836,6 +1062,8 @@ registerLanguageProjectionAdapter("kicad", {
       params: [],
       streamBindings: [],
       uiApps: [],
+      sheets: [],
+      tours: [],
       diagnostics: [],
     };
   },
@@ -892,6 +1120,8 @@ registerLanguageProjectionAdapter("sidecar", {
       params: [],
       streamBindings: [],
       uiApps: [],
+      sheets: [],
+      tours: [],
       diagnostics: [],
     };
   },
@@ -996,6 +1226,69 @@ export function buildProjection({
   }
 
   return stripInternalFields(proj);
+}
+
+function insertIntoRecordLiteral(text, openBraceIdx, closeBraceIdx, existingSpans, entriesText) {
+  const keys = Object.keys(existingSpans);
+  const innerBeforeClose = text.slice(openBraceIdx + 1, closeBraceIdx);
+  const trimmedInner = innerBeforeClose.trimEnd();
+  const hasTrailingComma = trimmedInner.endsWith(",");
+  const sep = keys.length > 0 && !hasTrailingComma ? ", " : "";
+  const needsLeadingSpace = keys.length === 0 && innerBeforeClose.length === 0 ? " " : "";
+  const needsTrailingSpace = keys.length === 0 && innerBeforeClose.length === 0 ? " " : "";
+  // Insert right after the last non-whitespace char inside { ... } so trailing whitespace before } is preserved
+  const insOffset = openBraceIdx + 1 + trimmedInner.length;
+  return {
+    range: spanToRange(text, insOffset, insOffset),
+    newText: `${needsLeadingSpace}${sep}${entriesText}${needsTrailingSpace}`,
+  };
+}
+
+function upsertCompositeViewAnnotation(text, entity, sectionName, updates) {
+  const viewAnn = entity._viewAnn;
+  const rootSpan = viewAnn?.propSpans?._default;
+  if (!rootSpan || text[rootSpan.start] !== "{" || text[rootSpan.end - 1] !== "}") {
+    return null;
+  }
+  const rootOpen = rootSpan.start;
+  const rootClose = rootSpan.end - 1;
+  const rootSpans = parseRecordKeySpans(text, rootOpen, rootClose);
+  const sectionSpan = rootSpans[sectionName];
+  if (sectionSpan && sectionSpan.openBraceIdx !== undefined && sectionSpan.closeBraceIdx !== undefined) {
+    const subSpans = parseRecordKeySpans(text, sectionSpan.openBraceIdx, sectionSpan.closeBraceIdx);
+    const edits = [];
+    const missing = [];
+    for (const [k, v] of Object.entries(updates)) {
+      if (v === undefined) continue;
+      const formatted = formatMsValue(v);
+      if (subSpans[k]) {
+        edits.push({
+          range: spanToRange(text, subSpans[k].valStart, subSpans[k].valEnd),
+          newText: formatted,
+        });
+      } else {
+        missing.push(`${k}: ${formatted}`);
+      }
+    }
+    if (missing.length > 0) {
+      edits.push(
+        insertIntoRecordLiteral(
+          text,
+          sectionSpan.openBraceIdx,
+          sectionSpan.closeBraceIdx,
+          subSpans,
+          missing.join(", "),
+        ),
+      );
+    }
+    return edits;
+  }
+  const kvs = Object.entries(updates)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}: ${formatMsValue(v)}`)
+    .join(", ");
+  if (!kvs) return [];
+  return [insertIntoRecordLiteral(text, rootOpen, rootClose, rootSpans, `${sectionName}: { ${kvs} }`)];
 }
 
 function upsertModelScriptAnnotation(text, entity, annName, updates) {
@@ -1111,9 +1404,29 @@ export function applyProjectionEdits({
       if (op.op === "moveWall2D" && entity.facets?.d3) {
         const curPos = entity.facets.d3.pos || [0, 0, 0];
         const nextPos = [curPos[0] + (op.deltaX ?? 0), curPos[1] + (op.deltaY ?? 0), curPos[2]];
-        for (const ed of upsertModelScriptAnnotation(text, entity, "pose3d", { pos: nextPos })) {
-          pushEdit(uri, ed);
+        const edits =
+          (entity._viewAnn && upsertCompositeViewAnnotation(text, entity, "d3", { pos: nextPos })) ||
+          upsertModelScriptAnnotation(text, entity, "pose3d", { pos: nextPos });
+        for (const ed of edits) pushEdit(uri, ed);
+      } else if (entity._viewAnn) {
+        const d2Updates = {};
+        if (op.x !== undefined || op.y !== undefined) {
+          d2Updates.pos = [op.x ?? entity.facets?.d2?.x ?? 0, op.y ?? entity.facets?.d2?.y ?? 0];
         }
+        if (op.w !== undefined || op.h !== undefined) {
+          d2Updates.size = [op.w ?? entity.facets?.d2?.w ?? 80, op.h ?? entity.facets?.d2?.h ?? 60];
+        }
+        if (op.rot !== undefined) d2Updates.rot = op.rot;
+        const edits =
+          upsertCompositeViewAnnotation(text, entity, "d2", d2Updates) ||
+          upsertModelScriptAnnotation(text, entity, "diagram", {
+            x: op.x,
+            y: op.y,
+            w: op.w,
+            h: op.h,
+            rot: op.rot,
+          });
+        for (const ed of edits) pushEdit(uri, ed);
       } else {
         const edits = upsertModelScriptAnnotation(text, entity, "diagram", {
           x: op.x,
@@ -1130,17 +1443,33 @@ export function applyProjectionEdits({
         rejected.push({ opIndex: i, code: "NOT_FOUND", id: op.id });
         continue;
       }
-      const edits = upsertModelScriptAnnotation(text, entity, "pose3d", {
-        pos: op.pos,
-        rot: op.rot,
-        scale: op.scale,
-      });
+      const edits =
+        (entity._viewAnn &&
+          upsertCompositeViewAnnotation(text, entity, "d3", {
+            pos: op.pos,
+            rot: op.rot,
+            scale: op.scale,
+          })) ||
+        upsertModelScriptAnnotation(text, entity, "pose3d", {
+          pos: op.pos,
+          rot: op.rot,
+          scale: op.scale,
+        });
       for (const ed of edits) pushEdit(uri, ed);
     } else if (op.op === "setRoute2D") {
       const conn = scanned.connections.find((c) => c.id === op.edgeId);
       if (!conn) {
         rejected.push({ opIndex: i, code: "NOT_FOUND", edgeId: op.edgeId });
         continue;
+      }
+      if (conn._viewAnn) {
+        const useRouteKey = conn.d2 && conn.d2.route !== undefined && conn.d2.points === undefined;
+        const d2Updates = useRouteKey ? { route: op.points || [] } : { points: op.points || [] };
+        const edits = upsertCompositeViewAnnotation(text, conn, "d2", d2Updates);
+        if (edits) {
+          for (const ed of edits) pushEdit(uri, ed);
+          continue;
+        }
       }
       if (conn._routeAnn?.propSpans?.points) {
         const ps = conn._routeAnn.propSpans.points;
@@ -1241,7 +1570,15 @@ export function applyProjectionEdits({
 const runtimeStateByUri = new Map();
 
 export function handleRuntimeCommand({ uri, command, payload = {} }) {
-  const state = runtimeStateByUri.get(uri) || { time: 0, playing: false, externalForces: [] };
+  const state = runtimeStateByUri.get(uri) || {
+    time: 0,
+    playing: false,
+    externalForces: [],
+    paramOverrides: {},
+    selectedTag: null,
+  };
+  state.paramOverrides = state.paramOverrides || {};
+  if (state.selectedTag === undefined) state.selectedTag = null;
   if (command === "scrubTime") {
     state.time = Number(payload.time ?? 0);
   } else if (command === "playPause") {
@@ -1254,6 +1591,12 @@ export function handleRuntimeCommand({ uri, command, payload = {} }) {
     });
   } else if (command === "clearExternalForces") {
     state.externalForces = [];
+  } else if (command === "setParam") {
+    if (payload.path !== undefined) {
+      state.paramOverrides[payload.path] = payload.value;
+    }
+  } else if (command === "selectTag") {
+    state.selectedTag = payload.tag ?? null;
   }
   runtimeStateByUri.set(uri, state);
   return { ok: true, uri, state };

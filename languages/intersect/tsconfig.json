@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.language.base.json",
+  "include": ["src/**/*", "tests/**/*"],
+  "references": [
+    {
+      "path": "../../packages/dsl"
+    },
+    {
+      "path": "../../packages/ml"
+    },
+    {
+      "path": "../../packages/runtime"
+    },
+    {
+      "path": "../../languages/eclipse"
+    }
+  ]
+}

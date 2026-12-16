@@ -78,6 +78,7 @@
     "@modelscript/ontology": "workspace:*",
     "@modelscript/pscad": "workspace:*",
     "@modelscript/qif": "workspace:*",
+    "@modelscript/reservoir": "workspace:*",
     "@modelscript/rlvr-core": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/scad": "workspace:*",

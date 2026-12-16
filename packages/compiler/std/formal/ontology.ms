@@ -8,6 +8,7 @@
 // - Ontology <-> DAEModel connector compatibility check & AOT flat checker codegen
 
 import { stdAlloc } from "../alloc/arena";
+import { PolyglotImportResult } from "../interop/polyglot-types";
 import { NK_CALL, NK_IDENT, NK_INT, NK_STR } from "../../stage0/ast";
 import { reloc, SymBlockHeader, SymNode, symLitEq, symStrEq } from "../../dsl/sym";
 import {
@@ -42,6 +43,28 @@ import { taxAddSubtype, taxComputeIntervals, taxIsSubtype, taxNew } from "./taxo
 export const ONTO_KIND_STATIC: i32 = 1;
 export const ONTO_KIND_DYNAMIC: i32 = 2;
 export const ONTO_KIND_COMPOSED: i32 = 3;
+
+export newtype OntoSymId = i32;
+
+export enum OntologyKind {
+  Static = 1,
+  Dynamic = 2,
+  Composed = 3,
+}
+
+export enum OntologyAxiomKind {
+  SubClass = 1,
+  Disjoint = 2,
+  Equivalent = 3,
+  Transitive = 4,
+  Symmetric = 5,
+  Inverse = 6,
+  Domain = 7,
+  Range = 8,
+  Functional = 9,
+  Irreflexive = 10,
+  Asymmetric = 11,
+}
 
 const MAX_ONTO_SYMS: i32 = 256;
 const MAX_ONTO_PAIRS: i32 = 256;
@@ -99,6 +122,212 @@ export struct OntologyModel {
   entNameLen: i32;
   parentA: usize;
   parentB: usize;
+
+  fn create(): ptr<OntologyModel> {
+    return ontoDynamicNew() as ptr<OntologyModel>;
+  }
+
+  fn fromEntity(entNamePtr: usize, entNameLen: i32): ptr<OntologyModel> {
+    return ontoFromEntity(entNamePtr, entNameLen) as ptr<OntologyModel>;
+  }
+
+  fn compose(a: ptr<OntologyModel>, b: ptr<OntologyModel>): ptr<OntologyModel> {
+    return ontoCompose(a as usize, b as usize) as ptr<OntologyModel>;
+  }
+
+  fn kindEnum(self: ptr<OntologyModel>): OntologyKind {
+    if (self.kind == 1) return 1 as OntologyKind;
+    if (self.kind == 3) return 3 as OntologyKind;
+    return 2 as OntologyKind;
+  }
+
+  fn intern(self: ptr<OntologyModel>, namePtr: usize, nameLen: i32): i32 {
+    return ontoIntern(self as usize, namePtr, nameLen);
+  }
+
+  fn findSymbol(self: ptr<OntologyModel>, namePtr: usize, nameLen: i32): i32 {
+    return ontoFindSymbol(self as usize, namePtr, nameLen);
+  }
+
+  fn addClass(self: ptr<OntologyModel>, namePtr: usize, nameLen: i32): i32 {
+    return ontoAddClass(self as usize, namePtr, nameLen);
+  }
+
+  fn addSubclass(self: ptr<OntologyModel>, childId: i32, parentId: i32): bool {
+    return ontoAddSubClass(self as usize, childId, parentId);
+  }
+
+  fn addSubClass(self: ptr<OntologyModel>, childId: i32, parentId: i32): bool {
+    return ontoAddSubClass(self as usize, childId, parentId);
+  }
+
+  fn isSubclass(self: ptr<OntologyModel>, childId: i32, parentId: i32): bool {
+    return ontoIsSubtype(self as usize, childId, parentId);
+  }
+
+  fn isSubtype(self: ptr<OntologyModel>, childId: i32, parentId: i32): bool {
+    return ontoIsSubtype(self as usize, childId, parentId);
+  }
+
+  fn addDisjoint(self: ptr<OntologyModel>, clsA: i32, clsB: i32): bool {
+    return ontoAddDisjoint(self as usize, clsA, clsB);
+  }
+
+  fn areDisjoint(self: ptr<OntologyModel>, clsA: i32, clsB: i32): bool {
+    return ontoAreDisjoint(self as usize, clsA, clsB);
+  }
+
+  fn addEquivalent(self: ptr<OntologyModel>, clsA: i32, clsB: i32): bool {
+    return ontoAddEquivalent(self as usize, clsA, clsB);
+  }
+
+  fn addTransitive(self: ptr<OntologyModel>, relId: i32): bool {
+    return ontoAddTransitive(self as usize, relId);
+  }
+
+  fn addSymmetric(self: ptr<OntologyModel>, relId: i32): bool {
+    return ontoAddSymmetric(self as usize, relId);
+  }
+
+  fn addInverse(self: ptr<OntologyModel>, rel1: i32, rel2: i32): bool {
+    return ontoAddInverse(self as usize, rel1, rel2);
+  }
+
+  fn addDomain(self: ptr<OntologyModel>, relId: i32, clsId: i32): bool {
+    return ontoAddDomain(self as usize, relId, clsId);
+  }
+
+  fn addRange(self: ptr<OntologyModel>, relId: i32, clsId: i32): bool {
+    return ontoAddRange(self as usize, relId, clsId);
+  }
+
+  fn addSomeValuesFrom(self: ptr<OntologyModel>, subCls: i32, relId: i32, targetCls: i32): bool {
+    return ontoAddSomeValuesFrom(self as usize, subCls, relId, targetCls);
+  }
+
+  fn addAllValuesFrom(self: ptr<OntologyModel>, clsId: i32, relId: i32, targetCls: i32): bool {
+    return ontoAddAllValuesFrom(self as usize, clsId, relId, targetCls);
+  }
+
+  fn addPropertyChain(self: ptr<OntologyModel>, r1: i32, r2: i32, r3: i32): bool {
+    return ontoAddPropertyChain(self as usize, r1, r2, r3);
+  }
+
+  fn addFunctional(self: ptr<OntologyModel>, relId: i32): bool {
+    return ontoAddFunctional(self as usize, relId);
+  }
+
+  fn addIrreflexive(self: ptr<OntologyModel>, relId: i32): bool {
+    return ontoAddIrreflexive(self as usize, relId);
+  }
+
+  fn addAsymmetric(self: ptr<OntologyModel>, relId: i32): bool {
+    return ontoAddAsymmetric(self as usize, relId);
+  }
+
+  fn addReifiedRelation(self: ptr<OntologyModel>, relId: i32, srcCls: i32, tgtCls: i32): bool {
+    return ontoAddReifiedRelation(self as usize, relId, srcCls, tgtCls);
+  }
+
+  fn addMinCard(self: ptr<OntologyModel>, clsId: i32, relId: i32, minN: i32): bool {
+    return ontoAddMinCard(self as usize, clsId, relId, minN);
+  }
+
+  fn addMaxCard(self: ptr<OntologyModel>, clsId: i32, relId: i32, maxN: i32): bool {
+    return ontoAddMaxCard(self as usize, clsId, relId, maxN);
+  }
+
+  fn addExactCard(self: ptr<OntologyModel>, clsId: i32, relId: i32, exactN: i32): bool {
+    return ontoAddExactCard(self as usize, clsId, relId, exactN);
+  }
+
+  fn addTemporalInterval(self: ptr<OntologyModel>, intervalSymId: i32, tStartMs: i32, tEndMs: i32): i32 {
+    return ontoAddTemporalInterval(self as usize, intervalSymId, tStartMs, tEndMs);
+  }
+
+  fn addHappensBefore(self: ptr<OntologyModel>, intervalA: i32, intervalB: i32): bool {
+    return ontoAddHappensBefore(self as usize, intervalA, intervalB);
+  }
+
+  fn addHappensDuring(self: ptr<OntologyModel>, inner: i32, outer: i32): bool {
+    return ontoAddHappensDuring(self as usize, inner, outer);
+  }
+
+  fn addMaxDuration(self: ptr<OntologyModel>, intervalId: i32, maxDurMs: i32): bool {
+    return ontoAddMaxDuration(self as usize, intervalId, maxDurMs);
+  }
+
+  fn addSubsets(self: ptr<OntologyModel>, subFeat: i32, superFeat: i32): bool {
+    return ontoAddSubsets(self as usize, subFeat, superFeat);
+  }
+
+  fn addRedefines(self: ptr<OntologyModel>, redefFeat: i32, origFeat: i32, newType: i32, origType: i32): bool {
+    return ontoAddRedefines(self as usize, redefFeat, origFeat, newType, origType);
+  }
+
+  fn addNumericUpper(self: ptr<OntologyModel>, varId: i32, c: i32): void {
+    ontoAddNumericUpper(self as usize, varId, c);
+  }
+
+  fn addNumericLower(self: ptr<OntologyModel>, varId: i32, c: i32): void {
+    ontoAddNumericLower(self as usize, varId, c);
+  }
+
+  fn addNumericDiff(self: ptr<OntologyModel>, v: i32, u: i32, c: i32): void {
+    ontoAddNumericDiff(self as usize, v, u, c);
+  }
+
+  fn addBoolClause(self: ptr<OntologyModel>, litsPtr: ptr<i32>, len: i32): bool {
+    return ontoAddBoolClause(self as usize, litsPtr, len);
+  }
+
+  fn addFact(self: ptr<OntologyModel>, predId: i32, a1: i32, a2: i32, a3: i32, prov: i32): i32 {
+    return ontoAddFact(self as usize, predId, a1, a2, a3, prov);
+  }
+
+  fn retractToken(self: ptr<OntologyModel>, tokenId: i32): i32 {
+    return ontoRetractToken(self as usize, tokenId);
+  }
+
+  fn classify(self: ptr<OntologyModel>): bool {
+    return ontoClassify(self as usize);
+  }
+
+  fn checkBundle(self: ptr<OntologyModel>): bool {
+    return ontoCheckBundle(self as usize);
+  }
+
+  fn evalRules(self: ptr<OntologyModel>): i32 {
+    return ontoEvalRules(self as usize);
+  }
+
+  fn hasFact(self: ptr<OntologyModel>, predId: i32, a1: i32, a2: i32, a3: i32): bool {
+    return ontoHasFact(self as usize, predId, a1, a2, a3);
+  }
+
+  fn factProvenance(self: ptr<OntologyModel>, predId: i32, a1: i32, a2: i32, a3: i32): i32 {
+    return ontoFactProvenance(self as usize, predId, a1, a2, a3);
+  }
+
+  fn factCount(self: ptr<OntologyModel>): i32 {
+    return ontoFactCount(self as usize);
+  }
+
+  fn checkConnect(self: ptr<OntologyModel>, portTypeA: i32, portTypeB: i32): bool {
+    return ontoCheckConnect(self as usize, portTypeA, portTypeB);
+  }
+
+  fn emitFlatCheckerMs(self: ptr<OntologyModel>, outBuf: usize, maxCap: i32): i32 {
+    return ontoEmitFlatCheckerMs(self as usize, outBuf, maxCap);
+  }
+
+  fn loadTurtle(self: ptr<OntologyModel>, ttlPtr: usize, ttlLen: i32): i32 {
+    return ontoLoadTurtle(self as usize, ttlPtr, ttlLen);
+  }
+
+  fn emitTurtle(self: ptr<OntologyModel>, outBuf: usize, maxCap: i32): i32 {
+    return ontoEmitTurtle(self as usize, outBuf, maxCap);
+  }
 }
 
 @unsafe
@@ -1056,6 +1285,13 @@ export fn ontoCompose(ontoA: usize, ontoB: usize): usize {
   if (ontoA != 0) copyOntologyInto(op, ontoA);
   if (ontoB != 0) copyOntologyInto(op, ontoB);
   return op;
+}
+
+export fn ontoComposeFromResult(ontoPtr: usize, importResPtr: usize): usize {
+  if (importResPtr == 0) return ontoPtr;
+  let r: PolyglotImportResult = changetype<PolyglotImportResult>(importResPtr);
+  if (r.ontoPtr == 0) return ontoPtr;
+  return ontoCompose(ontoPtr, r.ontoPtr);
 }
 
 // Classify TBox + check SAT/Octagon consistency + check ABox disjointness conflicts.

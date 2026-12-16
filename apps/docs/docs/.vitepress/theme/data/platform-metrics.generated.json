@@ -1,5 +1,5 @@
 {
-  "cleanroomStdlibs": 94,
+  "cleanroomStdlibs": 98,
   "cleanroomStdlibSlugs": [
     "acsl",
     "adams",
@@ -15,6 +15,7 @@
     "cea",
     "chemkin",
     "cif",
+    "cmg",
     "csmp",
     "cyme",
     "datcom",
@@ -45,6 +46,7 @@
     "ieee-cdf",
     "iges",
     "ihex",
+    "intersect",
     "irig106",
     "iucr-cif",
     "jcamp-dx",
@@ -60,6 +62,7 @@
     "nasa-cdf",
     "nec2",
     "netcdf",
+    "nexus",
     "nmea0183",
     "nmtran",
     "obj",
@@ -89,6 +92,7 @@
     "spice",
     "srec",
     "stl",
+    "tnavigator",
     "tough",
     "trasys",
     "trnsys",

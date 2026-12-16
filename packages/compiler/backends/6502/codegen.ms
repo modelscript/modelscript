@@ -136,7 +136,10 @@ import {
   ZP_OFF_SP,
 } from "./asm";
 import { MosRuntime } from "./runtime";
-import { Mos6502Target } from "./target";
+import { MOS_PRESET_NES, Mos6502Target } from "./target";
+import { ssaLowerAstFn } from "../../src/ir/ssa-lower";
+import { ssaRunScalarOptPasses } from "../../src/ir/ssa-opt";
+import { emitSsaFn6502 } from "./ssa-emit";
 
 export struct MosState {
   buf: usize;
@@ -160,6 +163,7 @@ export struct MosState {
   curParamCount: i32;
   nmiFnIdx: i32;
   irqFnIdx: i32;
+  targetMode: i32;
 }
 
 export function prepare6502ProgramMode(inPath: usize, inLen: i32, strictMem: bool, safeMem: bool): usize {
@@ -210,6 +214,7 @@ export function create6502State(progPtr: usize, b: usize, tgtPtr: usize, rtPtr: 
   st.jmpIndOff = -1;
   st.nmiFnIdx = -1;
   st.irqFnIdx = -1;
+  st.targetMode = tgt.preset == MOS_PRESET_NES ? 4 : 5;
   st.fnOffsets = alloc((maxFnIdx + 1) * 4 + 8);
   st.labelOffsets = alloc((maxLabelIdx + 1) * 4 + 8);
   return stPtr;
@@ -784,7 +789,21 @@ function emitMosExpr(st: MosState, exprPtr: usize): void {
   if (k == NK_CALL) {
     if (node.resolvedIdx == -2 || node.resolvedIdx == -60) {
       // load<T>(ptr) / volatileLoad<T>(ptr)
-      emitMosExpr(st, node.firstChild);
+      let arg0: usize = node.firstChild;
+      if (
+        arg0 != 0 &&
+        changetype<AstNode>(arg0).kind == NK_INT &&
+        (node.resolvedType == TY_U8 || node.resolvedType == TY_BOOL)
+      ) {
+        mLdaAbs(b, changetype<AstNode>(arg0).intVal & 0xFFFF);
+        mStaZp(b, r0 + 0);
+        mLdaImm(b, 0);
+        mStaZp(b, r0 + 1);
+        mStaZp(b, r0 + 2);
+        mStaZp(b, r0 + 3);
+        return;
+      }
+      emitMosExpr(st, arg0);
       mMovZp16(b, ptr0, r0);
       emitLoadFromPtr0(st, node.resolvedType);
       return;
@@ -793,14 +812,24 @@ function emitMosExpr(st: MosState, exprPtr: usize): void {
       // store<T>(ptr, val) / volatileStore<T>(ptr, val)
       let arg0: usize = node.firstChild;
       let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
-      emitMosExpr(st, arg0);
-      mPush32(b, sp, r0);
-      emitMosExpr(st, arg1);
-      mPop32(b, sp, ptr0);
       let storeTy: i32 = TY_I32;
       if (node.extra != 0) storeTy = changetype<AstNode>(node.extra).resolvedType;
       else if (arg0 != 0 && isPtrType(changetype<AstNode>(arg0).resolvedType)) storeTy = ptrElemType(changetype<AstNode>(arg0).resolvedType);
       else if (arg1 != 0) storeTy = changetype<AstNode>(arg1).resolvedType;
+      if (
+        arg0 != 0 &&
+        changetype<AstNode>(arg0).kind == NK_INT &&
+        (storeTy == TY_U8 || storeTy == TY_I8 || storeTy == TY_BOOL)
+      ) {
+        emitMosExpr(st, arg1);
+        mLdaZp(b, r0 + 0);
+        mStaAbs(b, changetype<AstNode>(arg0).intVal & 0xFFFF);
+        return;
+      }
+      emitMosExpr(st, arg0);
+      mPush32(b, sp, r0);
+      emitMosExpr(st, arg1);
+      mPop32(b, sp, ptr0);
       emitStoreToPtr0(st, storeTy);
       return;
     }
@@ -810,6 +839,11 @@ function emitMosExpr(st: MosState, exprPtr: usize): void {
       return;
     }
     if (node.resolvedIdx == -62) { return; } // ioBarrier()
+    if (node.resolvedIdx == -86) {
+      // targetMode() -> 4 (6502 / NES)
+      mMovImm32(b, r0, st.targetMode);
+      return;
+    }
     if (node.resolvedIdx == -67) {
       let hOff: i32 = mLen(b);
       mJmpAbs(b, st.org + hOff);
@@ -895,6 +929,26 @@ function emitMosExpr(st: MosState, exprPtr: usize): void {
   }
 }
 
+function evalConstTargetCond6502(st: MosState, condPtr: usize): i32 {
+  if (condPtr == 0) return -1;
+  let c: AstNode = changetype<AstNode>(condPtr);
+  if (c.kind == NK_BINARY && (c.op == TK_EQEQ || c.op == TK_NEQ) && c.left != 0 && c.right != 0) {
+    let l: AstNode = changetype<AstNode>(c.left);
+    let r: AstNode = changetype<AstNode>(c.right);
+    let lhsIsTarget: bool = l.kind == NK_CALL && l.resolvedIdx == -86;
+    if (lhsIsTarget && r.kind == NK_INT) {
+      if (c.op == TK_EQEQ) return st.targetMode == r.intVal ? 1 : 0;
+      return st.targetMode != r.intVal ? 1 : 0;
+    }
+    let rhsIsTarget: bool = r.kind == NK_CALL && r.resolvedIdx == -86;
+    if (rhsIsTarget && l.kind == NK_INT) {
+      if (c.op == TK_EQEQ) return st.targetMode == l.intVal ? 1 : 0;
+      return st.targetMode != l.intVal ? 1 : 0;
+    }
+  }
+  return -1;
+}
+
 function emitMosStmt(st: MosState, stmtPtr: usize): void {
   if (stmtPtr == 0) return;
   let node: AstNode = changetype<AstNode>(stmtPtr);
@@ -927,6 +981,15 @@ function emitMosStmt(st: MosState, stmtPtr: usize): void {
     return;
   }
   if (k == NK_IF) {
+    let constCond: i32 = evalConstTargetCond6502(st, node.left);
+    if (constCond == 1) {
+      emitMosStmt(st, node.right);
+      return;
+    }
+    if (constCond == 0) {
+      if (node.extra != 0) emitMosStmt(st, node.extra);
+      return;
+    }
     emitMosExpr(st, node.left);
     emitTestR0Zero(st);
     let jElse: i32 = mLongBranch(b, BR_BEQ, 0);
@@ -1015,6 +1078,61 @@ function emitMosStmt(st: MosState, stmtPtr: usize): void {
   }
 }
 
+function markFn6502(idx: i32, maxFnIdx: i32, reachable: usize, queue: usize, qTailPtr: usize): void {
+  if (idx < 0 || idx > maxFnIdx) return;
+  let rAddr: usize = reachable + (idx as usize);
+  if (load<u8>(rAddr) != 0) return;
+  store<u8>(rAddr, 1);
+  let tail: i32 = load<i32>(qTailPtr);
+  store<i32>(queue + ((tail * 4) as usize), idx);
+  store<i32>(qTailPtr, tail + 1);
+}
+
+function scanAstReachable6502(
+  st: MosState,
+  nodePtr: usize,
+  maxFnIdx: i32,
+  reachable: usize,
+  queue: usize,
+  qTailPtr: usize
+): void {
+  if (nodePtr == 0) return;
+  let n: AstNode = changetype<AstNode>(nodePtr);
+  if (n.kind == NK_IF) {
+    let cc: i32 = evalConstTargetCond6502(st, n.left);
+    if (cc == 1) {
+      scanAstReachable6502(st, n.right, maxFnIdx, reachable, queue, qTailPtr);
+      return;
+    }
+    if (cc == 0) {
+      if (n.extra != 0) scanAstReachable6502(st, n.extra, maxFnIdx, reachable, queue, qTailPtr);
+      return;
+    }
+  }
+  if (n.kind == NK_CALL) {
+    if (n.resolvedIdx == -76) {
+      markFn6502(n.intVal, maxFnIdx, reachable, queue, qTailPtr);
+    } else if (
+      n.resolvedIdx >= 0 &&
+      !isNamedBuiltin(st.progPtr, n, "host_print" as ptr<u8>, 10) &&
+      !isNamedBuiltin(st.progPtr, n, "host_exit" as ptr<u8>, 9) &&
+      !isNamedBuiltin(st.progPtr, n, "alloc" as ptr<u8>, 5) &&
+      !isNamedBuiltin(st.progPtr, n, "host_arg_count" as ptr<u8>, 14) &&
+      !isNamedBuiltin(st.progPtr, n, "host_arg_get" as ptr<u8>, 12)
+    ) {
+      markFn6502(n.resolvedIdx, maxFnIdx, reachable, queue, qTailPtr);
+    }
+  }
+  scanAstReachable6502(st, n.left, maxFnIdx, reachable, queue, qTailPtr);
+  scanAstReachable6502(st, n.right, maxFnIdx, reachable, queue, qTailPtr);
+  scanAstReachable6502(st, n.extra, maxFnIdx, reachable, queue, qTailPtr);
+  let ch: usize = n.firstChild;
+  while (ch != 0) {
+    scanAstReachable6502(st, ch, maxFnIdx, reachable, queue, qTailPtr);
+    ch = changetype<AstNode>(ch).next;
+  }
+}
+
 export function emit6502Functions(progPtr: usize, st: MosState): i32 {
   let b: usize = st.buf;
   // Emit JMP (PTR0) trampoline for indirect calls
@@ -1027,11 +1145,65 @@ export function emit6502Functions(progPtr: usize, st: MosState): i32 {
   let r1: i32 = zpR1(st);
   let ptr0: i32 = zpPtr0(st);
 
+  // Reachability tree-shaking from main and ISRs so 6502/NES binaries stay small.
+  let maxFnIdx: i32 = 0;
+  let scanCur: usize = changetype<AstNode>(progPtr).firstChild;
+  while (scanCur != 0) {
+    let sd: AstNode = changetype<AstNode>(scanCur);
+    if (sd.kind == NK_FN && (sd.op & 2) == 0 && sd.resolvedIdx > maxFnIdx) {
+      maxFnIdx = sd.resolvedIdx;
+    }
+    scanCur = sd.next;
+  }
+  let fnAsts: usize = alloc((maxFnIdx + 1) * 8 + 8);
+  let reachable: usize = alloc(maxFnIdx + 1 + 8);
+  let queue: usize = alloc((maxFnIdx + 1) * 4 + 8);
+  let qTailBuf: usize = alloc(4);
+  store<i32>(qTailBuf, 0);
+
+  scanCur = changetype<AstNode>(progPtr).firstChild;
+  while (scanCur != 0) {
+    let sd: AstNode = changetype<AstNode>(scanCur);
+    if (sd.kind == NK_FN && (sd.op & 2) == 0) {
+      store<usize>(fnAsts + ((sd.resolvedIdx * 8) as usize), scanCur);
+      let isRoot: bool = sliceEq(sd.namePtr, sd.nameLen, "main", 4);
+      let annPtr: usize = sd.typeNode;
+      while (annPtr != 0) {
+        let ann: AstNode = changetype<AstNode>(annPtr);
+        if (
+          ann.kind == NK_ANNOTATION &&
+          (sliceEq(ann.namePtr, ann.nameLen, "nmi", 3) ||
+            sliceEq(ann.namePtr, ann.nameLen, "irq", 3) ||
+            sliceEq(ann.namePtr, ann.nameLen, "interrupt", 9))
+        ) {
+          isRoot = true;
+        }
+        annPtr = ann.next;
+      }
+      if (isRoot) markFn6502(sd.resolvedIdx, maxFnIdx, reachable, queue, qTailBuf);
+    }
+    scanCur = sd.next;
+  }
+  let qHead: i32 = 0;
+  while (qHead < load<i32>(qTailBuf)) {
+    let fIdx: i32 = load<i32>(queue + ((qHead * 4) as usize));
+    qHead += 1;
+    let fAstPtr: usize = load<usize>(fnAsts + ((fIdx * 8) as usize));
+    if (fAstPtr != 0) {
+      let fd: AstNode = changetype<AstNode>(fAstPtr);
+      scanAstReachable6502(st, fd.right, maxFnIdx, reachable, queue, qTailBuf);
+    }
+  }
+
   let mainIdx: i32 = -1;
   let cur: usize = changetype<AstNode>(progPtr).firstChild;
   while (cur != 0) {
     let d: AstNode = changetype<AstNode>(cur);
     if (d.kind == NK_FN && (d.op & 2) == 0) {
+      if (load<u8>(reachable + (d.resolvedIdx as usize)) == 0) {
+        cur = d.next;
+        continue;
+      }
       store<i32>(st.fnOffsets + ((d.resolvedIdx * 4) as usize), mLen(b));
       if (sliceEq(d.namePtr, d.nameLen, "main", 4)) mainIdx = d.resolvedIdx;
 
@@ -1051,6 +1223,16 @@ export function emit6502Functions(progPtr: usize, st: MosState): i32 {
         annPtr = ann.next;
       }
 
+      let ssaHandled: bool = false;
+      if (isIsr == 0) {
+        let ssaFn: usize = ssaLowerAstFn(progPtr, cur, d.resolvedIdx);
+        if (ssaFn != 0) {
+          ssaRunScalarOptPasses(ssaFn);
+          ssaHandled = emitSsaFn6502(st, ssaFn);
+        }
+      }
+
+      if (!ssaHandled) {
       let nParams: i32 = 0;
       let p: usize = d.firstChild;
       while (p != 0) { nParams++; p = changetype<AstNode>(p).next; }
@@ -1108,6 +1290,7 @@ export function emit6502Functions(progPtr: usize, st: MosState): i32 {
         mRti(b);
       } else {
         mRts(b);
+      }
       }
     }
     cur = d.next;

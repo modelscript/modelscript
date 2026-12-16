@@ -91,14 +91,16 @@ export struct AstNode {
   extLen: i32;
   endLine: i32;
   endCol: i32;
+  intVal64: i64;
 }
 
 export function newNode(kind: i32, line: i32, col: i32): usize {
-  let ptr = alloc(128);
+  let ptr = alloc(144);
   let node = changetype<AstNode>(ptr);
   node.kind = kind;
   node.line = line;
   node.col = col;
+  node.intVal64 = 0 as i64;
   return ptr;
 }
 

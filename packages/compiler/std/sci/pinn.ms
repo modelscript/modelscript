@@ -6,6 +6,135 @@
 import { stdAlloc, stdArenaInit, stdArenaMark, stdArenaReset } from "../alloc/arena";
 import { Pcg32, pcg32UniformF64 } from "../rand/random";
 
+export enum PinnPdeKind {
+  Poisson1D = 0,
+  Heat1D = 1,
+  Burgers1D = 2,
+  Wave1D = 3,
+  Poisson2D = 4,
+  Heat2D = 5,
+  AdvDiff2D = 6
+}
+
+export enum PinnSamplerKind {
+  Halton = 0,
+  LatinHypercube = 1
+}
+
+export struct PinnModel {
+  pde: PinnPdeKind;
+  sampler: PinnSamplerKind;
+  dim: i32;
+  wRes: f64;
+  wBc: f64;
+  wIc: f64;
+  diffusivity: f64;
+  waveSpeed: f64;
+  vx: f64;
+  vy: f64;
+
+  fn create(pde: PinnPdeKind, sampler: PinnSamplerKind, dim: i32): ptr<PinnModel> {
+    let m: ptr<PinnModel> = stdAlloc(sizeof(PinnModel) as i32) as ptr<PinnModel>;
+    m.pde = pde;
+    m.sampler = sampler;
+    m.dim = dim > 0 ? dim : 1;
+    m.wRes = 1.0;
+    m.wBc = 1.0;
+    m.wIc = 1.0;
+    m.diffusivity = 0.01;
+    m.waveSpeed = 1.0;
+    m.vx = 0.0;
+    m.vy = 0.0;
+    return m;
+  }
+
+  fn setWeights(self: ptr<PinnModel>, wRes: f64, wBc: f64, wIc: f64): void {
+    self.wRes = wRes;
+    self.wBc = wBc;
+    self.wIc = wIc;
+  }
+
+  fn setPhysics(self: ptr<PinnModel>, diffusivity: f64, waveSpeed: f64, vx: f64, vy: f64): void {
+    self.diffusivity = diffusivity;
+    self.waveSpeed = waveSpeed;
+    self.vx = vx;
+    self.vy = vy;
+  }
+
+  fn sampleBox(
+    self: ptr<PinnModel>,
+    rng: Pcg32,
+    nPts: i32,
+    lo: ptr<f64>,
+    hi: ptr<f64>,
+    outPts: ptr<f64>
+  ): bool {
+    let ok: bool = false;
+    match (self.sampler) {
+      Halton => { ok = pinnSampleHaltonBox(nPts, self.dim, lo, hi, outPts); },
+      LatinHypercube => { ok = pinnSampleLhsBox(rng, nPts, self.dim, lo, hi, outPts); }
+    }
+    return ok;
+  }
+
+  fn residual1D(
+    self: ptr<PinnModel>,
+    u: f64,
+    u_t: f64,
+    u_tt: f64,
+    u_x: f64,
+    u_xx: f64,
+    f_x: f64
+  ): f64 {
+    let r: f64 = 0.0;
+    match (self.pde) {
+      Poisson1D => { r = pinnResidualPoisson1D(u_xx, f_x); },
+      Heat1D => { r = pinnResidualHeat1D(u_t, u_xx, self.diffusivity); },
+      Burgers1D => { r = pinnResidualBurgers1D(u_t, u, u_x, u_xx, self.diffusivity); },
+      Wave1D => { r = pinnResidualWave1D(u_tt, u_xx, self.waveSpeed); },
+      _ => { r = 0.0; }
+    }
+    return r;
+  }
+
+  fn residual2D(
+    self: ptr<PinnModel>,
+    u_t: f64,
+    u_x: f64,
+    u_y: f64,
+    u_xx: f64,
+    u_yy: f64,
+    f_xy: f64
+  ): f64 {
+    let r: f64 = 0.0;
+    match (self.pde) {
+      Poisson2D => { r = pinnResidualPoisson2D(u_xx, u_yy, f_xy); },
+      Heat2D => { r = pinnResidualHeat2D(u_t, u_xx, u_yy, self.diffusivity); },
+      AdvDiff2D => { r = pinnResidualAdvDiff2D(u_t, self.vx, self.vy, u_x, u_y, self.diffusivity, u_xx, u_yy); },
+      _ => { r = 0.0; }
+    }
+    return r;
+  }
+
+  fn computeLoss(
+    self: ptr<PinnModel>,
+    res: ptr<f64>,
+    nRes: i32,
+    bc: ptr<f64>,
+    nBc: i32,
+    ic: ptr<f64>,
+    nIc: i32
+  ): f64 {
+    return pinnWeightedLoss(res, nRes, self.wRes, bc, nBc, self.wBc, ic, nIc, self.wIc);
+  }
+
+  fn balanceBcWeight(self: ptr<PinnModel>, gResNorm: f64, gBcNorm: f64, alpha: f64): f64 {
+    self.wBc = pinnGradNormBalance(self.wBc, gResNorm, gBcNorm, alpha);
+    return self.wBc;
+  }
+}
+
+@no_gc
 function haltonPrime(dim: i32): i32 {
   if (dim == 0) return 2;
   if (dim == 1) return 3;
@@ -17,6 +146,7 @@ function haltonPrime(dim: i32): i32 {
   return 19;
 }
 
+@no_gc
 export fn haltonPoint(index: i32, base: i32): f64 {
   let f: f64 = 1.0;
   let r: f64 = 0.0;
@@ -30,6 +160,7 @@ export fn haltonPoint(index: i32, base: i32): f64 {
   return r;
 }
 
+@no_gc
 export fn pinnSampleHaltonBox(
   nPts: i32,
   dim: i32,
@@ -140,6 +271,7 @@ export fn pinnResidualAdvDiff2D(
   return u_t + vx * u_x + vy * u_y - nu * (u_xx + u_yy);
 }
 
+@no_gc
 export fn pinnMeanSquared(vals: ptr<f64>, n: i32): f64 {
   if (n <= 0) return 0.0;
   let acc: f64 = 0.0;

@@ -7,6 +7,7 @@ export function run6502(bin, opts = {}) {
   const maxSteps = opts.maxSteps ?? 2_000_000;
 
   const mem = new Uint8Array(65536);
+  if (opts.ramFill !== undefined) mem.fill(opts.ramFill, 0, 0x0800);
   mem.set(bin, org);
 
   let A = 0, X = 0, Y = 0, SP = 0xFF, PC = opts.startPc ?? org;
@@ -15,8 +16,34 @@ export function run6502(bin, opts = {}) {
 
   let stdout = "";
   let exitCode = null;
+  const ppuVram = opts.nesPpu ? new Uint8Array(16384) : null;
+  let ppuCtrl = 0;
+  let ppuAddr = 0;
+  let ppuLatch = 0;
+  let ppuStatusReads = 0;
+  const oam = opts.nesPpu ? new Uint8Array(256) : null;
+  let scrollX = 0;
+  let scrollY = 0;
+  let maxScrollX = 0;
+  let minPlayerY = 255;
+  let nmiCount = 0;
+  let padShift = 0;
+  let padStrobe = 0;
 
-  const rd = (addr) => mem[addr & 0xFFFF];
+  const rd = (addr) => {
+    const a = addr & 0xFFFF;
+    if (ppuVram && a === 0x2002) {
+      ppuLatch = 0;
+      ppuStatusReads++;
+      return (ppuStatusReads % 100 === 0) ? 0x80 : 0x00; // Realistic VBlank every 100 reads, cleared on read
+    }
+    if (ppuVram && a === 0x4016) {
+      const bit = (padShift >> 7) & 1;
+      padShift = (padShift << 1) & 0xFF;
+      return bit;
+    }
+    return mem[a];
+  };
   const wr = (addr, val) => {
     const a = addr & 0xFFFF;
     const v = val & 0xFF;
@@ -27,6 +54,44 @@ export function run6502(bin, opts = {}) {
     if (a === exitAddr) {
       exitCode = v;
       return;
+    }
+    if (ppuVram) {
+      if (a === 0x2000) { ppuCtrl = v; return; }
+      if (a === 0x2005) {
+        if (ppuLatch === 0) {
+          scrollX = v | ((ppuCtrl & 1) << 8);
+          if (scrollX > maxScrollX) maxScrollX = scrollX;
+        } else {
+          scrollY = v;
+        }
+        ppuLatch ^= 1;
+        return;
+      }
+      if (a === 0x2006) {
+        if (ppuLatch === 0) ppuAddr = (ppuAddr & 0x00FF) | ((v & 0x3F) << 8);
+        else ppuAddr = (ppuAddr & 0xFF00) | v;
+        ppuLatch ^= 1;
+        return;
+      }
+      if (a === 0x2007) {
+        ppuVram[ppuAddr & 0x3FFF] = v;
+        ppuAddr = (ppuAddr + ((ppuCtrl & 0x04) ? 32 : 1)) & 0x3FFF;
+        return;
+      }
+      if (a === 0x4014) {
+        const base = v << 8;
+        oam.set(mem.subarray(base, base + 256));
+        if (oam[0] < minPlayerY) minPlayerY = oam[0];
+        nmiCount++;
+        return;
+      }
+      if (a === 0x4016) {
+        if ((v & 1) === 0 && (padStrobe & 1) === 1) {
+          padShift = opts.padScript ? (opts.padScript(nmiCount) & 0xFF) : 0;
+        }
+        padStrobe = v & 1;
+        return;
+      }
     }
     mem[a] = v;
   };
@@ -69,7 +134,16 @@ export function run6502(bin, opts = {}) {
   };
 
   let steps = 0;
+  const nmiEvery = opts.nmiEvery ?? 0;
   while (steps < maxSteps && exitCode === null) {
+    if (nmiEvery > 0 && (ppuCtrl & 0x80) !== 0 && steps > 0 && (steps % nmiEvery) === 0) {
+      nmiCount++;
+      push(PC >> 8);
+      push(PC & 0xFF);
+      push(packP(0));
+      I = 1;
+      PC = rd16(0xFFFA);
+    }
     steps++;
     const op = imm();
     switch (op) {
@@ -186,5 +260,5 @@ export function run6502(bin, opts = {}) {
     }
   }
 
-  return { exitCode, stdout, steps, timedOut: exitCode === null };
+  return { exitCode, stdout, steps, timedOut: exitCode === null, ppuVram, oam, scrollX, scrollY, maxScrollX, minPlayerY, nmiCount };
 }

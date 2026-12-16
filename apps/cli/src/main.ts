@@ -856,6 +856,20 @@ try {
     .command(lazy("fiber <action> [files..]", false, () => import("./commands/fiber.js"), "FiberCommand"))
     .command(lazy("relap5 <action> [files..]", false, () => import("./commands/relap5.js"), "Relap5Command"))
     .command(lazy("eclipse <action> [files..]", false, () => import("./commands/eclipse.js"), "EclipseCommand"))
+    .command(lazy("intersect <action> [files..]", false, () => import("./commands/intersect.js"), "IntersectCommand"))
+    .command(
+      lazy("tnavigator <action> [files..]", false, () => import("./commands/tnavigator.js"), "TNavigatorCommand"),
+    )
+    .command(lazy("cmg <action> [files..]", false, () => import("./commands/cmg.js"), "CmgCommand"))
+    .command(lazy("nexus <action> [files..]", false, () => import("./commands/nexus.js"), "NexusCommand"))
+    .command(
+      lazy(
+        "reservoir <action> [file]",
+        "Run reservoir workflows (upscale, hm, uq, surveil, workover, eor, infill, lift, bottleneck, forecast, reserves, fdp, rmp)",
+        () => import("./commands/reservoir.js"),
+        "ReservoirCommand",
+      ),
+    )
     .command(lazy("sbml <action> [files..]", false, () => import("./commands/sbml.js"), "SbmlCommand"))
     .command(lazy("jsbsim <action> [files..]", false, () => import("./commands/jsbsim.js"), "JsbsimCommand"))
     .command(lazy("olga <action> [files..]", false, () => import("./commands/olga.js"), "OlgaCommand"))

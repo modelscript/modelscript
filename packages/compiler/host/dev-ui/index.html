@@ -55,6 +55,13 @@
       right: auto !important;
       left: 0px !important;
     }
+    .monaco-hover .hover-contents,
+    .monaco-hover .marker.hover-contents,
+    .monaco-hover .marker.hover-contents span,
+    .monaco-editor .marker-widget .descriptioncontainer {
+      unicode-bidi: plaintext;
+      text-align: start;
+    }
     .sidebar { width: 240px; background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; }
     .sym-item { padding: 6px 12px; font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.03); }
     .sym-item:hover { background: #1e293b; }
@@ -295,7 +302,9 @@ export fn main(): i32 {
       });
 
       let latestMsSymbols = [];
+      let latestMsLocals = [];
       let latestMsCompletions = [];
+      let latestGoodMsData = { symbols: [], locals: [], completions: [] };
       let latestMsSemanticTokens = [];
       let latestMsVersionId = -1;
       let semResultId = 0;
@@ -353,45 +362,71 @@ export fn main(): i32 {
       });
 
       monaco.languages.registerHoverProvider("modelscript", {
-        provideHover(model, position) {
-          const w = model.getWordAtPosition(position);
-          if (!w) return null;
-          const sym = latestMsSymbols.find((s) => s.name === w.word);
-          if (!sym) return null;
-          return {
-            contents: [{ value: `**${sym.kind}** \`${sym.name}: ${sym.detail}\`` }],
-          };
+        async provideHover(model, position) {
+          try {
+            const res = await callWorker({
+              type: "lspHover",
+              source: model.getValue(),
+              line1: position.lineNumber,
+              col0: position.column - 1,
+            });
+            if (res.result && res.result.contents) {
+              return { contents: [{ value: res.result.contents.value }] };
+            }
+          } catch {}
+          return null;
         },
       });
       monaco.languages.registerDefinitionProvider("modelscript", {
-        provideDefinition(model, position) {
-          const w = model.getWordAtPosition(position);
-          if (!w) return null;
-          const sym = latestMsSymbols.find((s) => s.name === w.word);
-          if (!sym) return null;
-          return {
-            uri: model.uri,
-            range: new monaco.Range(sym.line, sym.col, sym.line, sym.col + sym.name.length),
-          };
+        async provideDefinition(model, position) {
+          try {
+            const res = await callWorker({
+              type: "lspDefinition",
+              source: model.getValue(),
+              line1: position.lineNumber,
+              col0: position.column - 1,
+            });
+            const d = res.result;
+            if (d && d.line) {
+              return {
+                uri: model.uri,
+                range: new monaco.Range(d.line, d.col, d.line, d.col + (d.len || 1)),
+              };
+            }
+          } catch {}
+          return null;
         },
       });
       monaco.languages.registerCompletionItemProvider("modelscript", {
-        provideCompletionItems() {
-          return {
-            suggestions: [
-              ...latestMsCompletions.map((k) => ({
-                label: k,
-                kind: monaco.languages.CompletionItemKind.Keyword,
-                insertText: k,
+        triggerCharacters: ["."],
+        async provideCompletionItems(model, position) {
+          try {
+            const res = await callWorker({
+              type: "lspComplete",
+              source: model.getValue(),
+              line1: position.lineNumber,
+              col0: position.column - 1,
+            });
+            const items = Array.isArray(res.items) ? res.items : [];
+            return {
+              suggestions: items.map((it) => ({
+                label: it.label,
+                kind:
+                  it.kind === 5
+                    ? monaco.languages.CompletionItemKind.Field
+                    : it.kind === 3
+                      ? monaco.languages.CompletionItemKind.Function
+                      : it.kind === 22
+                        ? monaco.languages.CompletionItemKind.Struct
+                        : it.kind === 14
+                          ? monaco.languages.CompletionItemKind.Keyword
+                          : monaco.languages.CompletionItemKind.Variable,
+                detail: it.detail,
+                insertText: it.label,
               })),
-              ...latestMsSymbols.map((s) => ({
-                label: s.name,
-                kind: s.kind === "fn" ? monaco.languages.CompletionItemKind.Function : monaco.languages.CompletionItemKind.Variable,
-                detail: s.detail,
-                insertText: s.name,
-              })),
-            ],
-          };
+            };
+          } catch {}
+          return { suggestions: [] };
         },
       });
 
@@ -436,6 +471,7 @@ export fn main(): i32 {
         minimap: { enabled: false },
         fontSize: 13,
         "semanticHighlighting.enabled": true,
+        fixedOverflowWidgets: true,
         unicodeHighlight: { ambiguousCharacters: false },
       });
 
@@ -530,6 +566,48 @@ export fn main(): i32 {
         }
       });
 
+      // Workaround for Monaco 0.55.1 RTL hit-test bug: mouseTarget.js checks
+      // `mouseContentHorizontalOffset > lineWidth` without checking `isRtl`,
+      // causing text hovers on RTL lines to classify as CONTENT_EMPTY.
+      let rtlHoverTimer = null;
+      let lastRtlHoverKey = "";
+      msEditor.onMouseMove((e) => {
+        if (!msIsRtl) return;
+        const t = e.target;
+        const domTarget = e.event?.target;
+        const bx = e.event?.browserEvent?.clientX;
+        const isSpan = domTarget && domTarget.tagName === "SPAN" && domTarget.closest(".view-line");
+        let overText = false;
+        if (isSpan && typeof bx === "number") {
+          const rect = domTarget.getBoundingClientRect();
+          overText = bx >= rect.left - 2 && bx <= rect.right + 2;
+        }
+        if (!overText || !t?.position || (t.type !== monaco.editor.MouseTargetType.CONTENT_EMPTY && t.type !== monaco.editor.MouseTargetType.CONTENT_TEXT)) {
+          clearTimeout(rtlHoverTimer);
+          lastRtlHoverKey = "";
+          if (domTarget && !domTarget.closest(".monaco-hover")) {
+            msEditor.getContribution("editor.contrib.contentHover")?.hideContentHover?.();
+          }
+          return;
+        }
+        const pos = t.position;
+        const key = `${pos.lineNumber}:${pos.column}`;
+        if (key === lastRtlHoverKey) return;
+        lastRtlHoverKey = key;
+        clearTimeout(rtlHoverTimer);
+        rtlHoverTimer = setTimeout(() => {
+          const hoverCtrl = msEditor.getContribution("editor.contrib.contentHover");
+          if (hoverCtrl && typeof hoverCtrl.showContentHover === "function") {
+            const rng = new monaco.Range(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
+            hoverCtrl.showContentHover(rng, 1, 0, false);
+          }
+        }, 250);
+      });
+      msEditor.onMouseLeave(() => {
+        clearTimeout(rtlHoverTimer);
+        lastRtlHoverKey = "";
+      });
+
       const dslGrammarEditor = monaco.editor.create(document.getElementById("dsl-grammar-editor"), {
         value: INITIAL_DSL,
         language: "modelscript",
@@ -552,7 +630,7 @@ export fn main(): i32 {
 
       function toMarkers(diags) {
         return (diags || []).map((d) => ({
-          severity: monaco.MarkerSeverity.Error,
+          severity: d.severity === "warning" ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Error,
           startLineNumber: d.line,
           startColumn: d.col,
           endLineNumber: d.endLine || d.line,
@@ -568,13 +646,21 @@ export fn main(): i32 {
         const res = await callWorker({ type: "lsp", source });
         if (model && model.getVersionId() !== versionId) return;
         latestMsSymbols = res.symbols || [];
+        latestMsLocals = res.locals || [];
         if (Array.isArray(res.completions)) latestMsCompletions = res.completions;
+        const markers = toMarkers(res.diagnostics);
+        if (markers.length === 0 && latestMsSymbols.length > 0) {
+          latestGoodMsData = {
+            symbols: latestMsSymbols,
+            locals: latestMsLocals,
+            completions: latestMsCompletions,
+          };
+        }
         if (Array.isArray(res.semanticTokens)) {
           latestMsSemanticTokens = res.semanticTokens;
           latestMsVersionId = versionId;
           msSemanticTokensEmitter.fire();
         }
-        const markers = toMarkers(res.diagnostics);
         monaco.editor.setModelMarkers(msEditor.getModel(), "msx-lsp", markers);
 
         const status = document.getElementById("lsp-status");

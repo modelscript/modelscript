@@ -5,8 +5,17 @@
 import { stdAlloc } from "../alloc/arena";
 import { tgAdd, tgConst, tgEvalTape, tgInput, tgMul, tgNew, tgSetOutput, tgSub } from "../tensor/tensor-graph";
 import { tfGrad } from "../tensor/transform";
-import { almEvalAugGrad, almInit, AlmState, almUpdateDuals, projectBoxF64 } from "./nlp";
-import { lbfgsInit, LbfgsState, lbfgsStep } from "./optim";
+import { almEvalAugGradKernel, almInit, AlmState, almUpdateDualsKernel, projectBoxF64 } from "./nlp";
+import { lbfgsInit, LbfgsState, lbfgsStepKernel } from "./optim";
+
+export newtype ConstraintId = i32;
+
+export enum OcpStatus {
+  Unsolved = 0,
+  Optimal = 1,
+  MaxIterations = 2,
+  CapacityExceeded = 3
+}
 
 export struct OptiProblem {
   n: i32;
@@ -19,56 +28,191 @@ export struct OptiProblem {
   ineqTgs: ptr<i64>; // array of usize TensorGraph pointers
   lb: ptr<f64>;
   ub: ptr<f64>;
+
+  fn create(nVars: i32, maxEq: i32, maxIneq: i32): ptr<OptiProblem> {
+    let p: ptr<OptiProblem> = stdAlloc(sizeof(OptiProblem) as i32) as ptr<OptiProblem>;
+    p.n = nVars;
+    p.objTg = 0;
+    p.eqCap = maxEq > 0 ? maxEq : 8;
+    p.eqCount = 0;
+    p.eqTgs = stdAlloc(p.eqCap * 8) as ptr<i64>;
+    p.ineqCap = maxIneq > 0 ? maxIneq : 8;
+    p.ineqCount = 0;
+    p.ineqTgs = stdAlloc(p.ineqCap * 8) as ptr<i64>;
+    p.lb = stdAlloc((nVars > 0 ? nVars : 1) * 8) as ptr<f64>;
+    p.ub = stdAlloc((nVars > 0 ? nVars : 1) * 8) as ptr<f64>;
+    for (let i: i32 = 0; i < nVars; i += 1) {
+      p.lb[i] = -1.0e30;
+      p.ub[i] = 1.0e30;
+    }
+    return p;
+  }
+
+  fn buildTrapz1D(
+    nSteps: i32,
+    dt: f64,
+    xInit: f64,
+    xTarget: f64,
+    uWeight: f64
+  ): ptr<OptiProblem> {
+    return ocpBuildTrapz1D(nSteps, dt, xInit, xTarget, uWeight) as ptr<OptiProblem>;
+  }
+
+  fn reset(self: ptr<OptiProblem>): void {
+    self.objTg = 0;
+    self.eqCount = 0;
+    self.ineqCount = 0;
+    for (let i: i32 = 0; i < self.n; i += 1) {
+      self.lb[i] = -1.0e30;
+      self.ub[i] = 1.0e30;
+    }
+  }
+
+  fn setBounds(self: ptr<OptiProblem>, idx: i32, lo: f64, hi: f64): void {
+    if (idx >= 0 && idx < self.n) {
+      self.lb[idx] = lo;
+      self.ub[idx] = hi;
+    }
+  }
+
+  fn minimize(self: ptr<OptiProblem>, objTg: usize): void {
+    self.objTg = objTg;
+  }
+
+  fn subjectToEq(self: ptr<OptiProblem>, eqTg: usize): i32 {
+    if (self.eqCount >= self.eqCap) return -1;
+    let id: i32 = self.eqCount;
+    self.eqTgs[id] = eqTg as i64;
+    self.eqCount += 1;
+    return id;
+  }
+
+  fn subjectToIneq(self: ptr<OptiProblem>, ineqTg: usize): i32 {
+    if (self.ineqCount >= self.ineqCap) return -1;
+    let id: i32 = self.ineqCount;
+    self.ineqTgs[id] = ineqTg as i64;
+    self.ineqCount += 1;
+    return id;
+  }
+
+  fn solveWithViol(
+    self: ptr<OptiProblem>,
+    x: ptr<f64>,
+    outerIters: i32,
+    innerIters: i32,
+    stepSize: f64,
+    tol: f64,
+    outMaxViol: ptr<f64>
+  ): OcpStatus {
+    let viol: f64 = optiSolveKernel(self, x, outerIters, innerIters, stepSize, tol);
+    if ((outMaxViol as usize) != 0) outMaxViol[0] = viol;
+    return viol <= tol ? OcpStatus.Optimal : OcpStatus.MaxIterations;
+  }
+
+  fn solve(
+    self: ptr<OptiProblem>,
+    x: ptr<f64>,
+    outerIters: i32,
+    innerIters: i32,
+    stepSize: f64,
+    tol: f64
+  ): OcpStatus {
+    let viol: f64 = optiSolveKernel(self, x, outerIters, innerIters, stepSize, tol);
+    return viol <= tol ? OcpStatus.Optimal : OcpStatus.MaxIterations;
+  }
+}
+
+export fn optiSolveKernel(
+  p: ptr<OptiProblem>,
+  x: ptr<f64>,
+  outerIters: i32,
+  innerIters: i32,
+  stepSize: f64,
+  tol: f64
+): f64 {
+  let n: i32 = p.n;
+  let nEq: i32 = p.eqCount;
+  let nIneq: i32 = p.ineqCount;
+
+  let alm: ptr<AlmState> = AlmState.create(n, nEq, nIneq, 2.0);
+  let lb: ptr<LbfgsState> = LbfgsState.create(n, 6);
+
+  let fOut: ptr<f64> = stdAlloc(8) as ptr<f64>;
+  let outS: ptr<f64> = stdAlloc(8) as ptr<f64>;
+  let fGrad: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
+  let hVal: ptr<f64> = stdAlloc((nEq > 0 ? nEq : 1) * 8) as ptr<f64>;
+  let hJac: ptr<f64> = stdAlloc((nEq > 0 ? nEq * n : 1) * 8) as ptr<f64>;
+  let gVal: ptr<f64> = stdAlloc((nIneq > 0 ? nIneq : 1) * 8) as ptr<f64>;
+  let gJac: ptr<f64> = stdAlloc((nIneq > 0 ? nIneq * n : 1) * 8) as ptr<f64>;
+  let augGrad: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
+  let rowGrad: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
+
+  let maxViol: f64 = 1.0e30;
+  for (let outer: i32 = 0; outer < outerIters; outer += 1) {
+    lb.reset();
+    for (let inner: i32 = 0; inner < innerIters; inner += 1) {
+      projectBoxF64(n, x, p.lb, p.ub);
+      fOut[0] = 0.0;
+      for (let i: i32 = 0; i < n; i += 1) fGrad[i] = 0.0;
+      if (p.objTg != 0) {
+        tgEvalTape(p.objTg, x, fOut);
+        tfGrad(p.objTg, x, fGrad);
+      }
+      for (let k: i32 = 0; k < nEq; k += 1) {
+        let eqTg: usize = p.eqTgs[k] as usize;
+        tgEvalTape(eqTg, x, outS);
+        hVal[k] = outS[0];
+        tfGrad(eqTg, x, rowGrad);
+        for (let i: i32 = 0; i < n; i += 1) hJac[k * n + i] = rowGrad[i];
+      }
+      for (let k: i32 = 0; k < nIneq; k += 1) {
+        let ineqTg: usize = p.ineqTgs[k] as usize;
+        tgEvalTape(ineqTg, x, outS);
+        gVal[k] = outS[0];
+        tfGrad(ineqTg, x, rowGrad);
+        for (let i: i32 = 0; i < n; i += 1) gJac[k * n + i] = rowGrad[i];
+      }
+      almEvalAugGradKernel(alm, fOut[0], fGrad, hVal, hJac, gVal, gJac, augGrad);
+      if (lbfgsStepKernel(lb, x, augGrad, stepSize, tol)) break;
+      projectBoxF64(n, x, p.lb, p.ub);
+    }
+
+    for (let k: i32 = 0; k < nEq; k += 1) {
+      tgEvalTape(p.eqTgs[k] as usize, x, outS);
+      hVal[k] = outS[0];
+    }
+    for (let k: i32 = 0; k < nIneq; k += 1) {
+      tgEvalTape(p.ineqTgs[k] as usize, x, outS);
+      gVal[k] = outS[0];
+    }
+    maxViol = almUpdateDualsKernel(alm, hVal, gVal);
+    if (maxViol <= tol) break;
+  }
+  return maxViol;
 }
 
 export fn optiNew(nVars: i32, maxEq: i32, maxIneq: i32): usize {
-  let op: usize = stdAlloc(sizeof(OptiProblem));
-  let p: OptiProblem = changetype<OptiProblem>(op);
-  p.n = nVars;
-  p.objTg = 0;
-  p.eqCap = maxEq > 0 ? maxEq : 8;
-  p.eqCount = 0;
-  p.eqTgs = stdAlloc(p.eqCap * 8) as ptr<i64>;
-  p.ineqCap = maxIneq > 0 ? maxIneq : 8;
-  p.ineqCount = 0;
-  p.ineqTgs = stdAlloc(p.ineqCap * 8) as ptr<i64>;
-  p.lb = stdAlloc(nVars * 8) as ptr<f64>;
-  p.ub = stdAlloc(nVars * 8) as ptr<f64>;
-  for (let i: i32 = 0; i < nVars; i += 1) {
-    p.lb[i] = -1.0e30;
-    p.ub[i] = 1.0e30;
-  }
-  return op;
+  return OptiProblem.create(nVars, maxEq, maxIneq) as usize;
 }
 
 export fn optiSetBounds(op: usize, idx: i32, lo: f64, hi: f64): void {
-  let p: OptiProblem = changetype<OptiProblem>(op);
-  if (idx >= 0 && idx < p.n) {
-    p.lb[idx] = lo;
-    p.ub[idx] = hi;
-  }
+  let p: ptr<OptiProblem> = op as ptr<OptiProblem>;
+  p.setBounds(idx, lo, hi);
 }
 
 export fn optiMinimize(op: usize, objTg: usize): void {
-  changetype<OptiProblem>(op).objTg = objTg;
+  let p: ptr<OptiProblem> = op as ptr<OptiProblem>;
+  p.minimize(objTg);
 }
 
 export fn optiSubjectToEq(op: usize, eqTg: usize): i32 {
-  let p: OptiProblem = changetype<OptiProblem>(op);
-  if (p.eqCount >= p.eqCap) return -1;
-  let id: i32 = p.eqCount;
-  p.eqTgs[id] = eqTg as i64;
-  p.eqCount += 1;
-  return id;
+  let p: ptr<OptiProblem> = op as ptr<OptiProblem>;
+  return p.subjectToEq(eqTg);
 }
 
 export fn optiSubjectToIneq(op: usize, ineqTg: usize): i32 {
-  let p: OptiProblem = changetype<OptiProblem>(op);
-  if (p.ineqCount >= p.ineqCap) return -1;
-  let id: i32 = p.ineqCount;
-  p.ineqTgs[id] = ineqTg as i64;
-  p.ineqCount += 1;
-  return id;
+  let p: ptr<OptiProblem> = op as ptr<OptiProblem>;
+  return p.subjectToIneq(ineqTg);
 }
 
 // Solve OptiProblem via Augmented Lagrangian + Projected L-BFGS.
@@ -81,78 +225,8 @@ export fn optiSolve(
   stepSize: f64,
   tol: f64
 ): f64 {
-  let p: OptiProblem = changetype<OptiProblem>(op);
-  let n: i32 = p.n;
-  let nEq: i32 = p.eqCount;
-  let nIneq: i32 = p.ineqCount;
-
-  let almPtr: usize = stdAlloc(sizeof(AlmState));
-  let alm: AlmState = changetype<AlmState>(almPtr);
-  let lamBuf: ptr<f64> = stdAlloc((nEq > 0 ? nEq : 1) * 8) as ptr<f64>;
-  let muBuf: ptr<f64> = stdAlloc((nIneq > 0 ? nIneq : 1) * 8) as ptr<f64>;
-  almInit(alm, n, nEq, nIneq, 2.0, lamBuf, muBuf);
-
-  let lbPtr: usize = stdAlloc(sizeof(LbfgsState));
-  let lb: LbfgsState = changetype<LbfgsState>(lbPtr);
-  let mHist: i32 = 6;
-  let lbWork: ptr<f64> = stdAlloc((2 * mHist * n + 4 * n + 3 * mHist) * 8) as ptr<f64>;
-
-  let fOut: ptr<f64> = stdAlloc(8) as ptr<f64>;
-  let fGrad: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
-  let hVal: ptr<f64> = stdAlloc((nEq > 0 ? nEq : 1) * 8) as ptr<f64>;
-  let hJac: ptr<f64> = stdAlloc((nEq > 0 ? nEq * n : 1) * 8) as ptr<f64>;
-  let gVal: ptr<f64> = stdAlloc((nIneq > 0 ? nIneq : 1) * 8) as ptr<f64>;
-  let gJac: ptr<f64> = stdAlloc((nIneq > 0 ? nIneq * n : 1) * 8) as ptr<f64>;
-  let augGrad: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
-  let rowGrad: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
-
-  let maxViol: f64 = 1.0e30;
-  for (let outer: i32 = 0; outer < outerIters; outer += 1) {
-    lbfgsInit(lb, n, mHist, lbWork);
-    for (let inner: i32 = 0; inner < innerIters; inner += 1) {
-      projectBoxF64(n, x, p.lb, p.ub);
-      fOut[0] = 0.0;
-      for (let i: i32 = 0; i < n; i += 1) fGrad[i] = 0.0;
-      if (p.objTg != 0) {
-        tgEvalTape(p.objTg, x, fOut);
-        tfGrad(p.objTg, x, fGrad);
-      }
-      for (let k: i32 = 0; k < nEq; k += 1) {
-        let eqTg: usize = p.eqTgs[k] as usize;
-        let outS: ptr<f64> = stdAlloc(8) as ptr<f64>;
-        tgEvalTape(eqTg, x, outS);
-        hVal[k] = outS[0];
-        tfGrad(eqTg, x, rowGrad);
-        for (let i: i32 = 0; i < n; i += 1) hJac[k * n + i] = rowGrad[i];
-      }
-      for (let k: i32 = 0; k < nIneq; k += 1) {
-        let ineqTg: usize = p.ineqTgs[k] as usize;
-        let outS: ptr<f64> = stdAlloc(8) as ptr<f64>;
-        tgEvalTape(ineqTg, x, outS);
-        gVal[k] = outS[0];
-        tfGrad(ineqTg, x, rowGrad);
-        for (let i: i32 = 0; i < n; i += 1) gJac[k * n + i] = rowGrad[i];
-      }
-      almEvalAugGrad(alm, fOut[0], fGrad, hVal, hJac, gVal, gJac, augGrad);
-      if (lbfgsStep(lb, x, augGrad, stepSize, tol)) break;
-      projectBoxF64(n, x, p.lb, p.ub);
-    }
-
-    // Evaluate final constraint violation and update dual multipliers
-    for (let k: i32 = 0; k < nEq; k += 1) {
-      let outS: ptr<f64> = stdAlloc(8) as ptr<f64>;
-      tgEvalTape(p.eqTgs[k] as usize, x, outS);
-      hVal[k] = outS[0];
-    }
-    for (let k: i32 = 0; k < nIneq; k += 1) {
-      let outS: ptr<f64> = stdAlloc(8) as ptr<f64>;
-      tgEvalTape(p.ineqTgs[k] as usize, x, outS);
-      gVal[k] = outS[0];
-    }
-    maxViol = almUpdateDuals(alm, hVal, gVal);
-    if (maxViol <= tol) break;
-  }
-  return maxViol;
+  let p: ptr<OptiProblem> = op as ptr<OptiProblem>;
+  return optiSolveKernel(p, x, outerIters, innerIters, stepSize, tol);
 }
 
 // ============================================================================

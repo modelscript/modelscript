@@ -8,11 +8,36 @@ import type { EclipseDeck } from "./types.js";
 /**
  * Declarative multi-file workspace indexer for Schlumberger ECLIPSE reservoir decks (.data, .dat, .inc).
  */
+function isForeignReservoirDeck(text: string): boolean {
+  // CMG IMEX/GEM/STARS decks use *KEYWORD directives, ** comments, or *RESULTS markers
+  if (/\*[A-Z]{2,}/.test(text) || /^\s*\*\*/m.test(text) || /\*RESULTS\b/i.test(text)) {
+    return true;
+  }
+  // Nexus decks use RUNCONTROL / WELLSPEC / WELLHEAD or ! comments paired with NODES/CONNS
+  if (/\b(RUNCONTROL|WELLSPEC|WELLHEAD)\b/i.test(text) || (/^\s*!/m.test(text) && /\b(NODES|CONNS)\b/i.test(text))) {
+    return true;
+  }
+  // tNavigator-specific keywords
+  if (/\b(ARITHMETIC|USER_FUNCTION|HM_OBJECTIVE|HM_PARAMETER)\b/i.test(text)) {
+    return true;
+  }
+  return false;
+}
+
 export function canIndexEclipse(uri: string, text?: string): boolean {
   const lower = uri.toLowerCase();
-  if (lower.endsWith(".data") || lower.endsWith(".inc")) return true;
+  if (lower.endsWith(".inc")) return true;
+  if (lower.endsWith(".data")) {
+    if (text !== undefined && isForeignReservoirDeck(text)) {
+      return false;
+    }
+    return true;
+  }
   if (lower.endsWith(".dat") && text) {
-    return /\b(RUNSPEC|DIMENS|WELSPECS|COMPDAT|SWOF|PVDO)\b/.test(text);
+    if (isForeignReservoirDeck(text)) {
+      return false;
+    }
+    return /\b(RUNSPEC|DIMENS|WELSPECS|COMPDAT|SWOF|PVDO|COMPS|DUALPORO|DUALPERM)\b/.test(text);
   }
   return false;
 }

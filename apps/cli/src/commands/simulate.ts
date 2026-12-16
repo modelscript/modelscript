@@ -306,9 +306,9 @@ export const Simulate: CommandModule<{}, SimulateArgs> = {
       })
       .option("engine", {
         description:
-          "simulation backend: js (pure JavaScript), arena (arena-native DoD), wasm (WebAssembly via emcc), c (native compiled), jit (in-memory JIT)",
+          "simulation backend: js (pure JavaScript), arena (arena-native DoD), wasm (WebAssembly via emcc), c (native compiled), jit (in-memory JIT), msx (native ModelScript compiler)",
         type: "string",
-        choices: ["js", "arena", "wasm", "c", "jit"],
+        choices: ["js", "arena", "wasm", "c", "jit", "msx"],
         default: "js",
       })
       .option("jit", {
@@ -489,6 +489,48 @@ export const Simulate: CommandModule<{}, SimulateArgs> = {
       let lastSnap = args.memoryProfile ? snapshotMemory(true) : null;
 
       const isSysml = paths.some((p) => p.endsWith(".sysml") || p.endsWith(".kerml"));
+      const { isMsxEngineEnabled } = await import("../lib/msx-modelica-bridge.js");
+      if (!isSysml && isMsxEngineEnabled(args.engine) && paths[0]) {
+        const { simWithMsx } = await import("../lib/msx-modelica-bridge.js");
+        const stopTime = args.stopTime ?? args["stop-time"];
+        const stepSize =
+          args.interval ?? args.stepSize ?? args["step-size"] ?? args.outputInterval ?? args["output-interval"];
+        const steps = stepSize && stepSize > 0 ? Math.max(1, Math.round((stopTime ?? 1.0) / stepSize)) : undefined;
+        const libDir = paths.slice(1).find((p) => fs.existsSync(p) && fs.statSync(p).isDirectory());
+        const wantCsv = (args.format ?? "csv") !== "none";
+        const simRes = simWithMsx(paths[0], args.model ?? args.name, {
+          csv: wantCsv,
+          ...(stopTime !== undefined ? { stopTime } : {}),
+          ...(steps !== undefined ? { steps } : {}),
+          ...(libDir ? { libDir } : {}),
+          ...(args.output && args.format !== "json" ? { outputPath: path.resolve(args.output) } : {}),
+        });
+        if (args.format === "json" && simRes.stdout) {
+          const lines = simRes.stdout.trim().split(/\r?\n/);
+          const headers = (lines[0] ?? "").split(",");
+          const rows = lines
+            .slice(1)
+            .filter(Boolean)
+            .map((line) => {
+              const vals = line.split(",");
+              const row: Record<string, number> = {};
+              headers.forEach((h, idx) => {
+                row[h] = Number(vals[idx] ?? 0);
+              });
+              return row;
+            });
+          const jsonOut = JSON.stringify(rows, null, 2) + "\n";
+          if (args.output) {
+            fs.writeFileSync(path.resolve(args.output), jsonOut, "utf-8");
+          } else {
+            process.stdout.write(jsonOut);
+          }
+        } else if (!args.output && simRes.stdout) {
+          process.stdout.write(simRes.stdout);
+        }
+        if (args.timing) profiler.report();
+        return;
+      }
       let arena: DAEBuilder | null = null;
 
       if (isSysml) {

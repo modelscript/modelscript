@@ -24,6 +24,7 @@ import { lintAcsl, lowerAcslToDae, parseAcsl, simulateAcsl } from "@modelscript/
 import { lintAspen, lowerAspenToDae, parseAspen, solveFlashRachfordRice } from "@modelscript/aspen";
 import { lintAtpCase, lowerAtpToDae, parseAtp, simulateAtpCase } from "@modelscript/atp";
 import { lintCeaDeck, lookupCeaSpecies, lowerCeaToDae, parseCeaDeck, solveCeaDeck } from "@modelscript/cea";
+import { lintCmg, lowerCmgToDae, parseCmg, solveCmgReservoir } from "@modelscript/cmg";
 import { lintCsmp, lowerCsmpToDae, parseCsmpDeck, simulateCsmp } from "@modelscript/csmp";
 import {
   AIR_CP_SI,
@@ -66,6 +67,7 @@ import {
   solveHec2Profile,
   type Hec2CrossSection,
 } from "@modelscript/hec2";
+import { lintIntersect, lowerIntersectToDae, parseIntersect, solveIntersectReservoir } from "@modelscript/intersect";
 import { lintLandgem, lowerLandgemToDae, parseLandgem, solveBiogas } from "@modelscript/landgem";
 import {
   computeMaterialCrossSections,
@@ -82,6 +84,7 @@ import {
   parseMelcor,
   solveMelcorTransient,
 } from "@modelscript/melcor";
+import { lintNexus, lowerNexusToDae, parseNexus, solveCoupledNexus } from "@modelscript/nexus";
 import {
   lintOlgaModel,
   lowerFlowpathToDae,
@@ -159,6 +162,12 @@ import {
   solveSindaTransient,
 } from "@modelscript/sinda";
 import { lintSlam, lowerSlamToDae, parseSlamDeck, simulateSlamModel } from "@modelscript/slam";
+import {
+  lintTNavigator,
+  lowerTNavigatorToDae,
+  parseTNavigator,
+  runTNavigatorUncertaintyEnsemble,
+} from "@modelscript/tnavigator";
 import { lintTough, lowerToughToDae, parseTough, solveGeothermalWells } from "@modelscript/tough";
 import {
   STEFAN_BOLTZMANN as TRASYS_SIGMA,
@@ -208,6 +217,7 @@ export const COMMERCIAL_LANGS = [
   "aspen",
   "atp",
   "cea",
+  "cmg",
   "csmp",
   "doe2",
   "dynamo",
@@ -219,9 +229,11 @@ export const COMMERCIAL_LANGS = [
   "gtsuite",
   "hec1",
   "hec2",
+  "intersect",
   "landgem",
   "mcnp",
   "melcor",
+  "nexus",
   "olga",
   "powerfactory",
   "pscad",
@@ -235,6 +247,7 @@ export const COMMERCIAL_LANGS = [
   "simscript",
   "sinda",
   "slam",
+  "tnavigator",
   "tough",
   "trasys",
   "trnsys",
@@ -911,6 +924,253 @@ END
         keyMetric: `STOIIP=${res.stoiip.toFixed(0)}bbl cumOil=${res.cumulativeOilProduced.toFixed(1)}`,
         notes: `lintErr=${lintErrs}, DAE=${dae.varCount}x${dae.eqCount}, RF=${(res.recoveryFactor * 100).toFixed(2)}%`,
         metrics: { poreVolume: res.poreVolume, stoiip: res.stoiip, cumOil: res.cumulativeOilProduced },
+      };
+    }),
+  ];
+}
+
+async function verifyIntersect(): Promise<CaseResult[]> {
+  return [
+    await runCase("intersect", "intersect/ixf-ixpy-field-management", () => {
+      const ixSource = `RUNSPEC
+TITLE
+  INTERSECT Waterflood Sector
+/
+DIMENS
+  3 3 2 /
+FIELD
+OIL
+WATER
+GRID
+DX
+  18*100.0 /
+DY
+  18*100.0 /
+DZ
+  18*20.0 /
+PORO
+  18*0.20 /
+PERMX
+  18*180.0 /
+PERMY
+  18*180.0 /
+PERMZ
+  18*30.0 /
+PROPS
+PVTW
+  3500.0 1.0 3.0e-6 0.35 0.0 /
+PVDO
+  500.0 1.15 1.2 /
+  4000.0 1.25 0.9 /
+SWOF
+  0.20 0.0 1.0 0.0 /
+  0.80 0.6 0.0 0.0 /
+SOLUTION
+EQUIL
+  7000.0 3500.0 7500.0 0.0 6500.0 0.0 /
+SCHEDULE
+WELSPECS
+  'P1' 'G1' 2 2 7000.0 'OIL' /
+/
+COMPDAT
+  'P1' 2 2 1 2 'OPEN' 2* 0.25 /
+/
+WCONPROD
+  'P1' 'OPEN' 'BHP' 5* 1800.0 /
+/
+TSTEP
+  30 30 30 /
+FIELD_MANAGEMENT {
+  WELL_CONSTRAINT P1 { MIN_BHP = 2100.0 }
+}
+START_PYTHON
+well = get_well("P1")
+set_constraint(well, "MAX_OIL_RATE", 500.0)
+END_PYTHON
+`;
+      const deck = parseIntersect(ixSource, "bench.ixf");
+      const lintErrs = countLintErrors(lintIntersect(deck));
+      const dae = lowerIntersectToDae(deck);
+      const res = solveIntersectReservoir(deck, { totalDays: 90.0, stepDays: 30.0 });
+      const pass =
+        lintErrs === 0 &&
+        dae.varCount > 0 &&
+        res.stoiip > 0 &&
+        res.cellPressures.length === 18 &&
+        res.cumulativeOilProduced > 0;
+      return {
+        status: pass ? "PASS" : "FAIL",
+        keyMetric: `STOIIP=${res.stoiip.toFixed(0)}bbl fmHits=${res.activeConstraintsTriggered.length}`,
+        notes: `lintErr=${lintErrs}, DAE=${dae.varCount}x${dae.eqCount}, RF=${(res.recoveryFactor * 100).toFixed(2)}%`,
+        metrics: { stoiip: res.stoiip, cumOil: res.cumulativeOilProduced },
+      };
+    }),
+  ];
+}
+
+async function verifyTNavigator(): Promise<CaseResult[]> {
+  return [
+    await runCase("tnavigator", "tnavigator/lhs-uq-history-match", () => {
+      const tnavSource = `RUNSPEC
+TITLE
+  tNavigator UQ Benchmark
+/
+DIMENS
+  3 3 2 /
+FIELD
+OIL
+WATER
+GRID
+DX
+  18*100.0 /
+DY
+  18*100.0 /
+DZ
+  18*20.0 /
+PORO
+  18*0.22 /
+PERMX
+  18*160.0 /
+PERMY
+  18*160.0 /
+PERMZ
+  18*25.0 /
+PROPS
+PVDO
+  500.0 1.15 1.2 /
+  4000.0 1.25 0.9 /
+SWOF
+  0.20 0.0 1.0 0.0 /
+  0.80 0.6 0.0 0.0 /
+SOLUTION
+EQUIL
+  7000.0 3500.0 7500.0 0.0 6500.0 0.0 /
+SCHEDULE
+WELSPECS
+  'P1' 'G1' 2 2 7000.0 'OIL' /
+/
+COMPDAT
+  'P1' 2 2 1 2 'OPEN' 2* 0.25 /
+/
+WCONPROD
+  'P1' 'OPEN' 'BHP' 5* 2000.0 /
+/
+TSTEP
+  30 30 /
+UNCERTAINTY
+  PORO_MULT poro UNIFORM 0.85 1.15 /
+  PERMX_MULT permX LOGNORMAL 0.5 2.0 1.0 0.25 /
+/
+HM_OBJECTIVE
+  OBJ_P1 P1 WOPR 400.0 1.0 /
+/
+`;
+      const deck = parseTNavigator(tnavSource, "bench.tnav");
+      const lintErrs = countLintErrors(lintTNavigator(deck));
+      const dae = lowerTNavigatorToDae(deck);
+      const uq = runTNavigatorUncertaintyEnsemble(deck, { samples: 6, seed: 42, days: 60.0 });
+      const pass =
+        lintErrs === 0 && dae.varCount > 0 && uq.samples === 6 && uq.p50Oil > 0 && uq.meanCellPressures.length === 18;
+      return {
+        status: pass ? "PASS" : "FAIL",
+        keyMetric: `P50=${uq.p50Oil.toFixed(1)}bbl bestRMSE=${uq.bestHmRmse.toFixed(2)}`,
+        notes: `lintErr=${lintErrs}, DAE=${dae.varCount}x${dae.eqCount}, samples=${uq.samples}`,
+        metrics: { p10Oil: uq.p10Oil, p50Oil: uq.p50Oil, p90Oil: uq.p90Oil },
+      };
+    }),
+  ];
+}
+
+async function verifyCmg(): Promise<CaseResult[]> {
+  return [
+    await runCase("cmg", "cmg/stars-thermal-dualpor", () => {
+      const cmgSource = `** CMG STARS Dual-Porosity Thermal Benchmark
+*RESULTS *SIMULATOR *STARS
+*INUNIT *FIELD
+*GRID *CART 3 3 2
+*DUALPOR
+*DIFRAC *CON 10.0
+*DI *CON 100.0
+*DJ *CON 100.0
+*DK *CON 20.0
+*POR *CON 0.22
+*PERMI *CON 150.0
+*PERMJ *CON 150.0
+*PERMK *CON 25.0
+*TEMP *CON 180.0
+*ROCKCP 35.0
+*WELL 'PROD1'
+*PRODUCER 'PROD1'
+*PERF 'PROD1' 2 2 1 2
+*OPERATE *BHP 1800.0
+*DATE 2026 01 01
+*DATE 2026 04 01
+`;
+      const deck = parseCmg(cmgSource, "stars.dat");
+      const lintErrs = countLintErrors(lintCmg(deck));
+      const dae = lowerCmgToDae(deck);
+      const res = solveCmgReservoir(deck, { totalDays: 90.0, stepDays: 30.0 });
+      const pass =
+        lintErrs === 0 &&
+        deck.mode === "STARS" &&
+        dae.varCount > 0 &&
+        res.stoiip > 0 &&
+        (res.cellTemperatures?.length ?? 0) === 18 &&
+        (res.cellMatrixPressures?.length ?? 0) === 18;
+      return {
+        status: pass ? "PASS" : "FAIL",
+        keyMetric: `mode=${res.mode} STOIIP=${res.stoiip.toFixed(0)} T_end=${res.finalTemperature.toFixed(1)}`,
+        notes: `lintErr=${lintErrs}, DAE=${dae.varCount}x${dae.eqCount}, RF=${(res.recoveryFactor * 100).toFixed(2)}%`,
+        metrics: { stoiip: res.stoiip, cumOil: res.cumulativeOilProduced },
+      };
+    }),
+  ];
+}
+
+async function verifyNexus(): Promise<CaseResult[]> {
+  return [
+    await runCase("nexus", "nexus/coupled-newton-network", () => {
+      const nxSource = `TITLE Nexus Offshore Manifold Benchmark
+ENGLISH
+GRID 3 3 2
+DX 100.0
+DY 100.0
+DZ 20.0
+PORO 0.21
+KX 180.0
+KY 180.0
+KZ 35.0
+PINIT 3800.0
+WELLSPEC P1
+  2 2 1 0.25 0.0 15.0
+  2 2 2 0.25 0.0 15.0
+NODES
+  WH_P1 WELLHEAD 0.0 0.0
+  MANIFOLD MANIFOLD 0.0 0.0
+  SEP SEPARATOR 0.0 300.0
+CONNS
+  LINE_1 WH_P1 MANIFOLD 0.5 1500.0
+  TRUNK MANIFOLD SEP 0.8 4000.0
+WELLHEAD
+  P1 WH_P1
+TIME 30 60 90
+`;
+      const deck = parseNexus(nxSource, "nexus.nx");
+      const lintErrs = countLintErrors(lintNexus(deck));
+      const dae = lowerNexusToDae(deck);
+      const res = solveCoupledNexus(deck, { totalDays: 90.0, stepDays: 30.0 });
+      const pass =
+        lintErrs === 0 &&
+        dae.varCount > 0 &&
+        res.stoiip > 0 &&
+        res.cellPressures.length === 18 &&
+        res.maxNodalResidual < 1e-3 &&
+        res.cumulativeOilProduced > 0;
+      return {
+        status: pass ? "PASS" : "FAIL",
+        keyMetric: `cumOil=${res.cumulativeOilProduced.toFixed(1)}bbl newtonRes=${formatSci(res.maxNodalResidual)}`,
+        notes: `lintErr=${lintErrs}, DAE=${dae.varCount}x${dae.eqCount}, avgIter=${res.avgNewtonIterations.toFixed(1)}`,
+        metrics: { stoiip: res.stoiip, cumOil: res.cumulativeOilProduced, nodalRes: res.maxNodalResidual },
       };
     }),
   ];
@@ -2698,6 +2958,7 @@ const RUNNERS: ReadonlyArray<[string, () => Promise<CaseResult[]>]> = [
   ["aspen", verifyAspen],
   ["atp", verifyAtp],
   ["cea", verifyCea],
+  ["cmg", verifyCmg],
   ["csmp", verifyCsmp],
   ["doe2", verifyDoe2],
   ["dynamo", verifyDynamo],
@@ -2709,9 +2970,11 @@ const RUNNERS: ReadonlyArray<[string, () => Promise<CaseResult[]>]> = [
   ["gtsuite", verifyGtsuite],
   ["hec1", verifyHec1],
   ["hec2", verifyHec2],
+  ["intersect", verifyIntersect],
   ["landgem", verifyLandgem],
   ["mcnp", verifyMcnp],
   ["melcor", verifyMelcor],
+  ["nexus", verifyNexus],
   ["olga", verifyOlga],
   ["powerfactory", verifyPowerFactory],
   ["pscad", verifyPscad],
@@ -2725,6 +2988,7 @@ const RUNNERS: ReadonlyArray<[string, () => Promise<CaseResult[]>]> = [
   ["simscript", verifySimscript],
   ["sinda", verifySinda],
   ["slam", verifySlam],
+  ["tnavigator", verifyTNavigator],
   ["tough", verifyTough],
   ["trasys", verifyTrasys],
   ["trnsys", verifyTrnsys],

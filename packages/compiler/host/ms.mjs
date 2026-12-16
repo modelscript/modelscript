@@ -40,6 +40,37 @@ if (args[0] === "lsp-lang") {
   execFileSync("node", [path.join(pkgDir, "host", "lsp-lang-stdio.mjs"), ...args.slice(1)], { stdio: "inherit" });
   process.exit(0);
 }
+if (args[0] === "lsp-sysml") {
+  const sysmlLspWasm = path.join(pkgDir, "dist", "sysml2_lsp.wasm");
+  const sysmlLspSrc = path.join(pkgDir, "languages", "sysml2", "lsp-bin.ms");
+  if (!fs.existsSync(sysmlLspWasm) || fs.statSync(sysmlLspSrc).mtimeMs > fs.statSync(sysmlLspWasm).mtimeMs) {
+    execFileSync("node", [runWasm, path.join(pkgDir, "dist", "msx.wasm"), sysmlLspSrc, "-o", sysmlLspWasm], {
+      stdio: ["ignore", process.stderr, process.stderr],
+    });
+  }
+  execFileSync("node", [path.join(pkgDir, "host", "lsp-sysml-stdio.mjs"), ...args.slice(1)], { stdio: "inherit" });
+  process.exit(0);
+}
+if (args[0] === "mcp") {
+  const mcpWasm = path.join(pkgDir, "dist", "msx_mcp.wasm");
+  const mcpDeps = [path.join(pkgDir, "src", "mcp-bin.ms"), path.join(pkgDir, "dsl", "closed-loop.ms")];
+  let needsBuild = !fs.existsSync(mcpWasm);
+  if (!needsBuild) {
+    const wasmMtime = fs.statSync(mcpWasm).mtimeMs;
+    needsBuild = mcpDeps.some((dep) => fs.existsSync(dep) && fs.statSync(dep).mtimeMs > wasmMtime);
+  }
+  if (needsBuild) {
+    execFileSync("node", [runWasm, path.join(pkgDir, "dist", "msx.wasm"), mcpDeps[0], "-o", mcpWasm], {
+      stdio: ["ignore", process.stderr, process.stderr],
+    });
+  }
+  execFileSync("node", [path.join(pkgDir, "host", "mcp-stdio.mjs"), ...args.slice(1)], { stdio: "inherit" });
+  process.exit(0);
+}
+if (args[0] === "sysml-sync") {
+  execFileSync("node", [path.join(pkgDir, "host", "sysml-api-v2-gateway.mjs"), ...args.slice(1)], { stdio: "inherit" });
+  process.exit(0);
+}
 if (args[0] === "fmt") {
   const fmtWasm = path.join(pkgDir, "dist", "dsl_unparser.wasm");
   if (!fs.existsSync(fmtWasm)) {
@@ -65,6 +96,155 @@ if (args[0] === "sim") {
     process.exit(1);
   }
   execFileSync("node", [runWasm, simWasm, ...args.slice(1)], { stdio: "inherit" });
+  process.exit(0);
+}
+function runNativeOrWasmCli(nativeName, wasmName, srcRel, subArgs) {
+  const useWasm = subArgs.includes("--wasm");
+  const forwardArgs = useWasm ? subArgs.filter((a) => a !== "--wasm") : subArgs;
+  const nativePath = path.join(pkgDir, "dist", nativeName);
+  try {
+    if (!useWasm && process.platform === "linux" && process.arch === "x64" && fs.existsSync(nativePath)) {
+      execFileSync(nativePath, forwardArgs, { stdio: "inherit" });
+      process.exit(0);
+    }
+    const wasmPath = path.join(pkgDir, "dist", wasmName);
+    if (!fs.existsSync(wasmPath)) {
+      execFileSync(
+        "node",
+        [runWasm, path.join(pkgDir, "dist", "msx.wasm"), path.join(pkgDir, srcRel), "-o", wasmPath],
+        { stdio: "inherit" },
+      );
+    }
+    execFileSync("node", [runWasm, wasmPath, ...forwardArgs], { stdio: "inherit" });
+    process.exit(0);
+  } catch (err) {
+    process.exit(err?.status ?? 1);
+  }
+}
+if (args[0] === "psse") {
+  runNativeOrWasmCli("psse-native", "psse_cli.wasm", path.join("languages", "psse", "cli.ms"), args.slice(1));
+}
+if (args[0] === "pscad") {
+  runNativeOrWasmCli("pscad-native", "pscad_cli.wasm", path.join("languages", "pscad", "cli.ms"), args.slice(1));
+}
+if (args[0] === "hybrid") {
+  runNativeOrWasmCli(
+    "hybrid-native",
+    "hybrid_cli.wasm",
+    path.join("languages", "psse", "hybrid-cli.ms"),
+    args.slice(1),
+  );
+}
+if (args[0] === "sysml") {
+  runNativeOrWasmCli("sysml2-native", "sysml2_cli.wasm", path.join("languages", "sysml2", "cli.ms"), args.slice(1));
+}
+if (args[0] === "convert") {
+  runNativeOrWasmCli(
+    "convert-native",
+    "power_convert_cli.wasm",
+    path.join("languages", "psse", "convert-cli.ms"),
+    args.slice(1),
+  );
+}
+if (args[0] === "verify") {
+  const vArgs = args.slice(1);
+  const msxWasm = path.join(pkgDir, "dist", "msx.wasm");
+  if (!fs.existsSync(msxWasm)) {
+    console.error(`Compiler binary not built: ${msxWasm}. Run 'pnpm --filter @modelscript/compiler test' first.`);
+    process.exit(1);
+  }
+  if (vArgs.includes("--pipeline")) {
+    const verifyWasm = path.join(pkgDir, "dist", "verify_cli.wasm");
+    const cliSrc = path.join(pkgDir, "domains", "verify-cli.ms");
+    const needsBuild =
+      !fs.existsSync(verifyWasm) ||
+      (fs.existsSync(cliSrc) && fs.statSync(cliSrc).mtimeMs > fs.statSync(verifyWasm).mtimeMs);
+    if (needsBuild) {
+      execFileSync("node", [runWasm, msxWasm, cliSrc, "-o", verifyWasm], { stdio: "inherit" });
+    }
+    const passArgs = vArgs.filter((a) => a !== "--pipeline");
+    try {
+      execFileSync("node", [runWasm, verifyWasm, ...passArgs], { stdio: "inherit" });
+      process.exit(0);
+    } catch (err) {
+      process.exit(err?.status ?? 1);
+    }
+  }
+  let inputFile = null;
+  const forwardFlags = [];
+  for (let i = 0; i < vArgs.length; i++) {
+    const a = vArgs[i];
+    if (a.startsWith("--sarif=") || a.startsWith("--ctrf=") || a.startsWith("--html=")) {
+      forwardFlags.push(a);
+    } else if ((a === "--sarif" || a === "--ctrf" || a === "--html") && i + 1 < vArgs.length) {
+      forwardFlags.push(a, vArgs[++i]);
+    } else if (a.startsWith("-")) {
+      forwardFlags.push(a);
+    } else if (!inputFile) {
+      inputFile = a;
+    }
+  }
+  if (!inputFile) {
+    console.error(
+      "Usage: msx verify <file.ms> [--sarif=<file>] [--ctrf=<file>] [--html=<file>]\n" +
+        "       msx verify --pipeline [--level=fast|standard|exhaustive] [--sarif=<file>] [--ctrf=<file>]",
+    );
+    process.exit(1);
+  }
+  const tmpWasm = path.join(pkgDir, "dist", `_verify_${path.basename(inputFile, ".ms")}_${process.pid}.wasm`);
+  let exitCode = 0;
+  try {
+    execFileSync("node", [runWasm, msxWasm, inputFile, "-o", tmpWasm, ...forwardFlags], { stdio: "inherit" });
+  } catch (err) {
+    exitCode = err?.status ?? 1;
+  } finally {
+    fs.rmSync(tmpWasm, { force: true });
+  }
+  process.exit(exitCode);
+}
+if (args[0] === "mo") {
+  if (args[1] === "test-omc" || args[1] === "test-msl") {
+    const omcWasm = path.join(pkgDir, "dist", "modelica_omc_runner.wasm");
+    const omcSrc = path.join(pkgDir, "languages", "modelica", "omc-cli.ms");
+    if (!fs.existsSync(omcWasm) || fs.statSync(omcSrc).mtimeMs > fs.statSync(omcWasm).mtimeMs) {
+      const msxWasm = path.join(pkgDir, "dist", "msx.wasm");
+      execFileSync("node", [runWasm, msxWasm, omcSrc, "-o", omcWasm], { stdio: "inherit" });
+    }
+    const mode = args[1] === "test-omc" ? "omc" : "msl";
+    execFileSync("node", [runWasm, omcWasm, mode, ...args.slice(2)], { stdio: "inherit" });
+    process.exit(0);
+  }
+  runNativeOrWasmCli(
+    "modelica-native",
+    "modelica_cli.wasm",
+    path.join("languages", "modelica", "cli.ms"),
+    args.slice(1),
+  );
+}
+if (args[0] === "test") {
+  const files = args.slice(1).filter((a) => !a.startsWith("-"));
+  if (files.length === 0) {
+    console.error("Usage: msx test <file1.ms> [file2.ms ...]");
+    process.exit(1);
+  }
+  const msxWasm = path.join(pkgDir, "dist", "msx.wasm");
+  for (let i = 0; i < files.length; i++) {
+    const filePath = files[i];
+    const tmpWasm = path.join(pkgDir, "dist", `_test_${path.basename(filePath, ".ms")}_${i}.wasm`);
+    try {
+      execFileSync("node", [runWasm, msxWasm, filePath, "-o", tmpWasm], { stdio: "inherit" });
+      execFileSync("node", [runWasm, tmpWasm], { stdio: "inherit" });
+    } finally {
+      fs.rmSync(tmpWasm, { force: true });
+    }
+  }
+  process.exit(0);
+}
+if (args[0] === "opt" || args[0] === "ssa" || args[0] === "hdl") {
+  const unifiedWasm = fs.existsSync(path.join(pkgDir, "dist", "modelscript.wasm"))
+    ? path.join(pkgDir, "dist", "modelscript.wasm")
+    : path.join(pkgDir, "dist", "msx.wasm");
+  execFileSync("node", [runWasm, unifiedWasm, ...args], { stdio: "inherit" });
   process.exit(0);
 }
 if (args[0] === "svd2ms") {
@@ -239,11 +419,13 @@ for (let i = 0; i < args.length; i++) {
     extraFlags.push(a, args[++i]);
   } else if (a === "--cache-stats") {
     extraFlags.push(a);
-  } else if (a === "--shared-memory") {
+  } else if (a === "--shared-memory" || a === "--import-memory" || a === "--lib" || a === "--no-start") {
     forceWasm = true;
     extraFlags.push(a);
   } else if (
     a === "--no-verify" ||
+    a === "--no-ssa" ||
+    a === "--dynamic" ||
     a === "--ra4m1" ||
     a === "--freestanding" ||
     a === "--no-libc" ||
@@ -258,7 +440,8 @@ for (let i = 0; i < args.length; i++) {
     a.startsWith("--stack-top=") ||
     a.startsWith("--heap-base=") ||
     a.startsWith("--putc-addr=") ||
-    a.startsWith("--exit-addr=")
+    a.startsWith("--exit-addr=") ||
+    a.startsWith("--mirror=")
   ) {
     extraFlags.push(a);
   } else if (!a.startsWith("-")) {
@@ -268,15 +451,68 @@ for (let i = 0; i < args.length; i++) {
 
 if (!inputPath) {
   console.error(
-    "Usage: msx <input.ms> [--target=wasm|x86_64|x86_64-baremetal|x86_64-win64|x86_64-uefi|aarch64-linux|aarch64-baremetal|aarch64-uefi|riscv32-baremetal|riscv32-elf|uno-r4|spirv|amdgpu|intel-xe|wgsl|c99|interp] [--wasm] [-o <output>]\n       msx flash [--target=uno-r4] <input.ms> [-o <out.bin>] [--dry-run]\n       msx build-lang <lang.grammar.ms> [-o <outDirOrWasm>] [--name=<name>] [--emit-artifacts]\n       msx lsp-lang <language.wasm>\n       msx fmt <input.ms> [-o <output.ms>]\n       msx diff <a.ms> <b.ms>\n       msx sim <input.ms> [ModelName] [--tEnd=1.0] [--steps=200] [--csv]\n       msx lsp\n       msx dev [--port=4173]",
+    "Usage: msx <input.ms> [--target=wasm|x86_64|x86_64-baremetal|x86_64-win64|x86_64-uefi|aarch64-linux|aarch64-baremetal|aarch64-uefi|riscv32-baremetal|riscv32-elf|uno-r4|spirv|amdgpu|intel-xe|wgsl|c99|interp] [--wasm] [-o <output>]\n       msx flash [--target=uno-r4] <input.ms> [-o <out.bin>] [--dry-run]\n       msx build-lang <lang.grammar.ms> [-o <outDirOrWasm>] [--name=<name>] [--emit-artifacts]\n       msx lsp-lang <language.wasm>\n       msx fmt <input.ms> [-o <output.ms>]\n       msx diff <a.ms> <b.ms>\n       msx sim <input.ms> [ModelName] [--tEnd=1.0] [--steps=200] [--csv]\n" +
+      "       msx verify <input.ms> [--sarif=<file>] [--ctrf=<file>] [--html=<file>]\n" +
+      "       msx verify --pipeline [--level=fast|standard|exhaustive] [--sarif=<file>] [--ctrf=<file>]\n" +
+      "       msx lsp\n       msx lsp-sysml\n       msx mcp\n       msx sysml-sync <push|pull|serve> [options]\n       msx dev [--port=4173]",
   );
   process.exit(1);
 }
+
+const POLYGLOT_EXT_RE = /\.(mo|sysml|kerml|raw|dyr|pscx)$/i;
+const IMPORT_STMT_RE = /\bimport\s+(?:[^;"']*\bfrom\s+)?["']([^"']+)["']/g;
+
+function hasPolyglotImport(entryPath) {
+  const visited = new Set();
+
+  function scan(filePath, depth) {
+    const resolved = path.resolve(filePath);
+    if (visited.has(resolved)) return false;
+    visited.add(resolved);
+
+    let source;
+    try {
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) return false;
+      source = fs.readFileSync(resolved, "utf8");
+    } catch {
+      return false;
+    }
+
+    const dir = path.dirname(resolved);
+    const nextMsFiles = [];
+    IMPORT_STMT_RE.lastIndex = 0;
+    let match;
+    while ((match = IMPORT_STMT_RE.exec(source)) !== null) {
+      const spec = match[1];
+      if (POLYGLOT_EXT_RE.test(spec)) {
+        return true;
+      }
+      if (depth < 2 && (spec.startsWith("./") || spec.startsWith("../"))) {
+        const candidate = spec.toLowerCase().endsWith(".ms")
+          ? path.resolve(dir, spec)
+          : path.resolve(dir, `${spec}.ms`);
+        nextMsFiles.push(candidate);
+      }
+    }
+
+    for (const nextFile of nextMsFiles) {
+      if (scan(nextFile, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  return scan(path.resolve(process.cwd(), entryPath), 0);
+}
+
+const isPolyglot = target === "wasm" && hasPolyglotImport(inputPath);
 
 const nativeMsx = path.join(pkgDir, "dist", "msx-native");
 if (
   target === "wasm" &&
   !forceWasm &&
+  !isPolyglot &&
   process.platform === "linux" &&
   process.arch === "x64" &&
   fs.existsSync(nativeMsx)
@@ -288,8 +524,37 @@ if (
   process.exit(0);
 }
 
+let wasmBackendPath = path.join(pkgDir, "dist", "msx.wasm");
+if (isPolyglot) {
+  const polyglotWasm = path.join(pkgDir, "dist", "msx-polyglot.wasm");
+  const polyglotSources = [
+    path.join(pkgDir, "src", "main-polyglot.ms"),
+    path.join(pkgDir, "src", "polyglot-dispatch.ms"),
+    path.join(pkgDir, "src", "polyglot-ast.ms"),
+  ];
+  let needsBuild = !fs.existsSync(polyglotWasm);
+  if (!needsBuild) {
+    const wasmMtime = fs.statSync(polyglotWasm).mtimeMs;
+    needsBuild = polyglotSources.some((src) => fs.existsSync(src) && fs.statSync(src).mtimeMs > wasmMtime);
+  }
+  if (needsBuild) {
+    execFileSync(
+      "node",
+      [
+        runWasm,
+        path.join(pkgDir, "dist", "msx.wasm"),
+        path.join(pkgDir, "src", "main-polyglot.ms"),
+        "-o",
+        polyglotWasm,
+      ],
+      { stdio: "inherit" },
+    );
+  }
+  wasmBackendPath = polyglotWasm;
+}
+
 const backendWasm = {
-  wasm: path.join(pkgDir, "dist", "msx.wasm"),
+  wasm: wasmBackendPath,
   x86_64: path.join(pkgDir, "dist", "arch_x86_64.wasm"),
   "x86_64-baremetal": path.join(pkgDir, "dist", "arch_x86_64_baremetal.wasm"),
   "x86_64-win64": path.join(pkgDir, "dist", "arch_x86_64_pe64.wasm"),

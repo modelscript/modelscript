@@ -36,6 +36,13 @@ export struct DlRule {
   pad: i32;
 }
 
+export enum DatalogStatus {
+  Fixpoint = 0,
+  Derived = 1,
+  CapacityFull = -1,
+  Invalid = -2,
+}
+
 export struct DatalogEngine {
   factsPtr: usize;
   factCount: i32;
@@ -48,6 +55,98 @@ export struct DatalogEngine {
   ruleCap: i32;
   maxStratum: i32;
   curIter: i32;
+
+  fn create(maxFacts: i32, maxRules: i32): ptr<DatalogEngine> {
+    return dlNew(maxFacts, maxRules) as ptr<DatalogEngine>;
+  }
+
+  fn addFact(self: ptr<DatalogEngine>, pred: i32, a1: i32, a2: i32, a3: i32, prov: i32): i32 {
+    return dlAddFact(self as usize, pred, a1, a2, a3, prov);
+  }
+
+  fn findFact(self: ptr<DatalogEngine>, pred: i32, a1: i32, a2: i32, a3: i32): i32 {
+    return dlFindFact(self as usize, pred, a1, a2, a3);
+  }
+
+  fn factProv(self: ptr<DatalogEngine>, factIdx: i32): i32 {
+    return dlFactProv(self as usize, factIdx);
+  }
+
+  fn factCount(self: ptr<DatalogEngine>): i32 {
+    return dlFactCount(self as usize);
+  }
+
+  fn retractToken(self: ptr<DatalogEngine>, tokenId: i32): i32 {
+    return dlRetractToken(self as usize, tokenId);
+  }
+
+  fn addJoinRule(
+    self: ptr<DatalogEngine>,
+    stratum: i32,
+    headPred: i32,
+    b1Pred: i32,
+    b2Pred: i32,
+    b1JoinSlot: i32,
+    b2JoinSlot: i32,
+    h1Src: i32,
+    h2Src: i32,
+    h3Src: i32
+  ): i32 {
+    return dlAddJoinRule(
+      self as usize,
+      stratum,
+      headPred,
+      b1Pred,
+      b2Pred,
+      b1JoinSlot,
+      b2JoinSlot,
+      h1Src,
+      h2Src,
+      h3Src
+    );
+  }
+
+  fn addNegRule(
+    self: ptr<DatalogEngine>,
+    stratum: i32,
+    headPred: i32,
+    posPred: i32,
+    negPred: i32,
+    posSlot1: i32,
+    negSlot1: i32,
+    posSlot2: i32,
+    negSlot2: i32,
+    h1Src: i32,
+    h2Src: i32,
+    h3Src: i32
+  ): i32 {
+    return dlAddNegRule(
+      self as usize,
+      stratum,
+      headPred,
+      posPred,
+      negPred,
+      posSlot1,
+      negSlot1,
+      posSlot2,
+      negSlot2,
+      h1Src,
+      h2Src,
+      h3Src
+    );
+  }
+
+  fn evalFixedPoint(self: ptr<DatalogEngine>): i32 {
+    return dlEvalFixedPoint(self as usize);
+  }
+
+  fn evalStatus(self: ptr<DatalogEngine>): DatalogStatus {
+    if ((self as usize) == (0 as usize)) return (-2) as DatalogStatus;
+    let derived: i32 = dlEvalFixedPoint(self as usize);
+    if (self.factCount >= self.factCap) return (-1) as DatalogStatus;
+    if (derived > 0) return 1 as DatalogStatus;
+    return 0 as DatalogStatus;
+  }
 }
 
 function dlNextPow2(v: i32): i32 {

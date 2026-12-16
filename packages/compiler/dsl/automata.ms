@@ -74,6 +74,7 @@ export struct DslLexer {
   firstRegexTok: usize;
   indentEnabled: i32;
   activeLangMask: i32;
+  singleQuoteIdent: i32;
 }
 
 export function dslNewLexer(srcPtr: usize, srcLen: i32): usize {
@@ -94,6 +95,7 @@ export function dslNewLexer(srcPtr: usize, srcLen: i32): usize {
   l.firstRegexTok = 0;
   l.indentEnabled = 0;
   l.activeLangMask = LANG_EN | LANG_AR;
+  l.singleQuoteIdent = 0;
   return lPtr;
 }
 
@@ -120,6 +122,57 @@ export function dslLangTagToMask(ptr: usize, len: i32): i32 {
   return LANG_ALL;
 }
 
+@unsafe
+export function dslDetectSourceLangMask(srcPtr: usize, srcLen: i32): i32 {
+  if (srcPtr == 0 || srcLen <= 0) return LANG_EN;
+  let dirLimit: i32 = srcLen < 512 ? srcLen : 512;
+  let i: i32 = 0;
+  while (i + 6 < dirLimit) {
+    if (
+      (load<u8>(srcPtr + (i as usize)) as i32) == 64 &&
+      (load<u8>(srcPtr + ((i + 1) as usize)) as i32) == 108 &&
+      (load<u8>(srcPtr + ((i + 2) as usize)) as i32) == 97 &&
+      (load<u8>(srcPtr + ((i + 3) as usize)) as i32) == 110 &&
+      (load<u8>(srcPtr + ((i + 4) as usize)) as i32) == 103
+    ) {
+      let mask: i32 = 0;
+      let j: i32 = i + 5;
+      while (j < dirLimit) {
+        let ch: i32 = load<u8>(srcPtr + (j as usize)) as i32;
+        if (ch == 10 || ch == 41) break;
+        if (ch >= 97 && ch <= 122) {
+          let ts: i32 = j;
+          while (j < dirLimit && (load<u8>(srcPtr + (j as usize)) as i32) >= 97 && (load<u8>(srcPtr + (j as usize)) as i32) <= 122) j += 1;
+          mask = mask | dslLangTagToMask(srcPtr + (ts as usize), j - ts);
+        } else {
+          j += 1;
+        }
+      }
+      if (mask != 0) return mask;
+      break;
+    }
+    i += 1;
+  }
+
+  let limit: i32 = srcLen < 8192 ? srcLen : 8192;
+  for (let k: i32 = 0; k + 1 < limit; k++) {
+    let b0: i32 = load<u8>(srcPtr + (k as usize)) as i32;
+    if (b0 < 0x80) continue;
+    let b1: i32 = load<u8>(srcPtr + ((k + 1) as usize)) as i32;
+    if (b1 < 0x80 || b1 > 0xBF) continue;
+    if (b0 >= 0xD8 && b0 <= 0xDB) return LANG_AR; // Arabic (U+0600..U+06FF)
+    if (b0 >= 0xD0 && b0 <= 0xD3) return LANG_RU; // Cyrillic (U+0400..U+04FF)
+    if (k + 2 < limit) {
+      let b2: i32 = load<u8>(srcPtr + ((k + 2) as usize)) as i32;
+      if (b2 >= 0x80 && b2 <= 0xBF) {
+        if (b0 == 0xE3 && b1 >= 0x81 && b1 <= 0x83) return LANG_JA; // Hiragana/Katakana
+        if (b0 >= 0xE4 && b0 <= 0xE9) return LANG_ZH; // CJK Unified Ideographs
+      }
+    }
+  }
+  return LANG_EN;
+}
+
 export function dslSetCaseInsensitive(lexPtr: usize, enabled: i32): void {
   if (lexPtr == 0) return;
   changetype<DslLexer>(lexPtr).caseInsensitive = enabled != 0 ? 1 : 0;
@@ -133,6 +186,11 @@ export function dslSetDefaultComments(lexPtr: usize, enabled: i32): void {
 export function dslEnableIndentScanner(lexPtr: usize, enabled: i32): void {
   if (lexPtr == 0) return;
   changetype<DslLexer>(lexPtr).indentEnabled = enabled != 0 ? 1 : 0;
+}
+
+export function dslSetSingleQuoteIdent(lexPtr: usize, enabled: i32): void {
+  if (lexPtr == 0) return;
+  changetype<DslLexer>(lexPtr).singleQuoteIdent = enabled != 0 ? 1 : 0;
 }
 
 export function dslAddLineComment(lexPtr: usize, prefixPtr: usize, prefixLen: i32, col0Only: i32): void {
@@ -631,6 +689,27 @@ export function dslTokenize(lexPtr: usize): i32 {
       dslPushTok(lexPtr, kwKind, start, i);
       continue;
     }
+    if (c == 46 && i + 1 < l.srcLen && isDigit(load<u8>(l.srcPtr + ((i + 1) as usize)) as i32)) {
+      let prevKind: i32 = l.tokCount > 0 ? changetype<DslTok>(l.toksPtr + (((l.tokCount - 1) * 12) as usize)).kind : -1;
+      if (prevKind != LEX_IDENT && prevKind != LEX_INT && prevKind != LEX_FLOAT && prevKind != 1041 && prevKind != 1093) {
+        let start: i32 = i;
+        let j: i32 = i + 2;
+        while (j < l.srcLen && digitStepVal(l.srcPtr, l.srcLen, j, cpLenBox) >= 0) j += load<i32>(cpLenBox);
+        if (j < l.srcLen && ((load<u8>(l.srcPtr + (j as usize)) as i32) == 101 || (load<u8>(l.srcPtr + (j as usize)) as i32) == 69)) {
+          j += 1;
+          if (j < l.srcLen && ((load<u8>(l.srcPtr + (j as usize)) as i32) == 45 || (load<u8>(l.srcPtr + (j as usize)) as i32) == 43)) j += 1;
+          while (j < l.srcLen && digitStepVal(l.srcPtr, l.srcLen, j, cpLenBox) >= 0) j += load<i32>(cpLenBox);
+        }
+        if (rxLen > j - start) {
+          dslPushTok(lexPtr, rxKind, start, start + rxLen);
+          i = start + rxLen;
+        } else {
+          i = j;
+          dslPushTok(lexPtr, LEX_FLOAT, start, i);
+        }
+        continue;
+      }
+    }
     let firstDigStep: i32 = 1;
     let isNumStart: bool = isDigit(c);
     if (!isNumStart && c >= 0x80) {
@@ -706,6 +785,17 @@ export function dslTokenize(lexPtr: usize): i32 {
       }
       if (i < l.srcLen) i += 1;
       dslPushTok(lexPtr, LEX_STR, start, i);
+      continue;
+    }
+    if (l.singleQuoteIdent != 0 && c == 39) {
+      let start: i32 = i;
+      i += 1;
+      while (i < l.srcLen && (load<u8>(l.srcPtr + (i as usize)) as i32) != 39) {
+        if ((load<u8>(l.srcPtr + (i as usize)) as i32) == 92 && i + 1 < l.srcLen) i += 2;
+        else i += 1;
+      }
+      if (i < l.srcLen) i += 1;
+      dslPushTok(lexPtr, LEX_IDENT, start, i);
       continue;
     }
     // Check registered multi-char operators (longest match)

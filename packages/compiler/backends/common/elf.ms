@@ -49,6 +49,110 @@ export fn emitElf64SingleLoad(
   return elf;
 }
 
+function elfEmitPhdr64(
+  elf: usize,
+  pType: i32,
+  pFlags: i32,
+  pOffset: i32,
+  pVaddr: i32,
+  pFilesz: i32,
+  pMemsz: i32,
+  pAlign: i32
+): void {
+  bufU32(elf, pType);
+  bufU32(elf, pFlags);
+  bufU64(elf, pOffset, 0);
+  bufU64(elf, pVaddr, 0);
+  bufU64(elf, pVaddr, 0);
+  bufU64(elf, pFilesz, 0);
+  bufU64(elf, pMemsz, 0);
+  bufU64(elf, pAlign, 0);
+}
+
+// Dynamic x86-64 ELF64 linking libc.so.6 (dlopen @ 0x400400, dlsym @ 0x400408).
+export fn emitElf64Dynamic(
+  codeBuf: usize,
+  entryLo: i32,
+  codeFileOff: i32,
+  memSize: i32
+): usize {
+  let codeLen: i32 = bufLen(codeBuf);
+  let elf: usize = bufNew(65536);
+
+  // ELF64 Header (64 bytes), e_phnum = 4 (PT_PHDR, PT_INTERP, PT_LOAD, PT_DYNAMIC)
+  bufByte(elf, 0x7f); bufByte(elf, 0x45); bufByte(elf, 0x4c); bufByte(elf, 0x46);
+  bufByte(elf, 2); bufByte(elf, 1); bufByte(elf, 1); bufByte(elf, 0);
+  for (let i: i32 = 0; i < 8; i++) bufByte(elf, 0);
+  bufU16(elf, 2);       // ET_EXEC
+  bufU16(elf, 0x3e);    // EM_X86_64
+  bufU32(elf, 1);       // EV_CURRENT
+  bufU64(elf, entryLo, 0);
+  bufU64(elf, 64, 0);   // e_phoff
+  bufU64(elf, 0, 0);    // e_shoff
+  bufU32(elf, 0);       // e_flags
+  bufU16(elf, 64); bufU16(elf, 56); bufU16(elf, 4);
+  bufU16(elf, 64); bufU16(elf, 0); bufU16(elf, 0);
+
+  let base: i32 = 0x400000;
+  let dynSize: i32 = 11 * 16; // 176 bytes
+  elfEmitPhdr64(elf, 6, 4, 64, base + 64, 4 * 56, 4 * 56, 8);                     // PT_PHDR
+  elfEmitPhdr64(elf, 3, 4, 0x200, base + 0x200, 28, 28, 1);                       // PT_INTERP
+  elfEmitPhdr64(elf, 1, 7, 0, base, codeFileOff + codeLen, codeFileOff + memSize, 0x1000); // PT_LOAD (RWX)
+  elfEmitPhdr64(elf, 2, 6, 0x300, base + 0x300, dynSize, dynSize, 8);             // PT_DYNAMIC
+
+  // 0x200: .interp ("/lib64/ld-linux-x86-64.so.2\0" = 28 bytes)
+  while (bufLen(elf) < 0x200) bufByte(elf, 0);
+  bufLitStrZ(elf, "/lib64/ld-linux-x86-64.so.2" as ptr<u8>, 27);
+
+  // 0x220: .dynstr ("\0libc.so.6\0dlopen\0dlsym\0" = 24 bytes)
+  while (bufLen(elf) < 0x220) bufByte(elf, 0);
+  bufByte(elf, 0);
+  bufLitStrZ(elf, "libc.so.6" as ptr<u8>, 9); // off 1
+  bufLitStrZ(elf, "dlopen" as ptr<u8>, 6);    // off 11
+  bufLitStrZ(elf, "dlsym" as ptr<u8>, 5);     // off 18
+
+  // 0x240: .dynsym (3 x 24B: null, dlopen, dlsym)
+  while (bufLen(elf) < 0x240) bufByte(elf, 0);
+  for (let z: i32 = 0; z < 24; z++) bufByte(elf, 0);
+  // sym 1: dlopen (st_name=11, STB_GLOBAL|STT_FUNC=0x12)
+  bufU32(elf, 11); bufByte(elf, 0x12); bufByte(elf, 0); bufU16(elf, 0);
+  bufU64(elf, 0, 0); bufU64(elf, 0, 0);
+  // sym 2: dlsym (st_name=18, STB_GLOBAL|STT_FUNC=0x12)
+  bufU32(elf, 18); bufByte(elf, 0x12); bufByte(elf, 0); bufU16(elf, 0);
+  bufU64(elf, 0, 0); bufU64(elf, 0, 0);
+
+  // 0x290: .hash (nbucket=1, nchain=3, bucket=[0], chain=[0,0,0])
+  while (bufLen(elf) < 0x290) bufByte(elf, 0);
+  bufU32(elf, 1); bufU32(elf, 3);
+  bufU32(elf, 0);
+  bufU32(elf, 0); bufU32(elf, 0); bufU32(elf, 0);
+
+  // 0x2b0: .rela.dyn (2 x R_X86_64_GLOB_DAT=6 -> GOT 0x400400, 0x400408)
+  while (bufLen(elf) < 0x2b0) bufByte(elf, 0);
+  bufU64(elf, base + 0x400, 0); bufU64(elf, 6, 1); bufU64(elf, 0, 0);
+  bufU64(elf, base + 0x408, 0); bufU64(elf, 6, 2); bufU64(elf, 0, 0);
+
+  // 0x300: .dynamic
+  while (bufLen(elf) < 0x300) bufByte(elf, 0);
+  bufU64(elf, 1, 0);  bufU64(elf, 1, 0);            // DT_NEEDED ("libc.so.6")
+  bufU64(elf, 4, 0);  bufU64(elf, base + 0x290, 0); // DT_HASH
+  bufU64(elf, 5, 0);  bufU64(elf, base + 0x220, 0); // DT_STRTAB
+  bufU64(elf, 6, 0);  bufU64(elf, base + 0x240, 0); // DT_SYMTAB
+  bufU64(elf, 7, 0);  bufU64(elf, base + 0x2b0, 0); // DT_RELA
+  bufU64(elf, 8, 0);  bufU64(elf, 48, 0);           // DT_RELASZ
+  bufU64(elf, 9, 0);  bufU64(elf, 24, 0);           // DT_RELAENT
+  bufU64(elf, 10, 0); bufU64(elf, 24, 0);           // DT_STRSZ
+  bufU64(elf, 11, 0); bufU64(elf, 24, 0);           // DT_SYMENT
+  bufU64(elf, 30, 0); bufU64(elf, 8, 0);            // DT_FLAGS (DF_BIND_NOW)
+  bufU64(elf, 0, 0);  bufU64(elf, 0, 0);            // DT_NULL
+
+  // 0x400: GOT slots (filled by ld-linux) + pad to codeFileOff
+  while (bufLen(elf) < codeFileOff) bufByte(elf, 0);
+  let cData: ptr<u8> = changetype<Buf>(codeBuf).data;
+  for (let i: i32 = 0; i < codeLen; i++) bufByte(elf, cData[i] as i32);
+  return elf;
+}
+
 @unsafe
 function elfPatchU32(b: usize, off: i32, val: i32): void {
   let d: usize = changetype<Buf>(b).data as usize;

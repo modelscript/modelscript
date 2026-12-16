@@ -34,24 +34,49 @@ if (!fs.existsSync(patcherPath)) {
   );
 }
 
-const noopEnv = {
-  env: {
-    host_print() {},
-    host_eprint() {},
-    host_read_file() {
-      return -1;
-    },
-    host_write_file() {
-      return 0;
-    },
-    host_arg_count() {
-      return 0;
-    },
-    host_arg_get() {
-      return 0;
-    },
-    host_exit() {},
+const baseEnv = {
+  host_print() {},
+  host_eprint() {},
+  host_read_file() {
+    return -1;
   },
+  host_write_file() {
+    return 0;
+  },
+  host_list_dir() {
+    return 0;
+  },
+  host_exec() {
+    return -1;
+  },
+  host_arg_count() {
+    return 0;
+  },
+  host_arg_get() {
+    return 0;
+  },
+  host_exit() {},
+  host_thread_id() {
+    return 0;
+  },
+  host_thread_spawn() {
+    return -1;
+  },
+  host_http_post() {
+    return -1;
+  },
+  host_time_ns() {
+    return 0n;
+  },
+  host_sleep_ms() {},
+};
+
+const noopEnv = {
+  env: new Proxy(baseEnv, {
+    get(target, prop) {
+      return prop in target ? target[prop] : () => 0;
+    },
+  }),
 };
 
 const gramMod = await WebAssembly.compile(fs.readFileSync(gramPath));

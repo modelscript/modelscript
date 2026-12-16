@@ -1,0 +1,28 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist"
+  },
+  "include": ["src/**/*"],
+  "references": [
+    {
+      "path": "../runtime"
+    },
+    {
+      "path": "../../languages/eclipse"
+    },
+    {
+      "path": "../../languages/cmg"
+    },
+    {
+      "path": "../../languages/nexus"
+    },
+    {
+      "path": "../../languages/tnavigator"
+    },
+    {
+      "path": "../../languages/intersect"
+    }
+  ]
+}

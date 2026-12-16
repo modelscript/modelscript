@@ -146,6 +146,61 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
     const { buildEclipseDiagram } = await import("@modelscript/diagram/eclipse-diagram-builder");
     return buildEclipseDiagram(parseEclipse(text) as Parameters<typeof buildEclipseDiagram>[0]);
   },
+  intersect: async (text) => {
+    const { parseIntersect } = await import("@modelscript/intersect");
+    const { buildEclipseDiagram } = await import("@modelscript/diagram/eclipse-diagram-builder");
+    return buildEclipseDiagram(parseIntersect(text).eclipse as Parameters<typeof buildEclipseDiagram>[0]);
+  },
+  tnavigator: async (text) => {
+    const { parseTNavigator } = await import("@modelscript/tnavigator");
+    const { buildEclipseDiagram } = await import("@modelscript/diagram/eclipse-diagram-builder");
+    return buildEclipseDiagram(parseTNavigator(text).eclipse as Parameters<typeof buildEclipseDiagram>[0]);
+  },
+  cmg: async (text) => {
+    const { parseCmg } = await import("@modelscript/cmg");
+    const { buildEclipseDiagram } = await import("@modelscript/diagram/eclipse-diagram-builder");
+    const deck = parseCmg(text);
+    const wells = Array.from(deck.wells.values()).map((w) => ({
+      name: w.name,
+      i: w.i,
+      j: w.j,
+      type: w.type === "INJECTOR" ? "INJE" : "PROD",
+      completions: [{ k1: w.k1, k2: w.k2 }],
+    }));
+    return buildEclipseDiagram({
+      title: deck.title,
+      dimensions: { nx: deck.grid.ni, ny: deck.grid.nj, nz: deck.grid.nk },
+      grid: {
+        nx: deck.grid.ni,
+        ny: deck.grid.nj,
+        nz: deck.grid.nk,
+        dx: deck.grid.di,
+        dy: deck.grid.dj,
+        dz: deck.grid.dk,
+        poro: deck.grid.poro,
+        permX: deck.grid.permI,
+      },
+      wells,
+    });
+  },
+  nexus: async (text) => {
+    const { parseNexus } = await import("@modelscript/nexus");
+    const { buildEclipseDiagram } = await import("@modelscript/diagram/eclipse-diagram-builder");
+    const deck = parseNexus(text);
+    const wells = Array.from(deck.wells.values()).map((w) => ({
+      name: w.name,
+      i: w.completions[0]?.i ?? 1,
+      j: w.completions[0]?.j ?? 1,
+      type: "PROD",
+      completions: w.completions.map((c) => ({ k1: c.k, k2: c.k })),
+    }));
+    return buildEclipseDiagram({
+      title: deck.title,
+      dimensions: { nx: deck.grid.nx, ny: deck.grid.ny, nz: deck.grid.nz },
+      grid: deck.grid,
+      wells,
+    });
+  },
   jsbsim: async (text) => {
     const { parseJsbsim } = await import("@modelscript/jsbsim");
     const { buildJsbsimDiagram } = await import("@modelscript/diagram/jsbsim-diagram-builder");

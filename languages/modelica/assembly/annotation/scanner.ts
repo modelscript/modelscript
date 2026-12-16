@@ -21,7 +21,7 @@ import {
   locMatches,
   locFindChild,
   locFindDescendant,
-} from "../flattener";
+} from "./cst";
 import {
   GRAPHIC_NONE,
   GRAPHIC_RECTANGLE,

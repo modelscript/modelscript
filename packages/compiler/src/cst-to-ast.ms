@@ -185,6 +185,7 @@ import {
   CST_R_PROGRAM,
   CST_R_PROP_DECL,
   CST_R_QNAME,
+  CST_R_QTY_LIT,
   CST_R_QUOTE_EXPR,
   CST_R_RANGE_EXPR,
   CST_R_RECORD_BODY,
@@ -199,6 +200,8 @@ import {
   CST_R_STRUCT_DECL,
   CST_R_SWITCH_STMT,
   CST_R_SYMBOLIC_BLOCK,
+  CST_R_TABLE_DECL,
+  CST_R_TABLE_ROW,
   CST_R_TERNARY_EXPR,
   CST_R_TOP_DECL,
   CST_R_TRAIT_DECL,
@@ -515,6 +518,38 @@ function cstParseInt(ctx: CstCtx, id: i32): i32 {
     let dv: i32 = cstDigitVal(ctx.srcPtr, e, i, stepBox);
     if (dv >= 0) {
       v = v * 10 + dv;
+      i += load<i32>(stepBox);
+    } else {
+      i += 1;
+    }
+  }
+  return v;
+}
+
+function cstParseInt64(ctx: CstCtx, id: i32): i64 {
+  let n: CstNode = cstNode(ctx, id);
+  let s: i32 = n.start;
+  let e: i32 = n.end;
+  if (s + 2 <= e && (load<u8>(ctx.srcPtr + (s as usize)) as i32) == 48) {
+    let x: i32 = load<u8>(ctx.srcPtr + ((s + 1) as usize)) as i32;
+    if (x == 120 || x == 88) {
+      let hv: i64 = 0 as i64;
+      for (let i: i32 = s + 2; i < e; i++) {
+        let ch: i32 = load<u8>(ctx.srcPtr + (i as usize)) as i32;
+        if (ch >= 48 && ch <= 57) hv = hv * (16 as i64) + ((ch - 48) as i64);
+        else if (ch >= 65 && ch <= 70) hv = hv * (16 as i64) + ((10 + ch - 65) as i64);
+        else if (ch >= 97 && ch <= 102) hv = hv * (16 as i64) + ((10 + ch - 97) as i64);
+      }
+      return hv;
+    }
+  }
+  let v: i64 = 0 as i64;
+  let stepBox: usize = scratchAlloc(4);
+  let i: i32 = s;
+  while (i < e) {
+    let dv: i32 = cstDigitVal(ctx.srcPtr, e, i, stepBox);
+    if (dv >= 0) {
+      v = v * (10 as i64) + (dv as i64);
       i += load<i32>(stepBox);
     } else {
       i += 1;
@@ -910,7 +945,15 @@ function lowerPropOrSymMember(ctx: CstCtx, memId: i32): usize {
   if (k == CST_R_SYMBOLIC_BLOCK) {
     let sv: CstVec = cstChildren(ctx, memId);
     let i: i32 = 0;
-    while (i < sv.count && cstNode(ctx, sv.items[i]).kind == CST_R_ANNOTATION) i += 1;
+    let annList: usize = 0;
+    while (i < sv.count && cstNode(ctx, sv.items[i]).kind == CST_R_ANNOTATION) {
+      let ap: usize = lowerAnnotationCst(ctx, sv.items[i]);
+      if (ap != 0) {
+        changetype<AstNode>(ap).next = annList;
+        annList = ap;
+      }
+      i += 1;
+    }
     if (i >= sv.count) return 0;
     let nameId: i32 = sv.items[i];
     let blkPtr: usize = newNode(NK_SYM_BLOCK, 1, 1);
@@ -918,13 +961,14 @@ function lowerPropOrSymMember(ctx: CstCtx, memId: i32): usize {
     let blk: AstNode = changetype<AstNode>(blkPtr);
     blk.namePtr = cstTextPtr(ctx, nameId);
     blk.nameLen = cstTextLen(ctx, nameId);
+    if (annList != 0) blk.extra = annList;
     i += 1; // skip `{`
     while (i < sv.count) {
       let cid: i32 = sv.items[i];
       let ck: i32 = cstNode(ctx, cid).kind;
       if (ck == CST_R_IF_STMT) {
         appendChild(blkPtr, lowerIfStmtCst(ctx, cid));
-      } else if (ck == CST_R_FOR_STMT || ck == CST_R_WHEN_STMT) {
+      } else if (ck == CST_R_FOR_STMT || ck == CST_R_WHEN_STMT || ck == CST_R_LET_STMT) {
         appendChild(blkPtr, lowerStmtCst(ctx, cid));
       } else if (ck == CST_R_CONNECT_STMT) {
         let cv2: CstVec = cstChildren(ctx, cid);
@@ -942,6 +986,51 @@ function lowerPropOrSymMember(ctx: CstCtx, memId: i32): usize {
         appendChild(blkPtr, lowerExprCst(ctx, cid));
       }
       i += 1;
+    }
+    return blkPtr;
+  }
+  if (k == CST_R_TABLE_DECL) {
+    let tv: CstVec = cstChildren(ctx, memId);
+    let blkPtr: usize = newNode(NK_SYM_BLOCK, 1, 1);
+    setNodeSpan(ctx, blkPtr, memId);
+    let blk: AstNode = changetype<AstNode>(blkPtr);
+    blk.namePtr = "table" as usize;
+    blk.nameLen = 5;
+    if (tv.count >= 2) {
+      let typeId: usize = newNode(NK_IDENT, 1, 1);
+      setNodeSpan(ctx, typeId, tv.items[1]);
+      changetype<AstNode>(typeId).namePtr = cstTextPtr(ctx, tv.items[1]);
+      changetype<AstNode>(typeId).nameLen = cstTextLen(ctx, tv.items[1]);
+      appendChild(blkPtr, typeId);
+    }
+    for (let ti: i32 = 2; ti < tv.count; ti++) {
+      let cid: i32 = tv.items[ti];
+      let ck: i32 = cstNode(ctx, cid).kind;
+      if (ck == CST_R_IDENT_LIST) {
+        let colsPtr: usize = newNode(NK_ARRAY_LIT, 1, 1);
+        setNodeSpan(ctx, colsPtr, cid);
+        let iv: CstVec = cstChildren(ctx, cid);
+        for (let j: i32 = 0; j < iv.count; j++) {
+          if (cstNode(ctx, iv.items[j]).kind == LEX_IDENT) {
+            let colId: usize = newNode(NK_IDENT, 1, 1);
+            setNodeSpan(ctx, colId, iv.items[j]);
+            changetype<AstNode>(colId).namePtr = cstTextPtr(ctx, iv.items[j]);
+            changetype<AstNode>(colId).nameLen = cstTextLen(ctx, iv.items[j]);
+            appendChild(colsPtr, colId);
+          }
+        }
+        appendChild(blkPtr, colsPtr);
+      } else if (ck == CST_R_TABLE_ROW) {
+        let rowPtr: usize = newNode(NK_ARRAY_LIT, 1, 1);
+        setNodeSpan(ctx, rowPtr, cid);
+        let rv: CstVec = cstChildren(ctx, cid);
+        for (let j: i32 = 0; j < rv.count; j++) {
+          if (cstNode(ctx, rv.items[j]).kind == CST_R_EXPR) {
+            appendChild(rowPtr, lowerExprCst(ctx, rv.items[j]));
+          }
+        }
+        appendChild(blkPtr, rowPtr);
+      }
     }
     return blkPtr;
   }
@@ -1159,6 +1248,84 @@ function lowerRecordLitCst(ctx: CstCtx, recId: i32): usize {
 }
 
 @unsafe
+function isSpacedQtyCall(exprPtr: usize): bool {
+  if (exprPtr == 0) return false;
+  let n: AstNode = changetype<AstNode>(exprPtr);
+  if (n.kind != NK_CALL || n.intVal != 1 || n.left == 0 || n.firstChild == 0) return false;
+  let cal: AstNode = changetype<AstNode>(n.left);
+  if (cal.kind != NK_IDENT || cal.nameLen != 5 || !sliceEq(cal.namePtr, 5, "__qty" as usize, 5)) return false;
+  let unitPtr: usize = changetype<AstNode>(n.firstChild).next;
+  return unitPtr != 0 && changetype<AstNode>(unitPtr).kind == NK_STR;
+}
+
+@unsafe
+function splitTrailingSpacedQty(exprPtr: usize, outExprPtr: usize): usize {
+  store<usize>(outExprPtr, exprPtr);
+  if (exprPtr == 0) return 0;
+  if (isSpacedQtyCall(exprPtr)) {
+    let qn: AstNode = changetype<AstNode>(exprPtr);
+    let valNode: usize = qn.firstChild;
+    let unitPtr: usize = changetype<AstNode>(valNode).next;
+    let unitStr: AstNode = changetype<AstNode>(unitPtr);
+    changetype<AstNode>(valNode).next = 0;
+    let idNode: usize = newNode(NK_IDENT, unitStr.line, unitStr.col);
+    let idn: AstNode = changetype<AstNode>(idNode);
+    idn.endLine = unitStr.endLine;
+    idn.endCol = unitStr.endCol;
+    idn.namePtr = unitStr.namePtr;
+    idn.nameLen = unitStr.nameLen;
+    store<usize>(outExprPtr, valNode);
+    return idNode;
+  }
+  let n: AstNode = changetype<AstNode>(exprPtr);
+  if (n.kind == NK_RANGE || n.kind == NK_BINARY) {
+    let idNode: usize = splitTrailingSpacedQty(n.right, outExprPtr);
+    if (idNode != 0) {
+      n.right = load<usize>(outExprPtr);
+      store<usize>(outExprPtr, exprPtr);
+      return idNode;
+    }
+    store<usize>(outExprPtr, exprPtr);
+    return 0;
+  }
+  if (n.kind == NK_UNARY) {
+    let idNode: usize = splitTrailingSpacedQty(n.left, outExprPtr);
+    if (idNode != 0) {
+      n.left = load<usize>(outExprPtr);
+      store<usize>(outExprPtr, exprPtr);
+      return idNode;
+    }
+    store<usize>(outExprPtr, exprPtr);
+    return 0;
+  }
+  return 0;
+}
+
+@unsafe
+function appendGraphQueryClause(qPtr: usize, exprPtr: usize, hasOuterIn: bool): usize {
+  if (exprPtr == 0) return 0;
+  let n: AstNode = changetype<AstNode>(exprPtr);
+  if (n.kind == NK_BINARY && n.op == TK_IN && n.left != 0) {
+    let ln: AstNode = changetype<AstNode>(n.left);
+    if (ln.kind == NK_BINARY && ln.op == TK_IN) {
+      let nextId: usize = appendGraphQueryClause(qPtr, n.left, true);
+      if (nextId != 0) n.left = nextId;
+    }
+  }
+  let detachedId: usize = 0;
+  if (hasOuterIn && n.kind == NK_BINARY && n.op == TK_IN && n.right != 0) {
+    let rhsBox: usize = scratchAlloc(8);
+    detachedId = splitTrailingSpacedQty(n.right, rhsBox);
+    if (detachedId != 0) n.right = load<usize>(rhsBox);
+  }
+  let cl: usize = newNode(NK_PROP, 1, 1);
+  changetype<AstNode>(cl).op = 6;
+  changetype<AstNode>(cl).left = exprPtr;
+  appendChild(qPtr, cl);
+  return detachedId;
+}
+
+@unsafe
 function lowerGraphQueryCst(ctx: CstCtx, gqId: i32): usize {
   let cv: CstVec = cstChildren(ctx, gqId);
   if (cv.count == 0) return 0;
@@ -1186,10 +1353,7 @@ function lowerGraphQueryCst(ctx: CstCtx, gqId: i32): usize {
         continue;
       }
       if (cstNode(ctx, cid).kind == CST_R_EXPR) {
-        let cl: usize = newNode(NK_PROP, 1, 1);
-        changetype<AstNode>(cl).op = 6;
-        changetype<AstNode>(cl).left = lowerExprCst(ctx, cid);
-        appendChild(qPtr, cl);
+        appendGraphQueryClause(qPtr, lowerExprCst(ctx, cid), false);
       }
       i += 1;
     }
@@ -1560,6 +1724,40 @@ function lowerMatchCst(ctx: CstCtx, id: i32): usize {
 }
 
 @unsafe
+function lowerQtyLitCst(ctx: CstCtx, spanId: i32, nTok: i32, uTok: i32): usize {
+  let callPtr: usize = newNode(NK_CALL, 1, 1);
+  setNodeSpan(ctx, callPtr, spanId);
+  let fnId: usize = newNode(NK_IDENT, 1, 1);
+  changetype<AstNode>(fnId).namePtr = "__qty" as usize;
+  changetype<AstNode>(fnId).nameLen = 5;
+  changetype<AstNode>(callPtr).left = fnId;
+  let nk: i32 = cstNode(ctx, nTok).kind;
+  if (nk == LEX_FLOAT) {
+    let fp: usize = newNode(NK_FLOAT, 1, 1);
+    setNodeSpan(ctx, fp, nTok);
+    changetype<AstNode>(fp).floatVal = cstParseFloat(ctx, nTok);
+    appendChild(callPtr, fp);
+  } else {
+    let ip: usize = newNode(NK_INT, 1, 1);
+    setNodeSpan(ctx, ip, nTok);
+    let v64: i64 = cstParseInt64(ctx, nTok);
+    changetype<AstNode>(ip).intVal = v64 as i32;
+    changetype<AstNode>(ip).intVal64 = v64;
+    appendChild(callPtr, ip);
+  }
+  let sp: usize = newNode(NK_STR, 1, 1);
+  setNodeSpan(ctx, sp, uTok);
+  changetype<AstNode>(sp).namePtr = cstTextPtr(ctx, uTok);
+  changetype<AstNode>(sp).nameLen = cstTextLen(ctx, uTok);
+  appendChild(callPtr, sp);
+  // Flag whitespace-separated `<num> <ident>` so `query { ... }` can split fused `var in lo..hi nextVar in ...` clauses.
+  if (cstNode(ctx, nTok).end < cstNode(ctx, uTok).start) {
+    changetype<AstNode>(callPtr).intVal = 1;
+  }
+  return callPtr;
+}
+
+@unsafe
 function lowerPrimaryCst(ctx: CstCtx, priId: i32): usize {
   let cv: CstVec = cstChildren(ctx, priId);
   if (cv.count == 0) return newNode(NK_INT, 1, 1);
@@ -1632,6 +1830,29 @@ function lowerPrimaryCst(ctx: CstCtx, priId: i32): usize {
     }
     return qnPtr;
   }
+  if (fk == CST_R_QTY_LIT) {
+    let qv: CstVec = cstChildren(ctx, first);
+    if (qv.count >= 2) return lowerQtyLitCst(ctx, first, qv.items[0], qv.items[1]);
+    if (qv.count == 1) {
+      let nTok: i32 = qv.items[0];
+      if (cstNode(ctx, nTok).kind == LEX_FLOAT) {
+        let fp: usize = newNode(NK_FLOAT, 1, 1);
+        setNodeSpan(ctx, fp, nTok);
+        changetype<AstNode>(fp).floatVal = cstParseFloat(ctx, nTok);
+        return fp;
+      }
+      let ip: usize = newNode(NK_INT, 1, 1);
+      setNodeSpan(ctx, ip, nTok);
+      let v64: i64 = cstParseInt64(ctx, nTok);
+      changetype<AstNode>(ip).intVal = v64 as i32;
+      changetype<AstNode>(ip).intVal64 = v64;
+      return ip;
+    }
+    return newNode(NK_INT, 1, 1);
+  }
+  if (cv.count >= 2 && (fk == LEX_FLOAT || fk == LEX_INT) && cstNode(ctx, cv.items[1]).kind == LEX_IDENT) {
+    return lowerQtyLitCst(ctx, priId, first, cv.items[1]);
+  }
   if (fk == LEX_FLOAT) {
     let fp: usize = newNode(NK_FLOAT, 1, 1);
     setNodeSpan(ctx, fp, first);
@@ -1641,7 +1862,9 @@ function lowerPrimaryCst(ctx: CstCtx, priId: i32): usize {
   if (fk == LEX_INT) {
     let ip: usize = newNode(NK_INT, 1, 1);
     setNodeSpan(ctx, ip, first);
-    changetype<AstNode>(ip).intVal = cstParseInt(ctx, first);
+    let v64: i64 = cstParseInt64(ctx, first);
+    changetype<AstNode>(ip).intVal = v64 as i32;
+    changetype<AstNode>(ip).intVal64 = v64;
     return ip;
   }
   if (cv.count >= 2 && fk == LEX_IDENT && cstNode(ctx, cv.items[1]).kind == LEX_STR) {
@@ -2139,12 +2362,51 @@ function lowerBinLevelCst(ctx: CstCtx, id: i32): usize {
             let gc: AstNode = changetype<AstNode>(gCall);
             gc.left = lhsE;
             gc.extra = tNode;
-            if (baseNode != 0) appendChild(gCall, baseNode);
+            if (baseNode != 0) {
+              let bn: AstNode = changetype<AstNode>(baseNode);
+              if (bn.kind == NK_ARRAY_LIT && bn.op == 1) {
+                let chArg: usize = bn.firstChild;
+                while (chArg != 0) {
+                  let nxtArg: usize = changetype<AstNode>(chArg).next;
+                  changetype<AstNode>(chArg).next = 0;
+                  appendChild(gCall, chArg);
+                  chArg = nxtArg;
+                }
+              } else {
+                appendChild(gCall, baseNode);
+              }
+            }
+            let resNode: usize = gCall;
             if (parentOfBase != 0) {
               changetype<AstNode>(parentOfBase).left = gCall;
-              return rhsE;
+              resNode = rhsE;
             }
-            return gCall;
+            if (cv.count == 5) return resNode;
+            let chainAcc: usize = 0;
+            let prevRhs: usize = resNode;
+            let i: i32 = 5;
+            while (i + 1 < cv.count) {
+              let rOp: i32 = cstBinOpCode(ctx, cv.items[i]);
+              let rhs: usize = lowerBinLevelCst(ctx, cv.items[i + 1]);
+              let cmp: usize = newNode(NK_BINARY, 1, 1);
+              setNodeSpan(ctx, cmp, cv.items[i]);
+              let cm: AstNode = changetype<AstNode>(cmp);
+              cm.op = rOp;
+              cm.left = prevRhs;
+              cm.right = rhs;
+              if (chainAcc == 0) chainAcc = cmp;
+              else {
+                let andP: usize = newNode(NK_BINARY, 1, 1);
+                let an: AstNode = changetype<AstNode>(andP);
+                an.op = TK_ANDAND;
+                an.left = chainAcc;
+                an.right = cmp;
+                chainAcc = andP;
+              }
+              prevRhs = rhs;
+              i += 2;
+            }
+            return chainAcc;
           }
         }
       }
@@ -2946,6 +3208,14 @@ function lowerTopDeclCst(ctx: CstCtx, topId: i32): usize {
               an.extLen = cstTextLen(ctx, sv.items[0]);
               an.namePtr = cstTextPtr(ctx, sv.items[2]);
               an.nameLen = cstTextLen(ctx, sv.items[2]);
+              appendChild(impPtr, ap);
+            } else if (sv.count >= 1) {
+              let ap: usize = newNode(NK_PROP, 1, 1);
+              let an: AstNode = changetype<AstNode>(ap);
+              an.extPtr = cstTextPtr(ctx, sv.items[0]);
+              an.extLen = cstTextLen(ctx, sv.items[0]);
+              an.namePtr = 0;
+              an.nameLen = 0;
               appendChild(impPtr, ap);
             }
           }

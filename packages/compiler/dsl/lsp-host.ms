@@ -16,14 +16,17 @@ import { cstIndexRootIntoWorkspace } from "./cst-indexer";
 import { glrParse } from "./glr-runtime";
 import { CST_ERROR, CstArena, CstNode, cstNewArena, cstNodePtr } from "./linear-cst";
 import { unparseCst } from "./unparser";
-import { queryNew } from "../std/incremental/query";
+import { queryDbStructureRevision, queryNew } from "../std/incremental/query";
 import {
   wsBeginResourceUpdate,
   wsFinishResourceUpdate,
   wsLastChangedCount,
+  wsLastStructuralChangedCount,
   wsLastUnchangedCount,
   wsNew,
+  wsRegisterDocument,
   wsResolvePolyglotSymbol,
+  wsSpecializeSymbol,
   wsSymbolCount,
 } from "../std/incremental/workspace-index";
 import {
@@ -33,10 +36,12 @@ import {
   lintClearDiags,
   lintDiagCount,
   lintEmitDiag,
+  lintEvictSymbolDiags,
   lintNextPendingTask,
   lintRegisterRule,
   lintResetCursor,
   lintRunnerNew,
+  lintSetResourceFilter,
   lintStoreSymbolCache,
 } from "../std/incremental/lint-runner";
 
@@ -252,6 +257,7 @@ export function lspHostOpenOrUpdateFile(hostPtr: usize, fileId: i32, srcPtr: usi
   slot.arenaPtr = arenaPtr;
   slot.rootId = rootId;
   slot.errCount = errCount;
+  wsRegisterDocument(h.wsPtr, fileId, copySrc, srcLen, arenaPtr, rootId);
 
   if (h.schemaPtr != 0 && rootId >= 0) {
     return cstIndexRootIntoWorkspace(arenaPtr, rootId, h.schemaPtr, h.wsPtr, fileId, h.domainId);
@@ -342,4 +348,28 @@ export function lspHostLastChangedCount(hostPtr: usize): i32 {
 export function lspHostLastUnchangedCount(hostPtr: usize): i32 {
   if (hostPtr == 0) return 0;
   return wsLastUnchangedCount(changetype<LspLangHost>(hostPtr).wsPtr);
+}
+
+export function lspHostLastStructuralChanged(hostPtr: usize): i32 {
+  if (hostPtr == 0) return 0;
+  return wsLastStructuralChangedCount(changetype<LspLangHost>(hostPtr).wsPtr);
+}
+
+export function lspHostStructureRevision(hostPtr: usize): i32 {
+  if (hostPtr == 0) return 0;
+  return queryDbStructureRevision(changetype<LspLangHost>(hostPtr).qdbPtr);
+}
+
+export function lspHostSpecializeSymbol(hostPtr: usize, baseSymId: i32, argsHash: i32): i32 {
+  if (hostPtr == 0) return 0;
+  return wsSpecializeSymbol(changetype<LspLangHost>(hostPtr).wsPtr, baseSymId, argsHash);
+}
+
+export function lspHostStepFileLints(hostPtr: usize, fileId: i32, budget: i32): i32 {
+  if (hostPtr == 0) return 0;
+  let h: LspLangHost = changetype<LspLangHost>(hostPtr);
+  lintSetResourceFilter(h.lintPtr, fileId);
+  let n: i32 = lspHostStepLints(hostPtr, budget);
+  lintSetResourceFilter(h.lintPtr, -1);
+  return n;
 }

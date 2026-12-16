@@ -69,6 +69,7 @@ import {
   NK_WHILE,
   NK_WITH,
 } from "../stage0/ast";
+import { TK_IN } from "../stage0/lexer";
 import { CST_ERROR, CstNode, cstNodePtr } from "../dsl/linear-cst";
 import { Buf, bufByte, bufBytes, bufI32, bufNew, bufStr } from "./buf";
 import { glrLowerErrorCount, hasTopExecStmts, lowerGlrCstToAst, synthesizeMainFromTopStmts } from "./cst-to-ast";
@@ -78,6 +79,7 @@ import { resolvePackageImportGlr } from "./pkg";
 struct GlrLoadedPath {
   ptr: usize;
   len: i32;
+  expHead: usize;
   next: usize;
 }
 
@@ -96,27 +98,40 @@ struct GlrShadowSym {
 }
 
 let firstLoadedGlr: usize = 0;
+let firstExportedSymGlr: usize = 0;
 let nextModuleIdGlr: i32 = 0;
 let mergedTailGlr: usize = 0;
 
-function isLoadedGlr(ptr: usize, len: i32): bool {
+function findLoadedGlr(ptr: usize, len: i32): usize {
   let cur: usize = firstLoadedGlr;
   while (cur != 0) {
     let lp: GlrLoadedPath = changetype<GlrLoadedPath>(cur);
-    if (sliceEq(lp.ptr, lp.len, ptr, len)) return true;
+    if (sliceEq(lp.ptr, lp.len, ptr, len)) return cur;
     cur = lp.next;
   }
-  return false;
+  return 0;
 }
 
 @unsafe
-function markLoadedGlr(ptr: usize, len: i32): void {
+function markLoadedGlr(ptr: usize, len: i32): usize {
   let lpPtr: usize = alloc(sizeof(GlrLoadedPath));
   let lp: GlrLoadedPath = changetype<GlrLoadedPath>(lpPtr);
   lp.ptr = ptr;
   lp.len = len;
+  lp.expHead = 0;
   lp.next = firstLoadedGlr;
   firstLoadedGlr = lpPtr;
+  return lpPtr;
+}
+
+@unsafe
+function claimExportedSymGlr(ptr: usize, len: i32): void {
+  let ssPtr: usize = alloc(sizeof(GlrShadowSym));
+  let ss: GlrShadowSym = changetype<GlrShadowSym>(ssPtr);
+  ss.ptr = ptr;
+  ss.len = len;
+  ss.next = firstExportedSymGlr;
+  firstExportedSymGlr = ssPtr;
 }
 
 @unsafe
@@ -215,6 +230,61 @@ function canonicalizePathGlr(rawPtr: usize, rawLen: i32, outLenPtr: usize): usiz
     pos += sl;
   }
   store<i32>(outLenPtr, totalLen);
+  scratchReset(mark);
+  return outBuf;
+}
+
+@unsafe
+function lowerAsciiGlr(c: i32): i32 {
+  if (c >= 65 && c <= 90) return c + 32;
+  return c;
+}
+
+@unsafe
+function endsWithExtGlr(pathPtr: usize, pathLen: i32, extPtr: usize, extLen: i32): bool {
+  if (pathPtr == 0 || pathLen < extLen) return false;
+  let off: i32 = pathLen - extLen;
+  for (let i: i32 = 0; i < extLen; i++) {
+    let a: i32 = lowerAsciiGlr(load<u8>(pathPtr + ((off + i) as usize)) as i32);
+    let b: i32 = lowerAsciiGlr(load<u8>(extPtr + (i as usize)) as i32);
+    if (a != b) return false;
+  }
+  return true;
+}
+
+@unsafe
+function detectPolyglotExtGlr(p: usize, len: i32): i32 {
+  if (endsWithExtGlr(p, len, ".mo" as usize, 3)) return 1;
+  if (endsWithExtGlr(p, len, ".sysml" as usize, 6)) return 2;
+  if (endsWithExtGlr(p, len, ".kerml" as usize, 6)) return 2;
+  if (endsWithExtGlr(p, len, ".raw" as usize, 4)) return 3;
+  if (endsWithExtGlr(p, len, ".dyr" as usize, 4)) return 3;
+  if (endsWithExtGlr(p, len, ".pscx" as usize, 5)) return 4;
+  return 0;
+}
+
+@unsafe
+function buildExactImportPathGlr(
+  basePtr: usize,
+  baseLen: i32,
+  relPtr: usize,
+  relLen: i32,
+  outLenPtr: usize
+): usize {
+  if (relLen > 0 && (load<u8>(relPtr) as i32) == 47) {
+    return canonicalizePathGlr(relPtr, relLen, outLenPtr);
+  }
+  let dirLen: i32 = dirnameLenGlr(basePtr, baseLen);
+  let rawLen: i32 = dirLen + relLen;
+  let mark: usize = scratchMark();
+  let rawBuf: usize = scratchAlloc(rawLen + 1);
+  for (let i: i32 = 0; i < dirLen; i++) {
+    store<u8>(rawBuf + (i as usize), load<u8>(basePtr + (i as usize)));
+  }
+  for (let i: i32 = 0; i < relLen; i++) {
+    store<u8>(rawBuf + ((dirLen + i) as usize), load<u8>(relPtr + (i as usize)));
+  }
+  let outBuf: usize = canonicalizePathGlr(rawBuf, rawLen, outLenPtr);
   scratchReset(mark);
   return outBuf;
 }
@@ -374,6 +444,7 @@ function mangleAstRefsGlr(nodePtr: usize, privHead: usize, shadowHead: usize): v
   }
   if (k == NK_FN || k == NK_MACRO_FN) {
     mangleAstRefsGlr(node.extra, privHead, shadowHead);
+    mangleAstRefsGlr(node.typeNode, privHead, shadowHead);
     let mark: usize = scratchMark();
     let fnShadow: usize = shadowHead;
     let p: usize = node.firstChild;
@@ -517,9 +588,22 @@ function mangleAstRefsGlr(nodePtr: usize, privHead: usize, shadowHead: usize): v
     while (qc != 0) {
       let qn: AstNode = changetype<AstNode>(qc);
       mangleAstRefsGlr(qn.typeNode, privHead, qShadow);
+      if (qn.op == 6 && qn.nameLen == 0 && qn.left != 0) {
+        let e6: AstNode = changetype<AstNode>(qn.left);
+        if (e6.kind == NK_BINARY && e6.op == TK_IN && e6.left != 0 && changetype<AstNode>(e6.left).kind == NK_IDENT) {
+          mangleAstRefsGlr(e6.right, privHead, qShadow);
+          let vId: AstNode = changetype<AstNode>(e6.left);
+          if (vId.nameLen > 0) qShadow = pushShadowGlr(qShadow, vId.namePtr, vId.nameLen);
+          qc = qn.next;
+          continue;
+        }
+      }
       mangleAstRefsGlr(qn.left, privHead, qShadow);
+      if ((qn.op == 2 || qn.op == 8) && qn.nameLen > 0) {
+        qShadow = pushShadowGlr(qShadow, qn.namePtr, qn.nameLen);
+      }
       mangleAstRefsGlr(qn.right, privHead, qShadow);
-      if (qn.nameLen > 0 && (qn.op == 2 || qn.op == 6 || qn.op == 7 || qn.op == 8)) {
+      if (qn.nameLen > 0 && (qn.op == 6 || qn.op == 7)) {
         qShadow = pushShadowGlr(qShadow, qn.namePtr, qn.nameLen);
       }
       qc = qn.next;
@@ -653,9 +737,10 @@ function reportCstErrorGlr(
 }
 
 @unsafe
-function loadModuleGlr(pathPtr: usize, pathLen: i32, mergedProg: usize): void {
-  if (isLoadedGlr(pathPtr, pathLen)) return;
-  markLoadedGlr(pathPtr, pathLen);
+function loadModuleGlr(pathPtr: usize, pathLen: i32, mergedProg: usize): usize {
+  let existingLp: usize = findLoadedGlr(pathPtr, pathLen);
+  if (existingLp != 0) return existingLp;
+  let lpPtr: usize = markLoadedGlr(pathPtr, pathLen);
 
   let lenOut: usize = alloc(4);
   let srcBuf: usize = readWholeFileGlr(pathPtr, pathLen, lenOut);
@@ -663,27 +748,27 @@ function loadModuleGlr(pathPtr: usize, pathLen: i32, mergedProg: usize): void {
   if (srcLen < 0) {
     host_eprint(pathPtr, pathLen);
     host_exit(2);
-    return;
+    return lpPtr;
   }
 
   let root: i32 = parseWithAotGlr(srcBuf, srcLen);
   if (root < 0) {
     emitSimpleLoaderError(pathPtr, pathLen, ":1:1: error: parse failed\n");
     host_exit(1);
-    return;
+    return lpPtr;
   }
   if (hasCstErrorNode(aotGlrLastArena(), root, 0)) {
     if (!reportCstErrorGlr(pathPtr, pathLen, aotGlrLastArena(), root, srcBuf, srcLen, 0)) {
       emitSimpleLoaderError(pathPtr, pathLen, ":1:1: error: syntax error\n");
     }
     host_exit(1);
-    return;
+    return lpPtr;
   }
   let progPtr: usize = lowerGlrCstToAst(aotGlrLastArena(), root, srcBuf);
   if (glrLowerErrorCount() > 0) {
     emitSimpleLoaderError(pathPtr, pathLen, ":1:1: error: CST lowering failed\n");
     host_exit(1);
-    return;
+    return lpPtr;
   }
   let prog: AstNode = changetype<AstNode>(progPtr);
   let modId: i32 = nextModuleIdGlr;
@@ -692,26 +777,33 @@ function loadModuleGlr(pathPtr: usize, pathLen: i32, mergedProg: usize): void {
     if (synthesizeMainFromTopStmts(progPtr) < 0) {
       emitSimpleLoaderError(pathPtr, pathLen, ":1:1: error: cannot define both top-level statements and 'main()'\n");
       host_exit(1);
-      return;
+      return lpPtr;
     }
   } else if (hasTopExecStmts(progPtr)) {
     emitSimpleLoaderError(pathPtr, pathLen, ":1:1: error: top-level statements are only allowed in the entry module\n");
     host_exit(1);
-    return;
+    return lpPtr;
   }
 
   let privHead: usize = 0;
+  let expHead: usize = 0;
   let mCur: usize = prog.firstChild;
   while (mCur != 0) {
     let md: AstNode = changetype<AstNode>(mCur);
-    if (
+    let isPriv: bool =
       (
         (md.kind == NK_FN && (md.op & 3) == 0) ||
         (md.kind == NK_GLOBAL_LET && (md.op & 1) == 0) ||
         ((md.kind == NK_STRUCT || md.kind == NK_CLASS || md.kind == NK_ENUM || md.kind == NK_NEWTYPE) && (md.op & 1) == 0 && modId > 0)
       ) &&
-      md.nameLen > 0
-    ) {
+      md.nameLen > 0;
+    let isExp: bool =
+      !isPriv &&
+      md.nameLen > 0 &&
+      (md.kind == NK_FN || md.kind == NK_GLOBAL_LET || md.kind == NK_STRUCT || md.kind == NK_CLASS || md.kind == NK_ENUM || md.kind == NK_NEWTYPE) &&
+      (md.op & 1) != 0;
+
+    if (isPriv) {
       let newLenOut: usize = alloc(4);
       let newPtr: usize = makeMangledNameGlr(modId, md.namePtr, md.nameLen, newLenOut);
       let newLen: i32 = load<i32>(newLenOut);
@@ -725,31 +817,43 @@ function loadModuleGlr(pathPtr: usize, pathLen: i32, mergedProg: usize): void {
       privHead = psPtr;
       md.namePtr = newPtr;
       md.nameLen = newLen;
+    } else if (isExp) {
+      if (modId > 0 && isShadowedGlr(firstExportedSymGlr, md.namePtr, md.nameLen)) {
+        let newLenOut: usize = alloc(4);
+        let newPtr: usize = makeMangledNameGlr(modId, md.namePtr, md.nameLen, newLenOut);
+        let newLen: i32 = load<i32>(newLenOut);
+
+        let psPtr: usize = alloc(sizeof(GlrPrivSym));
+        let ps: GlrPrivSym = changetype<GlrPrivSym>(psPtr);
+        ps.oldPtr = md.namePtr;
+        ps.oldLen = md.nameLen;
+        ps.newPtr = newPtr;
+        ps.newLen = newLen;
+        ps.next = privHead;
+        privHead = psPtr;
+
+        let esPtr: usize = alloc(sizeof(GlrPrivSym));
+        let es: GlrPrivSym = changetype<GlrPrivSym>(esPtr);
+        es.oldPtr = md.namePtr;
+        es.oldLen = md.nameLen;
+        es.newPtr = newPtr;
+        es.newLen = newLen;
+        es.next = expHead;
+        expHead = esPtr;
+
+        md.namePtr = newPtr;
+        md.nameLen = newLen;
+        if (md.kind == NK_FN) {
+          md.op = md.op & (~1);
+        }
+      } else {
+        claimExportedSymGlr(md.namePtr, md.nameLen);
+      }
     }
     mCur = md.next;
   }
-  let impAliasCur: usize = prog.firstChild;
-  while (impAliasCur != 0) {
-    let impDecl: AstNode = changetype<AstNode>(impAliasCur);
-    if (impDecl.kind == NK_IMPORT) {
-      let aChild: usize = impDecl.firstChild;
-      while (aChild != 0) {
-        let an: AstNode = changetype<AstNode>(aChild);
-        if (an.kind == NK_PROP && an.nameLen > 0 && an.extLen > 0) {
-          let psPtr: usize = alloc(sizeof(GlrPrivSym));
-          let ps: GlrPrivSym = changetype<GlrPrivSym>(psPtr);
-          ps.oldPtr = an.namePtr;
-          ps.oldLen = an.nameLen;
-          ps.newPtr = an.extPtr;
-          ps.newLen = an.extLen;
-          ps.next = privHead;
-          privHead = psPtr;
-        }
-        aChild = an.next;
-      }
-    }
-    impAliasCur = impDecl.next;
-  }
+  changetype<GlrLoadedPath>(lpPtr).expHead = expHead;
+
   if (privHead != 0) {
     mCur = prog.firstChild;
     while (mCur != 0) {
@@ -758,36 +862,86 @@ function loadModuleGlr(pathPtr: usize, pathLen: i32, mergedProg: usize): void {
     }
   }
 
+  let impHead: usize = 0;
   let cur: usize = prog.firstChild;
   while (cur != 0) {
     let decl: AstNode = changetype<AstNode>(cur);
     if (decl.kind == NK_IMPORT) {
+      let langKind: i32 = detectPolyglotExtGlr(decl.namePtr, decl.nameLen);
+      if (langKind > 0) {
+        let exactPath: usize = buildExactImportPathGlr(pathPtr, pathLen, decl.namePtr, decl.nameLen, lenOut);
+        let exactLen: i32 = load<i32>(lenOut);
+        decl.extPtr = exactPath;
+        decl.extLen = exactLen;
+        decl.resolvedIdx = langKind;
+        cur = decl.next;
+        continue;
+      }
+      let targetLpPtr: usize = 0;
       let firstCh: i32 = decl.nameLen > 0 ? (load<u8>(decl.namePtr) as i32) : 0;
       if (firstCh != 46 && firstCh != 47 && firstCh != 0) {
         let pkgPath: usize = resolvePackageImportGlr(pathPtr, pathLen, decl.namePtr, decl.nameLen, lenOut);
         let pkgLen: i32 = load<i32>(lenOut);
         if (pkgPath != 0 && pkgLen > 0) {
           let canonPkg: usize = canonicalizePathGlr(pkgPath, pkgLen, lenOut);
-          loadModuleGlr(canonPkg, load<i32>(lenOut), mergedProg);
-          cur = decl.next;
-          continue;
+          targetLpPtr = loadModuleGlr(canonPkg, load<i32>(lenOut), mergedProg);
         }
       }
-      let pMark: usize = scratchMark();
-      let probeBuf: usize = scratchAlloc(16);
-      let msPath: usize = buildImportPathGlr(pathPtr, pathLen, decl.namePtr, decl.nameLen, 46, 109, 115, lenOut);
-      let msLen: i32 = load<i32>(lenOut);
-      let probe: i32 = host_read_file(msPath, msLen, probeBuf, 16);
-      scratchReset(pMark);
-      if (probe >= 0 || probe == -2) {
-        loadModuleGlr(msPath, msLen, mergedProg);
-      } else {
-        let tsPath: usize = buildImportPathGlr(pathPtr, pathLen, decl.namePtr, decl.nameLen, 46, 116, 115, lenOut);
-        let tsLen: i32 = load<i32>(lenOut);
-        loadModuleGlr(tsPath, tsLen, mergedProg);
+      if (targetLpPtr == 0) {
+        let pMark: usize = scratchMark();
+        let probeBuf: usize = scratchAlloc(16);
+        let msPath: usize = buildImportPathGlr(pathPtr, pathLen, decl.namePtr, decl.nameLen, 46, 109, 115, lenOut);
+        let msLen: i32 = load<i32>(lenOut);
+        let probe: i32 = host_read_file(msPath, msLen, probeBuf, 16);
+        scratchReset(pMark);
+        if (probe >= 0 || probe == -2) {
+          targetLpPtr = loadModuleGlr(msPath, msLen, mergedProg);
+        } else {
+          let tsPath: usize = buildImportPathGlr(pathPtr, pathLen, decl.namePtr, decl.nameLen, 46, 116, 115, lenOut);
+          let tsLen: i32 = load<i32>(lenOut);
+          targetLpPtr = loadModuleGlr(tsPath, tsLen, mergedProg);
+        }
+      }
+      let targetExpHead: usize = targetLpPtr != 0 ? changetype<GlrLoadedPath>(targetLpPtr).expHead : 0;
+      let aChild: usize = decl.firstChild;
+      while (aChild != 0) {
+        let an: AstNode = changetype<AstNode>(aChild);
+        if (an.kind == NK_PROP && an.extLen > 0) {
+          let localPtr: usize = an.nameLen > 0 ? an.namePtr : an.extPtr;
+          let localLen: i32 = an.nameLen > 0 ? an.nameLen : an.extLen;
+          let mappedPtr: usize = an.extPtr;
+          let mappedLen: i32 = an.extLen;
+          if (targetExpHead != 0) {
+            let expPsPtr: usize = findPrivSymGlr(targetExpHead, an.extPtr, an.extLen);
+            if (expPsPtr != 0) {
+              let expPs: GlrPrivSym = changetype<GlrPrivSym>(expPsPtr);
+              mappedPtr = expPs.newPtr;
+              mappedLen = expPs.newLen;
+            }
+          }
+          if (!sliceEq(localPtr, localLen, mappedPtr, mappedLen)) {
+            let psPtr: usize = alloc(sizeof(GlrPrivSym));
+            let ps: GlrPrivSym = changetype<GlrPrivSym>(psPtr);
+            ps.oldPtr = localPtr;
+            ps.oldLen = localLen;
+            ps.newPtr = mappedPtr;
+            ps.newLen = mappedLen;
+            ps.next = impHead;
+            impHead = psPtr;
+          }
+        }
+        aChild = an.next;
       }
     }
     cur = decl.next;
+  }
+
+  if (impHead != 0) {
+    mCur = prog.firstChild;
+    while (mCur != 0) {
+      mangleAstRefsGlr(mCur, impHead, 0);
+      mCur = changetype<AstNode>(mCur).next;
+    }
   }
 
   let tail: usize = mergedTailGlr;
@@ -803,7 +957,7 @@ function loadModuleGlr(pathPtr: usize, pathLen: i32, mergedProg: usize): void {
   while (cur != 0) {
     let decl: AstNode = changetype<AstNode>(cur);
     let nextDecl: usize = decl.next;
-    if (decl.kind != NK_IMPORT) {
+    if (decl.kind != NK_IMPORT || decl.resolvedIdx > 0) {
       decl.next = 0;
       if (tail == 0) {
         changetype<AstNode>(mergedProg).firstChild = cur;
@@ -815,11 +969,13 @@ function loadModuleGlr(pathPtr: usize, pathLen: i32, mergedProg: usize): void {
     cur = nextDecl;
   }
   mergedTailGlr = tail;
+  return lpPtr;
 }
 
 @unsafe
 export fn loadEntryProgramGlr(inPath: usize, inLen: i32): usize {
   firstLoadedGlr = 0;
+  firstExportedSymGlr = 0;
   nextModuleIdGlr = 0;
   mergedTailGlr = 0;
   let mergedProg: usize = newNode(NK_PROGRAM, 1, 1);

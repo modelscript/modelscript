@@ -1,0 +1,11 @@
+{
+  "id": "cmg-03-stars-thermal-fractured",
+  "lang": "cmg",
+  "subFormats": ["dat"],
+  "difficulty": 4,
+  "title": "CMG STARS Thermal Steamflood in Dual-Porosity Fractured Carbonate",
+  "description": "Non-isothermal steamflooding in a naturally fractured dual-porosity carbonate reservoir with thermal cracking reactions and Warren-Root matrix-fracture transfer.",
+  "category": "Thermal & Fractured Reservoir",
+  "tags": ["cmg", "stars", "thermal", "dual-porosity", "steamflood"],
+  "activeFile": "stars_steam.dat"
+}

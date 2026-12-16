@@ -6,6 +6,12 @@ import {
   QUERY_CLAIM_CLAIMED,
   QUERY_CLAIM_CYCLE,
   QUERY_CLAIM_HIT,
+  queryBeginComputeWith,
+  queryCheckMemoWith,
+  queryEndCompute,
+  queryMemoValLen,
+  queryMemoValPtr,
+  querySpecifyWith,
 } from "./query";
 
 const QSH_MAGIC: i32 = 1364412465; // 'QSH1'
@@ -158,4 +164,57 @@ export function querySharedComputedCount(basePtr: usize): i32 {
 
 export function querySharedDedupHits(basePtr: usize): i32 {
   return basePtr == 0 ? 0 : atomicLoad<i32>((basePtr + 16) as ptr<i32>, 5);
+}
+
+// Bridge between local QueryDb and lock-free SharedArrayBuffer query table:
+// 1) Checks local QueryDb first (fast thread-local hit).
+// 2) On local miss, tries to claim `(queryKind, keyId, argsHash)` in shared memory.
+// 3) If another worker already published the value (`QUERY_CLAIM_HIT`), hydrates local QueryDb via `querySpecifyWith`!
+export function querySharedClaimForMemo(
+  sharedPtr: usize,
+  dbPtr: usize,
+  queryKind: i32,
+  keyId: i32,
+  argsHash: i32,
+  workerId: i32,
+  outSlotPtr: usize,
+  outMemoIdxPtr: usize
+): i32 {
+  if (dbPtr != 0) {
+    let localHit: i32 = queryCheckMemoWith(dbPtr, queryKind, keyId, argsHash);
+    if (localHit >= 0) {
+      if (outMemoIdxPtr != 0) store<i32>(outMemoIdxPtr, localHit);
+      return QUERY_CLAIM_HIT;
+    }
+  }
+  let keyHash: i32 = ((queryKind * 16777619) ^ (keyId * 2654435761) ^ (argsHash * -2048144789));
+  let st: i32 = querySharedTryClaim(sharedPtr, keyHash, workerId, outSlotPtr);
+  if (st == QUERY_CLAIM_HIT && dbPtr != 0 && outSlotPtr != 0) {
+    let slot: i32 = load<i32>(outSlotPtr);
+    let vp: usize = querySharedValPtr(sharedPtr, slot);
+    let vl: i32 = querySharedValLen(sharedPtr, slot);
+    let mIdx: i32 = querySpecifyWith(dbPtr, queryKind, keyId, argsHash, vp, vl);
+    if (outMemoIdxPtr != 0) store<i32>(outMemoIdxPtr, mIdx);
+    return QUERY_CLAIM_HIT;
+  }
+  if (st == QUERY_CLAIM_CLAIMED && dbPtr != 0 && outMemoIdxPtr != 0) {
+    let mIdx: i32 = queryBeginComputeWith(dbPtr, queryKind, keyId, argsHash);
+    store<i32>(outMemoIdxPtr, mIdx);
+  }
+  return st;
+}
+
+export function querySharedPublishForMemo(
+  sharedPtr: usize,
+  dbPtr: usize,
+  memoIdx: i32,
+  slot: i32,
+  valPtr: usize,
+  valLen: i32
+): i32 {
+  if (dbPtr != 0 && memoIdx >= 0) {
+    queryEndCompute(dbPtr, memoIdx, valPtr, valLen);
+    return querySharedPublish(sharedPtr, slot, queryMemoValPtr(dbPtr, memoIdx), queryMemoValLen(dbPtr, memoIdx));
+  }
+  return querySharedPublish(sharedPtr, slot, valPtr, valLen);
 }

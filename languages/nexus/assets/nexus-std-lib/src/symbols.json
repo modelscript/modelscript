@@ -1,0 +1,210 @@
+[
+  {
+    "name": "beggs_brill_dp",
+    "kind": "nexus_physics_model",
+    "namePath": "nexus:beggs_brill_dp",
+    "exports": [
+      "diameter",
+      "length",
+      "inclinationDeg",
+      "roughness",
+      "rhoLiquid",
+      "rhoGas",
+      "muMix"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "Beggs & Brill Multiphase Pipe Drop",
+      "category": "Surface Hydraulics",
+      "domain": "surface_network",
+      "description": "Beggs & Brill (1973) multiphase inclined pipeline pressure drop computing horizontal liquid holdup, inclination correction, two-phase friction multiplier, and outlet pressure.",
+      "provenance": "Beggs & Brill (1973) JPT 25(5):607-617; Brill & Mukherjee (1999) Multiphase Flow in Wells",
+      "aliases": [
+        "BEGGS_BRILL_DP",
+        "BEGGS_BRILL",
+        "FLOWLINE_DP"
+      ],
+      "parameters": [
+        {
+          "key": "diameter",
+          "type": "real",
+          "defaultValue": 0.5,
+          "unit": "ft",
+          "description": "Internal pipe diameter"
+        },
+        {
+          "key": "length",
+          "type": "real",
+          "defaultValue": 1500,
+          "unit": "ft",
+          "description": "Measured pipe length"
+        },
+        {
+          "key": "inclinationDeg",
+          "type": "real",
+          "defaultValue": 0,
+          "unit": "deg",
+          "description": "Pipe inclination angle (-90 to +90 deg)"
+        },
+        {
+          "key": "roughness",
+          "type": "real",
+          "defaultValue": 0.00015,
+          "unit": "ft",
+          "description": "Pipe wall absolute roughness"
+        },
+        {
+          "key": "rhoLiquid",
+          "type": "real",
+          "defaultValue": 50,
+          "unit": "lb/ft3",
+          "description": "Liquid phase density"
+        },
+        {
+          "key": "rhoGas",
+          "type": "real",
+          "defaultValue": 5,
+          "unit": "lb/ft3",
+          "description": "Gas phase density at line conditions"
+        },
+        {
+          "key": "muMix",
+          "type": "real",
+          "defaultValue": 1.2,
+          "unit": "cP",
+          "description": "Effective mixture viscosity"
+        }
+      ],
+      "wasmKernel": "beggs_brill_dp",
+      "archetypeId": 10
+    }
+  },
+  {
+    "name": "choke_gilbert",
+    "kind": "nexus_physics_model",
+    "namePath": "nexus:choke_gilbert",
+    "exports": [
+      "chokeDiam64",
+      "glr",
+      "coeffA",
+      "expB",
+      "expC",
+      "critRatio"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "Gilbert Critical/Subcritical Wellhead Choke",
+      "category": "Choke & Flow Control",
+      "domain": "surface_network",
+      "description": "Gilbert (1954) empirical wellhead choke correlation computing critical liquid throughput and smooth subcritical transition for high downstream pressure ratios.",
+      "provenance": "Gilbert (1954) API Drilling & Production Practice, pp. 126-142; Sachdeva et al. (1986)",
+      "aliases": [
+        "CHOKE_GILBERT",
+        "GILBERT_CHOKE",
+        "CHOKE"
+      ],
+      "parameters": [
+        {
+          "key": "chokeDiam64",
+          "type": "real",
+          "defaultValue": 32,
+          "unit": "1/64 in",
+          "description": "Choke bean diameter in 64ths of an inch"
+        },
+        {
+          "key": "glr",
+          "type": "real",
+          "defaultValue": 600,
+          "unit": "scf/stb",
+          "description": "Producing gas-liquid ratio"
+        },
+        {
+          "key": "coeffA",
+          "type": "real",
+          "defaultValue": 10,
+          "unit": "1",
+          "description": "Gilbert empirical constant A"
+        },
+        {
+          "key": "expB",
+          "type": "real",
+          "defaultValue": 0.546,
+          "unit": "1",
+          "description": "Gilbert GLR exponent B"
+        },
+        {
+          "key": "expC",
+          "type": "real",
+          "defaultValue": 1.89,
+          "unit": "1",
+          "description": "Gilbert choke diameter exponent C"
+        },
+        {
+          "key": "critRatio",
+          "type": "real",
+          "defaultValue": 0.55,
+          "unit": "1",
+          "description": "Critical downstream-to-upstream pressure ratio"
+        }
+      ],
+      "wasmKernel": "choke_gilbert",
+      "archetypeId": 11
+    }
+  },
+  {
+    "name": "nodal_residual",
+    "kind": "nexus_physics_model",
+    "namePath": "nexus:nodal_residual",
+    "exports": [
+      "r1",
+      "r2",
+      "rOut",
+      "alphaTurb"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "Surface Nodal Mass Balance & Jacobian",
+      "category": "Nodal Network",
+      "domain": "surface_network",
+      "description": "Nonlinear Darcy-Forchheimer surface gathering junction evaluator computing nodal mass balance residual F = sum(q_in) - sum(q_out), analytical Jacobian dF/dP, and Newton step.",
+      "provenance": "Halliburton Landmark Nexus Network Hydraulics; Todini & Pilati (1988) Gradient Algorithm",
+      "aliases": [
+        "NODAL_RESIDUAL",
+        "MANIFOLD_NODE",
+        "JUNCTION_BALANCE"
+      ],
+      "parameters": [
+        {
+          "key": "r1",
+          "type": "real",
+          "defaultValue": 0.02,
+          "unit": "psi/(stb/d)",
+          "description": "Upstream branch 1 base resistance"
+        },
+        {
+          "key": "r2",
+          "type": "real",
+          "defaultValue": 0.02,
+          "unit": "psi/(stb/d)",
+          "description": "Upstream branch 2 base resistance"
+        },
+        {
+          "key": "rOut",
+          "type": "real",
+          "defaultValue": 0.01,
+          "unit": "psi/(stb/d)",
+          "description": "Downstream trunk base resistance"
+        },
+        {
+          "key": "alphaTurb",
+          "type": "real",
+          "defaultValue": 0.0015,
+          "unit": "1/(stb/d)",
+          "description": "Quadratic turbulent resistance multiplier"
+        }
+      ],
+      "wasmKernel": "nodal_residual",
+      "archetypeId": 12
+    }
+  }
+]

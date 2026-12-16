@@ -96,6 +96,8 @@ interface FmuArgs {
   timing: boolean;
   /** Flattener backend (`"ts"`, `"wasm"`, `"hybrid"`, or `"diff"`). */
   flattener?: "ts" | "wasm" | "hybrid" | "diff" | undefined;
+  /** FMU generation engine (`"legacy"` default or `"msx"` native ModelScript compiler). */
+  engine?: "legacy" | "msx" | undefined;
   /** Path to golden CSV trajectory for verification. */
   golden?: string | undefined;
 }
@@ -257,6 +259,12 @@ export const Fmu: CommandModule<{}, FmuArgs> = {
         default: "hybrid",
         description:
           "Flattener backend: 'ts' (reference TS), 'wasm' (zero-GC kernel), 'hybrid' (WASM with TS fallback), or 'diff' (parity comparison)",
+        type: "string",
+      })
+      .option("engine", {
+        choices: ["legacy", "msx"],
+        default: "legacy",
+        description: "FMU generation engine: 'legacy' (default) or 'msx' (native ModelScript Modelica compiler)",
         type: "string",
       })
       .option("golden", {
@@ -494,6 +502,27 @@ export const Fmu: CommandModule<{}, FmuArgs> = {
         }
         return;
       }
+    }
+
+    const { isMsxEngineEnabled } = await import("../lib/msx-modelica-bridge.js");
+    if (isMsxEngineEnabled(args.engine)) {
+      const { fmuWithMsx, inferMsxModelicaClassName } = await import("../lib/msx-modelica-bridge.js");
+      let primaryPath = args.paths?.[0];
+      let className = args.name;
+      if (!primaryPath && fs.existsSync(path.resolve(args.name))) {
+        primaryPath = args.name;
+        className = inferMsxModelicaClassName(fs.readFileSync(path.resolve(primaryPath), "utf-8"), primaryPath);
+      }
+      if (!primaryPath) {
+        console.error("Error: Please provide at least one Modelica file or library path.");
+        process.exitCode = 1;
+        return;
+      }
+      const modelId = className.replace(/\./g, "_");
+      const outFile = args.output ?? `${modelId}.fmu.xml`;
+      fmuWithMsx(primaryPath, className, { outputPath: path.resolve(outFile) });
+      console.log(`FMU model description written to: ${outFile}`);
+      return;
     }
 
     if (!args.paths || args.paths.length === 0) {

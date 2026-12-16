@@ -1,0 +1,226 @@
+[
+  {
+    "name": "pr_eos_z",
+    "kind": "cmg_physics_model",
+    "namePath": "cmg:pr_eos_z",
+    "exports": [
+      "pcKpa",
+      "tcK",
+      "acentric",
+      "eosType"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "Peng-Robinson / SRK Cubic EOS Z-Factor",
+      "category": "GEM Compositional EOS",
+      "domain": "subsurface",
+      "description": "Solves the Peng-Robinson (1976) or Soave-Redlich-Kwong (1972) cubic equation of state for real-gas compressibility factor Z, dimensionless A/B parameters, and molar density.",
+      "provenance": "Peng & Robinson (1976) Ind. Eng. Chem. Fundam. 15(1):59-64; Soave (1972) Chem. Eng. Sci. 27:1197",
+      "aliases": [
+        "PR_EOS_Z",
+        "CMG_PR_EOS_Z",
+        "GEM_PR_EOS"
+      ],
+      "parameters": [
+        {
+          "key": "pcKpa",
+          "type": "real",
+          "defaultValue": 4600,
+          "unit": "kPa",
+          "description": "Pseudo-critical pressure"
+        },
+        {
+          "key": "tcK",
+          "type": "real",
+          "defaultValue": 304.2,
+          "unit": "K",
+          "description": "Pseudo-critical temperature"
+        },
+        {
+          "key": "acentric",
+          "type": "real",
+          "defaultValue": 0.225,
+          "unit": "1",
+          "description": "Pitzer acentric factor"
+        },
+        {
+          "key": "eosType",
+          "type": "real",
+          "defaultValue": 0,
+          "unit": "1",
+          "description": "0 = Peng-Robinson, 1 = Soave-Redlich-Kwong"
+        }
+      ],
+      "wasmKernel": "pr_eos_z",
+      "archetypeId": 10
+    }
+  },
+  {
+    "name": "stars_arrhenius",
+    "kind": "cmg_physics_model",
+    "namePath": "cmg:stars_arrhenius",
+    "exports": [
+      "freqFactor",
+      "activationEnergy",
+      "enthalpy",
+      "muBase",
+      "tRefK",
+      "viscBeta"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "STARS Arrhenius Reaction & Thermal Viscosity",
+      "category": "STARS Thermal Kinetics",
+      "domain": "subsurface",
+      "description": "Computes Arrhenius thermal reaction rate constant, exothermic reaction heat generation rate, cumulative reaction extent, and Andrade temperature-dependent oil viscosity thinning.",
+      "provenance": "Arrhenius (1889) Z. Phys. Chem. 4:226; Andrade (1930) Nature 125:309; CMG STARS Technical Reference",
+      "aliases": [
+        "STARS_ARRHENIUS",
+        "CMG_STARS_ARRHENIUS",
+        "ARRHENIUS_KINETICS"
+      ],
+      "parameters": [
+        {
+          "key": "freqFactor",
+          "type": "real",
+          "defaultValue": 100000,
+          "unit": "1/d",
+          "description": "Arrhenius pre-exponential frequency factor"
+        },
+        {
+          "key": "activationEnergy",
+          "type": "real",
+          "defaultValue": 42000,
+          "unit": "J/mol",
+          "description": "Activation energy Ea"
+        },
+        {
+          "key": "enthalpy",
+          "type": "real",
+          "defaultValue": 180000,
+          "unit": "J/mol",
+          "description": "Reaction enthalpy of combustion/cracking"
+        },
+        {
+          "key": "muBase",
+          "type": "real",
+          "defaultValue": 25,
+          "unit": "cP",
+          "description": "Reference oil viscosity at tRefK"
+        },
+        {
+          "key": "tRefK",
+          "type": "real",
+          "defaultValue": 338.15,
+          "unit": "K",
+          "description": "Reference reservoir temperature"
+        },
+        {
+          "key": "viscBeta",
+          "type": "real",
+          "defaultValue": 2200,
+          "unit": "K",
+          "description": "Andrade thermal viscosity thinning coefficient"
+        }
+      ],
+      "wasmKernel": "stars_arrhenius",
+      "archetypeId": 11
+    }
+  },
+  {
+    "name": "warren_root_transfer",
+    "kind": "cmg_physics_model",
+    "namePath": "cmg:warren_root_transfer",
+    "exports": [
+      "kMatrix",
+      "dxFrac",
+      "dyFrac",
+      "dzFrac",
+      "muOil",
+      "vBulk",
+      "cDarcy",
+      "vpMatCt",
+      "pMatInit"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "Warren-Root Dual-Porosity Matrix-Fracture Transfer",
+      "category": "Dual-Porosity Transfer",
+      "domain": "subsurface",
+      "description": "Computes Kazemi 3D shape factor and implicit backward-Euler Warren-Root (1963) matrix-to-fracture fluid transfer rate in naturally fractured dual-porosity reservoirs.",
+      "provenance": "Warren & Root (1963) SPEJ 3(3):245-255; Kazemi et al. (1976) SPEJ 16(6):317-326",
+      "aliases": [
+        "WARREN_ROOT_TRANSFER",
+        "CMG_WARREN_ROOT",
+        "DUALPOR_TRANSFER"
+      ],
+      "parameters": [
+        {
+          "key": "kMatrix",
+          "type": "real",
+          "defaultValue": 5,
+          "unit": "mD",
+          "description": "Matrix block permeability"
+        },
+        {
+          "key": "dxFrac",
+          "type": "real",
+          "defaultValue": 4,
+          "unit": "m",
+          "description": "Fracture spacing in I direction"
+        },
+        {
+          "key": "dyFrac",
+          "type": "real",
+          "defaultValue": 4,
+          "unit": "m",
+          "description": "Fracture spacing in J direction"
+        },
+        {
+          "key": "dzFrac",
+          "type": "real",
+          "defaultValue": 2,
+          "unit": "m",
+          "description": "Fracture spacing in K direction"
+        },
+        {
+          "key": "muOil",
+          "type": "real",
+          "defaultValue": 1.5,
+          "unit": "cP",
+          "description": "Fluid viscosity"
+        },
+        {
+          "key": "vBulk",
+          "type": "real",
+          "defaultValue": 6250,
+          "unit": "m3",
+          "description": "Grid block bulk volume"
+        },
+        {
+          "key": "cDarcy",
+          "type": "real",
+          "defaultValue": 0.00008527,
+          "unit": "1",
+          "description": "Darcy unit conversion factor"
+        },
+        {
+          "key": "vpMatCt",
+          "type": "real",
+          "defaultValue": 0.002,
+          "unit": "m3/kPa",
+          "description": "Matrix storage capacity Vp_m * ct"
+        },
+        {
+          "key": "pMatInit",
+          "type": "real",
+          "defaultValue": 15000,
+          "unit": "kPa",
+          "description": "Initial matrix pressure"
+        }
+      ],
+      "wasmKernel": "warren_root_transfer",
+      "archetypeId": 12
+    }
+  }
+]

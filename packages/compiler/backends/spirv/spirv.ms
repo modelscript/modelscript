@@ -41,6 +41,7 @@ import {
 import { isPtrType, ptrElemType, TY_BOOL, TY_F32, TY_F64, TY_I32 } from "../../stage0/checker";
 import {
   TK_AMP,
+  TK_ANDAND,
   TK_CARET,
   TK_EQEQ,
   TK_GT,
@@ -50,6 +51,7 @@ import {
   TK_MINUS,
   TK_MINUSEQ,
   TK_NEQ,
+  TK_OROR,
   TK_PERCENT,
   TK_PIPE,
   TK_PLUS,
@@ -65,7 +67,7 @@ import { loadEntryProgramGlr } from "../../src/loader";
 import { Buf, bufByte, bufLen, bufNew, bufPatch32, bufU32 } from "../../src/buf";
 import { constFoldProgram } from "../../src/passes/const-fold";
 import { dceProgram } from "../../src/passes/dce";
-import { findKernelFn, getKernelWorkgroupSize } from "../../src/passes/gpu-lower";
+import { findFragmentFn, findKernelFn, findVertexFn, getKernelWorkgroupSize } from "../../src/passes/gpu-lower";
 import { gvnProgram } from "../../src/passes/gvn";
 import { inlineProgram } from "../../src/passes/inline";
 import { macroExpandProgram } from "../../src/passes/macro-expand";
@@ -141,6 +143,41 @@ struct SpvState {
   curFnIsMain: i32;
   loopBreakId: i32;
   loopContId: i32;
+  gfxMode: i32;
+  constThree: i32;
+  const16: i32;
+  idVec3F32: i32;
+  idVec4F32: i32;
+  idPtrInputVec3F32: i32;
+  idPtrInputVec4F32: i32;
+  idPtrInputF32: i32;
+  idPtrOutputVec4F32: i32;
+  idInPos: i32;
+  idInCol: i32;
+  idOutPos: i32;
+  idOutCol: i32;
+  usesInNormal: i32;
+  usesOutNormal: i32;
+  usesInUv: i32;
+  usesOutUv: i32;
+  idVec2F32: i32;
+  idPtrInputVec2F32: i32;
+  idPtrOutputVec3F32: i32;
+  idPtrOutputVec2F32: i32;
+  idInNormal: i32;
+  idOutNormal: i32;
+  idInUv: i32;
+  idOutUv: i32;
+  idArrVec4: i32;
+  idUboStruct: i32;
+  idPtrUniformStruct: i32;
+  idPtrUniformF32: i32;
+  idUboVar: i32;
+  usesTexSample: i32;
+  idImg2D: i32;
+  idSampledImg: i32;
+  idPtrUniformConstImg: i32;
+  idTexVar: i32;
 }
 
 function scanSpvUsesWorkgroup(nodePtr: usize): bool {
@@ -177,6 +214,60 @@ function scanSpvSubgroupFlags(nodePtr: usize): i32 {
   let c: usize = n.firstChild;
   while (c != 0) {
     flags = flags | scanSpvSubgroupFlags(c);
+    c = changetype<AstNode>(c).next;
+  }
+  return flags;
+}
+
+function spvGfxCallFlag(nodePtr: usize): i32 {
+  let n: AstNode = changetype<AstNode>(nodePtr);
+  if (n.kind != NK_CALL || n.left == 0) return 0;
+  let cal: AstNode = changetype<AstNode>(n.left);
+  if (cal.kind != NK_IDENT || cal.namePtr == 0) return 0;
+  let np: usize = cal.namePtr;
+  let nl: i32 = cal.nameLen;
+  if (nl == 15) {
+    if (
+      sliceEq(np, nl, "gfx_in_normal_x" as usize, 15) ||
+      sliceEq(np, nl, "gfx_in_normal_y" as usize, 15) ||
+      sliceEq(np, nl, "gfx_in_normal_z" as usize, 15)
+    ) return 1;
+  } else if (nl == 14) {
+    if (sliceEq(np, nl, "gfx_out_normal" as usize, 14)) return 2;
+  } else if (nl == 11) {
+    if (
+      sliceEq(np, nl, "gfx_in_uv_x" as usize, 11) ||
+      sliceEq(np, nl, "gfx_in_uv_y" as usize, 11)
+    ) return 4;
+  } else if (nl == 10) {
+    if (sliceEq(np, nl, "gfx_out_uv" as usize, 10)) return 8;
+  } else if (nl == 12) {
+    if (
+      sliceEq(np, nl, "gfx_sample_r" as usize, 12) ||
+      sliceEq(np, nl, "gfx_sample_g" as usize, 12) ||
+      sliceEq(np, nl, "gfx_sample_b" as usize, 12) ||
+      sliceEq(np, nl, "gfx_sample_a" as usize, 12)
+    ) return 16;
+  }
+  return 0;
+}
+
+function scanSpvGfxFlags(nodePtr: usize, vertexFn: usize, fragmentFn: usize, gfxMode: i32): i32 {
+  if (nodePtr == 0) return 0;
+  let n: AstNode = changetype<AstNode>(nodePtr);
+  if (n.kind == NK_FN) {
+    if ((n.op & 2) != 0) return 0;
+    if ((gfxMode == 1 && nodePtr == fragmentFn) || (gfxMode == 2 && nodePtr == vertexFn)) return 0;
+  }
+  let flags: i32 = spvGfxCallFlag(nodePtr);
+  flags = flags | scanSpvGfxFlags(n.left, vertexFn, fragmentFn, gfxMode);
+  flags = flags | scanSpvGfxFlags(n.right, vertexFn, fragmentFn, gfxMode);
+  if (n.kind == NK_IF || n.kind == NK_FOR || n.kind == NK_TERNARY) {
+    flags = flags | scanSpvGfxFlags(n.extra, vertexFn, fragmentFn, gfxMode);
+  }
+  let c: usize = n.firstChild;
+  while (c != 0) {
+    flags = flags | scanSpvGfxFlags(c, vertexFn, fragmentFn, gfxMode);
     c = changetype<AstNode>(c).next;
   }
   return flags;
@@ -224,6 +315,131 @@ function spvTypeFor(st: SpvState, ty: i32): i32 {
   if (ty == TY_BOOL) return st.idBool;
   if (ty == TY_F32 || ty == TY_F64) return st.idF32;
   return st.idI32;
+}
+
+function emitSpvAsF32(st: SpvState, exprPtr: usize): i32 {
+  if (exprPtr == 0) return st.constZeroF32;
+  let v: i32 = emitSpvExpr(st, exprPtr);
+  let ty: i32 = changetype<AstNode>(exprPtr).resolvedType;
+  if (ty != TY_F32 && ty != TY_F64) {
+    let fv: i32 = spvId(st);
+    spvOp3(st.fnBuf, 111, st.idF32, fv, v); // OpConvertSToF
+    return fv;
+  }
+  return v;
+}
+
+function emitSpvLoadInputComp(st: SpvState, varId: i32, compConstId: i32): i32 {
+  if (varId == 0) return st.constZeroF32;
+  let ptrId: i32 = spvId(st);
+  let resId: i32 = spvId(st);
+  spvOp4(st.fnBuf, 65, st.idPtrInputF32, ptrId, varId, compConstId); // OpAccessChain
+  spvOp3(st.fnBuf, 61, st.idF32, resId, ptrId); // OpLoad
+  return resId;
+}
+
+function emitSpvStoreOutVec(st: SpvState, varId: i32, vecTyId: i32, count: i32, firstArg: usize): void {
+  let vals: ptr<i32> = alloc(16) as ptr<i32>;
+  let arg: usize = firstArg;
+  for (let i: i32 = 0; i < count; i++) {
+    vals[i] = emitSpvAsF32(st, arg);
+    if (arg != 0) arg = changetype<AstNode>(arg).next;
+  }
+  if (varId == 0) return;
+  let b: usize = st.fnBuf;
+  let vecId: i32 = spvId(st);
+  bufU32(b, ((3 + count) << 16) | 80); // OpCompositeConstruct
+  bufU32(b, vecTyId);
+  bufU32(b, vecId);
+  for (let i: i32 = 0; i < count; i++) {
+    bufU32(b, vals[i]);
+  }
+  spvOp2(b, 62, varId, vecId); // OpStore
+}
+
+function emitSpvTexSample(st: SpvState, node: AstNode, compIdx: i32): i32 {
+  if (st.idTexVar == 0 || st.idVec2F32 == 0) return st.constZeroF32;
+  let b: usize = st.fnBuf;
+  let a0: usize = node.firstChild;
+  let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+  let uId: i32 = emitSpvAsF32(st, a0);
+  let vId: i32 = emitSpvAsF32(st, a1);
+  let imgVal: i32 = spvId(st);
+  let uvVal: i32 = spvId(st);
+  let rgbaVal: i32 = spvId(st);
+  let comp: i32 = spvId(st);
+  spvOp3(b, 61, st.idSampledImg, imgVal, st.idTexVar); // OpLoad
+  spvOp4(b, 80, st.idVec2F32, uvVal, uId, vId); // OpCompositeConstruct
+  spvOp4(b, 87, st.idVec4F32, rgbaVal, imgVal, uvVal); // OpImageSampleImplicitLod
+  spvOp4(b, 81, st.idF32, comp, rgbaVal, compIdx); // OpCompositeExtract
+  return comp;
+}
+
+function emitSpvGfxCall(st: SpvState, node: AstNode): i32 {
+  if (st.gfxMode == 0 || node.left == 0) return -1;
+  let cal: AstNode = changetype<AstNode>(node.left);
+  if (cal.kind != NK_IDENT || cal.namePtr == 0) return -1;
+  let np: usize = cal.namePtr;
+  let nl: i32 = cal.nameLen;
+  if (nl == 12) {
+    if (sliceEq(np, nl, "gfx_in_pos_x" as usize, 12)) return emitSpvLoadInputComp(st, st.idInPos, st.constZero);
+    if (sliceEq(np, nl, "gfx_in_pos_y" as usize, 12)) return emitSpvLoadInputComp(st, st.idInPos, st.constOne);
+    if (sliceEq(np, nl, "gfx_in_pos_z" as usize, 12)) return emitSpvLoadInputComp(st, st.idInPos, st.constTwo);
+    if (sliceEq(np, nl, "gfx_sample_r" as usize, 12)) return emitSpvTexSample(st, node, 0);
+    if (sliceEq(np, nl, "gfx_sample_g" as usize, 12)) return emitSpvTexSample(st, node, 1);
+    if (sliceEq(np, nl, "gfx_sample_b" as usize, 12)) return emitSpvTexSample(st, node, 2);
+    if (sliceEq(np, nl, "gfx_sample_a" as usize, 12)) return emitSpvTexSample(st, node, 3);
+  } else if (nl == 15) {
+    if (sliceEq(np, nl, "gfx_in_normal_x" as usize, 15)) return emitSpvLoadInputComp(st, st.idInNormal, st.constZero);
+    if (sliceEq(np, nl, "gfx_in_normal_y" as usize, 15)) return emitSpvLoadInputComp(st, st.idInNormal, st.constOne);
+    if (sliceEq(np, nl, "gfx_in_normal_z" as usize, 15)) return emitSpvLoadInputComp(st, st.idInNormal, st.constTwo);
+  } else if (nl == 14) {
+    if (sliceEq(np, nl, "gfx_in_color_r" as usize, 14)) return emitSpvLoadInputComp(st, st.idInCol, st.constZero);
+    if (sliceEq(np, nl, "gfx_in_color_g" as usize, 14)) return emitSpvLoadInputComp(st, st.idInCol, st.constOne);
+    if (sliceEq(np, nl, "gfx_in_color_b" as usize, 14)) return emitSpvLoadInputComp(st, st.idInCol, st.constTwo);
+    if (sliceEq(np, nl, "gfx_in_color_a" as usize, 14)) return emitSpvLoadInputComp(st, st.idInCol, st.constThree);
+    if (sliceEq(np, nl, "gfx_out_normal" as usize, 14)) {
+      emitSpvStoreOutVec(st, st.idOutNormal, st.idVec3F32, 3, node.firstChild);
+      return st.constZero;
+    }
+  } else if (nl == 11) {
+    if (sliceEq(np, nl, "gfx_in_uv_x" as usize, 11)) return emitSpvLoadInputComp(st, st.idInUv, st.constZero);
+    if (sliceEq(np, nl, "gfx_in_uv_y" as usize, 11)) return emitSpvLoadInputComp(st, st.idInUv, st.constOne);
+    if (sliceEq(np, nl, "gfx_ubo_f32" as usize, 11)) {
+      let b: usize = st.fnBuf;
+      let idxId: i32 = emitSpvExpr(st, node.firstChild);
+      let vecIdxId: i32 = spvId(st);
+      let compIdxId: i32 = spvId(st);
+      spvOp4(b, 195, st.idI32, vecIdxId, idxId, st.constTwo); // OpShiftRightArithmetic
+      spvOp4(b, 199, st.idI32, compIdxId, idxId, st.constThree); // OpBitwiseAnd
+      let ptrId: i32 = spvId(st);
+      let resId: i32 = spvId(st);
+      bufU32(b, (7 << 16) | 65); // OpAccessChain
+      bufU32(b, st.idPtrUniformF32);
+      bufU32(b, ptrId);
+      bufU32(b, st.idUboVar);
+      bufU32(b, st.constZero);
+      bufU32(b, vecIdxId);
+      bufU32(b, compIdxId);
+      spvOp3(b, 61, st.idF32, resId, ptrId); // OpLoad
+      return resId;
+    }
+    if (sliceEq(np, nl, "gfx_out_pos" as usize, 11)) {
+      emitSpvStoreOutVec(st, st.idOutPos, st.idVec4F32, 4, node.firstChild);
+      return st.constZero;
+    }
+  } else if (nl == 13) {
+    if (sliceEq(np, nl, "gfx_out_color" as usize, 13)) {
+      emitSpvStoreOutVec(st, st.idOutCol, st.idVec4F32, 4, node.firstChild);
+      return st.constZero;
+    }
+  } else if (nl == 10) {
+    if (sliceEq(np, nl, "gfx_out_uv" as usize, 10)) {
+      emitSpvStoreOutVec(st, st.idOutUv, st.idVec2F32, 2, node.firstChild);
+      return st.constZero;
+    }
+  }
+  return -1;
 }
 
 function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
@@ -363,6 +579,8 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     else if (op == TK_LTE) { tyId = st.idBool; spvOp = opIsF != 0 ? 188 : 179; }
     else if (op == TK_GT) { tyId = st.idBool; spvOp = opIsF != 0 ? 186 : 173; }
     else if (op == TK_GTE) { tyId = st.idBool; spvOp = opIsF != 0 ? 190 : 175; }
+    else if (op == TK_ANDAND) { tyId = st.idBool; spvOp = 167; } // OpLogicalAnd
+    else if (op == TK_OROR) { tyId = st.idBool; spvOp = 166; } // OpLogicalOr
     let res: i32 = spvId(st);
     spvOp4(b, spvOp, tyId, res, l, r);
     return res;
@@ -425,6 +643,8 @@ function emitSpvExpr(st: SpvState, exprPtr: usize): i32 {
     return val;
   }
   if (k == NK_CALL) {
+    let gfxRes: i32 = emitSpvGfxCall(st, node);
+    if (gfxRes >= 0) return gfxRes;
     let ri: i32 = node.resolvedIdx;
     if (ri == -20) {
       let idxId: i32 = emitSpvExpr(st, node.firstChild);
@@ -698,10 +918,12 @@ function emitSpvStmt(st: SpvState, stmtPtr: usize): i32 {
     if (node.left != 0) {
       let v: i32 = emitSpvExpr(st, node.left);
       if (st.curFnIsMain != 0) {
-        let outPtrId: i32 = spvId(st);
-        spvOp4(b, 65, st.idPtrStorageI32, outPtrId, st.idOutBufVar, st.constZero); // OpAccessChain
-        spvOp2(b, 62, outPtrId, v); // OpStore
-        bufU32(b, (1 << 16) | 253); // Entry point GLCompute returns void
+        if (st.gfxMode == 0) {
+          let outPtrId: i32 = spvId(st);
+          spvOp4(b, 65, st.idPtrStorageI32, outPtrId, st.idOutBufVar, st.constZero); // OpAccessChain
+          spvOp2(b, 62, outPtrId, v); // OpStore
+        }
+        bufU32(b, (1 << 16) | 253); // Entry point returns void
       } else {
         spvOp1(b, 254, v); // OpReturnValue
       }
@@ -826,6 +1048,7 @@ export fn main(): i32 {
   let outLen: i32 = 7;
   let strictMem: bool = false;
   let safeMem: bool = false;
+  let reqStage: i32 = 0;
   let argBuf: usize = alloc(512);
   let ai: i32 = 1;
   while (ai < argc) {
@@ -843,6 +1066,10 @@ export fn main(): i32 {
     } else if (al == 21 && sliceEq(argBuf, al, "--strict-memory=sound" as usize, 21)) {
       safeMem = true;
       strictMem = true;
+    } else if ((al == 14 && sliceEq(argBuf, al, "--stage=vertex" as usize, 14)) || (al == 8 && sliceEq(argBuf, al, "--vertex" as usize, 8))) {
+      reqStage = 1;
+    } else if ((al == 16 && sliceEq(argBuf, al, "--stage=fragment" as usize, 16)) || (al == 10 && sliceEq(argBuf, al, "--fragment" as usize, 10))) {
+      reqStage = 2;
     }
     ai += 1;
   }
@@ -850,7 +1077,14 @@ export fn main(): i32 {
   let progPtr: usize = loadEntryProgramGlr(inPath, inLen);
   elaborateProgram(progPtr);
   let kernelFn: usize = findKernelFn(progPtr);
+  let vertexFn: usize = findVertexFn(progPtr);
+  let fragmentFn: usize = findFragmentFn(progPtr);
   let wgSize: i32 = kernelFn != 0 ? getKernelWorkgroupSize(kernelFn) : 64;
+  let gfxMode: i32 = 0;
+  if (reqStage == 2 && fragmentFn != 0) gfxMode = 2;
+  else if (reqStage == 1 && vertexFn != 0) gfxMode = 1;
+  else if (vertexFn != 0) gfxMode = 1;
+  else if (fragmentFn != 0) gfxMode = 2;
   macroExpandProgram(progPtr);
   inlineProgram(progPtr);
   checkProgram(progPtr);
@@ -877,84 +1111,164 @@ export fn main(): i32 {
   st.paramBufVars = alloc(64) as ptr<i32>;
   st.paramElemSpvTypes = alloc(64) as ptr<i32>;
   st.scratchF32 = alloc(8);
-  st.usesWorkgroup = scanSpvUsesWorkgroup(progPtr) ? 1 : 0;
-  st.usesSubgroups = scanSpvSubgroupFlags(progPtr);
+  st.gfxMode = gfxMode;
+  st.usesWorkgroup = gfxMode == 0 && scanSpvUsesWorkgroup(progPtr) ? 1 : 0;
+  st.usesSubgroups = gfxMode == 0 ? scanSpvSubgroupFlags(progPtr) : 0;
 
-  st.idVoid = spvId(st);
-  st.idBool = spvId(st);
-  st.idI32 = spvId(st);
-  st.idF32 = spvId(st);
-  st.idVec3I32 = spvId(st);
-  st.idPtrInputVec3 = spvId(st);
-  st.idPtrInputI32 = spvId(st);
-  st.idGlobalInvId = spvId(st);
-  st.idWorkgroupId = spvId(st);
-  st.idLocalInvId = spvId(st);
-  st.idFnVoid = spvId(st);
-  st.idFnI32 = spvId(st);
-  st.constZero = spvId(st);
-  st.constZeroF32 = spvId(st);
-  st.constOne = spvId(st);
-  st.constTwo = spvId(st);
-  st.constBarrierSem = spvId(st);
-  st.constFenceSem = spvId(st);
-  st.idOutStruct = spvId(st);
-  st.idPtrStorageStruct = spvId(st);
-  st.idPtrStorageI32 = spvId(st);
-  st.idOutBufVar = spvId(st);
-  st.idAbufArr = spvId(st);
-  st.idAbufStruct = spvId(st);
-  st.idPtrStorageAbuf = spvId(st);
-  st.idAbufVar = spvId(st);
+  if (gfxMode == 0) {
+    st.idVoid = spvId(st);
+    st.idBool = spvId(st);
+    st.idI32 = spvId(st);
+    st.idF32 = spvId(st);
+    st.idVec3I32 = spvId(st);
+    st.idPtrInputVec3 = spvId(st);
+    st.idPtrInputI32 = spvId(st);
+    st.idGlobalInvId = spvId(st);
+    st.idWorkgroupId = spvId(st);
+    st.idLocalInvId = spvId(st);
+    st.idFnVoid = spvId(st);
+    st.idFnI32 = spvId(st);
+    st.constZero = spvId(st);
+    st.constZeroF32 = spvId(st);
+    st.constOne = spvId(st);
+    st.constTwo = spvId(st);
+    st.constBarrierSem = spvId(st);
+    st.constFenceSem = spvId(st);
+    st.idOutStruct = spvId(st);
+    st.idPtrStorageStruct = spvId(st);
+    st.idPtrStorageI32 = spvId(st);
+    st.idOutBufVar = spvId(st);
+    st.idAbufArr = spvId(st);
+    st.idAbufStruct = spvId(st);
+    st.idPtrStorageAbuf = spvId(st);
+    st.idAbufVar = spvId(st);
 
-  if (st.usesWorkgroup != 0 || st.usesSubgroups != 0) {
-    st.idU32 = spvId(st);
-  }
-  if (st.usesWorkgroup != 0) {
-    st.idC256 = spvId(st);
-    st.idWgArr = spvId(st);
-    st.idPtrWgArr = spvId(st);
-    st.idPtrWgF32 = spvId(st);
-    st.idWgVar = spvId(st);
-  }
-  if (st.usesSubgroups != 0) {
-    st.idScopeSubgroup = spvId(st);
-    st.idVec4U32 = spvId(st);
-    st.constFalseBool = spvId(st);
-  }
-
-  if (kernelFn != 0) {
-    let kp: usize = changetype<AstNode>(kernelFn).firstChild;
-    let pi: i32 = 0;
-    while (kp != 0 && pi < 16) {
-      let kpn: AstNode = changetype<AstNode>(kp);
-      if (isPtrType(kpn.resolvedType)) {
-        let elemTy: i32 = ptrElemType(kpn.resolvedType);
-        let elemSpvTy: i32 = (elemTy == TY_F32 || elemTy == TY_F64) ? st.idF32 : st.idI32;
-        if (elemSpvTy == st.idF32) st.hasF32BufParam = 1;
-        else st.hasI32BufParam = 1;
-        st.paramElemSpvTypes[pi] = elemSpvTy;
-        st.paramBufVars[pi] = spvId(st);
-      }
-      pi += 1;
-      kp = kpn.next;
+    if (st.usesWorkgroup != 0 || st.usesSubgroups != 0) {
+      st.idU32 = spvId(st);
     }
-  }
-  if (st.hasF32BufParam != 0) {
-    st.idPtrStorageF32 = spvId(st);
-    st.idArrF32 = spvId(st);
-    st.idStructF32 = spvId(st);
-    st.idPtrStorageStructF32 = spvId(st);
-  }
-  if (st.hasI32BufParam != 0) {
-    st.idArrI32 = spvId(st);
-    st.idStructI32 = spvId(st);
-    st.idPtrStorageStructI32 = spvId(st);
+    if (st.usesWorkgroup != 0) {
+      st.idC256 = spvId(st);
+      st.idWgArr = spvId(st);
+      st.idPtrWgArr = spvId(st);
+      st.idPtrWgF32 = spvId(st);
+      st.idWgVar = spvId(st);
+    }
+    if (st.usesSubgroups != 0) {
+      st.idScopeSubgroup = spvId(st);
+      st.idVec4U32 = spvId(st);
+      st.constFalseBool = spvId(st);
+    }
+
+    if (kernelFn != 0) {
+      let kp: usize = changetype<AstNode>(kernelFn).firstChild;
+      let pi: i32 = 0;
+      while (kp != 0 && pi < 16) {
+        let kpn: AstNode = changetype<AstNode>(kp);
+        if (isPtrType(kpn.resolvedType)) {
+          let elemTy: i32 = ptrElemType(kpn.resolvedType);
+          let elemSpvTy: i32 = (elemTy == TY_F32 || elemTy == TY_F64) ? st.idF32 : st.idI32;
+          if (elemSpvTy == st.idF32) st.hasF32BufParam = 1;
+          else st.hasI32BufParam = 1;
+          st.paramElemSpvTypes[pi] = elemSpvTy;
+          st.paramBufVars[pi] = spvId(st);
+        }
+        pi += 1;
+        kp = kpn.next;
+      }
+    }
+    if (st.hasF32BufParam != 0) {
+      st.idPtrStorageF32 = spvId(st);
+      st.idArrF32 = spvId(st);
+      st.idStructF32 = spvId(st);
+      st.idPtrStorageStructF32 = spvId(st);
+    }
+    if (st.hasI32BufParam != 0) {
+      st.idArrI32 = spvId(st);
+      st.idStructI32 = spvId(st);
+      st.idPtrStorageStructI32 = spvId(st);
+    }
+  } else {
+    st.idVoid = spvId(st);
+    st.idBool = spvId(st);
+    st.idI32 = spvId(st);
+    st.idF32 = spvId(st);
+    st.idFnVoid = spvId(st);
+    st.idFnI32 = spvId(st);
+    st.constZero = spvId(st);
+    st.constZeroF32 = spvId(st);
+    st.constOne = spvId(st);
+    st.constTwo = spvId(st);
+    st.constThree = spvId(st);
+    st.const16 = spvId(st);
+    st.idVec3F32 = spvId(st);
+    st.idVec4F32 = spvId(st);
+    st.idPtrInputVec4F32 = spvId(st);
+    st.idPtrInputF32 = spvId(st);
+    st.idPtrOutputVec4F32 = spvId(st);
+    st.idInCol = spvId(st);
+    st.idOutCol = spvId(st);
+    let gfxFlags: i32 = scanSpvGfxFlags(progPtr, vertexFn, fragmentFn, gfxMode);
+    st.usesInNormal = (gfxFlags & 1) != 0 ? 1 : 0;
+    st.usesOutNormal = (gfxMode == 1 && (gfxFlags & 2) != 0) ? 1 : 0;
+    st.usesInUv = (gfxFlags & 4) != 0 ? 1 : 0;
+    st.usesOutUv = (gfxMode == 1 && (gfxFlags & 8) != 0) ? 1 : 0;
+    st.usesTexSample = (gfxMode == 2 && (gfxFlags & 16) != 0) ? 1 : 0;
+    st.idVec2F32 = 0;
+    st.idPtrInputVec3F32 = 0;
+    st.idPtrInputVec2F32 = 0;
+    st.idPtrOutputVec3F32 = 0;
+    st.idPtrOutputVec2F32 = 0;
+    st.idInPos = 0;
+    st.idOutPos = 0;
+    st.idInNormal = 0;
+    st.idOutNormal = 0;
+    st.idInUv = 0;
+    st.idOutUv = 0;
+    st.idImg2D = 0;
+    st.idSampledImg = 0;
+    st.idPtrUniformConstImg = 0;
+    st.idTexVar = 0;
+    if (gfxMode == 1 || st.usesInNormal != 0) {
+      st.idPtrInputVec3F32 = spvId(st);
+    }
+    if (gfxMode == 1) {
+      st.idInPos = spvId(st);
+      st.idOutPos = spvId(st);
+    }
+    if (st.usesInNormal != 0) {
+      st.idInNormal = spvId(st);
+    }
+    if (st.usesOutNormal != 0) {
+      st.idPtrOutputVec3F32 = spvId(st);
+      st.idOutNormal = spvId(st);
+    }
+    if (st.usesInUv != 0 || st.usesOutUv != 0 || st.usesTexSample != 0) {
+      st.idVec2F32 = spvId(st);
+    }
+    if (st.usesInUv != 0) {
+      st.idPtrInputVec2F32 = spvId(st);
+      st.idInUv = spvId(st);
+    }
+    if (st.usesOutUv != 0) {
+      st.idPtrOutputVec2F32 = spvId(st);
+      st.idOutUv = spvId(st);
+    }
+    st.idArrVec4 = spvId(st);
+    st.idUboStruct = spvId(st);
+    st.idPtrUniformStruct = spvId(st);
+    st.idPtrUniformF32 = spvId(st);
+    st.idUboVar = spvId(st);
+    if (st.usesTexSample != 0) {
+      st.idImg2D = spvId(st);
+      st.idSampledImg = spvId(st);
+      st.idPtrUniformConstImg = spvId(st);
+      st.idTexVar = spvId(st);
+    }
   }
 
   let epNamePtr: ptr<u8> = "main" as ptr<u8>;
   let epNameLen: i32 = 4;
-  if (kernelFn != 0) {
+  if (gfxMode == 0 && kernelFn != 0) {
     let kd: AstNode = changetype<AstNode>(kernelFn);
     epNamePtr = kd.namePtr as ptr<u8>;
     epNameLen = kd.nameLen;
@@ -966,11 +1280,15 @@ export fn main(): i32 {
   while (cur != 0) {
     let d: AstNode = changetype<AstNode>(cur);
     if (d.kind == NK_FN && (d.op & 2) == 0) {
+      if ((gfxMode == 1 && cur == fragmentFn) || (gfxMode == 2 && cur == vertexFn)) {
+        cur = d.next;
+        continue;
+      }
       let fid: i32 = spvId(st);
       st.fnIds[d.resolvedIdx] = fid;
-      let isKernEntry: bool = (cur == kernelFn);
-      st.fnRetSpvTypes[d.resolvedIdx] = (isKernEntry || d.resolvedType == TY_VOID) ? st.idVoid : spvTypeFor(st, d.resolvedType);
-      if (isKernEntry) st.mainId = fid;
+      let isEntry: bool = gfxMode == 0 ? (cur == kernelFn) : ((gfxMode == 1 && cur == vertexFn) || (gfxMode == 2 && cur == fragmentFn));
+      st.fnRetSpvTypes[d.resolvedIdx] = (isEntry || d.resolvedType == TY_VOID) ? st.idVoid : spvTypeFor(st, d.resolvedType);
+      if (isEntry) st.mainId = fid;
     }
     cur = d.next;
   }
@@ -991,117 +1309,245 @@ export fn main(): i32 {
     if ((st.usesSubgroups & 4) != 0) spvOp1(st.hdrBuf, 17, 64); // OpCapability GroupNonUniformBallot
   }
   spvOp2(st.hdrBuf, 14, 0, 1); // OpMemoryModel Logical GLSL450
-  // OpEntryPoint GLCompute %main "<name>" %gl_GlobalInvocationID %gl_WorkGroupID %gl_LocalInvocationID
-  let epStart: i32 = bufLen(st.hdrBuf);
-  bufU32(st.hdrBuf, 0);
-  bufU32(st.hdrBuf, 5); // GLCompute
-  bufU32(st.hdrBuf, st.mainId);
-  spvStrWords(st.hdrBuf, epNamePtr, epNameLen);
-  bufU32(st.hdrBuf, st.idGlobalInvId);
-  bufU32(st.hdrBuf, st.idWorkgroupId);
-  bufU32(st.hdrBuf, st.idLocalInvId);
-  let epWords: i32 = (bufLen(st.hdrBuf) - epStart) / 4;
-  bufPatch32(st.hdrBuf, epStart, (epWords << 16) | 15);
 
-  // OpExecutionMode %main LocalSize <wgSize> 1 1
-  bufU32(st.hdrBuf, (6 << 16) | 16);
-  bufU32(st.hdrBuf, st.mainId);
-  bufU32(st.hdrBuf, 17); // LocalSize
-  bufU32(st.hdrBuf, wgSize);
-  bufU32(st.hdrBuf, 1);
-  bufU32(st.hdrBuf, 1);
+  if (gfxMode == 0) {
+    // OpEntryPoint GLCompute %main "<name>" %gl_GlobalInvocationID %gl_WorkGroupID %gl_LocalInvocationID
+    let epStart: i32 = bufLen(st.hdrBuf);
+    bufU32(st.hdrBuf, 0);
+    bufU32(st.hdrBuf, 5); // GLCompute
+    bufU32(st.hdrBuf, st.mainId);
+    spvStrWords(st.hdrBuf, epNamePtr, epNameLen);
+    bufU32(st.hdrBuf, st.idGlobalInvId);
+    bufU32(st.hdrBuf, st.idWorkgroupId);
+    bufU32(st.hdrBuf, st.idLocalInvId);
+    let epWords: i32 = (bufLen(st.hdrBuf) - epStart) / 4;
+    bufPatch32(st.hdrBuf, epStart, (epWords << 16) | 15);
 
-  spvOp3(st.hdrBuf, 71, st.idGlobalInvId, 11, 28); // OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
-  spvOp3(st.hdrBuf, 71, st.idWorkgroupId, 11, 26); // OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
-  spvOp3(st.hdrBuf, 71, st.idLocalInvId, 11, 27); // OpDecorate %gl_LocalInvocationID BuiltIn LocalInvocationId
-  spvOp2(st.hdrBuf, 71, st.idOutStruct, 2); // OpDecorate %OutBuf Block
-  spvOp4(st.hdrBuf, 72, st.idOutStruct, 0, 35, 0); // OpMemberDecorate %OutBuf 0 Offset 0
-  spvOp3(st.hdrBuf, 71, st.idOutBufVar, 34, 0); // OpDecorate %outBuf DescriptorSet 0
-  spvOp3(st.hdrBuf, 71, st.idOutBufVar, 33, 0); // OpDecorate %outBuf Binding 0
-  spvOp3(st.hdrBuf, 71, st.idAbufArr, 6, 4); // OpDecorate %abufArr ArrayStride 4
-  spvOp2(st.hdrBuf, 71, st.idAbufStruct, 2); // OpDecorate %AbufStruct Block
-  spvOp4(st.hdrBuf, 72, st.idAbufStruct, 0, 35, 0); // OpMemberDecorate %AbufStruct 0 Offset 0
-  spvOp3(st.hdrBuf, 71, st.idAbufVar, 34, 0); // OpDecorate %abufVar DescriptorSet 0
-  spvOp3(st.hdrBuf, 71, st.idAbufVar, 33, 1); // OpDecorate %abufVar Binding 1
-  if (st.hasF32BufParam != 0) {
-    spvOp3(st.hdrBuf, 71, st.idArrF32, 6, 4); // OpDecorate %arrF32 ArrayStride 4
-    spvOp2(st.hdrBuf, 71, st.idStructF32, 2); // OpDecorate %StructF32 Block
-    spvOp4(st.hdrBuf, 72, st.idStructF32, 0, 35, 0); // OpMemberDecorate %StructF32 0 Offset 0
-  }
-  if (st.hasI32BufParam != 0) {
-    spvOp3(st.hdrBuf, 71, st.idArrI32, 6, 4); // OpDecorate %arrI32 ArrayStride 4
-    spvOp2(st.hdrBuf, 71, st.idStructI32, 2); // OpDecorate %StructI32 Block
-    spvOp4(st.hdrBuf, 72, st.idStructI32, 0, 35, 0); // OpMemberDecorate %StructI32 0 Offset 0
-  }
-  let bindIdx: i32 = 2;
-  for (let pi: i32 = 0; pi < 16; pi++) {
-    if (st.paramBufVars[pi] != 0) {
-      spvOp3(st.hdrBuf, 71, st.paramBufVars[pi], 34, 0); // DescriptorSet 0
-      spvOp3(st.hdrBuf, 71, st.paramBufVars[pi], 33, bindIdx); // Binding <bindIdx>
-      bindIdx += 1;
+    // OpExecutionMode %main LocalSize <wgSize> 1 1
+    bufU32(st.hdrBuf, (6 << 16) | 16);
+    bufU32(st.hdrBuf, st.mainId);
+    bufU32(st.hdrBuf, 17); // LocalSize
+    bufU32(st.hdrBuf, wgSize);
+    bufU32(st.hdrBuf, 1);
+    bufU32(st.hdrBuf, 1);
+
+    spvOp3(st.hdrBuf, 71, st.idGlobalInvId, 11, 28); // OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+    spvOp3(st.hdrBuf, 71, st.idWorkgroupId, 11, 26); // OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
+    spvOp3(st.hdrBuf, 71, st.idLocalInvId, 11, 27); // OpDecorate %gl_LocalInvocationID BuiltIn LocalInvocationId
+    spvOp2(st.hdrBuf, 71, st.idOutStruct, 2); // OpDecorate %OutBuf Block
+    spvOp4(st.hdrBuf, 72, st.idOutStruct, 0, 35, 0); // OpMemberDecorate %OutBuf 0 Offset 0
+    spvOp3(st.hdrBuf, 71, st.idOutBufVar, 34, 0); // OpDecorate %outBuf DescriptorSet 0
+    spvOp3(st.hdrBuf, 71, st.idOutBufVar, 33, 0); // OpDecorate %outBuf Binding 0
+    spvOp3(st.hdrBuf, 71, st.idAbufArr, 6, 4); // OpDecorate %abufArr ArrayStride 4
+    spvOp2(st.hdrBuf, 71, st.idAbufStruct, 2); // OpDecorate %AbufStruct Block
+    spvOp4(st.hdrBuf, 72, st.idAbufStruct, 0, 35, 0); // OpMemberDecorate %AbufStruct 0 Offset 0
+    spvOp3(st.hdrBuf, 71, st.idAbufVar, 34, 0); // OpDecorate %abufVar DescriptorSet 0
+    spvOp3(st.hdrBuf, 71, st.idAbufVar, 33, 1); // OpDecorate %abufVar Binding 1
+    if (st.hasF32BufParam != 0) {
+      spvOp3(st.hdrBuf, 71, st.idArrF32, 6, 4); // OpDecorate %arrF32 ArrayStride 4
+      spvOp2(st.hdrBuf, 71, st.idStructF32, 2); // OpDecorate %StructF32 Block
+      spvOp4(st.hdrBuf, 72, st.idStructF32, 0, 35, 0); // OpMemberDecorate %StructF32 0 Offset 0
     }
-  }
+    if (st.hasI32BufParam != 0) {
+      spvOp3(st.hdrBuf, 71, st.idArrI32, 6, 4); // OpDecorate %arrI32 ArrayStride 4
+      spvOp2(st.hdrBuf, 71, st.idStructI32, 2); // OpDecorate %StructI32 Block
+      spvOp4(st.hdrBuf, 72, st.idStructI32, 0, 35, 0); // OpMemberDecorate %StructI32 0 Offset 0
+    }
+    let bindIdx: i32 = 2;
+    for (let pi: i32 = 0; pi < 16; pi++) {
+      if (st.paramBufVars[pi] != 0) {
+        spvOp3(st.hdrBuf, 71, st.paramBufVars[pi], 34, 0); // DescriptorSet 0
+        spvOp3(st.hdrBuf, 71, st.paramBufVars[pi], 33, bindIdx); // Binding <bindIdx>
+        bindIdx += 1;
+      }
+    }
 
-  // Types & globals
-  spvOp1(st.typeBuf, 19, st.idVoid); // OpTypeVoid
-  spvOp1(st.typeBuf, 20, st.idBool); // OpTypeBool
-  spvOp3(st.typeBuf, 21, st.idI32, 32, 1); // OpTypeInt 32 1
-  spvOp2(st.typeBuf, 22, st.idF32, 32); // OpTypeFloat 32
-  if (st.usesWorkgroup != 0 || st.usesSubgroups != 0) {
-    spvOp3(st.typeBuf, 21, st.idU32, 32, 0); // OpTypeInt 32 0
-  }
-  if (st.usesWorkgroup != 0) {
-    spvOp3(st.typeBuf, 43, st.idU32, st.idC256, 256); // OpConstant %u32 %c256 256
-    spvOp3(st.typeBuf, 28, st.idWgArr, st.idF32, st.idC256); // OpTypeArray %arrWg %f32 %c256
-    spvOp3(st.typeBuf, 32, st.idPtrWgArr, 4, st.idWgArr); // OpTypePointer Workgroup %arrWg
-    spvOp3(st.typeBuf, 32, st.idPtrWgF32, 4, st.idF32); // OpTypePointer Workgroup %f32
-    spvOp3(st.typeBuf, 59, st.idPtrWgArr, st.idWgVar, 4); // OpVariable %ptrWgArr %wgVar Workgroup
-  }
-  if (st.usesSubgroups != 0) {
-    spvOp3(st.typeBuf, 43, st.idU32, st.idScopeSubgroup, 3); // OpConstant %u32 %scopeSg 3 (Subgroup)
-    spvOp3(st.typeBuf, 23, st.idVec4U32, st.idU32, 4); // OpTypeVector %v4u32 %u32 4
-    spvOp2(st.typeBuf, 42, st.idBool, st.constFalseBool); // OpConstantFalse %bool
-  }
-  spvOp3(st.typeBuf, 23, st.idVec3I32, st.idI32, 3); // OpTypeVector
-  spvOp3(st.typeBuf, 32, st.idPtrInputVec3, 1, st.idVec3I32); // OpTypePointer Input
-  spvOp3(st.typeBuf, 32, st.idPtrInputI32, 1, st.idI32); // OpTypePointer Input i32
-  spvOp3(st.typeBuf, 59, st.idPtrInputVec3, st.idGlobalInvId, 1); // OpVariable Input
-  spvOp3(st.typeBuf, 59, st.idPtrInputVec3, st.idWorkgroupId, 1); // OpVariable Input
-  spvOp3(st.typeBuf, 59, st.idPtrInputVec3, st.idLocalInvId, 1); // OpVariable Input
-  spvOp2(st.typeBuf, 33, st.idFnVoid, st.idVoid); // OpTypeFunction void()
-  spvOp2(st.typeBuf, 33, st.idFnI32, st.idI32); // OpTypeFunction i32()
-  st.fnSigBuf[0] = st.idVoid; st.fnSigBuf[1] = 0; st.fnSigBuf[18] = st.idFnVoid;
-  st.fnSigBuf[20] = st.idI32; st.fnSigBuf[21] = 0; st.fnSigBuf[38] = st.idFnI32;
-  st.fnSigCount = 2;
-  spvOp3(st.typeBuf, 43, st.idI32, st.constZero, 0);
-  spvOp3(st.typeBuf, 43, st.idF32, st.constZeroF32, 0);
-  spvOp3(st.typeBuf, 43, st.idI32, st.constOne, 1);
-  spvOp3(st.typeBuf, 43, st.idI32, st.constTwo, 2);
-  spvOp3(st.typeBuf, 43, st.idI32, st.constBarrierSem, 0x108);
-  spvOp3(st.typeBuf, 43, st.idI32, st.constFenceSem, 0x48);
-  spvOp2(st.typeBuf, 30, st.idOutStruct, st.idI32); // OpTypeStruct { i32 }
-  spvOp3(st.typeBuf, 32, st.idPtrStorageStruct, 12, st.idOutStruct); // OpTypePointer StorageBuffer Struct
-  spvOp3(st.typeBuf, 32, st.idPtrStorageI32, 12, st.idI32); // OpTypePointer StorageBuffer i32
-  spvOp3(st.typeBuf, 59, st.idPtrStorageStruct, st.idOutBufVar, 12); // OpVariable StorageBuffer
-  spvOp2(st.typeBuf, 29, st.idAbufArr, st.idI32); // OpTypeRuntimeArray i32
-  spvOp2(st.typeBuf, 30, st.idAbufStruct, st.idAbufArr); // OpTypeStruct { []i32 }
-  spvOp3(st.typeBuf, 32, st.idPtrStorageAbuf, 12, st.idAbufStruct); // OpTypePointer StorageBuffer AbufStruct
-  spvOp3(st.typeBuf, 59, st.idPtrStorageAbuf, st.idAbufVar, 12); // OpVariable StorageBuffer
-  if (st.hasF32BufParam != 0) {
-    spvOp3(st.typeBuf, 32, st.idPtrStorageF32, 12, st.idF32); // OpTypePointer StorageBuffer f32
-    spvOp2(st.typeBuf, 29, st.idArrF32, st.idF32); // OpTypeRuntimeArray f32
-    spvOp2(st.typeBuf, 30, st.idStructF32, st.idArrF32); // OpTypeStruct { []f32 }
-    spvOp3(st.typeBuf, 32, st.idPtrStorageStructF32, 12, st.idStructF32); // OpTypePointer StorageBuffer StructF32
-  }
-  if (st.hasI32BufParam != 0) {
-    spvOp2(st.typeBuf, 29, st.idArrI32, st.idI32); // OpTypeRuntimeArray i32
-    spvOp2(st.typeBuf, 30, st.idStructI32, st.idArrI32); // OpTypeStruct { []i32 }
-    spvOp3(st.typeBuf, 32, st.idPtrStorageStructI32, 12, st.idStructI32); // OpTypePointer StorageBuffer StructI32
-  }
-  for (let pi: i32 = 0; pi < 16; pi++) {
-    if (st.paramBufVars[pi] != 0) {
-      let pPtrTy: i32 = st.paramElemSpvTypes[pi] == st.idF32 ? st.idPtrStorageStructF32 : st.idPtrStorageStructI32;
-      spvOp3(st.typeBuf, 59, pPtrTy, st.paramBufVars[pi], 12); // OpVariable StorageBuffer
+    // Types & globals
+    spvOp1(st.typeBuf, 19, st.idVoid); // OpTypeVoid
+    spvOp1(st.typeBuf, 20, st.idBool); // OpTypeBool
+    spvOp3(st.typeBuf, 21, st.idI32, 32, 1); // OpTypeInt 32 1
+    spvOp2(st.typeBuf, 22, st.idF32, 32); // OpTypeFloat 32
+    if (st.usesWorkgroup != 0 || st.usesSubgroups != 0) {
+      spvOp3(st.typeBuf, 21, st.idU32, 32, 0); // OpTypeInt 32 0
+    }
+    if (st.usesWorkgroup != 0) {
+      spvOp3(st.typeBuf, 43, st.idU32, st.idC256, 256); // OpConstant %u32 %c256 256
+      spvOp3(st.typeBuf, 28, st.idWgArr, st.idF32, st.idC256); // OpTypeArray %arrWg %f32 %c256
+      spvOp3(st.typeBuf, 32, st.idPtrWgArr, 4, st.idWgArr); // OpTypePointer Workgroup %arrWg
+      spvOp3(st.typeBuf, 32, st.idPtrWgF32, 4, st.idF32); // OpTypePointer Workgroup %f32
+      spvOp3(st.typeBuf, 59, st.idPtrWgArr, st.idWgVar, 4); // OpVariable %ptrWgArr %wgVar Workgroup
+    }
+    if (st.usesSubgroups != 0) {
+      spvOp3(st.typeBuf, 43, st.idU32, st.idScopeSubgroup, 3); // OpConstant %u32 %scopeSg 3 (Subgroup)
+      spvOp3(st.typeBuf, 23, st.idVec4U32, st.idU32, 4); // OpTypeVector %v4u32 %u32 4
+      spvOp2(st.typeBuf, 42, st.idBool, st.constFalseBool); // OpConstantFalse %bool
+    }
+    spvOp3(st.typeBuf, 23, st.idVec3I32, st.idI32, 3); // OpTypeVector
+    spvOp3(st.typeBuf, 32, st.idPtrInputVec3, 1, st.idVec3I32); // OpTypePointer Input
+    spvOp3(st.typeBuf, 32, st.idPtrInputI32, 1, st.idI32); // OpTypePointer Input i32
+    spvOp3(st.typeBuf, 59, st.idPtrInputVec3, st.idGlobalInvId, 1); // OpVariable Input
+    spvOp3(st.typeBuf, 59, st.idPtrInputVec3, st.idWorkgroupId, 1); // OpVariable Input
+    spvOp3(st.typeBuf, 59, st.idPtrInputVec3, st.idLocalInvId, 1); // OpVariable Input
+    spvOp2(st.typeBuf, 33, st.idFnVoid, st.idVoid); // OpTypeFunction void()
+    spvOp2(st.typeBuf, 33, st.idFnI32, st.idI32); // OpTypeFunction i32()
+    st.fnSigBuf[0] = st.idVoid; st.fnSigBuf[1] = 0; st.fnSigBuf[18] = st.idFnVoid;
+    st.fnSigBuf[20] = st.idI32; st.fnSigBuf[21] = 0; st.fnSigBuf[38] = st.idFnI32;
+    st.fnSigCount = 2;
+    spvOp3(st.typeBuf, 43, st.idI32, st.constZero, 0);
+    spvOp3(st.typeBuf, 43, st.idF32, st.constZeroF32, 0);
+    spvOp3(st.typeBuf, 43, st.idI32, st.constOne, 1);
+    spvOp3(st.typeBuf, 43, st.idI32, st.constTwo, 2);
+    spvOp3(st.typeBuf, 43, st.idI32, st.constBarrierSem, 0x108);
+    spvOp3(st.typeBuf, 43, st.idI32, st.constFenceSem, 0x48);
+    spvOp2(st.typeBuf, 30, st.idOutStruct, st.idI32); // OpTypeStruct { i32 }
+    spvOp3(st.typeBuf, 32, st.idPtrStorageStruct, 12, st.idOutStruct); // OpTypePointer StorageBuffer Struct
+    spvOp3(st.typeBuf, 32, st.idPtrStorageI32, 12, st.idI32); // OpTypePointer StorageBuffer i32
+    spvOp3(st.typeBuf, 59, st.idPtrStorageStruct, st.idOutBufVar, 12); // OpVariable StorageBuffer
+    spvOp2(st.typeBuf, 29, st.idAbufArr, st.idI32); // OpTypeRuntimeArray i32
+    spvOp2(st.typeBuf, 30, st.idAbufStruct, st.idAbufArr); // OpTypeStruct { []i32 }
+    spvOp3(st.typeBuf, 32, st.idPtrStorageAbuf, 12, st.idAbufStruct); // OpTypePointer StorageBuffer AbufStruct
+    spvOp3(st.typeBuf, 59, st.idPtrStorageAbuf, st.idAbufVar, 12); // OpVariable StorageBuffer
+    if (st.hasF32BufParam != 0) {
+      spvOp3(st.typeBuf, 32, st.idPtrStorageF32, 12, st.idF32); // OpTypePointer StorageBuffer f32
+      spvOp2(st.typeBuf, 29, st.idArrF32, st.idF32); // OpTypeRuntimeArray f32
+      spvOp2(st.typeBuf, 30, st.idStructF32, st.idArrF32); // OpTypeStruct { []f32 }
+      spvOp3(st.typeBuf, 32, st.idPtrStorageStructF32, 12, st.idStructF32); // OpTypePointer StorageBuffer StructF32
+    }
+    if (st.hasI32BufParam != 0) {
+      spvOp2(st.typeBuf, 29, st.idArrI32, st.idI32); // OpTypeRuntimeArray i32
+      spvOp2(st.typeBuf, 30, st.idStructI32, st.idArrI32); // OpTypeStruct { []i32 }
+      spvOp3(st.typeBuf, 32, st.idPtrStorageStructI32, 12, st.idStructI32); // OpTypePointer StorageBuffer StructI32
+    }
+    for (let pi: i32 = 0; pi < 16; pi++) {
+      if (st.paramBufVars[pi] != 0) {
+        let pPtrTy: i32 = st.paramElemSpvTypes[pi] == st.idF32 ? st.idPtrStorageStructF32 : st.idPtrStorageStructI32;
+        spvOp3(st.typeBuf, 59, pPtrTy, st.paramBufVars[pi], 12); // OpVariable StorageBuffer
+      }
+    }
+  } else {
+    // OpEntryPoint Vertex/Fragment %main "main" ...
+    let epStart: i32 = bufLen(st.hdrBuf);
+    bufU32(st.hdrBuf, 0);
+    bufU32(st.hdrBuf, gfxMode == 1 ? 0 : 4); // 0 = Vertex, 4 = Fragment
+    bufU32(st.hdrBuf, st.mainId);
+    spvStrWords(st.hdrBuf, epNamePtr, epNameLen);
+    if (gfxMode == 1) {
+      bufU32(st.hdrBuf, st.idInPos);
+      bufU32(st.hdrBuf, st.idInCol);
+      if (st.idInNormal != 0) bufU32(st.hdrBuf, st.idInNormal);
+      if (st.idInUv != 0) bufU32(st.hdrBuf, st.idInUv);
+      bufU32(st.hdrBuf, st.idOutPos);
+      bufU32(st.hdrBuf, st.idOutCol);
+      if (st.idOutNormal != 0) bufU32(st.hdrBuf, st.idOutNormal);
+      if (st.idOutUv != 0) bufU32(st.hdrBuf, st.idOutUv);
+    } else {
+      bufU32(st.hdrBuf, st.idInCol);
+      if (st.idInNormal != 0) bufU32(st.hdrBuf, st.idInNormal);
+      if (st.idInUv != 0) bufU32(st.hdrBuf, st.idInUv);
+      bufU32(st.hdrBuf, st.idOutCol);
+    }
+    let epWords: i32 = (bufLen(st.hdrBuf) - epStart) / 4;
+    bufPatch32(st.hdrBuf, epStart, (epWords << 16) | 15);
+
+    if (gfxMode == 2) {
+      spvOp2(st.hdrBuf, 16, st.mainId, 7); // OpExecutionMode %main OriginUpperLeft
+    }
+
+    // Decorations
+    if (gfxMode == 1) {
+      spvOp3(st.hdrBuf, 71, st.idInPos, 30, 0); // Location 0
+      spvOp3(st.hdrBuf, 71, st.idInCol, 30, 1); // Location 1
+      if (st.idInNormal != 0) spvOp3(st.hdrBuf, 71, st.idInNormal, 30, 2); // Location 2
+      if (st.idInUv != 0) spvOp3(st.hdrBuf, 71, st.idInUv, 30, 3); // Location 3
+      spvOp3(st.hdrBuf, 71, st.idOutPos, 11, 0); // BuiltIn Position
+      spvOp3(st.hdrBuf, 71, st.idOutCol, 30, 0); // Location 0
+      if (st.idOutNormal != 0) spvOp3(st.hdrBuf, 71, st.idOutNormal, 30, 1); // Location 1
+      if (st.idOutUv != 0) spvOp3(st.hdrBuf, 71, st.idOutUv, 30, 2); // Location 2
+    } else {
+      spvOp3(st.hdrBuf, 71, st.idInCol, 30, 0); // Location 0
+      if (st.idInNormal != 0) spvOp3(st.hdrBuf, 71, st.idInNormal, 30, 1); // Location 1
+      if (st.idInUv != 0) spvOp3(st.hdrBuf, 71, st.idInUv, 30, 2); // Location 2
+      spvOp3(st.hdrBuf, 71, st.idOutCol, 30, 0); // Location 0
+    }
+    spvOp3(st.hdrBuf, 71, st.idArrVec4, 6, 16); // ArrayStride 16
+    spvOp2(st.hdrBuf, 71, st.idUboStruct, 2); // Block
+    spvOp4(st.hdrBuf, 72, st.idUboStruct, 0, 35, 0); // Offset 0
+    spvOp3(st.hdrBuf, 71, st.idUboVar, 34, 0); // DescriptorSet 0
+    spvOp3(st.hdrBuf, 71, st.idUboVar, 33, 0); // Binding 0
+    if (st.usesTexSample != 0) {
+      spvOp3(st.hdrBuf, 71, st.idTexVar, 34, 0); // DescriptorSet 0
+      spvOp3(st.hdrBuf, 71, st.idTexVar, 33, 1); // Binding 1
+    }
+
+    // Types & globals
+    spvOp1(st.typeBuf, 19, st.idVoid); // OpTypeVoid
+    spvOp1(st.typeBuf, 20, st.idBool); // OpTypeBool
+    spvOp3(st.typeBuf, 21, st.idI32, 32, 1); // OpTypeInt 32 1
+    spvOp2(st.typeBuf, 22, st.idF32, 32); // OpTypeFloat 32
+    spvOp2(st.typeBuf, 33, st.idFnVoid, st.idVoid); // OpTypeFunction void()
+    spvOp2(st.typeBuf, 33, st.idFnI32, st.idI32); // OpTypeFunction i32()
+    st.fnSigBuf[0] = st.idVoid; st.fnSigBuf[1] = 0; st.fnSigBuf[18] = st.idFnVoid;
+    st.fnSigBuf[20] = st.idI32; st.fnSigBuf[21] = 0; st.fnSigBuf[38] = st.idFnI32;
+    st.fnSigCount = 2;
+    spvOp3(st.typeBuf, 43, st.idI32, st.constZero, 0);
+    spvOp3(st.typeBuf, 43, st.idF32, st.constZeroF32, 0);
+    spvOp3(st.typeBuf, 43, st.idI32, st.constOne, 1);
+    spvOp3(st.typeBuf, 43, st.idI32, st.constTwo, 2);
+    spvOp3(st.typeBuf, 43, st.idI32, st.constThree, 3);
+    spvOp3(st.typeBuf, 43, st.idI32, st.const16, 16);
+    if (st.idVec2F32 != 0) {
+      spvOp3(st.typeBuf, 23, st.idVec2F32, st.idF32, 2); // vec2<f32>
+    }
+    spvOp3(st.typeBuf, 23, st.idVec3F32, st.idF32, 3); // vec3<f32>
+    spvOp3(st.typeBuf, 23, st.idVec4F32, st.idF32, 4); // vec4<f32>
+    spvOp3(st.typeBuf, 32, st.idPtrInputVec4F32, 1, st.idVec4F32); // Ptr Input vec4<f32>
+    spvOp3(st.typeBuf, 32, st.idPtrInputF32, 1, st.idF32); // Ptr Input f32
+    spvOp3(st.typeBuf, 32, st.idPtrOutputVec4F32, 3, st.idVec4F32); // Ptr Output vec4<f32>
+    if (st.idPtrInputVec3F32 != 0) {
+      spvOp3(st.typeBuf, 32, st.idPtrInputVec3F32, 1, st.idVec3F32); // Ptr Input vec3<f32>
+    }
+    if (st.idPtrOutputVec3F32 != 0) {
+      spvOp3(st.typeBuf, 32, st.idPtrOutputVec3F32, 3, st.idVec3F32); // Ptr Output vec3<f32>
+    }
+    if (st.idPtrInputVec2F32 != 0) {
+      spvOp3(st.typeBuf, 32, st.idPtrInputVec2F32, 1, st.idVec2F32); // Ptr Input vec2<f32>
+    }
+    if (st.idPtrOutputVec2F32 != 0) {
+      spvOp3(st.typeBuf, 32, st.idPtrOutputVec2F32, 3, st.idVec2F32); // Ptr Output vec2<f32>
+    }
+    if (gfxMode == 1) {
+      spvOp3(st.typeBuf, 59, st.idPtrInputVec3F32, st.idInPos, 1); // %inPos
+      spvOp3(st.typeBuf, 59, st.idPtrInputVec4F32, st.idInCol, 1); // %inCol
+      if (st.idInNormal != 0) spvOp3(st.typeBuf, 59, st.idPtrInputVec3F32, st.idInNormal, 1); // %inNormal
+      if (st.idInUv != 0) spvOp3(st.typeBuf, 59, st.idPtrInputVec2F32, st.idInUv, 1); // %inUv
+      spvOp3(st.typeBuf, 59, st.idPtrOutputVec4F32, st.idOutPos, 3); // %outPos
+      spvOp3(st.typeBuf, 59, st.idPtrOutputVec4F32, st.idOutCol, 3); // %outCol
+      if (st.idOutNormal != 0) spvOp3(st.typeBuf, 59, st.idPtrOutputVec3F32, st.idOutNormal, 3); // %outNormal
+      if (st.idOutUv != 0) spvOp3(st.typeBuf, 59, st.idPtrOutputVec2F32, st.idOutUv, 3); // %outUv
+    } else {
+      spvOp3(st.typeBuf, 59, st.idPtrInputVec4F32, st.idInCol, 1); // %inCol
+      if (st.idInNormal != 0) spvOp3(st.typeBuf, 59, st.idPtrInputVec3F32, st.idInNormal, 1); // %inNormal
+      if (st.idInUv != 0) spvOp3(st.typeBuf, 59, st.idPtrInputVec2F32, st.idInUv, 1); // %inUv
+      spvOp3(st.typeBuf, 59, st.idPtrOutputVec4F32, st.idOutCol, 3); // %outCol
+    }
+    spvOp3(st.typeBuf, 28, st.idArrVec4, st.idVec4F32, st.const16); // [16 x vec4<f32>]
+    spvOp2(st.typeBuf, 30, st.idUboStruct, st.idArrVec4); // UBO struct
+    spvOp3(st.typeBuf, 32, st.idPtrUniformStruct, 2, st.idUboStruct); // Ptr Uniform Struct
+    spvOp3(st.typeBuf, 32, st.idPtrUniformF32, 2, st.idF32); // Ptr Uniform f32
+    spvOp3(st.typeBuf, 59, st.idPtrUniformStruct, st.idUboVar, 2); // %uboVar
+    if (st.usesTexSample != 0) {
+      bufU32(st.typeBuf, (9 << 16) | 25); // OpTypeImage
+      bufU32(st.typeBuf, st.idImg2D);
+      bufU32(st.typeBuf, st.idF32);
+      bufU32(st.typeBuf, 1); // Dim = 2D
+      bufU32(st.typeBuf, 0); // Depth = 0
+      bufU32(st.typeBuf, 0); // Arrayed = 0
+      bufU32(st.typeBuf, 0); // MS = 0
+      bufU32(st.typeBuf, 1); // Sampled = 1
+      bufU32(st.typeBuf, 0); // Format = Unknown
+      spvOp2(st.typeBuf, 27, st.idSampledImg, st.idImg2D); // OpTypeSampledImage
+      spvOp3(st.typeBuf, 32, st.idPtrUniformConstImg, 0, st.idSampledImg); // OpTypePointer UniformConstant
+      spvOp3(st.typeBuf, 59, st.idPtrUniformConstImg, st.idTexVar, 0); // OpVariable UniformConstant
     }
   }
 
@@ -1110,6 +1556,10 @@ export fn main(): i32 {
   while (cur != 0) {
     let d: AstNode = changetype<AstNode>(cur);
     if (d.kind == NK_FN && (d.op & 2) == 0) {
+      if ((gfxMode == 1 && cur == fragmentFn) || (gfxMode == 2 && cur == vertexFn)) {
+        cur = d.next;
+        continue;
+      }
       let fid: i32 = st.fnIds[d.resolvedIdx];
       let isMain: i32 = fid == st.mainId ? 1 : 0;
       let retTy: i32 = isMain != 0 ? st.idVoid : st.fnRetSpvTypes[d.resolvedIdx];

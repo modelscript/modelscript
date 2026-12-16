@@ -1,0 +1,31 @@
+[
+  {
+    "id": "tnavigator-01-uq-ensemble",
+    "lang": "tnavigator",
+    "subFormats": ["tnav", "data"],
+    "difficulty": 2,
+    "title": "tNavigator 3D Sector LHS Uncertainty Quantification Ensemble",
+    "description": "Three-dimensional North Sea sector model combining ECLIPSE keywords with tNavigator UNCERTAINTY distributions for Latin Hypercube P10/P50/P90 forecasting.",
+    "category": "Uncertainty Quantification",
+    "tags": ["tnavigator", "uq", "lhs", "monte-carlo", "tpfa"],
+    "activeFile": "uq_sector.tnav",
+    "fileNames": ["uq_sector.tnav"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "-- ============================================================================\n-- tNavigator 3D Sector Uncertainty Quantification (UQ) Ensemble Example\n-- ============================================================================\nRUNSPEC\nTITLE\n  North Sea Sector LHS Uncertainty Quantification\n/\n\nDIMENS\n  8 8 3 /\n\nFIELD\nOIL\nWATER\n\nSTART\n  1 'JAN' 2026 /\n\nGRID\nDX\n  192*125.0 /\nDY\n  192*125.0 /\nDZ\n  192*25.0 /\nTOPS\n  64*7800.0 /\nPORO\n  192*0.22 /\nPERMX\n  192*180.0 /\nPERMY\n  192*180.0 /\nPERMZ\n  192*36.0 /\n\nARITHMETIC\n  PERMX = PERMX * 1.10 /\n  PERMY = PERMY * 1.10 /\n/\n\nUSER_FUNCTION\n  effectiveKh(k, h) = k * h * 0.92 /\n/\n\nPROPS\nDENSITY\n  52.0 64.0 0.065 /\n\nPVTW\n  3900.0 1.024 3.0e-6 0.36 0.0 /\n\nPVDO\n  1200.0 1.16 1.42\n  2600.0 1.23 1.12\n  3900.0 1.29 0.94 /\n\nSWOF\n  0.20 0.00 0.88 4.5\n  0.45 0.18 0.36 1.4\n  0.80 0.78 0.00 0.0 /\n\nSOLUTION\nPRESSURE\n  192*3900.0 /\nSWAT\n  192*0.22 /\n\nSCHEDULE\nWELSPECS\n  'PROD_N' 'G1' 2 2 7850.0 'OIL' /\n  'PROD_S' 'G1' 7 2 7850.0 'OIL' /\n  'INJ_W'  'G1' 5 7 7850.0 'WATER' /\n/\n\nCOMPDAT\n  'PROD_N' 2 2 1 3 'OPEN' 1* 16.0 0.5 /\n  'PROD_S' 7 2 1 3 'OPEN' 1* 16.0 0.5 /\n  'INJ_W'  5 7 1 3 'OPEN' 1* 22.0 0.5 /\n/\n\nWCONPROD\n  'PROD_N' 'OPEN' 'ORAT' 2200.0 1* 1* 1* 1900.0 /\n  'PROD_S' 'OPEN' 'ORAT' 2200.0 1* 1* 1* 1900.0 /\n/\n\nWCONINJE\n  'INJ_W' 'WATER' 'OPEN' 'RATE' 3500.0 4600.0 /\n/\n\nTSTEP\n  30.0 60.0 90.0 180.0 /\n\nUNCERTAINTY\n  'poro_mult'  'poro'  'UNIFORM'    0.85 1.15 /\n  'permx_mult' 'permX' 'NORMAL'     0.65 1.35 1.0 0.14 /\n  'permz_mult' 'permZ' 'TRIANGULAR' 0.50 1.50 1.0 /\n/\n\nPYTHON_SCRIPT\ndef summarize_uq(result):\n    return (result[\"p10Oil\"], result[\"p50Oil\"], result[\"p90Oil\"])\nEND_PYTHON_SCRIPT\n\nEND\n"
+  },
+  {
+    "id": "tnavigator-02-history-matching",
+    "lang": "tnavigator",
+    "subFormats": ["tnav", "data"],
+    "difficulty": 3,
+    "title": "tNavigator Five-Spot Waterflood Assisted History Matching",
+    "description": "Assisted history matching deck with UNCERTAINTY multipliers, HM_OBJECTIVE well rate/BHP targets, and Python workflow scripting.",
+    "category": "History Matching",
+    "tags": ["tnavigator", "history-matching", "hm", "rmse", "waterflood"],
+    "activeFile": "hm_5spot.tnav",
+    "fileNames": ["hm_5spot.tnav"],
+    "fileCount": 1,
+    "code": "-- ============================================================================\n-- tNavigator Five-Spot Waterflood Assisted History Matching Example\n-- ============================================================================\nRUNSPEC\nTITLE\n  Five-Spot Waterflood Assisted History Matching\n/\n\nDIMENS\n  9 9 2 /\n\nFIELD\nOIL\nWATER\n\nSTART\n  1 'MAR' 2026 /\n\nGRID\nDX\n  162*110.0 /\nDY\n  162*110.0 /\nDZ\n  162*30.0 /\nTOPS\n  81*7400.0 /\nPORO\n  162*0.21 /\nPERMX\n  162*160.0 /\nPERMY\n  162*160.0 /\nPERMZ\n  162*32.0 /\n\nARITHMETIC\n  PORO = PORO * 1.05 /\n/\n\nPROPS\nDENSITY\n  52.5 64.0 0.062 /\n\nPVTW\n  3800.0 1.022 3.0e-6 0.38 0.0 /\n\nPVDO\n  1500.0 1.18 1.48\n  2600.0 1.15 1.28\n  3800.0 1.12 1.18 /\n\nSWOF\n  0.22 0.00 0.86 4.0\n  0.48 0.20 0.32 1.2\n  0.82 0.80 0.00 0.0 /\n\nSOLUTION\nPRESSURE\n  162*3800.0 /\nSWAT\n  162*0.22 /\n\nSCHEDULE\nWELSPECS\n  'INJ_C'  'PAT1' 5 5 7430.0 'WATER' /\n  'PROD_1' 'PAT1' 1 1 7430.0 'OIL' /\n  'PROD_2' 'PAT1' 9 9 7430.0 'OIL' /\n/\n\nCOMPDAT\n  'INJ_C'  5 5 1 2 'OPEN' 1* 20.0 0.5 /\n  'PROD_1' 1 1 1 2 'OPEN' 1* 15.0 0.5 /\n  'PROD_2' 9 9 1 2 'OPEN' 1* 15.0 0.5 /\n/\n\nWCONINJE\n  'INJ_C' 'WATER' 'OPEN' 'RATE' 3000.0 4600.0 /\n/\n\nWCONPROD\n  'PROD_1' 'OPEN' 'ORAT' 1500.0 1* 1* 1* 1850.0 /\n  'PROD_2' 'OPEN' 'ORAT' 1500.0 1* 1* 1* 1850.0 /\n/\n\nTSTEP\n  30.0 60.0 90.0 180.0 /\n\nHM_PARAMETER\n  'hm_poro'  'poro'  'UNIFORM'   0.80 1.20 /\n  'hm_permx' 'permX' 'LOGNORMAL' 0.55 1.75 1.0 0.22 /\n  'hm_permy' 'permY' 'NORMAL'    0.60 1.40 1.0 0.16 /\n/\n\nHM_OBJECTIVE\n  'obj_prod1_wopr' 'PROD_1' 'WOPR' 1350.0 1.0 /\n  'obj_prod2_wopr' 'PROD_2' 'WOPR' 1350.0 1.0 /\n  'obj_field_fpr'  'FPR'    3500.0 0.5 /\n/\n\nEND\n"
+  }
+]

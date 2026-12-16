@@ -1,0 +1,9 @@
+<project name="sample_emt">
+  <schematic>
+    <User name="source_1" from="0" V="100.0" f="60.0" R="0.5"/>
+    <User name="breaker" from="0" to="1" R="0.001"/>
+    <User name="rl" from="1" to="2" R="2.0" L="0.01"/>
+    <User name="tline" from="2" to="3" R="1.0" Zc="400.0" tau="0.0002"/>
+    <User name="resistor" from="3" to="-1" R="50.0"/>
+  </schematic>
+</project>

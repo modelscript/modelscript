@@ -37,7 +37,22 @@ import {
   NK_UNARY,
   NK_WHILE,
 } from "../../stage0/ast";
-import { isPtrType, ptrElemType, TY_F32, TY_F64, TY_I32, TY_I64, TY_U32, TY_U8, TY_USIZE } from "../../stage0/checker";
+import {
+  isPtrType,
+  ptrElemType,
+  TY_F32,
+  TY_F64,
+  TY_I16,
+  TY_I32,
+  TY_I64,
+  TY_I8,
+  TY_STRUCT_BASE,
+  TY_U16,
+  TY_U32,
+  TY_U64,
+  TY_U8,
+  TY_USIZE,
+} from "../../stage0/checker";
 import { prepareProgram, prepareProgramMode, prepareProgramStrict } from "../../src/pipeline";
 import {
   TK_AMP,
@@ -64,6 +79,9 @@ import {
   TK_TILDE,
 } from "../../stage0/lexer";
 import { Buf, bufByte, bufNew } from "../../src/buf";
+import { ssaLowerAstFn } from "../../src/ir/ssa-lower";
+import { ssaRunScalarOptPasses } from "../../src/ir/ssa-opt";
+import { emitSsaFnAArch64 } from "./ssa-emit";
 
 export struct AFixup {
   patchOffset: i32;
@@ -161,7 +179,7 @@ export function addAFixup(head: usize, patchOffset: i32, targetIdx: i32): usize 
   return f as usize;
 }
 
-function addAStrFixup(head: usize, patchOffset: i32, strPtr: usize, strLen: i32): usize {
+export function addAStrFixup(head: usize, patchOffset: i32, strPtr: usize, strLen: i32): usize {
   let f: AFixup = changetype<AFixup>(alloc(sizeof(AFixup)));
   f.patchOffset = patchOffset;
   f.targetIdx = 0;
@@ -321,7 +339,27 @@ function emitAExpr(st: AState, exprPtr: usize): void {
   let k: i32 = node.kind;
 
   if (k == NK_INT || k == NK_BOOL) {
-    emitMovImm64(b, 0, node.intVal as i64);
+    if (k == NK_BOOL) {
+      emitMovImm64(b, 0, (node.intVal != 0 ? 1 : 0) as i64);
+      return;
+    }
+    let maxU32: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
+    let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
+    let v64: i64 = node.intVal as i64;
+    if ((node.intVal64 as i32) == node.intVal) {
+      if (
+        node.resolvedType == TY_I64 ||
+        node.resolvedType == TY_U64 ||
+        node.resolvedType == TY_U32 ||
+        node.resolvedType == TY_USIZE ||
+        isPtrType(node.resolvedType) ||
+        node.intVal64 > maxU32 ||
+        node.intVal64 < minI32
+      ) {
+        v64 = node.intVal64;
+      }
+    }
+    emitMovImm64(b, 0, v64);
     return;
   }
   if (k == NK_FLOAT) {
@@ -474,8 +512,8 @@ function emitAExpr(st: AState, exprPtr: usize): void {
         emitPop(b, 1);
         aU32(b, 0xF81F0FE1);
         if (prop.resolvedIdx != 0) { emitMovImm64(b, 2, prop.resolvedIdx as i64); aU32(b, 0x8B020021); }
-        if (prop.resolvedType == TY_U8) aU32(b, 0x39000020);
-        else if (prop.resolvedType == TY_F64 || prop.resolvedType == TY_I64 || isPtrType(prop.resolvedType)) aU32(b, 0xF9000020);
+        if (prop.resolvedType == TY_U8 || prop.resolvedType == TY_I8) aU32(b, 0x39000020);
+        else if (prop.resolvedType == TY_F64 || prop.resolvedType == TY_I64 || prop.resolvedType == TY_U64) aU32(b, 0xF9000020);
         else aU32(b, 0xB9000020);
       }
       propPtr = prop.next;
@@ -490,7 +528,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     let elemSize: i32 = 4;
     if (node.firstChild != 0) {
       let firstElem: AstNode = changetype<AstNode>(node.firstChild);
-      if (firstElem.resolvedType == TY_F64 || firstElem.resolvedType == TY_I64 || isPtrType(firstElem.resolvedType)) elemSize = 8;
+      if (firstElem.resolvedType == TY_F64 || firstElem.resolvedType == TY_I64 || firstElem.resolvedType == TY_U64) elemSize = 8;
     }
     let totalBytes: i32 = count * elemSize;
     if (totalBytes < 8) totalBytes = 8;
@@ -504,7 +542,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       emitPop(b, 1);
       aU32(b, 0xF81F0FE1);
       if (idx > 0) { emitMovImm64(b, 2, (idx * elemSize) as i64); aU32(b, 0x8B020021); }
-      if (elem.resolvedType == TY_F64 || elem.resolvedType == TY_I64 || isPtrType(elem.resolvedType)) aU32(b, 0xF9000020);
+      if (elem.resolvedType == TY_F64 || elem.resolvedType == TY_I64 || elem.resolvedType == TY_U64) aU32(b, 0xF9000020);
       else aU32(b, 0xB9000020);
       idx++;
       cur = elem.next;
@@ -516,7 +554,9 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     emitAExpr(st, node.left);
     if (node.resolvedIdx != 0) { emitMovImm64(b, 1, node.resolvedIdx as i64); aU32(b, 0x8B010000); }
     if (node.resolvedType == TY_U8) aU32(b, 0x39400000);
-    else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || isPtrType(node.resolvedType)) aU32(b, 0xF9400000);
+    else if (node.resolvedType == TY_I8) aU32(b, 0x39800000);
+    else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || node.resolvedType == TY_U64) aU32(b, 0xF9400000);
+    else if (node.resolvedType == TY_USIZE || node.resolvedType == TY_U32 || isPtrType(node.resolvedType) || node.resolvedType >= TY_STRUCT_BASE) aU32(b, 0xB9400000);
     else aU32(b, 0xB9800000);
     return;
   }
@@ -529,7 +569,9 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     emitPop(b, 1);
     aU32(b, 0x8B010000);
     if (node.resolvedType == TY_U8) aU32(b, 0x39400000);
-    else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || isPtrType(node.resolvedType)) aU32(b, 0xF9400000);
+    else if (node.resolvedType == TY_I8) aU32(b, 0x39800000);
+    else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || node.resolvedType == TY_U64) aU32(b, 0xF9400000);
+    else if (node.resolvedType == TY_USIZE || node.resolvedType == TY_U32 || isPtrType(node.resolvedType) || node.resolvedType >= TY_STRUCT_BASE) aU32(b, 0xB9400000);
     else aU32(b, 0xB9800000);
     return;
   }
@@ -553,7 +595,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       emitPop(b, 1);
       if (node.op == TK_PLUSEQ || node.op == TK_MINUSEQ) {
         if (lhs.resolvedType == TY_U8) aU32(b, 0x39400022);
-        else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || isPtrType(lhs.resolvedType)) aU32(b, 0xF9400022);
+        else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) aU32(b, 0xF9400022);
         else aU32(b, 0xB9400022);
         if (lhs.resolvedType == TY_F64) {
           aU32(b, 0x9E670000);
@@ -564,8 +606,8 @@ function emitAExpr(st: AState, exprPtr: usize): void {
           aU32(b, node.op == TK_PLUSEQ ? 0x8B000040 : 0xCB000040);
         }
       }
-      if (lhs.resolvedType == TY_U8) aU32(b, 0x39000020);
-      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || isPtrType(lhs.resolvedType)) aU32(b, 0xF9000020);
+      if (lhs.resolvedType == TY_U8 || lhs.resolvedType == TY_I8) aU32(b, 0x39000020);
+      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) aU32(b, 0xF9000020);
       else aU32(b, 0xB9000020);
     } else if (lhs.kind == NK_INDEX) {
       let elemSize: i32 = lhs.resolvedIdx > 0 ? lhs.resolvedIdx : 4;
@@ -580,7 +622,7 @@ function emitAExpr(st: AState, exprPtr: usize): void {
       emitPop(b, 1);
       if (node.op == TK_PLUSEQ || node.op == TK_MINUSEQ) {
         if (lhs.resolvedType == TY_U8) aU32(b, 0x39400022);
-        else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || isPtrType(lhs.resolvedType)) aU32(b, 0xF9400022);
+        else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) aU32(b, 0xF9400022);
         else aU32(b, 0xB9400022);
         if (lhs.resolvedType == TY_F64) {
           aU32(b, 0x9E670000);
@@ -591,8 +633,8 @@ function emitAExpr(st: AState, exprPtr: usize): void {
           aU32(b, node.op == TK_PLUSEQ ? 0x8B000040 : 0xCB000040);
         }
       }
-      if (lhs.resolvedType == TY_U8) aU32(b, 0x39000020);
-      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || isPtrType(lhs.resolvedType)) aU32(b, 0xF9000020);
+      if (lhs.resolvedType == TY_U8 || lhs.resolvedType == TY_I8) aU32(b, 0x39000020);
+      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) aU32(b, 0xF9000020);
       else aU32(b, 0xB9000020);
     } else if (lhs.kind == NK_UNARY && lhs.op == TK_STAR) {
       emitAExpr(st, lhs.left);
@@ -606,6 +648,62 @@ function emitAExpr(st: AState, exprPtr: usize): void {
     return;
   }
   if (k == NK_CALL) {
+    if (node.resolvedIdx == -2) {
+      // load<T>(ptr)
+      emitAExpr(st, node.firstChild);
+      let loadTy: i32 = node.resolvedType;
+      if (loadTy == TY_U8) aU32(b, 0x39400000); // ldrb w0, [x0]
+      else if (loadTy == TY_I8) aU32(b, 0x39800000); // ldrsb x0, [x0]
+      else if (loadTy == TY_U16) aU32(b, 0x79400000); // ldrh w0, [x0]
+      else if (loadTy == TY_I16) aU32(b, 0x79800000); // ldrsh x0, [x0]
+      else if (loadTy == TY_F64 || loadTy == TY_I64 || loadTy == TY_U64) aU32(b, 0xF9400000); // ldr x0, [x0]
+      else if (loadTy == TY_USIZE || loadTy == TY_U32 || isPtrType(loadTy) || loadTy >= TY_STRUCT_BASE) aU32(b, 0xB9400000); // ldr w0, [x0]
+      else {
+        aU32(b, 0xB9400000); // ldr w0, [x0]
+        aU32(b, 0x93407C00); // sxtw x0, w0
+      }
+      return;
+    }
+    if (node.resolvedIdx == -3) {
+      // store<T>(ptr, val)
+      let arg0: usize = node.firstChild;
+      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      emitAExpr(st, arg0);
+      emitPushX0(b);
+      emitAExpr(st, arg1);
+      emitPop(b, 1); // x1 = ptr
+      let storeTy: i32 = TY_I32;
+      if (node.extra != 0) storeTy = changetype<AstNode>(node.extra).resolvedType;
+      else if (arg0 != 0 && isPtrType(changetype<AstNode>(arg0).resolvedType)) storeTy = ptrElemType(changetype<AstNode>(arg0).resolvedType);
+      else if (arg1 != 0) storeTy = changetype<AstNode>(arg1).resolvedType;
+      if (storeTy == TY_U8 || storeTy == TY_I8) aU32(b, 0x39000020); // strb w0, [x1]
+      else if (storeTy == TY_U16 || storeTy == TY_I16) aU32(b, 0x79000020); // strh w0, [x1]
+      else if (storeTy == TY_F64 || storeTy == TY_I64 || storeTy == TY_U64) aU32(b, 0xF9000020); // str x0, [x1]
+      else aU32(b, 0xB9000020); // str w0, [x1]
+      return;
+    }
+    if (node.resolvedIdx == -4) {
+      // changetype<T>(x)
+      emitAExpr(st, node.firstChild);
+      return;
+    }
+    if (node.resolvedIdx == -5) {
+      // memory.grow(pages): align __bm_bump to 64KB, advance by (pages << 16), return prevPages
+      emitAExpr(st, node.firstChild);
+      aU32(b, 0xD2A00022); // movz x2, #1, lsl #16
+      aU32(b, 0x9B027C02); // mul x2, x0, x2
+      let pAdr: i32 = aLen(b);
+      aU32(b, 0x10000001); // adr x1, __bm_bump
+      st.bumpFixups = addAFixup(st.bumpFixups, pAdr, 0);
+      aU32(b, 0xF9400023); // ldr x3, [x1]
+      aU32(b, 0xD29FFFE4); // movz x4, #0xFFFF
+      aU32(b, 0x8B040063); // add x3, x3, x4
+      aU32(b, 0x8A240063); // bic x3, x3, x4
+      aU32(b, 0x8B020064); // add x4, x3, x2
+      aU32(b, 0xF9000024); // str x4, [x1]
+      aU32(b, 0xD350FC60); // lsr x0, x3, #16
+      return;
+    }
     if (node.resolvedIdx == -20) {
       // atomicLoad<T>(ptr, order)
       let arg0: usize = node.firstChild;
@@ -1202,6 +1300,13 @@ export function emitAArch64Functions(progPtr: usize, st: AState): i32 {
     if (d.kind == NK_FN && (d.op & 2) == 0) {
       store<i32>(st.fnOffsets + ((d.resolvedIdx * 4) as usize), aLen(b));
       if (sliceEq(d.namePtr, d.nameLen, "main", 4)) mainIdx = d.resolvedIdx;
+      let ssaHandled: bool = false;
+      let ssaFn: usize = ssaLowerAstFn(progPtr, cur, d.resolvedIdx);
+      if (ssaFn != 0) {
+        ssaRunScalarOptPasses(ssaFn);
+        ssaHandled = emitSsaFnAArch64(st, ssaFn);
+      }
+      if (!ssaHandled) {
       let frameSize: i32 = (d.intVal * 8 + 15) & ~15;
       if (frameSize < 16) frameSize = 16;
       st.frameSize = frameSize;
@@ -1244,6 +1349,7 @@ export function emitAArch64Functions(progPtr: usize, st: AState): i32 {
       aU32(b, 0x910003BF); // mov sp, x29
       aU32(b, 0xA8C17BFD); // ldp x29, x30, [sp], #16
       aU32(b, 0xD65F03C0); // ret
+      }
     }
     cur = d.next;
   }
@@ -1271,6 +1377,7 @@ export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch
   }
   let sf: usize = st.strFixups;
   while (sf != 0) {
+    while ((aLen(b) & 7) != 0) aByte(b, 0);
     let sfx: AFixup = changetype<AFixup>(sf);
     let strOff: i32 = aLen(b);
     for (let i: i32 = 0; i < sfx.len; i++) aByte(b, load<u8>(sfx.ptr + i) as i32);
@@ -1307,13 +1414,37 @@ export function patchAArch64CallsAndStrings(b: usize, st: AState, startCallPatch
             aPatch32(b, slotOff, load<i32>(fScratch));
             aPatch32(b, slotOff + 4, load<i32>(fScratch + 4));
           } else {
-            let initVal: i32 = 0;
-            if (rNode.kind == NK_INT || rNode.kind == NK_BOOL) initVal = rNode.intVal as i32;
-            else if (rNode.kind == NK_UNARY && rNode.op == TK_MINUS && rNode.left != 0 && changetype<AstNode>(rNode.left).kind == NK_INT) {
-              initVal = 0 - (changetype<AstNode>(rNode.left).intVal as i32);
+            let initNode: AstNode = rNode;
+            while (initNode.kind == NK_CAST && initNode.left != 0) {
+              initNode = changetype<AstNode>(initNode.left);
             }
-            aPatch32(b, slotOff, initVal);
-            aPatch32(b, slotOff + 4, initVal < 0 ? -1 : 0);
+            let maxU32G: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
+            let minI32G: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
+            let initVal64: i64 = 0 as i64;
+            if (initNode.kind == NK_BOOL) {
+              initVal64 = (initNode.intVal != 0 ? 1 : 0) as i64;
+            } else if (initNode.kind == NK_INT) {
+              if (
+                (initNode.intVal64 as i32) == initNode.intVal &&
+                (gd.resolvedType == TY_I64 ||
+                  gd.resolvedType == TY_U64 ||
+                  gd.resolvedType == TY_U32 ||
+                  gd.resolvedType == TY_USIZE ||
+                  isPtrType(gd.resolvedType) ||
+                  initNode.intVal64 > maxU32G ||
+                  initNode.intVal64 < minI32G)
+              ) {
+                initVal64 = initNode.intVal64;
+              } else {
+                initVal64 = initNode.intVal as i64;
+              }
+            } else if (initNode.kind == NK_UNARY && initNode.op == TK_MINUS && initNode.left != 0 && changetype<AstNode>(initNode.left).kind == NK_INT) {
+              let inner: AstNode = changetype<AstNode>(initNode.left);
+              let inner64: i64 = (inner.intVal64 as i32) == inner.intVal ? inner.intVal64 : (inner.intVal as i64);
+              initVal64 = (0 as i64) - inner64;
+            }
+            aPatch32(b, slotOff, initVal64 as i32);
+            aPatch32(b, slotOff + 4, (initVal64 >> (32 as i64)) as i32);
           }
         }
         gCur = gd.next;

@@ -1,0 +1,2128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ModelScript Plant Walk — WebGPU + WebXR + P&amp;ID</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: rgba(15, 23, 42, 0.9);
+      --panel-solid: #0f172a;
+      --border: #1e293b;
+      --border-hi: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #4ade80;
+      --warn: #facc15;
+      --valve: #22c55e;
+      --xray: #22d3ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 14px;
+      background: #111827;
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.2px;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge.ok {
+      background: rgba(74, 222, 128, 0.14);
+      color: var(--ok);
+      border-color: rgba(74, 222, 128, 0.35);
+    }
+    .badge.warn {
+      background: rgba(250, 204, 21, 0.14);
+      color: var(--warn);
+      border-color: rgba(250, 204, 21, 0.35);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    button {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid var(--border-hi);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    button:hover {
+      background: #273549;
+      border-color: #475569;
+    }
+    button.active,
+    button[aria-pressed="true"] {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .valve-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: #0f172a;
+      border: 1px solid var(--border-hi);
+      border-radius: 6px;
+      padding: 3px 9px;
+      color: var(--text);
+    }
+    .valve-ctrl input[type="range"] {
+      width: 96px;
+      accent-color: var(--valve);
+      cursor: pointer;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .stage {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #111b33 0%, #070b14 100%);
+      min-height: 0;
+      overflow: hidden;
+    }
+    #code-drawer {
+      width: 0;
+      min-width: 0;
+      overflow: hidden;
+      background: #0b1222;
+      border-right: 0 solid var(--border);
+      display: flex;
+      flex-direction: column;
+      transition: width 0.16s ease;
+      z-index: 16;
+    }
+    #code-drawer.open {
+      width: 390px;
+      min-width: 340px;
+      border-right-width: 1px;
+    }
+    .code-drawer-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: #111827;
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+    }
+    #ms-source {
+      flex: 1;
+      width: 100%;
+      resize: none;
+      border: 0;
+      outline: none;
+      padding: 10px 12px;
+      background: #070d1a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.48;
+      tab-size: 2;
+      user-select: text;
+    }
+    .viewport-wrap {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .insp-xyz {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+      margin-top: 6px;
+    }
+    .insp-xyz label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: #09101f;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 2px 5px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .insp-xyz input {
+      width: 100%;
+      min-width: 0;
+      background: transparent;
+      border: 0;
+      outline: none;
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    #plant-canvas {
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      background: #0b1120;
+      max-width: calc(100% - 24px);
+      max-height: calc(100% - 24px);
+      cursor: grab;
+    }
+    #plant-canvas.dragging {
+      cursor: grabbing;
+    }
+    .hud-card {
+      position: absolute;
+      background: var(--panel);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border-hi);
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      z-index: 10;
+    }
+    #inspector-hud {
+      left: 14px;
+      bottom: 14px;
+      width: 278px;
+      padding: 10px 12px;
+      font-size: 12px;
+    }
+    .hud-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .insp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 4px 0;
+    }
+    #insp-tag {
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 13px;
+    }
+    #insp-detail {
+      color: #cbd5e1;
+      font-size: 11px;
+      line-height: 1.45;
+      margin-top: 4px;
+    }
+    .keys-hint {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      font-size: 10px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    #mini-pid {
+      right: 14px;
+      bottom: 14px;
+      width: 268px;
+      padding: 10px 12px;
+      font-size: 12px;
+    }
+    .mini-svg {
+      width: 100%;
+      height: 74px;
+      background: #09101f;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 8px;
+      display: block;
+    }
+    .tag-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .tag-btn {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      padding: 4px 7px;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #111c33;
+      border-color: #26354f;
+    }
+    .tag-btn.jumpValve {
+      background: rgba(34, 197, 94, 0.16);
+      border-color: rgba(34, 197, 94, 0.6);
+      color: #86efac;
+      font-weight: 700;
+    }
+    .tag-btn.jumpValve:hover {
+      background: rgba(34, 197, 94, 0.28);
+    }
+    .tag-btn.selected {
+      outline: 2px solid var(--accent);
+      outline-offset: 0;
+    }
+    .tag-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .tag-btn.jumpValve .tag-dot {
+      background: var(--valve);
+    }
+    .vr-banner {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 600;
+      display: none;
+      z-index: 12;
+    }
+    .vr-banner.visible {
+      display: block;
+    }
+    #pid-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.8);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 40;
+    }
+    #pid-overlay.open {
+      display: flex;
+    }
+    .pid-modal {
+      width: min(880px, 100%);
+      background: #0f172a;
+      border: 1px solid var(--border-hi);
+      border-radius: 12px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.75);
+      overflow: hidden;
+    }
+    .pid-modal-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: #111827;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .pid-modal-body {
+      padding: 16px;
+    }
+    .pid-schematic {
+      width: 100%;
+      height: auto;
+      background: #070d1a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: block;
+    }
+    .pid-node {
+      cursor: pointer;
+    }
+    .pid-node:hover rect,
+    .pid-node:hover circle,
+    .pid-node:hover polygon {
+      filter: brightness(1.25);
+    }
+    .pid-footer {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>ModelScript Plant Walk</span>
+      <span id="backend-badge" class="badge">Detecting...</span>
+      <span id="fps-badge" class="badge">0 FPS</span>
+      <span id="runtime-badge" class="badge">Built-in GFX1</span>
+      <span id="lsp-sync-badge" class="badge">LSP: Loading...</span>
+    </div>
+    <div class="controls">
+      <button id="code-toggle-btn" aria-pressed="false" title="Toggle ModelScript Source (.ms) drawer">Code (.ms)</button>
+      <button id="mode-btn" data-mode="walk" title="Toggle Walk (F) / Fly (F) / Edit (E)">Walk (F)</button>
+      <button id="tour-btn" aria-pressed="false" title="30-second guided plant tour">Tour · 30s</button>
+      <button id="xray-btn" aria-pressed="false" title="Toggle X-Ray vessel & pipe internals">X-Ray: Off</button>
+      <button id="pid-btn" aria-pressed="false" title="Toggle P&ID sheet overlay (M)">P&amp;ID (M)</button>
+      <button id="vr-btn" aria-pressed="false" title="Enter WebXR or side-by-side VR stereo">VR Stereo / WebXR</button>
+      <div class="valve-ctrl">
+        <span>Valve Opening</span>
+        <input id="valve-range" type="range" min="0" max="100" value="65" />
+        <code id="valve-pct" class="mono">65%</code>
+        <span style="color:var(--border-hi);">|</span>
+        <span>Flow</span>
+        <code id="flow-val" class="mono" style="color:var(--ok);">2.73 m/s</code>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <aside id="code-drawer" aria-label="ModelScript Source (.ms)">
+      <div class="code-drawer-hdr">
+        <span>plant.ms · Live LSP</span>
+        <span class="mono" id="code-version-label" style="color:var(--accent);">v0</span>
+      </div>
+      <textarea id="ms-source" spellcheck="false" aria-label="ModelScript Source Code"></textarea>
+    </aside>
+
+    <div class="viewport-wrap">
+      <div id="vr-banner" class="vr-banner">VR Stereo Active · Side-by-Side IPD 64mm</div>
+      <canvas id="plant-canvas" width="640" height="480"></canvas>
+
+      <section id="inspector-hud" class="hud-card" aria-label="Equipment Inspector">
+        <div class="hud-hdr">
+          <span>Inspector</span>
+          <span class="mono" id="cam-coords">0.0, 1.8, 7.2</span>
+        </div>
+        <div class="insp-row">
+          <span style="color:var(--muted);">Selected Tag</span>
+          <code id="insp-tag" class="mono">Overview</code>
+        </div>
+        <div id="insp-detail">Water Clarification &amp; Filtration Train · Sheet 16-01. Click any tag or drag canvas to inspect.</div>
+        <div class="insp-xyz" id="insp-xyz-row">
+          <label>X <input id="insp-pos-x" type="number" step="0.2" value="0" /></label>
+          <label>Y <input id="insp-pos-y" type="number" step="0.2" value="0" /></label>
+          <label>Z <input id="insp-pos-z" type="number" step="0.2" value="0" /></label>
+        </div>
+        <div class="keys-hint">
+          <span class="mono">WASD</span> move · <span class="mono">Space/Shift</span> up/down · <span class="mono">F</span> walk/fly · <span class="mono">E</span> edit · <span class="mono">M</span> P&amp;ID
+        </div>
+      </section>
+
+      <aside id="mini-pid" class="hud-card" aria-label="Mini P&amp;ID Panel">
+      <div class="hud-hdr">
+        <span>In view · Sheet 16-01</span>
+        <span class="mono" style="color:var(--ok);">LIVE</span>
+      </div>
+      <svg class="mini-svg" viewBox="0 0 240 70" role="img" aria-label="Mini P&amp;ID diagram">
+        <line x1="26" y1="36" x2="214" y2="36" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="4 3" />
+        <rect x="8" y="20" width="32" height="30" rx="3" fill="#1e293b" stroke="#60a5fa" stroke-width="1.5" />
+        <circle cx="72" cy="36" r="10" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5" />
+        <circle cx="112" cy="36" r="10" fill="#1e293b" stroke="#22d3ee" stroke-width="1.5" />
+        <polygon points="145,28 159,36 145,44" fill="#22c55e" />
+        <polygon points="173,28 159,36 173,44" fill="#22c55e" />
+        <rect x="196" y="16" width="32" height="36" rx="4" fill="#1e293b" stroke="#60a5fa" stroke-width="1.5" />
+        <text x="24" y="62" fill="#94a3b8" font-size="7" text-anchor="middle">050100</text>
+        <text x="72" y="62" fill="#94a3b8" font-size="7" text-anchor="middle">080101</text>
+        <text x="112" y="62" fill="#94a3b8" font-size="7" text-anchor="middle">160101</text>
+        <text x="159" y="62" fill="#86efac" font-size="7" text-anchor="middle">160102</text>
+        <text x="212" y="62" fill="#94a3b8" font-size="7" text-anchor="middle">160100</text>
+      </svg>
+      <div class="tag-grid" id="mini-tag-grid">
+        <button class="tag-btn" data-tag="PMP-080101"><span>PMP-080101</span><span class="tag-dot"></span></button>
+        <button class="tag-btn" data-tag="PMP-160101"><span>PMP-160101</span><span class="tag-dot"></span></button>
+        <button class="tag-btn jumpValve" data-tag="VLV-160102"><span>VLV-160102</span><span class="tag-dot"></span></button>
+        <button class="tag-btn" data-tag="TNK-160100"><span>TNK-160100</span><span class="tag-dot"></span></button>
+        <button class="tag-btn" data-tag="TNK-050100"><span>TNK-050100</span><span class="tag-dot"></span></button>
+      </div>
+    </aside>
+    </div>
+  </main>
+
+  <div id="pid-overlay" role="dialog" aria-modal="true" aria-label="Full P&amp;ID Sheet 16-01">
+    <div class="pid-modal">
+      <div class="pid-modal-hdr">
+        <span>P&amp;ID · Sheet 16-01 — Water Clarification &amp; Filtration Train</span>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="mono" style="font-size:12px;color:var(--muted);">Valve: <strong id="pid-valve-readout" style="color:var(--ok);">65%</strong> · Flow: <strong id="pid-flow-readout" style="color:var(--accent);">2.73 m/s</strong></span>
+          <button id="pid-close-btn">Close (M)</button>
+        </div>
+      </div>
+      <div class="pid-modal-body">
+        <svg id="pid-svg" class="pid-schematic" viewBox="0 0 820 320">
+          <!-- Grid -->
+          <defs>
+            <pattern id="pid-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#111c33" stroke-width="1" />
+            </pattern>
+            <marker id="arrow-flow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+            </marker>
+          </defs>
+          <rect width="820" height="320" fill="url(#pid-grid)" />
+
+          <!-- Process Piping -->
+          <path d="M 145 168 L 245 168" stroke="#38bdf8" stroke-width="4" marker-end="url(#arrow-flow)" />
+          <path d="M 305 168 L 385 168" stroke="#38bdf8" stroke-width="4" marker-end="url(#arrow-flow)" />
+          <path d="M 445 168 L 530 168" stroke="#38bdf8" stroke-width="4" marker-end="url(#arrow-flow)" />
+          <path d="M 595 168 L 675 168" stroke="#22c55e" stroke-width="4" marker-end="url(#arrow-flow)" />
+
+          <!-- TNK-050100 -->
+          <g class="pid-node" data-pid-tag="TNK-050100" data-px="100" data-py="165">
+            <rect x="48" y="95" width="96" height="130" rx="6" fill="#13233d" stroke="#60a5fa" stroke-width="2.5" />
+            <rect x="54" y="148" width="84" height="71" rx="3" fill="rgba(56,189,248,0.28)" />
+            <text x="96" y="82" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle" font-family="monospace">TNK-050100</text>
+            <text x="96" y="246" fill="#94a3b8" font-size="11" text-anchor="middle">Influent Basin</text>
+          </g>
+
+          <!-- PMP-080101 -->
+          <g class="pid-node" data-pid-tag="PMP-080101" data-px="275" data-py="168">
+            <circle cx="275" cy="168" r="28" fill="#13233d" stroke="#38bdf8" stroke-width="2.5" />
+            <polygon points="266,154 294,168 266,182" fill="#38bdf8" />
+            <text x="275" y="128" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle" font-family="monospace">PMP-080101</text>
+            <text x="275" y="216" fill="#94a3b8" font-size="11" text-anchor="middle">Feed Pump A</text>
+          </g>
+
+          <!-- PMP-160101 -->
+          <g class="pid-node" data-pid-tag="PMP-160101" data-px="415" data-py="168">
+            <circle cx="415" cy="168" r="28" fill="#13233d" stroke="#22d3ee" stroke-width="2.5" />
+            <polygon points="406,154 434,168 406,182" fill="#22d3ee" />
+            <text x="415" y="128" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle" font-family="monospace">PMP-160101</text>
+            <text x="415" y="216" fill="#94a3b8" font-size="11" text-anchor="middle">Booster Pump B</text>
+          </g>
+
+          <!-- VLV-160102 -->
+          <g class="pid-node" data-pid-tag="VLV-160102" data-px="562" data-py="168">
+            <line x1="562" y1="136" x2="562" y2="168" stroke="#86efac" stroke-width="3" />
+            <rect x="546" y="122" width="32" height="16" rx="3" fill="#14532d" stroke="#4ade80" stroke-width="2" />
+            <polygon points="532,150 562,168 532,186" fill="#22c55e" stroke="#86efac" stroke-width="1.5" />
+            <polygon points="592,150 562,168 592,186" fill="#22c55e" stroke="#86efac" stroke-width="1.5" />
+            <text x="562" y="108" fill="#86efac" font-size="13" font-weight="700" text-anchor="middle" font-family="monospace">VLV-160102</text>
+            <text x="562" y="216" fill="#86efac" font-size="11" text-anchor="middle">Control Valve</text>
+          </g>
+
+          <!-- TNK-160100 -->
+          <g class="pid-node" data-pid-tag="TNK-160100" data-px="728" data-py="165">
+            <rect x="680" y="72" width="96" height="164" rx="14" fill="#13233d" stroke="#60a5fa" stroke-width="2.5" />
+            <rect x="686" y="126" width="84" height="102" rx="6" fill="rgba(34,211,238,0.28)" />
+            <text x="728" y="58" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle" font-family="monospace">TNK-160100</text>
+            <text x="728" y="256" fill="#94a3b8" font-size="11" text-anchor="middle">Clarifier Tank</text>
+          </g>
+        </svg>
+        <div class="pid-footer">
+          <span>Click any schematic symbol or tag button to fly in 3D, or drag a node to edit its @view 2D placement.</span>
+          <div id="pid-jump-grid" style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="tag-btn" data-pid-jump="TNK-050100">TNK-050100</button>
+            <button class="tag-btn" data-pid-jump="PMP-080101">PMP-080101</button>
+            <button class="tag-btn" data-pid-jump="PMP-160101">PMP-160101</button>
+            <button class="tag-btn jumpValve" data-pid-jump="VLV-160102">VLV-160102</button>
+            <button class="tag-btn" data-pid-jump="TNK-160100">TNK-160100</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { createWebGpuImports, decodeGfxCmdBuf } from "/wgpu-bridge.mjs";
+
+    const DEFAULT_VERT_WGSL = `
+struct Uniforms {
+  mvp: mat4x4<f32>,
+};
+@group(0) @binding(0) var<uniform> ubo: Uniforms;
+
+struct VsIn {
+  @location(0) pos: vec3<f32>,
+  @location(1) color: vec4<f32>,
+};
+
+struct VsOut {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn main(in: VsIn) -> VsOut {
+  var out: VsOut;
+  out.pos = ubo.mvp * vec4<f32>(in.pos, 1.0);
+  out.color = in.color;
+  return out;
+}
+`.trim();
+
+    const DEFAULT_FRAG_WGSL = `
+@fragment
+fn main(@location(0) color: vec4<f32>) -> @location(0) vec4<f32> {
+  return color;
+}
+`.trim();
+
+    const canvas = document.getElementById("plant-canvas");
+    const backendBadge = document.getElementById("backend-badge");
+    const fpsBadge = document.getElementById("fps-badge");
+    const runtimeBadge = document.getElementById("runtime-badge");
+    const modeBtn = document.getElementById("mode-btn");
+    const tourBtn = document.getElementById("tour-btn");
+    const xrayBtn = document.getElementById("xray-btn");
+    const pidBtn = document.getElementById("pid-btn");
+    const vrBtn = document.getElementById("vr-btn");
+    const vrBanner = document.getElementById("vr-banner");
+    const valveRange = document.getElementById("valve-range");
+    const valvePctEl = document.getElementById("valve-pct");
+    const flowValEl = document.getElementById("flow-val");
+    const inspTagEl = document.getElementById("insp-tag");
+    const inspDetailEl = document.getElementById("insp-detail");
+    const camCoordsEl = document.getElementById("cam-coords");
+    const pidOverlay = document.getElementById("pid-overlay");
+    const pidCloseBtn = document.getElementById("pid-close-btn");
+    const pidValveReadout = document.getElementById("pid-valve-readout");
+    const pidFlowReadout = document.getElementById("pid-flow-readout");
+    const codeDrawer = document.getElementById("code-drawer");
+    const codeToggleBtn = document.getElementById("code-toggle-btn");
+    const msSourceEl = document.getElementById("ms-source");
+    const lspSyncBadge = document.getElementById("lsp-sync-badge");
+    const codeVersionLabel = document.getElementById("code-version-label");
+    const inspPosX = document.getElementById("insp-pos-x");
+    const inspPosY = document.getElementById("insp-pos-y");
+    const inspPosZ = document.getElementById("insp-pos-z");
+    const miniTagGrid = document.getElementById("mini-tag-grid");
+    const pidSvg = document.getElementById("pid-svg");
+    const pidJumpGrid = document.getElementById("pid-jump-grid");
+
+    const KEY_W = 1;
+    const KEY_S = 2;
+    const KEY_A = 4;
+    const KEY_D = 8;
+    const KEY_SPACE = 16;
+    const KEY_SHIFT = 32;
+    const KEY_Q = 64;
+    const KEY_E = 128;
+
+    let ENTITIES = {
+      "TNK-050100": {
+        id: 1,
+        entityId: "AerationBasin",
+        tag: "TNK-050100",
+        title: "Influent Raw Water Basin · Sheet 16-01",
+        pos: [-4.6, 1.1, -3.2],
+        cam: [-2.8, 2.5, 1.8],
+        yaw: -26,
+        pitch: -14,
+      },
+      "PMP-080101": {
+        id: 2,
+        entityId: "IntakePump",
+        tag: "PMP-080101",
+        title: "Primary Centrifugal Feed Pump A · Sheet 16-01",
+        pos: [-2.1, 0.7, -1.5],
+        cam: [-2.1, 1.85, 2.1],
+        yaw: 0,
+        pitch: -12,
+      },
+      "PMP-160101": {
+        id: 3,
+        entityId: "PermeatePump",
+        tag: "PMP-160101",
+        title: "High-Head Booster Pump B · Sheet 16-01",
+        pos: [-0.2, 0.7, -1.5],
+        cam: [-0.2, 1.85, 2.1],
+        yaw: 0,
+        pitch: -12,
+      },
+      "VLV-160102": {
+        id: 4,
+        entityId: "ControlValve",
+        tag: "VLV-160102",
+        title: "Modulating Control Valve (jumpValve) · Sheet 16-01",
+        pos: [1.6, 1.0, -1.3],
+        cam: [1.6, 1.8, 2.0],
+        yaw: 0,
+        pitch: -11,
+      },
+      "TNK-160100": {
+        id: 5,
+        entityId: "PermeateTank",
+        tag: "TNK-160100",
+        title: "Clarifier & Filtrate Storage Tank · Sheet 16-01",
+        pos: [4.3, 1.6, -3.0],
+        cam: [2.4, 2.7, 2.2],
+        yaw: 24,
+        pitch: -12,
+      },
+    };
+
+    let TOUR_STOPS = [
+      { tag: "Overview", cam: [0.0, 2.8, 7.6], yaw: 0, pitch: -13 },
+      { tag: "TNK-050100", cam: ENTITIES["TNK-050100"].cam, yaw: ENTITIES["TNK-050100"].yaw, pitch: ENTITIES["TNK-050100"].pitch },
+      { tag: "PMP-080101", cam: ENTITIES["PMP-080101"].cam, yaw: ENTITIES["PMP-080101"].yaw, pitch: ENTITIES["PMP-080101"].pitch },
+      { tag: "PMP-160101", cam: ENTITIES["PMP-160101"].cam, yaw: ENTITIES["PMP-160101"].yaw, pitch: ENTITIES["PMP-160101"].pitch },
+      { tag: "VLV-160102", cam: ENTITIES["VLV-160102"].cam, yaw: ENTITIES["VLV-160102"].yaw, pitch: ENTITIES["VLV-160102"].pitch },
+      { tag: "TNK-160100", cam: ENTITIES["TNK-160100"].cam, yaw: ENTITIES["TNK-160100"].yaw, pitch: ENTITIES["TNK-160100"].pitch },
+    ];
+
+    const state = {
+      mode: "walk",
+      xray: false,
+      vrStereo: false,
+      pidOpen: false,
+      tourActive: false,
+      tourElapsed: 0,
+      tourDuration: 30.0,
+      valvePct: 65,
+      flowMs: 2.73,
+      selectedTag: "Overview",
+      cam: [0.0, 1.75, 6.8],
+      yaw: 0.0,
+      pitch: -9.0,
+      flyTarget: null,
+      keyMask: 0,
+      dragActive: false,
+      lastPointerX: 0,
+      lastPointerY: 0,
+      mouseDx: 0,
+      mouseDy: 0,
+      simPhase: 0,
+    };
+
+    const fallbackMem = new WebAssembly.Memory({ initial: 16 });
+    let wasmInst = null;
+    let wasmMem = null;
+    let wasmMode = false;
+
+    const wgpu = createWebGpuImports(() => wasmMem || fallbackMem, canvas, {
+      onBackendChange(name) {
+        backendBadge.textContent = name;
+        backendBadge.className = "badge " + (name === "WebGPU" ? "ok" : "warn");
+      },
+    });
+    wgpu.wgpu_init(canvas.width, canvas.height);
+
+    // Optional WGSL shaders & plant_app.wasm loader (falls back cleanly if 404)
+    const shaderCache = {};
+    const wasmVfs = new Map();
+
+    async function fetchOptionalText(url) {
+      try {
+        const res = await fetch(url);
+        if (res.ok) {
+          const txt = await res.text();
+          wasmVfs.set(url, encoder.encode(txt));
+          wasmVfs.set(url.replace(/^\//, ""), encoder.encode(txt));
+          return txt;
+        }
+      } catch {}
+      return null;
+    }
+
+    let wasmStagePtr = 0;
+    let wasmHydrated = false;
+    function getWasmStagePtr() {
+      if (!wasmMem) return 0;
+      if (!wasmStagePtr) {
+        const prevPages = wasmMem.grow(1);
+        wasmStagePtr = prevPages * 65536;
+      }
+      return wasmStagePtr;
+    }
+
+    async function registerWasmShaders() {
+      if (!wasmInst || !wasmMem || typeof wasmInst.exports.plantRegisterShader !== "function") return;
+      const base = getWasmStagePtr();
+      if (!base || !shaderCache.vert) return;
+      const vertBytes = encoder.encode(shaderCache.vert);
+      const frags = [
+        [0, shaderCache.pbrFrag],
+        [1, shaderCache.waterFrag],
+        [2, shaderCache.xrayFrag],
+        [3, shaderCache.particlesFrag],
+      ];
+      for (const [kind, fragSrc] of frags) {
+        if (!fragSrc) continue;
+        try {
+          const fragBytes = encoder.encode(fragSrc);
+          const memU8 = new Uint8Array(wasmMem.buffer);
+          if (base + vertBytes.length + fragBytes.length + 64 > memU8.length) continue;
+          const vPtr = base;
+          const fPtr = base + vertBytes.length + 16;
+          memU8.set(vertBytes, vPtr);
+          memU8.set(fragBytes, fPtr);
+          wasmInst.exports.plantRegisterShader(kind, vPtr, vertBytes.length, fPtr, fragBytes.length);
+        } catch {}
+      }
+    }
+
+    async function tryInitPlantWasm() {
+      const [vWgsl, pWgsl, wWgsl, xWgsl, ptWgsl] = await Promise.all([
+        fetchOptionalText("/dist/plant_common_vert.wgsl"),
+        fetchOptionalText("/dist/plant_pbr_frag.wgsl"),
+        fetchOptionalText("/dist/plant_water_frag.wgsl"),
+        fetchOptionalText("/dist/plant_xray_frag.wgsl"),
+        fetchOptionalText("/dist/plant_particles_frag.wgsl"),
+      ]);
+      if (vWgsl) shaderCache.vert = vWgsl;
+      if (pWgsl) shaderCache.pbrFrag = pWgsl;
+      if (wWgsl) shaderCache.waterFrag = wWgsl;
+      if (xWgsl) shaderCache.xrayFrag = xWgsl;
+      if (ptWgsl) shaderCache.particlesFrag = ptWgsl;
+
+      try {
+        const res = await fetch("/dist/plant_app.wasm");
+        if (!res.ok) return;
+        const bytes = await res.arrayBuffer();
+        const decoder = new TextDecoder();
+        const env = {
+          ...wgpu,
+          host_print(ptr, len) {
+            if (!wasmMem) return;
+            console.log(decoder.decode(new Uint8Array(wasmMem.buffer, ptr >>> 0, len >>> 0)));
+          },
+          host_eprint(ptr, len) {
+            if (!wasmMem) return;
+            console.warn(decoder.decode(new Uint8Array(wasmMem.buffer, ptr >>> 0, len >>> 0)));
+          },
+          host_read_file(pathPtr, pathLen, outPtr, maxLen) {
+            if (!wasmMem) return -1;
+            const key = decoder.decode(new Uint8Array(wasmMem.buffer, pathPtr >>> 0, pathLen >>> 0));
+            const data = wasmVfs.get(key) || wasmVfs.get("/" + key.replace(/^\.\//, ""));
+            if (!data) return -1;
+            if (data.length > (maxLen >>> 0)) return -2;
+            new Uint8Array(wasmMem.buffer, outPtr >>> 0, data.length).set(data);
+            return data.length;
+          },
+          host_write_file: () => -1,
+          host_list_dir: () => -1,
+          host_exec: () => -1,
+          host_arg_count: () => 0,
+          host_arg_get: () => -1,
+          host_exit: () => {},
+          host_thread_id: () => 0,
+          host_thread_spawn: () => -1,
+          host_http_post: () => -1,
+          abort() {},
+        };
+        const { instance } = await WebAssembly.instantiate(bytes, { env, wgpu });
+        wasmInst = instance;
+        wasmMem = instance.exports.memory || null;
+        if (typeof instance.exports.plantInit === "function") {
+          instance.exports.plantInit(canvas.width, canvas.height);
+          wasmMode = true;
+        } else if (typeof instance.exports.main === "function") {
+          instance.exports.main();
+        }
+        await registerWasmShaders();
+        if (lastProjection) hydrateWasmFromProjection(lastProjection);
+        if (wasmMode) {
+          runtimeBadge.textContent = "plant_app.wasm";
+          runtimeBadge.className = "badge ok";
+        }
+      } catch {
+        wasmInst = null;
+        wasmMem = null;
+        wasmMode = false;
+      }
+    }
+
+    // Matrix helpers (column-major)
+    function mat4Mul(a, b) {
+      const out = new Float32Array(16);
+      for (let col = 0; col < 4; col++) {
+        for (let row = 0; row < 4; row++) {
+          out[col * 4 + row] =
+            a[0 * 4 + row] * b[col * 4 + 0] +
+            a[1 * 4 + row] * b[col * 4 + 1] +
+            a[2 * 4 + row] * b[col * 4 + 2] +
+            a[3 * 4 + row] * b[col * 4 + 3];
+        }
+      }
+      return out;
+    }
+
+    function mat4Perspective(fovRad, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovRad * 0.5);
+      const nf = 1.0 / (near - far);
+      return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, far * nf, -1,
+        0, 0, far * near * nf, 0,
+      ]);
+    }
+
+    function mat4LookAt(eye, target, up) {
+      let fx = target[0] - eye[0];
+      let fy = target[1] - eye[1];
+      let fz = target[2] - eye[2];
+      const fLen = Math.hypot(fx, fy, fz) || 1;
+      fx /= fLen; fy /= fLen; fz /= fLen;
+
+      let sx = fy * up[2] - fz * up[1];
+      let sy = fz * up[0] - fx * up[2];
+      let sz = fx * up[1] - fy * up[0];
+      const sLen = Math.hypot(sx, sy, sz) || 1;
+      sx /= sLen; sy /= sLen; sz /= sLen;
+
+      const ux = sy * fz - sz * fy;
+      const uy = sz * fx - sx * fz;
+      const uz = sx * fy - sy * fx;
+
+      return new Float32Array([
+        sx, ux, -fx, 0,
+        sy, uy, -fy, 0,
+        sz, uz, -fz, 0,
+        -(sx * eye[0] + sy * eye[1] + sz * eye[2]),
+        -(ux * eye[0] + uy * eye[1] + uz * eye[2]),
+        fx * eye[0] + fy * eye[1] + fz * eye[2],
+        1,
+      ]);
+    }
+
+    // Mesh builder (48-byte stride: pos3, norm3, col4, uv2)
+    class MeshBuilder {
+      constructor() {
+        this.verts = [];
+        this.tris = [];
+        this.lines = [];
+      }
+
+      pushVert(px, py, pz, nx, ny, nz, r, g, b, a) {
+        const idx = this.verts.length / 12;
+        this.verts.push(px, py, pz, nx, ny, nz, r, g, b, a, 0, 0);
+        return idx;
+      }
+
+      addQuad(p0, p1, p2, p3, n, col) {
+        const i0 = this.pushVert(p0[0], p0[1], p0[2], n[0], n[1], n[2], col[0], col[1], col[2], col[3]);
+        const i1 = this.pushVert(p1[0], p1[1], p1[2], n[0], n[1], n[2], col[0], col[1], col[2], col[3]);
+        const i2 = this.pushVert(p2[0], p2[1], p2[2], n[0], n[1], n[2], col[0], col[1], col[2], col[3]);
+        const i3 = this.pushVert(p3[0], p3[1], p3[2], n[0], n[1], n[2], col[0], col[1], col[2], col[3]);
+        this.tris.push(i0, i1, i2, i0, i2, i3);
+      }
+
+      addLine(p0, p1, col) {
+        const i0 = this.pushVert(p0[0], p0[1], p0[2], 0, 1, 0, col[0], col[1], col[2], col[3]);
+        const i1 = this.pushVert(p1[0], p1[1], p1[2], 0, 1, 0, col[0], col[1], col[2], col[3]);
+        this.lines.push(i0, i1);
+      }
+
+      addBoxWire(cx, cy, cz, sx, sy, sz, wireCol) {
+        const hx = sx * 0.5;
+        const hy = sy * 0.5;
+        const hz = sz * 0.5;
+        const x0 = cx - hx, x1 = cx + hx;
+        const y0 = cy - hy, y1 = cy + hy;
+        const z0 = cz - hz, z1 = cz + hz;
+        const wc = wireCol || [0.22, 0.85, 0.98, 0.95];
+        const corners = [
+          [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
+          [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
+        ];
+        const edges = [
+          [0, 1], [1, 2], [2, 3], [3, 0],
+          [4, 5], [5, 6], [6, 7], [7, 4],
+          [0, 4], [1, 5], [2, 6], [3, 7],
+        ];
+        for (const [a, b] of edges) this.addLine(corners[a], corners[b], wc);
+      }
+
+      addBox(cx, cy, cz, sx, sy, sz, baseCol, alpha = 1.0, wireBuilder = null, wireCol = null) {
+        const hx = sx * 0.5;
+        const hy = sy * 0.5;
+        const hz = sz * 0.5;
+        const x0 = cx - hx, x1 = cx + hx;
+        const y0 = cy - hy, y1 = cy + hy;
+        const z0 = cz - hz, z1 = cz + hz;
+
+        const shade = (k) => [
+          Math.min(1, baseCol[0] * k),
+          Math.min(1, baseCol[1] * k),
+          Math.min(1, baseCol[2] * k),
+          alpha,
+        ];
+
+        // Strictly CCW outward faces
+        this.addQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], shade(0.96));
+        this.addQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], shade(0.70));
+        this.addQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], shade(0.80));
+        this.addQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], shade(0.88));
+        this.addQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], shade(1.08));
+        this.addQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], shade(0.55));
+
+        if (wireBuilder) {
+          wireBuilder.addBoxWire(cx, cy, cz, sx, sy, sz, wireCol);
+        }
+      }
+
+      toBuffers() {
+        return {
+          vbuf: new Uint8Array(new Float32Array(this.verts).buffer),
+          ibuf: new Uint8Array(new Uint32Array(this.tris).buffer),
+          lbuf: new Uint8Array(new Uint32Array(this.lines).buffer),
+          triCount: this.tris.length,
+          lineCount: this.lines.length,
+        };
+      }
+    }
+
+    function encodeGfx1(width, height, buffers, pipelines, commands) {
+      let total = 16;
+      for (const b of buffers) total += 12 + b.data.byteLength;
+      total += 4 + pipelines.length * 20;
+      total += 4 + commands.length * 24;
+
+      const out = new Uint8Array(total);
+      const dv = new DataView(out.buffer);
+      dv.setUint32(0, 0x31584647, true);
+      dv.setUint32(4, width, true);
+      dv.setUint32(8, height, true);
+      dv.setUint32(12, buffers.length, true);
+      let off = 16;
+      for (const b of buffers) {
+        dv.setUint32(off, b.id, true);
+        dv.setUint32(off + 4, b.usage, true);
+        dv.setUint32(off + 8, b.data.byteLength, true);
+        off += 12;
+        out.set(b.data, off);
+        off += b.data.byteLength;
+      }
+      dv.setUint32(off, pipelines.length, true);
+      off += 4;
+      for (const p of pipelines) {
+        dv.setUint32(off, p.id, true);
+        dv.setUint32(off + 4, p.topology, true);
+        dv.setUint32(off + 8, p.blend, true);
+        dv.setUint32(off + 12, p.cull, true);
+        dv.setUint32(off + 16, p.depthTest, true);
+        off += 20;
+      }
+      dv.setUint32(off, commands.length, true);
+      off += 4;
+      for (const c of commands) {
+        dv.setUint32(off + 0, c[0] >>> 0, true);
+        dv.setUint32(off + 4, c[1] >>> 0, true);
+        dv.setUint32(off + 8, c[2] >>> 0, true);
+        dv.setUint32(off + 12, c[3] >>> 0, true);
+        dv.setUint32(off + 16, c[4] >>> 0, true);
+        dv.setUint32(off + 20, c[5] >>> 0, true);
+        off += 24;
+      }
+      return out;
+    }
+
+    const f32Bits = (f) => {
+      const ab = new ArrayBuffer(4);
+      new Float32Array(ab)[0] = f;
+      return new Uint32Array(ab)[0];
+    };
+    const DEPTH_1 = f32Bits(1.0);
+    const encoder = new TextEncoder();
+
+    function buildPlantSceneMeshes() {
+      const solid = new MeshBuilder();
+      const xrayShell = new MeshBuilder();
+      const lines = new MeshBuilder();
+
+      const sel = state.selectedTag;
+      const xray = state.xray;
+      const valveOpen = state.valvePct / 100.0;
+      const hiCol = (tag, col) => (sel === tag ? [Math.min(1, col[0] + 0.25), Math.min(1, col[1] + 0.25), Math.min(1, col[2] + 0.25)] : col);
+
+      // Concrete plant floor slab & grid
+      solid.addBox(0, -0.1, -2.0, 15.0, 0.2, 10.5, [0.14, 0.19, 0.29], 1.0);
+      for (let gx = -7; gx <= 7; gx += 1.4) {
+        lines.addLine([gx, 0.01, -7.0], [gx, 0.01, 3.2], [0.22, 0.34, 0.52, 0.85]);
+      }
+      for (let gz = -7.0; gz <= 3.2; gz += 1.4) {
+        lines.addLine([-7.5, 0.01, gz], [7.5, 0.01, gz], [0.22, 0.34, 0.52, 0.85]);
+      }
+
+      const pTnk1 = ENTITIES["TNK-050100"]?.pos || [-4.6, 0.0, -3.2];
+      const pPmp1 = ENTITIES["PMP-080101"]?.pos || [-2.1, 0.0, -1.5];
+      const pPmp2 = ENTITIES["PMP-160101"]?.pos || [-0.2, 0.0, -1.5];
+      const pVlv = ENTITIES["VLV-160102"]?.pos || [1.6, 0.9, -1.3];
+      const pTnk2 = ENTITIES["TNK-160100"]?.pos || [4.3, 0.0, -3.0];
+
+      // 1. TNK-050100 (Influent Raw Water Basin)
+      const basinWaterH = 0.75 + valveOpen * 0.45;
+      solid.addBox(pTnk1[0], pTnk1[1] + basinWaterH * 0.5 + 0.1, pTnk1[2], 2.0, basinWaterH, 2.0, [0.10, 0.62, 0.90], 1.0);
+      if (xray) {
+        xrayShell.addBox(pTnk1[0], pTnk1[1] + 0.95, pTnk1[2], 2.4, 1.9, 2.4, [0.16, 0.76, 0.95], 0.35, lines, [0.25, 0.90, 1.0, 0.95]);
+      } else {
+        solid.addBox(pTnk1[0], pTnk1[1] + 0.95, pTnk1[2], 2.4, 1.9, 2.4, hiCol("TNK-050100", [0.30, 0.40, 0.56]), 1.0, sel === "TNK-050100" ? lines : null);
+      }
+
+      // 2. PMP-080101 (Feed Pump A)
+      solid.addBox(pPmp1[0], pPmp1[1] + 0.14, pPmp1[2], 1.15, 0.28, 0.95, [0.22, 0.27, 0.36], 1.0);
+      solid.addBox(pPmp1[0], pPmp1[1] + 0.55, pPmp1[2], 0.55, 0.42, 0.55, [0.95, 0.65, 0.15], 1.0); // inner impeller core
+      if (xray) {
+        xrayShell.addBox(pPmp1[0], pPmp1[1] + 0.65, pPmp1[2], 0.95, 0.75, 0.80, [0.20, 0.80, 0.98], 0.38, lines);
+      } else {
+        solid.addBox(pPmp1[0], pPmp1[1] + 0.65, pPmp1[2], 0.95, 0.75, 0.80, hiCol("PMP-080101", [0.16, 0.52, 0.92]), 1.0, sel === "PMP-080101" ? lines : null);
+      }
+
+      // 3. PMP-160101 (Booster Pump B)
+      solid.addBox(pPmp2[0], pPmp2[1] + 0.14, pPmp2[2], 1.15, 0.28, 0.95, [0.22, 0.27, 0.36], 1.0);
+      solid.addBox(pPmp2[0], pPmp2[1] + 0.55, pPmp2[2], 0.55, 0.42, 0.55, [0.95, 0.65, 0.15], 1.0);
+      if (xray) {
+        xrayShell.addBox(pPmp2[0], pPmp2[1] + 0.65, pPmp2[2], 0.95, 0.75, 0.80, [0.20, 0.86, 0.98], 0.38, lines);
+      } else {
+        solid.addBox(pPmp2[0], pPmp2[1] + 0.65, pPmp2[2], 0.95, 0.75, 0.80, hiCol("PMP-160101", [0.12, 0.70, 0.88]), 1.0, sel === "PMP-160101" ? lines : null);
+      }
+
+      // 4. VLV-160102 (Green Control Valve jumpValve — stem lifts with valvePct)
+      const stemLift = valveOpen * 0.42;
+      const vBodyCol = hiCol("VLV-160102", [0.14, 0.78, 0.38]);
+      solid.addBox(pVlv[0], pVlv[1] - 0.48, pVlv[2], 0.72, 0.84, 0.62, [0.20, 0.26, 0.35], 1.0); // pedestal
+      solid.addBox(pVlv[0], pVlv[1] + 0.05, pVlv[2], 0.80, 0.52, 0.66, vBodyCol, xray ? 0.55 : 1.0, sel === "VLV-160102" ? lines : null);
+      solid.addBox(pVlv[0], pVlv[1] + 0.52 + stemLift, pVlv[2], 0.24, 0.46, 0.24, [0.85, 0.92, 0.96], 1.0);
+      solid.addBox(pVlv[0], pVlv[1] + 0.78 + stemLift, pVlv[2], 0.72, 0.12, 0.72, [0.22, 0.92, 0.46], 1.0);
+
+      // 5. TNK-160100 (Clarifier Tank)
+      const tankWaterH = 0.6 + valveOpen * 1.9;
+      solid.addBox(pTnk2[0], pTnk2[1] + tankWaterH * 0.5 + 0.1, pTnk2[2], 1.9, tankWaterH, 1.9, [0.10, 0.78, 0.94], 1.0);
+      if (xray) {
+        xrayShell.addBox(pTnk2[0], pTnk2[1] + 1.65, pTnk2[2], 2.35, 3.3, 2.35, [0.22, 0.85, 0.98], 0.32, lines, [0.35, 0.95, 1.0, 0.95]);
+      } else {
+        solid.addBox(pTnk2[0], pTnk2[1] + 1.65, pTnk2[2], 2.35, 3.3, 2.35, hiCol("TNK-160100", [0.36, 0.52, 0.74]), 1.0, sel === "TNK-160100" ? lines : null);
+        solid.addBox(pTnk2[0], pTnk2[1] + 3.42, pTnk2[2], 1.85, 0.28, 1.85, [0.46, 0.62, 0.82], 1.0);
+      }
+
+      // Process piping connecting units
+      const pipeCol = xray ? [0.18, 0.82, 0.98] : [0.46, 0.58, 0.72];
+      solid.addBox(-3.4, 0.92, -2.35, 0.28, 0.28, 1.8, pipeCol, 1.0);
+      solid.addBox(-2.8, 0.92, -1.5, 1.4, 0.28, 0.28, pipeCol, 1.0);
+      solid.addBox(-1.15, 0.92, -1.5, 1.1, 0.28, 0.28, pipeCol, 1.0);
+      solid.addBox(0.70, 0.95, -1.4, 1.2, 0.28, 0.28, pipeCol, 1.0);
+      solid.addBox(2.95, 0.95, -2.15, 2.5, 0.28, 0.28, pipeCol, 1.0);
+      solid.addBox(4.2, 0.95, -2.6, 0.28, 0.28, 1.0, pipeCol, 1.0);
+
+      // Animated flow pulse beads along main discharge line (-2.7 -> +3.8)
+      if (state.flowMs > 0.01) {
+        for (let i = 0; i < 6; i++) {
+          const t = ((state.simPhase + i / 6) % 1.0);
+          const fx = -2.7 + t * 6.5;
+          const fz = fx < 1.8 ? -1.42 : -1.42 - (fx - 1.8) * 0.55;
+          solid.addBox(fx, 1.14, fz, 0.22, 0.16, 0.16, [0.18, 0.92, 1.0], 1.0);
+        }
+      }
+
+      return {
+        solid: solid.toBuffers(),
+        xray: xrayShell.toBuffers(),
+        lines: lines.toBuffers(),
+      };
+    }
+
+    function computeLookTarget(cam, yawDeg, pitchDeg) {
+      const yawR = (yawDeg * Math.PI) / 180;
+      const pitchR = (Math.max(-85, Math.min(85, pitchDeg)) * Math.PI) / 180;
+      const fx = Math.sin(yawR) * Math.cos(pitchR);
+      const fy = Math.sin(pitchR);
+      const fz = -Math.cos(yawR) * Math.cos(pitchR);
+      return [cam[0] + fx, cam[1] + fy, cam[2] + fz];
+    }
+
+    function updateTelemetryReadout() {
+      if (wasmMode && wasmInst && typeof wasmInst.exports.plantGetFlowSpeed === "function") {
+        const rawFlow = wasmInst.exports.plantGetFlowSpeed();
+        const baseFlow = Number.isFinite(rawFlow) && rawFlow > 0 ? rawFlow : 4.2;
+        state.flowMs = wasmHydrated
+          ? Number((baseFlow * (0.25 + (state.valvePct / 100) * 1.15)).toFixed(2))
+          : Number(baseFlow.toFixed(2));
+        if (typeof wasmInst.exports.plantGetCamX === "function") {
+          state.cam[0] = wasmInst.exports.plantGetCamX();
+          state.cam[1] = wasmInst.exports.plantGetCamY();
+          state.cam[2] = wasmInst.exports.plantGetCamZ();
+        }
+      } else {
+        state.flowMs = Number(((state.valvePct / 100) * 4.2).toFixed(2));
+      }
+      valvePctEl.textContent = `${state.valvePct}%`;
+      flowValEl.textContent = `${state.flowMs.toFixed(2)} m/s`;
+      pidValveReadout.textContent = `${state.valvePct}%`;
+      pidFlowReadout.textContent = `${state.flowMs.toFixed(2)} m/s`;
+      camCoordsEl.textContent = `${state.cam[0].toFixed(1)}, ${state.cam[1].toFixed(1)}, ${state.cam[2].toFixed(1)}`;
+    }
+
+    const PLANT_URI = "file:///examples/water-plant/plant.ms";
+    let lspRpcId = 0;
+    let docVersion = 0;
+    let editSeq = 0;
+    let lastProjection = null;
+    let suppressValveWriteback = false;
+
+    async function lspRpc(method, params) {
+      const res = await fetch("/api/lsp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++lspRpcId, method, params }),
+      });
+      const json = await res.json();
+      if (json.error) throw new Error(json.error.message || "LSP RPC error");
+      return json.result;
+    }
+
+    function posToOffset(text, pos) {
+      if (!pos) return 0;
+      const targetLine = Math.max(0, pos.line | 0);
+      const targetCol = Math.max(0, pos.character | 0);
+      let line = 0;
+      let i = 0;
+      while (i < text.length && line < targetLine) {
+        if (text.charCodeAt(i) === 10) line++;
+        i++;
+      }
+      let col = 0;
+      while (i < text.length && col < targetCol && text.charCodeAt(i) !== 10) {
+        i++;
+        col++;
+      }
+      return i;
+    }
+
+    function applyTextEdits(text, edits) {
+      if (!Array.isArray(edits) || edits.length === 0) return text;
+      const mapped = edits
+        .map((ed) => ({
+          start: posToOffset(text, ed.range.start),
+          end: posToOffset(text, ed.range.end),
+          newText: ed.newText ?? "",
+        }))
+        .sort((a, b) => b.start - a.start || b.end - a.end);
+      let out = text;
+      for (const ed of mapped) {
+        out = out.slice(0, ed.start) + ed.newText + out.slice(ed.end);
+      }
+      return out;
+    }
+
+    function sendRuntimeCommand(command, payload) {
+      return lspRpc("modelscript/runtimeCommand", { uri: PLANT_URI, command, payload }).catch(() => null);
+    }
+
+    function computeCamAngles(eye, target) {
+      const dx = target[0] - eye[0];
+      const dy = target[1] - eye[1];
+      const dz = target[2] - eye[2];
+      const horiz = Math.hypot(dx, dz) || 1;
+      const yaw = (Math.atan2(dx, -dz) * 180) / Math.PI;
+      const pitch = (Math.atan2(dy, horiz) * 180) / Math.PI;
+      return { yaw, pitch };
+    }
+
+    const GEOM_KIND_MAP = {
+      "GeomKind.None": 0,
+      "GeomKind.PumpFlanged": 1,
+      "GeomKind.BasinOpen": 2,
+      "GeomKind.HandwheelValve": 3,
+      "GeomKind.TankRibbed": 4,
+      "GeomKind.Cylinder": 5,
+      "GeomKind.PressureGauge": 6,
+      "GeomKind.Stairs": 7,
+    };
+    const ICON_KIND_MAP = {
+      "IconKind.CentrifugalPump": 1,
+      "IconKind.TankOpen": 2,
+      "IconKind.GateValve": 3,
+      "IconKind.TankClosed": 4,
+    };
+
+    function parseSheetNum(sheetStr) {
+      const m = String(sheetStr || "").match(/(\d+)/);
+      return m ? parseInt(m[1], 10) : 201;
+    }
+
+    function hydrateWasmFromProjection(proj) {
+      if (!wasmInst || !wasmMem) return;
+      const ex = wasmInst.exports;
+      if (typeof ex.plantClearScene === "function" && typeof ex.plantAddEntity === "function") {
+        try {
+          ex.plantClearScene();
+          const base = getWasmStagePtr();
+          const idByEntityName = {};
+          const idByTag = {};
+          for (let i = 0; i < proj.entities.length; i++) {
+            const e = proj.entities[i];
+            const tag = e.facets?.tag || e.id;
+            const d2 = e.facets?.d2 || {};
+            const d3 = e.facets?.d3 || {};
+            const pos = d3.pos || [0, 0, 0];
+            const rot = d3.rot || [0, 0, 0];
+            const scale = d3.scale || [1, 1, 1];
+            const mat = d3.mat || {};
+            const tagBytes = encoder.encode(tag);
+            new Uint8Array(wasmMem.buffer).set(tagBytes, base);
+            const eid = ex.plantAddEntity(
+              base,
+              tagBytes.length,
+              parseSheetNum(d2.sheet),
+              Number(d2.x ?? 100),
+              Number(d2.y ?? 200),
+              Number(d2.w ?? 64),
+              Number(d2.h ?? 64),
+              d2.jump3d ? 1 : 0,
+              ICON_KIND_MAP[d2.icon] ?? 1,
+              Number(pos[0] ?? 0),
+              Number(pos[1] ?? 0),
+              Number(pos[2] ?? 0),
+              Number(rot[0] ?? 0),
+              Number(rot[1] ?? 0),
+              Number(rot[2] ?? 0),
+              Number(scale[0] ?? 1),
+              Number(scale[1] ?? 1),
+              Number(scale[2] ?? 1),
+              GEOM_KIND_MAP[d3.geom] ?? 1,
+              Number(mat.albedo ?? 0x38bdf8) | 0,
+              Number(mat.metallic ?? 0.7),
+              Number(mat.roughness ?? 0.35),
+              0,
+              e.facets?.vr?.grab === "VrGrab.HingeY" ? 1 : 0,
+              Number(e.facets?.vr?.limits?.[0] ?? 0),
+              Number(e.facets?.vr?.limits?.[1] ?? 1)
+            );
+            idByEntityName[e.id] = eid;
+            idByTag[tag] = eid;
+          }
+          if (typeof ex.plantAddRoute === "function") {
+            for (const c of proj.connections || []) {
+              const fromName = String(c.from || "").split(".")[0];
+              const toName = String(c.to || "").split(".")[0];
+              const fromId = idByEntityName[fromName] || idByTag[fromName] || 0;
+              const toId = idByEntityName[toName] || idByTag[toName] || 0;
+              if (fromId > 0 && toId > 0) {
+                ex.plantAddRoute(
+                  fromId,
+                  toId,
+                  parseSheetNum(c.d2?.sheet),
+                  0,
+                  0,
+                  Number(c.d3?.pipe ?? 0.3),
+                  Number(c.d3?.flowSpeed ?? 1.8)
+                );
+              }
+            }
+          }
+          wasmHydrated = true;
+        } catch {}
+      }
+    }
+
+    function bindDynamicPidEvents() {
+      for (const btn of document.querySelectorAll("[data-tag]")) {
+        btn.addEventListener("click", () => {
+          window.plantSelectEntity(btn.getAttribute("data-tag"));
+        });
+      }
+      for (const btn of document.querySelectorAll("[data-pid-jump]")) {
+        btn.addEventListener("click", () => {
+          const tag = btn.getAttribute("data-pid-jump");
+          window.plantSelectEntity(tag);
+          togglePid(false);
+        });
+      }
+      for (const node of document.querySelectorAll("[data-pid-tag]")) {
+        let dragState = null;
+        node.addEventListener("pointerdown", (ev) => {
+          ev.stopPropagation();
+          const tag = node.getAttribute("data-pid-tag");
+          const px = Number(node.getAttribute("data-px")) || 0;
+          const py = Number(node.getAttribute("data-py")) || 0;
+          dragState = {
+            tag,
+            entityId: node.getAttribute("data-entity-id"),
+            startClientX: ev.clientX,
+            startClientY: ev.clientY,
+            origX: px,
+            origY: py,
+            curX: px,
+            curY: py,
+            moved: false,
+          };
+          node.setPointerCapture?.(ev.pointerId);
+        });
+        node.addEventListener("pointermove", (ev) => {
+          if (!dragState) return;
+          const dx = ev.clientX - dragState.startClientX;
+          const dy = ev.clientY - dragState.startClientY;
+          if (!dragState.moved && Math.hypot(dx, dy) > 4) dragState.moved = true;
+          if (dragState.moved) {
+            const rect = pidSvg.getBoundingClientRect();
+            const scaleX = 1200 / Math.max(1, rect.width);
+            const scaleY = 600 / Math.max(1, rect.height);
+            dragState.curX = Math.round(dragState.origX + dx * scaleX);
+            dragState.curY = Math.round(dragState.origY + dy * scaleY);
+            node.setAttribute("transform", `translate(${dragState.curX - dragState.origX}, ${dragState.curY - dragState.origY})`);
+          }
+        });
+        node.addEventListener("pointerup", async () => {
+          if (!dragState) return;
+          const ds = dragState;
+          dragState = null;
+          if (ds.moved && ds.entityId) {
+            await sendProjectionOps([{ op: "setPlacement2D", id: ds.entityId, x: ds.curX, y: ds.curY }]);
+          } else {
+            window.plantClick2d(ds.origX, ds.origY, ds.tag);
+            togglePid(false);
+          }
+        });
+      }
+    }
+
+    function renderPidFromProjection(proj) {
+      if (!proj || !Array.isArray(proj.entities) || proj.entities.length === 0) return;
+      if (miniTagGrid) {
+        miniTagGrid.innerHTML = proj.entities
+          .map((e) => {
+            const tag = e.facets?.tag || e.id;
+            const isValve = tag.startsWith("VLV");
+            return `<button class="tag-btn${isValve ? " jumpValve" : ""}" data-tag="${tag}"><span>${tag}</span><span class="tag-dot"></span></button>`;
+          })
+          .join("");
+      }
+      if (pidJumpGrid) {
+        pidJumpGrid.innerHTML = proj.entities
+          .map((e) => {
+            const tag = e.facets?.tag || e.id;
+            const isValve = tag.startsWith("VLV");
+            return `<button class="tag-btn${isValve ? " jumpValve" : ""}" data-pid-jump="${tag}">${tag}</button>`;
+          })
+          .join("");
+      }
+      if (pidSvg) {
+        pidSvg.setAttribute("viewBox", "0 0 1200 600");
+        const defsAndBg = `
+          <defs>
+            <pattern id="pid-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#111c33" stroke-width="1" />
+            </pattern>
+            <marker id="arrow-flow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+            </marker>
+          </defs>
+          <rect width="1200" height="600" fill="url(#pid-grid)" />`;
+        const connSvg = (proj.connections || [])
+          .map((c) => {
+            const pts = c.route || [];
+            if (pts.length < 2) return "";
+            const d = pts.map((p, idx) => `${idx === 0 ? "M" : "L"} ${p[0]} ${p[1]}`).join(" ");
+            return `<path d="${d}" fill="none" stroke="#38bdf8" stroke-width="4" marker-end="url(#arrow-flow)" />`;
+          })
+          .join("");
+        const nodesSvg = proj.entities
+          .map((e) => {
+            const tag = e.facets?.tag || e.id;
+            const d2 = e.facets?.d2 || {};
+            const x = d2.x ?? 120;
+            const y = d2.y ?? 260;
+            const w = d2.w ?? 72;
+            const h = d2.h ?? 72;
+            const isValve = tag.startsWith("VLV");
+            const stroke = isValve ? "#4ade80" : "#38bdf8";
+            return `
+              <g class="pid-node" data-pid-tag="${tag}" data-entity-id="${e.id}" data-px="${x}" data-py="${y}">
+                <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#13233d" stroke="${stroke}" stroke-width="2.5" />
+                <text x="${x + w / 2}" y="${y - 10}" fill="${isValve ? "#86efac" : "#e2e8f0"}" font-size="14" font-weight="700" text-anchor="middle" font-family="monospace">${tag}</text>
+                <text x="${x + w / 2}" y="${y + h + 18}" fill="#94a3b8" font-size="12" text-anchor="middle">${e.id}</text>
+              </g>`;
+          })
+          .join("");
+        pidSvg.innerHTML = defsAndBg + connSvg + nodesSvg;
+      }
+      bindDynamicPidEvents();
+    }
+
+    function hydrateFromProjection(proj) {
+      if (!proj) return;
+      lastProjection = proj;
+      const nextEntities = {};
+      for (let i = 0; i < proj.entities.length; i++) {
+        const e = proj.entities[i];
+        const tag = e.facets?.tag || e.id;
+        const d3 = e.facets?.d3 || {};
+        const d2 = e.facets?.d2 || {};
+        const pos = Array.isArray(d3.pos) ? [...d3.pos] : [0, 0, 0];
+        const eye = Array.isArray(d3.cam?.eye) ? [...d3.cam.eye] : [pos[0], pos[1] + 1.8, pos[2] + 3.6];
+        const target = Array.isArray(d3.cam?.target) ? d3.cam.target : pos;
+        const { yaw, pitch } = computeCamAngles(eye, target);
+        nextEntities[tag] = {
+          id: i + 1,
+          entityId: e.id,
+          tag,
+          title: `${e.label || e.id} · Sheet ${d2.sheet || "P-201"}`,
+          pos,
+          rot: Array.isArray(d3.rot) ? [...d3.rot] : [0, 0, 0],
+          scale: Array.isArray(d3.scale) ? [...d3.scale] : [1, 1, 1],
+          d2,
+          cam: eye,
+          yaw,
+          pitch,
+        };
+      }
+      if (Object.keys(nextEntities).length > 0) {
+        ENTITIES = nextEntities;
+        const tour = proj.tours?.[0];
+        if (tour && Array.isArray(tour.stops) && tour.stops.length > 0) {
+          state.tourDuration = Number(tour.duration) || 30.0;
+          TOUR_STOPS = [
+            { tag: "Overview", cam: [0.0, 2.8, 7.6], yaw: 0, pitch: -13 },
+            ...tour.stops.map((t) => ENTITIES[t]).filter(Boolean).map((ent) => ({
+              tag: ent.tag,
+              cam: ent.cam,
+              yaw: ent.yaw,
+              pitch: ent.pitch,
+            })),
+          ];
+        }
+      }
+      const valveParam = (proj.params || []).find((p) => p.path === "ControlValve.opening");
+      if (valveParam && typeof valveParam.value === "number") {
+        suppressValveWriteback = true;
+        state.valvePct = Math.round(Math.max(0, Math.min(1, valveParam.value)) * 100);
+        valveRange.value = String(state.valvePct);
+        suppressValveWriteback = false;
+        if (wasmInst && typeof wasmInst.exports.plantSetValve === "function") {
+          try { wasmInst.exports.plantSetValve(state.valvePct / 100); } catch {}
+        }
+      }
+      hydrateWasmFromProjection(proj);
+      renderPidFromProjection(proj);
+      lspSyncBadge.textContent = `LSP: ${proj.entities.length} entities · ${proj.connections.length} pipes`;
+      lspSyncBadge.className = "badge ok";
+      if (codeVersionLabel) codeVersionLabel.textContent = `v${proj.version ?? docVersion}`;
+      syncSelectionUi(state.selectedTag);
+    }
+
+    async function refreshProjection() {
+      try {
+        const proj = await lspRpc("modelscript/getProjection", {
+          uri: PLANT_URI,
+          text: msSourceEl.value,
+          version: docVersion,
+          views: ["2d", "3d", "vr"],
+        });
+        hydrateFromProjection(proj);
+      } catch (err) {
+        lspSyncBadge.textContent = "LSP: Error";
+        lspSyncBadge.className = "badge warn";
+      }
+    }
+
+    async function sendProjectionOps(ops) {
+      if (!ops || ops.length === 0) return;
+      try {
+        const res = await lspRpc("modelscript/applyProjectionEdits", {
+          uri: PLANT_URI,
+          text: msSourceEl.value,
+          version: docVersion,
+          seq: ++editSeq,
+          ops,
+        });
+        const edits = res?.changes?.[PLANT_URI];
+        if (Array.isArray(edits) && edits.length > 0) {
+          msSourceEl.value = applyTextEdits(msSourceEl.value, edits);
+          docVersion++;
+          await refreshProjection();
+        }
+      } catch {}
+    }
+
+    async function loadPlantSource() {
+      try {
+        const res = await fetch("/examples/water-plant/plant.ms");
+        if (!res.ok) return;
+        msSourceEl.value = await res.text();
+        docVersion = 1;
+        await refreshProjection();
+      } catch {}
+    }
+
+    function syncSelectionUi(tag) {
+      state.selectedTag = tag;
+      inspTagEl.textContent = tag;
+      const ent = ENTITIES[tag];
+      inspDetailEl.textContent = ent
+        ? `${ent.title} · Flow ${state.flowMs.toFixed(2)} m/s`
+        : "Water Clarification & Filtration Train · Sheet 16-01.";
+      if (ent && inspPosX && inspPosY && inspPosZ) {
+        inspPosX.value = Number(ent.pos[0] ?? 0).toFixed(2);
+        inspPosY.value = Number(ent.pos[1] ?? 0).toFixed(2);
+        inspPosZ.value = Number(ent.pos[2] ?? 0).toFixed(2);
+        inspPosX.disabled = false;
+        inspPosY.disabled = false;
+        inspPosZ.disabled = false;
+      } else if (inspPosX && inspPosY && inspPosZ) {
+        inspPosX.disabled = true;
+        inspPosY.disabled = true;
+        inspPosZ.disabled = true;
+      }
+      for (const btn of document.querySelectorAll("[data-tag]")) {
+        btn.classList.toggle("selected", btn.getAttribute("data-tag") === tag);
+      }
+    }
+
+    window.plantSelectEntity = function plantSelectEntity(tagOrId) {
+      let ent = typeof tagOrId === "string" ? ENTITIES[tagOrId] : null;
+      if (!ent && typeof tagOrId === "number") {
+        ent = Object.values(ENTITIES).find((e) => e.id === tagOrId) || null;
+      }
+      if (!ent) return;
+      state.tourActive = false;
+      tourBtn.setAttribute("aria-pressed", "false");
+      tourBtn.textContent = "Tour · 30s";
+      state.flyTarget = {
+        cam: [...ent.cam],
+        yaw: ent.yaw,
+        pitch: ent.pitch,
+        t: 0,
+      };
+      syncSelectionUi(ent.tag);
+      sendRuntimeCommand("selectTag", { tag: ent.tag });
+      if (wasmInst && typeof wasmInst.exports.plantSelectEntity === "function") {
+        try { wasmInst.exports.plantSelectEntity(ent.id); } catch {}
+      }
+    };
+
+    window.plantClick2d = function plantClick2d(x, y, tagOpt) {
+      if (tagOpt && ENTITIES[tagOpt]) {
+        window.plantSelectEntity(tagOpt);
+      }
+      if (wasmInst && typeof wasmInst.exports.plantClick2d === "function") {
+        try { wasmInst.exports.plantClick2d(x, y); } catch {}
+      }
+    };
+
+    window.plantToggleVr = function plantToggleVr() {
+      state.vrStereo = !state.vrStereo;
+      vrBtn.setAttribute("aria-pressed", String(state.vrStereo));
+      vrBtn.textContent = state.vrStereo ? "VR Stereo: On" : "VR Stereo / WebXR";
+      vrBanner.classList.toggle("visible", state.vrStereo);
+      if (wasmInst && typeof wasmInst.exports.plantToggleVr === "function") {
+        try { wasmInst.exports.plantToggleVr(); } catch {}
+      }
+      return state.vrStereo;
+    };
+
+    function setMode(nextMode) {
+      state.mode = nextMode;
+      modeBtn.dataset.mode = state.mode;
+      modeBtn.textContent =
+        state.mode === "walk" ? "Walk (F)" : state.mode === "fly" ? "Fly (F)" : "Edit (E)";
+      modeBtn.setAttribute("aria-pressed", String(state.mode !== "walk"));
+      if (state.mode === "walk" && state.cam[1] < 1.75) {
+        state.cam[1] = 1.75;
+      }
+      if (wasmInst && typeof wasmInst.exports.plantToggleMode === "function") {
+        try { wasmInst.exports.plantToggleMode(); } catch {}
+      }
+    }
+
+    function toggleMode() {
+      const next = state.mode === "walk" ? "fly" : state.mode === "fly" ? "edit" : "walk";
+      setMode(next);
+    }
+
+    function toggleEditMode() {
+      setMode(state.mode === "edit" ? "walk" : "edit");
+    }
+
+    function toggleXray() {
+      state.xray = !state.xray;
+      xrayBtn.setAttribute("aria-pressed", String(state.xray));
+      xrayBtn.textContent = state.xray ? "X-Ray: On" : "X-Ray: Off";
+      if (wasmInst && typeof wasmInst.exports.plantToggleXray === "function") {
+        try { wasmInst.exports.plantToggleXray(); } catch {}
+      }
+    }
+
+    function togglePid(forceState) {
+      state.pidOpen = typeof forceState === "boolean" ? forceState : !state.pidOpen;
+      pidOverlay.classList.toggle("open", state.pidOpen);
+      pidBtn.setAttribute("aria-pressed", String(state.pidOpen));
+      if (wasmInst && typeof wasmInst.exports.plantTogglePid === "function") {
+        try { wasmInst.exports.plantTogglePid(); } catch {}
+      }
+    }
+
+    function toggleTour() {
+      state.tourActive = !state.tourActive;
+      state.tourElapsed = 0;
+      state.flyTarget = null;
+      tourBtn.setAttribute("aria-pressed", String(state.tourActive));
+      tourBtn.textContent = state.tourActive ? "Stop Tour" : "Tour · 30s";
+      if (wasmInst && typeof wasmInst.exports.plantStartTour === "function" && state.tourActive) {
+        try { wasmInst.exports.plantStartTour(); } catch {}
+      }
+    }
+
+    codeToggleBtn.addEventListener("click", () => {
+      const open = !codeDrawer.classList.contains("open");
+      codeDrawer.classList.toggle("open", open);
+      codeToggleBtn.setAttribute("aria-pressed", String(open));
+    });
+
+    let msInputTimer = null;
+    msSourceEl.addEventListener("input", () => {
+      docVersion++;
+      if (msInputTimer) clearTimeout(msInputTimer);
+      msInputTimer = setTimeout(() => refreshProjection(), 150);
+    });
+
+    async function commitInspectorPos() {
+      const ent = ENTITIES[state.selectedTag];
+      if (!ent || !ent.entityId) return;
+      const nx = Number(inspPosX.value);
+      const ny = Number(inspPosY.value);
+      const nz = Number(inspPosZ.value);
+      if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) return;
+      ent.pos = [nx, ny, nz];
+      await sendProjectionOps([{ op: "setTransform3D", id: ent.entityId, pos: [nx, ny, nz] }]);
+    }
+    inspPosX.addEventListener("change", commitInspectorPos);
+    inspPosY.addEventListener("change", commitInspectorPos);
+    inspPosZ.addEventListener("change", commitInspectorPos);
+
+    modeBtn.addEventListener("click", toggleMode);
+    tourBtn.addEventListener("click", toggleTour);
+    xrayBtn.addEventListener("click", toggleXray);
+    pidBtn.addEventListener("click", () => togglePid());
+    pidCloseBtn.addEventListener("click", () => togglePid(false));
+    pidOverlay.addEventListener("click", (ev) => {
+      if (ev.target === pidOverlay) togglePid(false);
+    });
+
+    vrBtn.addEventListener("click", async () => {
+      let xrSupported = false;
+      if (navigator.xr && typeof navigator.xr.isSessionSupported === "function") {
+        try {
+          xrSupported = await navigator.xr.isSessionSupported("immersive-vr");
+        } catch {
+          xrSupported = false;
+        }
+      }
+      if (xrSupported) {
+        try {
+          const session = await navigator.xr.requestSession("immersive-vr");
+          vrBanner.textContent = "WebXR immersive-vr session active";
+          session.addEventListener("end", () => {
+            vrBanner.textContent = "VR Stereo Active · Side-by-Side IPD 64mm";
+          });
+        } catch {
+          // Fall back cleanly to side-by-side stereo
+        }
+      }
+      window.plantToggleVr();
+    });
+
+    function onValveChange(ev) {
+      state.valvePct = Math.max(0, Math.min(100, Number(valveRange.value) || 0));
+      const opening = Number((state.valvePct / 100).toFixed(3));
+      if (wasmInst && typeof wasmInst.exports.plantSetValve === "function") {
+        try { wasmInst.exports.plantSetValve(opening); } catch {}
+      } else if (wasmInst && typeof wasmInst.exports.plantSetValveOpening === "function") {
+        try { wasmInst.exports.plantSetValveOpening(opening); } catch {}
+      }
+      updateTelemetryReadout();
+      if (state.selectedTag !== "Overview") syncSelectionUi(state.selectedTag);
+      if (!suppressValveWriteback && ev?.type === "change") {
+        sendRuntimeCommand("setParam", { path: "ControlValve.opening", value: opening });
+        sendProjectionOps([{ op: "setParam", path: "ControlValve.opening", value: opening }]);
+      }
+    }
+    valveRange.addEventListener("input", onValveChange);
+    valveRange.addEventListener("change", onValveChange);
+
+    bindDynamicPidEvents();
+
+    const KEY_BITS = {
+      KeyW: KEY_W,
+      ArrowUp: KEY_W,
+      KeyS: KEY_S,
+      ArrowDown: KEY_S,
+      KeyA: KEY_A,
+      ArrowLeft: KEY_A,
+      KeyD: KEY_D,
+      ArrowRight: KEY_D,
+      Space: KEY_SPACE,
+      ShiftLeft: KEY_SHIFT,
+      ShiftRight: KEY_SHIFT,
+      KeyQ: KEY_Q,
+      KeyE: KEY_E,
+    };
+
+    window.addEventListener("keydown", (ev) => {
+      const tag = ev.target?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT") return;
+      if (ev.code === "KeyF" && !ev.repeat) {
+        setMode(state.mode === "walk" ? "fly" : "walk");
+        return;
+      }
+      if (ev.code === "KeyE" && !ev.repeat) {
+        toggleEditMode();
+        return;
+      }
+      if (ev.code === "KeyM" && !ev.repeat) {
+        togglePid();
+        return;
+      }
+      if (ev.code === "Escape" && state.pidOpen) {
+        togglePid(false);
+        return;
+      }
+      const bit = KEY_BITS[ev.code];
+      if (bit) {
+        state.keyMask |= bit;
+        state.tourActive = false;
+        state.flyTarget = null;
+      }
+    });
+
+    window.addEventListener("keyup", (ev) => {
+      const tag = ev.target?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT") return;
+      const bit = KEY_BITS[ev.code];
+      if (bit) state.keyMask &= ~bit;
+    });
+
+    let editDragDirty = false;
+    canvas.addEventListener("pointerdown", (ev) => {
+      state.dragActive = true;
+      editDragDirty = false;
+      state.lastPointerX = ev.clientX;
+      state.lastPointerY = ev.clientY;
+      canvas.classList.add("dragging");
+    });
+    window.addEventListener("pointermove", (ev) => {
+      if (!state.dragActive) return;
+      const dx = ev.clientX - state.lastPointerX;
+      const dy = ev.clientY - state.lastPointerY;
+      state.lastPointerX = ev.clientX;
+      state.lastPointerY = ev.clientY;
+      if (state.mode === "edit" && state.selectedTag !== "Overview" && ENTITIES[state.selectedTag]) {
+        const ent = ENTITIES[state.selectedTag];
+        ent.pos[0] = Number((ent.pos[0] + dx * 0.03).toFixed(3));
+        if (ev.shiftKey) {
+          ent.pos[1] = Number((ent.pos[1] - dy * 0.03).toFixed(3));
+        } else {
+          ent.pos[2] = Number((ent.pos[2] + dy * 0.03).toFixed(3));
+        }
+        editDragDirty = true;
+        syncSelectionUi(state.selectedTag);
+        return;
+      }
+      state.mouseDx += dx;
+      state.mouseDy += dy;
+      state.tourActive = false;
+      state.flyTarget = null;
+    });
+    window.addEventListener("pointerup", async () => {
+      state.dragActive = false;
+      canvas.classList.remove("dragging");
+      if (editDragDirty && state.selectedTag !== "Overview" && ENTITIES[state.selectedTag]) {
+        editDragDirty = false;
+        const ent = ENTITIES[state.selectedTag];
+        if (ent.entityId) {
+          await sendProjectionOps([{ op: "setTransform3D", id: ent.entityId, pos: [...ent.pos] }]);
+        }
+      }
+    });
+
+    function stepCamera(dt) {
+      // Mouse look
+      if (state.mouseDx !== 0 || state.mouseDy !== 0) {
+        state.yaw += state.mouseDx * 0.22;
+        state.pitch = Math.max(-85, Math.min(85, state.pitch - state.mouseDy * 0.22));
+        state.mouseDx = 0;
+        state.mouseDy = 0;
+      }
+
+      // Guided 30s tour
+      if (state.tourActive) {
+        state.tourElapsed += dt;
+        const prog = (state.tourElapsed % state.tourDuration) / state.tourDuration;
+        const segFloat = prog * (TOUR_STOPS.length - 1);
+        const idx = Math.min(TOUR_STOPS.length - 2, Math.floor(segFloat));
+        const frac = segFloat - idx;
+        const s0 = TOUR_STOPS[idx];
+        const s1 = TOUR_STOPS[idx + 1];
+        const smooth = frac * frac * (3 - 2 * frac);
+        state.cam[0] = s0.cam[0] + (s1.cam[0] - s0.cam[0]) * smooth;
+        state.cam[1] = s0.cam[1] + (s1.cam[1] - s0.cam[1]) * smooth;
+        state.cam[2] = s0.cam[2] + (s1.cam[2] - s0.cam[2]) * smooth;
+        state.yaw = s0.yaw + (s1.yaw - s0.yaw) * smooth;
+        state.pitch = s0.pitch + (s1.pitch - s0.pitch) * smooth;
+        if (s1.tag !== state.selectedTag && s1.tag !== "Overview") {
+          syncSelectionUi(s1.tag);
+        }
+        return;
+      }
+
+      // Smooth camera flight on tag select
+      if (state.flyTarget) {
+        const alpha = Math.min(1, dt * 5.0);
+        state.cam[0] += (state.flyTarget.cam[0] - state.cam[0]) * alpha;
+        state.cam[1] += (state.flyTarget.cam[1] - state.cam[1]) * alpha;
+        state.cam[2] += (state.flyTarget.cam[2] - state.cam[2]) * alpha;
+        state.yaw += (state.flyTarget.yaw - state.yaw) * alpha;
+        state.pitch += (state.flyTarget.pitch - state.pitch) * alpha;
+        if (
+          Math.hypot(
+            state.flyTarget.cam[0] - state.cam[0],
+            state.flyTarget.cam[1] - state.cam[1],
+            state.flyTarget.cam[2] - state.cam[2]
+          ) < 0.02
+        ) {
+          state.cam = [...state.flyTarget.cam];
+          state.yaw = state.flyTarget.yaw;
+          state.pitch = state.flyTarget.pitch;
+          state.flyTarget = null;
+        }
+        return;
+      }
+
+      // Keyboard WASD + Q/E + Space/Shift
+      if (state.keyMask & KEY_Q) state.yaw -= 75 * dt;
+      if (state.keyMask & KEY_E) state.yaw += 75 * dt;
+      const yawRad = (state.yaw * Math.PI) / 180;
+      const pitchRad = (state.pitch * Math.PI) / 180;
+      const fwd = state.mode === "fly"
+        ? [Math.sin(yawRad) * Math.cos(pitchRad), Math.sin(pitchRad), -Math.cos(yawRad) * Math.cos(pitchRad)]
+        : [Math.sin(yawRad), 0, -Math.cos(yawRad)];
+      const right = [Math.cos(yawRad), 0, Math.sin(yawRad)];
+
+      let mx = 0, my = 0, mz = 0;
+      if (state.keyMask & KEY_W) { mx += fwd[0]; my += fwd[1]; mz += fwd[2]; }
+      if (state.keyMask & KEY_S) { mx -= fwd[0]; my -= fwd[1]; mz -= fwd[2]; }
+      if (state.keyMask & KEY_D) { mx += right[0]; mz += right[2]; }
+      if (state.keyMask & KEY_A) { mx -= right[0]; mz -= right[2]; }
+      if (state.keyMask & KEY_SPACE) my += 1;
+      if (state.keyMask & KEY_SHIFT) my -= 1;
+
+      const mLen = Math.hypot(mx, my, mz);
+      if (mLen > 1e-4) {
+        const speed = 4.6 * dt;
+        state.cam[0] += (mx / mLen) * speed;
+        state.cam[1] += (my / mLen) * speed;
+        state.cam[2] += (mz / mLen) * speed;
+      }
+      if (state.mode === "walk") {
+        state.cam[1] = 1.75;
+      } else {
+        state.cam[1] = Math.max(0.4, Math.min(18.0, state.cam[1]));
+      }
+    }
+
+    function submitFallbackFrame() {
+      const w = canvas.width;
+      const h = canvas.height;
+      const meshes = buildPlantSceneMeshes();
+      const eyeCount = state.vrStereo ? 2 : 1;
+      const ipd = 0.064;
+
+      const buffers = [
+        { id: 1, usage: 1, data: meshes.solid.vbuf },
+        { id: 2, usage: 2, data: meshes.solid.ibuf },
+        { id: 3, usage: 1, data: meshes.lines.vbuf },
+        { id: 4, usage: 2, data: meshes.lines.lbuf },
+      ];
+      let nextBufId = 5;
+      let xrayVId = 0, xrayIId = 0;
+      if (state.xray && meshes.xray.triCount > 0) {
+        xrayVId = nextBufId++;
+        xrayIId = nextBufId++;
+        buffers.push({ id: xrayVId, usage: 1, data: meshes.xray.vbuf });
+        buffers.push({ id: xrayIId, usage: 2, data: meshes.xray.ibuf });
+      }
+
+      const uboBufId = nextBufId++;
+      const uboBytes = new Uint8Array(eyeCount * 64);
+      const yawRad = (state.yaw * Math.PI) / 180;
+      const rx = Math.cos(yawRad);
+      const rz = Math.sin(yawRad);
+
+      for (let eye = 0; eye < eyeCount; eye++) {
+        const eyeOffset = state.vrStereo ? (eye === 0 ? -ipd * 0.5 : ipd * 0.5) : 0;
+        const eyePos = [
+          state.cam[0] + rx * eyeOffset,
+          state.cam[1],
+          state.cam[2] + rz * eyeOffset,
+        ];
+        const target = computeLookTarget(eyePos, state.yaw, state.pitch);
+        const aspect = state.vrStereo ? (w * 0.5) / h : w / h;
+        const proj = mat4Perspective(Math.PI / 3.2, aspect, 0.2, 80.0);
+        const view = mat4LookAt(eyePos, target, [0, 1, 0]);
+        const mvp = mat4Mul(proj, view);
+        uboBytes.set(new Uint8Array(mvp.buffer), eye * 64);
+      }
+      buffers.push({ id: uboBufId, usage: 4, data: uboBytes });
+
+      const pipelines = [
+        { id: 1, topology: 0, blend: 0, cull: 1, depthTest: 1 }, // solid
+        { id: 2, topology: 1, blend: 1, cull: 0, depthTest: 1 }, // wireframe / floor grid
+        { id: 3, topology: 0, blend: 1, cull: 0, depthTest: 1 }, // translucent X-Ray shells
+      ];
+
+      const commands = [
+        [1, 0xff20110b, DEPTH_1, 0, 0, 0], // BEGIN_PASS (#0b1120ff)
+      ];
+
+      for (let eye = 0; eye < eyeCount; eye++) {
+        if (state.vrStereo) {
+          const eyeW = Math.floor(w * 0.5);
+          const eyeX = eye === 0 ? 0 : eyeW;
+          commands.push([14, eyeX, 0, eyeW, h, 0]); // CMD_SET_VIEWPORT
+        }
+        commands.push([5, uboBufId, eye * 64, 64, 0, 0]); // SET_UNIFORM
+
+        if (meshes.solid.triCount > 0) {
+          commands.push([2, 1, 0, 0, 0, 0]);
+          commands.push([3, 1, 0, 0, 0, 0]);
+          commands.push([4, 2, 0, 0, 0, 0]);
+          commands.push([7, meshes.solid.triCount, 0, 0, 0, 0]);
+        }
+        if (meshes.lines.lineCount > 0) {
+          commands.push([2, 2, 0, 0, 0, 0]);
+          commands.push([3, 3, 0, 0, 0, 0]);
+          commands.push([4, 4, 0, 0, 0, 0]);
+          commands.push([7, meshes.lines.lineCount, 0, 0, 0, 0]);
+        }
+        if (state.xray && meshes.xray.triCount > 0) {
+          commands.push([2, 3, 0, 0, 0, 0]);
+          commands.push([3, xrayVId, 0, 0, 0, 0]);
+          commands.push([4, xrayIId, 0, 0, 0, 0]);
+          commands.push([7, meshes.xray.triCount, 0, 0, 0, 0]);
+        }
+      }
+      commands.push([8, 0, 0, 0, 0, 0]); // END_PASS
+
+      const gfxBytes = encodeGfx1(w, h, buffers, pipelines, commands);
+      decodeGfxCmdBuf(gfxBytes); // validate wire format
+
+      const vertBytes = encoder.encode(DEFAULT_VERT_WGSL);
+      const fragBytes = encoder.encode(DEFAULT_FRAG_WGSL);
+
+      const memU8 = new Uint8Array(fallbackMem.buffer);
+      const vertPtr = 1024;
+      const fragPtr = vertPtr + vertBytes.length + 16;
+      const cmdPtr = fragPtr + fragBytes.length + 16;
+      memU8.set(vertBytes, vertPtr);
+      memU8.set(fragBytes, fragPtr);
+      memU8.set(gfxBytes, cmdPtr);
+
+      wgpu.wgpu_submit_cmdbuf(
+        cmdPtr,
+        gfxBytes.byteLength,
+        vertPtr,
+        vertBytes.length,
+        fragPtr,
+        fragBytes.length,
+      );
+      wgpu.wgpu_present();
+    }
+
+    let lastTime = performance.now();
+    let frameCount = 0;
+    let fpsAccum = 0;
+
+    function tick(now) {
+      const dt = Math.min(0.1, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      frameCount++;
+      fpsAccum += dt;
+      if (fpsAccum >= 0.45) {
+        fpsBadge.textContent = `${Math.round(frameCount / fpsAccum)} FPS`;
+        frameCount = 0;
+        fpsAccum = 0;
+      }
+
+      if (wasmMode && wasmInst && typeof wasmInst.exports.plantTick === "function") {
+        wasmInst.exports.plantTick(dt, state.keyMask, state.mouseDx, state.mouseDy);
+        state.mouseDx = 0;
+        state.mouseDy = 0;
+        if (typeof wasmInst.exports.plantGetCmdBufPtr === "function" && typeof wasmInst.exports.plantGetCmdBufLen === "function") {
+          const cmdPtr = wasmInst.exports.plantGetCmdBufPtr();
+          const cmdLen = wasmInst.exports.plantGetCmdBufLen();
+          if (cmdPtr && cmdLen > 0) {
+            wgpu.wgpu_submit_cmdbuf(cmdPtr, cmdLen, 0, 0, 0, 0);
+            wgpu.wgpu_present();
+          }
+        }
+        updateTelemetryReadout();
+      } else {
+        stepCamera(dt);
+        state.simPhase = (state.simPhase + dt * (0.25 + (state.valvePct / 100) * 1.15)) % 1.0;
+        updateTelemetryReadout();
+        submitFallbackFrame();
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    updateTelemetryReadout();
+    syncSelectionUi("Overview");
+    loadPlantSource();
+    tryInitPlantWasm();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

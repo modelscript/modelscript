@@ -60,6 +60,12 @@ export async function lowerWasmToDae(
       host_write_file() {
         return 0;
       },
+      host_list_dir() {
+        return -1;
+      },
+      host_exec() {
+        return -1;
+      },
       host_arg_count() {
         return 0;
       },
@@ -67,6 +73,15 @@ export async function lowerWasmToDae(
         return 0;
       },
       host_exit() {},
+      host_thread_id() {
+        return 0;
+      },
+      host_thread_spawn() {
+        return -1;
+      },
+      host_http_post() {
+        return -1;
+      },
       dae_add_var(namePtr, nameLen, startVal, isParam) {
         const name = readStr(namePtr, nameLen);
         if (!declaredVars.has(name)) {
@@ -119,6 +134,25 @@ export async function lowerWasmToDae(
   const symPtr = modelInst.exports.__ms_sym_ptr();
   const symCount = modelInst.exports.__ms_sym_count();
   if (
+    typeof modelInst.exports.__ms_prop_ptr === "function" &&
+    typeof modelInst.exports.__ms_ann_ptr === "function" &&
+    typeof lowererInst.exports.lowerHierarchicalToDaeEx === "function"
+  ) {
+    const propPtr = modelInst.exports.__ms_prop_ptr();
+    const propCount = modelInst.exports.__ms_prop_count();
+    const annPtr = modelInst.exports.__ms_ann_ptr();
+    const annCount = modelInst.exports.__ms_ann_count();
+    lowererInst.exports.lowerHierarchicalToDaeEx(
+      propPtr,
+      propCount,
+      symPtr,
+      symCount,
+      annPtr,
+      annCount,
+      targetPtr,
+      targetBuf.length,
+    );
+  } else if (
     typeof modelInst.exports.__ms_prop_ptr === "function" &&
     typeof lowererInst.exports.lowerHierarchicalToDae === "function"
   ) {

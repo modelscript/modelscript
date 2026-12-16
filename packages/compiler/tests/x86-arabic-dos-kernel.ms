@@ -79,7 +79,7 @@ export fn main(): i32 {
   let blkDev: usize = alloc(sizeof(VirtioBlkDev));
   let blkRing: usize = alloc(sizeof(VirtqRing));
   let rawBlkQ: usize = alloc(24576);
-  let blkQMem: usize = (rawBlkQ + (4095 as usize)) & ~(4095 as usize);
+  let blkQMem: usize = (rawBlkQ + (4095 as usize)) & ((~(4095 as i64)) as usize);
   if (virtioBlkInit(blkDev, blkSlot, blkRing, blkQMem, alloc(64)) != 0) return 10;
 
   let fatFs: usize = alloc(sizeof(Fat32Fs));

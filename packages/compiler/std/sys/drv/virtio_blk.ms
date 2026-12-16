@@ -40,7 +40,7 @@ export function virtioBlkInit(
 
   let descPtr: usize = queueMem4k;
   let availPtr: usize = queueMem4k + ((qsz * 16) as usize);
-  let usedPtr: usize = (availPtr + (6 as usize) + ((qsz * 2) as usize) + (4095 as usize)) & ~(4095 as usize);
+  let usedPtr: usize = (availPtr + (6 as usize) + ((qsz * 2) as usize) + (4095 as usize)) & ((~(4095 as i64)) as usize);
   let zeroEnd: usize = usedPtr + (4096 as usize);
   let p: usize = queueMem4k;
   while (p < zeroEnd) {

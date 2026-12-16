@@ -12,18 +12,22 @@
     },
     "./register": "./host/node-loader.mjs",
     "./browser": "./host/msx-browser.mjs",
-    "./wasm": "./dist/msx.wasm",
+    "./stdlib-bridge": "./host/stdlib-wasm-bridge.mjs",
+    "./wasm": "./dist/modelscript.wasm",
+    "./msx.wasm": "./dist/msx.wasm",
     "./std/*": "./std/*.ms",
     "./dsl/*": "./dsl/*.ms"
   },
   "bin": {
+    "modelscript": "./dist/modelscript",
     "ms": "./dist/ms"
   },
   "scripts": {
     "bootstrap": "node host/bootstrap.mjs",
-    "build": "./dist/ms src/main.ms -o dist/msx.wasm",
-    "build:ms": "node host/ms.mjs src/main.ms --wasm -o dist/msx.wasm",
-    "build:msx": "node host/run-wasm.mjs dist/bootstrap.wasm src/main.ms -o dist/msx.wasm",
+    "build": "node host/ms.mjs src/main-full.ms --wasm -o dist/modelscript.wasm",
+    "build:ms": "node host/ms.mjs src/main-full.ms --wasm -o dist/modelscript.wasm",
+    "build:msx": "node host/run-wasm.mjs dist/bootstrap.wasm src/main-full.ms -o dist/modelscript.wasm && cp dist/modelscript.wasm dist/msx.wasm",
+    "build:polyglot": "node host/run-wasm.mjs dist/msx.wasm src/main-polyglot.ms -o dist/msx-polyglot.wasm",
     "build:stage0": "node host/stage0-prep.mjs && asc dist/stage0/main.ts --runtime stub -O -o dist/stage1.wasm",
     "build:stage1": "node host/run-wasm.mjs dist/stage1.wasm stage0/main.ms -o dist/stage2.wasm",
     "build:stage2": "node host/run-wasm.mjs dist/stage2.wasm stage0/main.ms -o dist/stage3.wasm",

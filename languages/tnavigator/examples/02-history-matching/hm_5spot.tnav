@@ -1,0 +1,101 @@
+-- ============================================================================
+-- tNavigator Five-Spot Waterflood Assisted History Matching Example
+-- ============================================================================
+RUNSPEC
+TITLE
+  Five-Spot Waterflood Assisted History Matching
+/
+
+DIMENS
+  9 9 2 /
+
+FIELD
+OIL
+WATER
+
+START
+  1 'MAR' 2026 /
+
+GRID
+DX
+  162*110.0 /
+DY
+  162*110.0 /
+DZ
+  162*30.0 /
+TOPS
+  81*7400.0 /
+PORO
+  162*0.21 /
+PERMX
+  162*160.0 /
+PERMY
+  162*160.0 /
+PERMZ
+  162*32.0 /
+
+ARITHMETIC
+  PORO = PORO * 1.05 /
+/
+
+PROPS
+DENSITY
+  52.5 64.0 0.062 /
+
+PVTW
+  3800.0 1.022 3.0e-6 0.38 0.0 /
+
+PVDO
+  1500.0 1.18 1.48
+  2600.0 1.15 1.28
+  3800.0 1.12 1.18 /
+
+SWOF
+  0.22 0.00 0.86 4.0
+  0.48 0.20 0.32 1.2
+  0.82 0.80 0.00 0.0 /
+
+SOLUTION
+PRESSURE
+  162*3800.0 /
+SWAT
+  162*0.22 /
+
+SCHEDULE
+WELSPECS
+  'INJ_C'  'PAT1' 5 5 7430.0 'WATER' /
+  'PROD_1' 'PAT1' 1 1 7430.0 'OIL' /
+  'PROD_2' 'PAT1' 9 9 7430.0 'OIL' /
+/
+
+COMPDAT
+  'INJ_C'  5 5 1 2 'OPEN' 1* 20.0 0.5 /
+  'PROD_1' 1 1 1 2 'OPEN' 1* 15.0 0.5 /
+  'PROD_2' 9 9 1 2 'OPEN' 1* 15.0 0.5 /
+/
+
+WCONINJE
+  'INJ_C' 'WATER' 'OPEN' 'RATE' 3000.0 4600.0 /
+/
+
+WCONPROD
+  'PROD_1' 'OPEN' 'ORAT' 1500.0 1* 1* 1* 1850.0 /
+  'PROD_2' 'OPEN' 'ORAT' 1500.0 1* 1* 1* 1850.0 /
+/
+
+TSTEP
+  30.0 60.0 90.0 180.0 /
+
+HM_PARAMETER
+  'hm_poro'  'poro'  'UNIFORM'   0.80 1.20 /
+  'hm_permx' 'permX' 'LOGNORMAL' 0.55 1.75 1.0 0.22 /
+  'hm_permy' 'permY' 'NORMAL'    0.60 1.40 1.0 0.16 /
+/
+
+HM_OBJECTIVE
+  'obj_prod1_wopr' 'PROD_1' 'WOPR' 1350.0 1.0 /
+  'obj_prod2_wopr' 'PROD_2' 'WOPR' 1350.0 1.0 /
+  'obj_field_fpr'  'FPR'    3500.0 0.5 /
+/
+
+END

@@ -89,7 +89,7 @@ export const TK_QMARK_QMARK: i32 = 83;// ??
 export const TK_DOTDOTDOT: i32 = 84; // ...
 export const TK_ARROW: i32 = 85;     // =>
 
-export const TOK_SIZE: i32 = 40;
+export const TOK_SIZE: i32 = 48;
 
 export struct Token {
   kind: i32;
@@ -99,6 +99,7 @@ export struct Token {
   floatVal: f64;
   line: i32;
   col: i32;
+  intVal64: i64;
 }
 
 export struct TokenStream {
@@ -212,19 +213,19 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
     // Integer or Float literal (decimal, float, or 0x hex)
     if (isDigit(c)) {
       let start = i;
-      let val = 0;
+      let val64: i64 = 0 as i64;
       let isFloat = false;
       let fval: f64 = 0.0;
       if (c == 48 && i + 1 < srcLen && ((load<u8>(srcPtr + ((i + 1) as usize)) as i32) == 120 || (load<u8>(srcPtr + ((i + 1) as usize)) as i32) == 88)) {
         i += 2;
         while (i < srcLen && isHexDigit(load<u8>(srcPtr + (i as usize)) as i32)) {
-          val = (val << 4) | hexVal(load<u8>(srcPtr + (i as usize)) as i32);
+          val64 = (val64 << (4 as i64)) | (hexVal(load<u8>(srcPtr + (i as usize)) as i32) as i64);
           i += 1;
         }
       } else {
         while (i < srcLen && isDigit(load<u8>(srcPtr + (i as usize)) as i32)) {
           let d = (load<u8>(srcPtr + (i as usize)) as i32) - 48;
-          val = val * 10 + d;
+          val64 = val64 * (10 as i64) + (d as i64);
           fval = fval * 10.0 + (d as f64);
           i += 1;
         }
@@ -273,7 +274,8 @@ export function tokenize(srcPtr: usize, srcLen: i32): usize {
         tok.floatVal = fval;
       } else {
         tok.kind = TK_INT;
-        tok.intVal = val;
+        tok.intVal = val64 as i32;
+        tok.intVal64 = val64;
       }
       col += len;
       count += 1;

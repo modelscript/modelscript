@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { run6502 } from "../sim6502.mjs";
@@ -112,5 +113,60 @@ export fn main(): i32 {
   assert.equal(fullRes.exitCode, 0, `full_6502 failed with code ${fullRes.exitCode}`);
   assert.equal(fullRes.stdout, "OK\n", "full_6502 MMIO stdout");
 
-  console.log("   OK: 6502 backend passed Hello World, C64/NES containers, sample.ms, for-test.ms, and full parity suite!");
+  // 6. Shared std/io/streams stdoutWrite across 6502-sim, NES, and x86-64 bare metal
+  run("node", [runWasm, "dist/arch_6502.wasm", "tests/hello-stdout.ms", "-o", "dist/hello_stdout_6502.bin", "--target=6502-sim"]);
+  const simOut = run6502(fs.readFileSync(path.join(pkgDir, "dist/hello_stdout_6502.bin")), { maxSteps: 5_000_000 });
+  assert.equal(simOut.exitCode, 0, "hello-stdout.ms on 6502-sim exitCode");
+  assert.equal(simOut.stdout, "Hello, World!", "hello-stdout.ms on 6502-sim stdout");
+
+  run("node", [runWasm, "dist/arch_6502.wasm", "tests/hello-stdout.ms", "-o", "dist/hello_stdout.nes", "--target=nes"]);
+  const nesOutBuf = fs.readFileSync(path.join(pkgDir, "dist/hello_stdout.nes"));
+  assert.equal(nesOutBuf.length, 16 + 32768, "hello-stdout.ms NES ROM size");
+  const nesOut = run6502(nesOutBuf.subarray(16), { org: 0x8000, startPc: 0x8000, putcAddr: 0x4018, exitAddr: 0x4019, nesPpu: true, maxSteps: 5_000_000 });
+  assert.equal(nesOut.exitCode, 0, "hello-stdout.ms on NES exitCode");
+  assert.equal(nesOut.stdout, "Hello, World!", "hello-stdout.ms on NES stdout");
+  // Verify CHR-RAM font tile 'H' (0x48 * 16 = 0x0480: 0xC6,0xC6,0xC6,0xFE,0xC6,0xC6,0xC6,0x00)
+  assert.equal(nesOut.ppuVram[0x48 * 16 + 0], 0xC6, "NES CHR-RAM 'H' row 0");
+  assert.equal(nesOut.ppuVram[0x48 * 16 + 3], 0xFE, "NES CHR-RAM 'H' row 3");
+  assert.equal(nesOut.ppuVram[0x3F00], 0x0F, "NES PPU bg palette black");
+  assert.equal(nesOut.ppuVram[0x3F01], 0x30, "NES PPU fg palette white");
+  // Verify Nametable 0 at (row=2, col=2) contains "Hello, World!"
+  const ntBase = 0x2000 + 2 * 32 + 2;
+  const ntText = Buffer.from(nesOut.ppuVram.subarray(ntBase, ntBase + 13)).toString("ascii");
+  assert.equal(ntText, "Hello, World!", "NES PPU nametable text");
+
+  if (fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_baremetal.wasm"))) {
+    run("node", ["host/ms.mjs", "tests/hello-stdout.ms", "--target=x86_64-baremetal", "-o", "dist/hello_stdout_bm.bin"]);
+    assert.ok(fs.readFileSync(path.join(pkgDir, "dist/hello_stdout_bm.bin")).length > 32, "hello-stdout.ms x86_64-baremetal");
+  }
+  if (fs.existsSync(path.join(pkgDir, "dist/arch_x86_64_kernel64.wasm")) && spawnSync("which", ["qemu-system-x86_64"], { encoding: "utf8" }).status === 0) {
+    run("node", [runWasm, "dist/arch_x86_64_kernel64.wasm", "tests/hello-stdout.ms", "-o", "dist/hello_stdout_k64.elf"]);
+    const serialLog = path.join(pkgDir, "dist/hello_stdout_k64.log");
+    try { fs.unlinkSync(serialLog); } catch {}
+    const qRes = spawnSync(
+      "timeout",
+      ["5", "qemu-system-x86_64", "-kernel", "dist/hello_stdout_k64.elf", "-display", "none", "-no-reboot", "-serial", `file:${serialLog}`],
+      { cwd: pkgDir, encoding: "utf8" }
+    );
+    assert.equal(qRes.status, 0, "hello-stdout.ms QEMU exit status");
+    assert.equal(fs.readFileSync(serialLog, "utf8"), "Hello, World!", "hello-stdout.ms on x86-64 QEMU COM1");
+  }
+
+  // 7. Barebones Mario-style NES platformer (OAM DMA, NMI, jump, ground collision, scrolling)
+  run("node", [runWasm, "dist/arch_6502.wasm", "tests/nes-mario.ms", "-o", "dist/nes_mario.nes", "--target=nes", "--mirror=v"]);
+  const marioBuf = fs.readFileSync(path.join(pkgDir, "dist/nes_mario.nes"));
+  assert.equal(marioBuf.length, 16 + 32768, "nes_mario.nes ROM size");
+  assert.equal(marioBuf[6] & 1, 1, "nes_mario.nes vertical mirroring");
+  const marioOut = run6502(marioBuf.subarray(16), {
+    org: 0x8000,
+    startPc: 0x8000,
+    nesPpu: true,
+    maxSteps: 7_000_000,
+    padScript: (f) => (f >= 15 && f <= 45 ? 0x81 : 0x01),
+  });
+  assert.ok(marioOut.minPlayerY < 175, `nes_mario jumped (minPlayerY=${marioOut.minPlayerY})`);
+  assert.ok(marioOut.maxScrollX > 40, `nes_mario scrolled right (maxScrollX=${marioOut.maxScrollX})`);
+  assert.equal(marioOut.oam[3], 112, "nes_mario camera-locked player screenX=112");
+
+  console.log("   OK: 6502 backend passed Hello World, C64/NES containers, sample.ms, for-test.ms, shared stdout, nes-mario, and full parity suite!");
 }

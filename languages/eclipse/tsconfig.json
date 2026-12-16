@@ -6,6 +6,9 @@
       "path": "../../packages/dsl"
     },
     {
+      "path": "../../packages/ml"
+    },
+    {
       "path": "../../packages/runtime"
     }
   ]

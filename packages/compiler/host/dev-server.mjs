@@ -4,10 +4,12 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { applyProjectionEdits, buildProjection, handleRuntimeCommand } from "./lsp-projection.mjs";
 
 const pkgDir = path.resolve(import.meta.dirname, "..");
 const uiDir = path.join(pkgDir, "host", "dev-ui");
 const distDir = path.join(pkgDir, "dist");
+const examplesDir = path.join(pkgDir, "examples");
 const monacoDir = path.resolve(pkgDir, "../../node_modules/monaco-editor/min/vs");
 
 let port = 4173;
@@ -22,6 +24,7 @@ const MIME = {
   ".css": "text/css; charset=utf-8",
   ".ttf": "font/ttf",
   ".wasm": "application/wasm",
+  ".wgsl": "text/plain; charset=utf-8",
   ".ms": "text/plain; charset=utf-8",
   ".msx": "text/plain; charset=utf-8",
   ".json": "application/json; charset=utf-8",
@@ -48,6 +51,47 @@ function listMsFiles() {
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || "/").split("?")[0];
+  if (urlPath === "/api/lsp" && req.method === "POST") {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(
+          JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: `Parse error: ${err.message}` } }),
+        );
+        return;
+      }
+      const id = body?.id ?? null;
+      const method = body?.method;
+      const params = body?.params ?? {};
+      try {
+        let result;
+        if (method === "modelscript/getProjection") {
+          result = buildProjection(params);
+        } else if (method === "modelscript/applyProjectionEdits") {
+          result = applyProjectionEdits(params);
+        } else if (method === "modelscript/runtimeCommand") {
+          result = handleRuntimeCommand(params);
+        } else {
+          res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(
+            JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } }),
+          );
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+      } catch (err) {
+        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32603, message: err?.message || String(err) } }));
+      }
+    });
+    return;
+  }
   if (urlPath === "/api/pkg-files") {
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(listMsFiles()));
@@ -59,10 +103,18 @@ const server = http.createServer((req, res) => {
     filePath = path.join(uiDir, "index.html");
   } else if (urlPath === "/msx-demo.html") {
     filePath = path.join(uiDir, "msx-demo.html");
+  } else if (urlPath === "/gfx-demo.html") {
+    filePath = path.join(uiDir, "gfx-demo.html");
+  } else if (urlPath === "/gfx-msx-demo.html") {
+    filePath = path.join(uiDir, "gfx-msx-demo.html");
+  } else if (urlPath === "/plant-walk.html") {
+    filePath = path.join(uiDir, "plant-walk.html");
   } else if (urlPath === "/lsp-worker.js") {
     filePath = path.join(uiDir, "lsp-worker.js");
-  } else if (urlPath === "/host/msx-browser.mjs") {
-    filePath = path.join(pkgDir, "host", "msx-browser.mjs");
+  } else if (urlPath === "/wgpu-bridge.mjs" || urlPath === "/media-bridge.mjs") {
+    filePath = path.join(pkgDir, "host", path.basename(urlPath));
+  } else if (/^\/host\/[a-zA-Z0-9_.-]+\.mjs$/.test(urlPath)) {
+    filePath = path.join(pkgDir, "host", path.basename(urlPath));
   } else if (urlPath.startsWith("/dist/") && !urlPath.includes("..")) {
     filePath = path.join(distDir, path.basename(urlPath));
   } else if (urlPath.startsWith("/monaco/") && !urlPath.includes("..")) {
@@ -73,6 +125,12 @@ const server = http.createServer((req, res) => {
     const rel = urlPath.slice(5);
     if (/^(stage0|dsl|src|std)(\/[a-zA-Z0-9_.-]+)+\.ms$/.test(rel)) {
       filePath = path.join(pkgDir, rel);
+    }
+  } else if (urlPath.startsWith("/examples/") && !urlPath.includes("..")) {
+    const rel = urlPath.slice(10);
+    if (/^[a-zA-Z0-9_.-]+(\/[a-zA-Z0-9_.-]+)*\.(ms|json)$/.test(rel)) {
+      const resolved = path.resolve(examplesDir, rel);
+      if (resolved.startsWith(examplesDir + path.sep)) filePath = resolved;
     }
   }
 

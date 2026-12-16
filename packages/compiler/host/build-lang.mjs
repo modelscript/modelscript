@@ -17,6 +17,8 @@ let inputPath = null;
 let outArg = null;
 let overrideName = null;
 let emitArtifacts = false;
+let emitAotPath = null;
+let aotPrefix = "";
 
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -24,6 +26,10 @@ for (let i = 0; i < args.length; i++) {
   else if (a.startsWith("--name=")) overrideName = a.slice("--name=".length);
   else if (a === "--name" && i + 1 < args.length) overrideName = args[++i];
   else if (a === "--emit-artifacts") emitArtifacts = true;
+  else if (a.startsWith("--emit-aot=")) emitAotPath = a.slice("--emit-aot=".length);
+  else if (a === "--emit-aot" && i + 1 < args.length) emitAotPath = args[++i];
+  else if (a.startsWith("--aot-prefix=")) aotPrefix = a.slice("--aot-prefix=".length);
+  else if (a === "--aot-prefix" && i + 1 < args.length) aotPrefix = args[++i];
   else if (!a.startsWith("-")) inputPath = a;
 }
 
@@ -83,6 +89,12 @@ const noopEnv = {
     host_write_file() {
       return 0;
     },
+    host_list_dir() {
+      return 0;
+    },
+    host_exec() {
+      return -1;
+    },
     host_arg_count() {
       return 0;
     },
@@ -90,6 +102,15 @@ const noopEnv = {
       return 0;
     },
     host_exit() {},
+    host_thread_id() {
+      return 0;
+    },
+    host_thread_spawn() {
+      return -1;
+    },
+    host_http_post() {
+      return -1;
+    },
   },
 };
 
@@ -106,7 +127,7 @@ try {
     throw new Error(`Grammar module ${inputPath} must import { language } from dsl/language`);
   }
 
-  const cap = 524288;
+  const cap = 2097152;
   const tPtr = gi.exports.language_allocBuf(cap);
   const symPtr = gi.exports.__ms_sym_ptr();
   const symCnt = gi.exports.__ms_sym_count();
@@ -153,6 +174,31 @@ try {
     }
   }
   console.log(`Built ${outWasmPath} (${blobLen}B TBLB+LEXT)`);
+
+  if (emitAotPath && typeof gi.exports.language_emitGlrTables === "function") {
+    const absAot = path.resolve(process.cwd(), emitAotPath);
+    fs.mkdirSync(path.dirname(absAot), { recursive: true });
+    const aotCap = 4194304;
+    const aotPtr = gi.exports.language_allocBuf(aotCap);
+    const aotLen = gi.exports.language_emitGlrTables(symPtr, symCnt, aotPtr, aotCap, 0);
+    if (aotLen <= 0) throw new Error(`language_emitGlrTables failed: ${aotLen}`);
+    let aotText = Buffer.from(new Uint8Array(gi.exports.memory.buffer, aotPtr, aotLen)).toString("utf8");
+    const relToPkg = path.relative(path.dirname(absAot), pkgDir).replace(/\\/g, "/");
+    if (relToPkg && relToPkg !== "..") {
+      aotText = aotText.replace(/from "\.\.\//g, `from "${relToPkg}/`);
+    }
+    if (aotPrefix) {
+      const capPrefix = aotPrefix[0].toUpperCase() + aotPrefix.slice(1);
+      aotText = aotText
+        .replace(/\bAotRuleKind\b/g, `${capPrefix}RuleKind`)
+        .replace(/\bAotFieldKind\b/g, `${capPrefix}FieldKind`)
+        .replace(/\bAotParseResult\b/g, `${capPrefix}ParseResult`)
+        .replace(/\baotGlr/g, `${aotPrefix}Glr`)
+        .replace(/\bparseWithAotGlr/g, `${aotPrefix}ParseWithAotGlr`);
+    }
+    fs.writeFileSync(absAot, aotText, "utf8");
+    console.log(`Emitted AOT GLR tables: ${absAot} (${aotLen}B)`);
+  }
 } finally {
   if (fs.existsSync(tmpGramWasm)) fs.unlinkSync(tmpGramWasm);
 }

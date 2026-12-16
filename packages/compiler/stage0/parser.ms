@@ -524,7 +524,9 @@ function parsePrimary(streamPtr: usize): usize {
   if (tok.kind == TK_INT) {
     advance(streamPtr);
     let n = newNode(NK_INT, tok.line, tok.col);
-    changetype<AstNode>(n).intVal = tok.intVal;
+    let node = changetype<AstNode>(n);
+    node.intVal = tok.intVal;
+    node.intVal64 = tok.intVal64;
     return n;
   }
   if (tok.kind == TK_FLOAT) {
@@ -889,7 +891,9 @@ function parsePostfix(streamPtr: usize): usize {
     }
     if (matchTok(streamPtr, TK_PLUSPLUS) || matchTok(streamPtr, TK_MINUSMINUS)) {
       let onePtr = newNode(NK_INT, tok.line, tok.col);
-      changetype<AstNode>(onePtr).intVal = 1;
+      let oneNode = changetype<AstNode>(onePtr);
+      oneNode.intVal = 1;
+      oneNode.intVal64 = 1 as i64;
       let assignPtr = newNode(NK_ASSIGN, tok.line, tok.col);
       let a = changetype<AstNode>(assignPtr);
       a.op = tok.kind == TK_PLUSPLUS ? TK_PLUSEQ : TK_MINUSEQ;
@@ -908,6 +912,14 @@ function parseUnary(streamPtr: usize): usize {
   if (tok.kind == TK_MINUS || tok.kind == TK_BANG || tok.kind == TK_TILDE || tok.kind == TK_STAR || tok.kind == TK_AMP) {
     advance(streamPtr);
     let operand = parseUnary(streamPtr);
+    if (tok.kind == TK_MINUS && operand != 0 && changetype<AstNode>(operand).kind == NK_INT) {
+      let lit = changetype<AstNode>(operand);
+      lit.intVal = 0 - lit.intVal;
+      lit.intVal64 = (0 as i64) - lit.intVal64;
+      lit.line = tok.line;
+      lit.col = tok.col;
+      return operand;
+    }
     let n = newNode(NK_UNARY, tok.line, tok.col);
     let node = changetype<AstNode>(n);
     node.op = tok.kind;

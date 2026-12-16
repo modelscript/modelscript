@@ -276,6 +276,22 @@ export const MCP_MODULE_CATALOG: ReadonlyArray<McpModuleCatalogEntry> = [
     ],
   },
   {
+    id: "reservoir",
+    profiles: ["fluids"],
+    category: "reservoir",
+    description:
+      "Subsurface reservoir engineering workflows: DFN upscaling, ES-MDA history matching, EOR/workover screening, lift design, SPE-PRMS 1P/2P/3P reserves, FDP & RMP.",
+    tools: [
+      "reservoir_upscale_dfn",
+      "reservoir_history_match",
+      "reservoir_screen_eor",
+      "reservoir_eval_workover",
+      "reservoir_design_lift",
+      "reservoir_audit_reserves",
+      "reservoir_generate_fdp_rmp",
+    ],
+  },
+  {
     id: "biochem",
     profiles: ["fluids"],
     category: "biochem",

@@ -64,3 +64,78 @@ export function unparseRecord(
   bufStr(outBuf, " }");
   return bufLen(outBuf);
 }
+
+// Escape XML attribute value (`&`, `<`, `>`, and matching quote char `"` or `'`) into `outBuf`.
+export function encodeXmlAttrValue(
+  valPtr: usize,
+  valLen: i32,
+  quoteCh: i32,
+  outBuf: usize
+): i32 {
+  if (outBuf == 0 || valPtr == 0 || valLen <= 0) return bufLen(outBuf);
+  let p: ptr<u8> = valPtr as ptr<u8>;
+  for (let i: i32 = 0; i < valLen; i++) {
+    let c: i32 = p[i] as i32;
+    if (c == 38) bufStr(outBuf, "&amp;");
+    else if (c == 60) bufStr(outBuf, "&lt;");
+    else if (c == 62) bufStr(outBuf, "&gt;");
+    else if (c == 34 && quoteCh != 39) bufStr(outBuf, "&quot;");
+    else if (c == 39 && quoteCh == 39) bufStr(outBuf, "&apos;");
+    else bufByte(outBuf, c);
+  }
+  return bufLen(outBuf);
+}
+
+// Escape XML text content (`&`, `<`, `>`) into `outBuf`.
+export function encodeXmlTextContent(textPtr: usize, textLen: i32, outBuf: usize): i32 {
+  if (outBuf == 0 || textPtr == 0 || textLen <= 0) return bufLen(outBuf);
+  let p: ptr<u8> = textPtr as ptr<u8>;
+  for (let i: i32 = 0; i < textLen; i++) {
+    let c: i32 = p[i] as i32;
+    if (c == 38) bufStr(outBuf, "&amp;");
+    else if (c == 60) bufStr(outBuf, "&lt;");
+    else if (c == 62) bufStr(outBuf, "&gt;");
+    else bufByte(outBuf, c);
+  }
+  return bufLen(outBuf);
+}
+
+// Format `<tag k0="v0">body</tag>` (or `<tag k0="v0" />` when `bodyLen <= 0`) into `outBuf`.
+export function unparseXmlElement(
+  tagPtr: usize,
+  tagLen: i32,
+  attrKeysPtr: ptr<usize>,
+  attrKeyLens: ptr<i32>,
+  attrValsPtr: ptr<usize>,
+  attrValLens: ptr<i32>,
+  attrCount: i32,
+  bodyPtr: usize,
+  bodyLen: i32,
+  quoteCh: i32,
+  outBuf: usize
+): i32 {
+  if (outBuf == 0 || tagPtr == 0 || tagLen <= 0) return 0;
+  let q: i32 = quoteCh == 39 ? 39 : 34;
+  bufByte(outBuf, 60);
+  bufBytes(outBuf, tagPtr as ptr<u8>, tagLen);
+  for (let i: i32 = 0; i < attrCount; i++) {
+    bufByte(outBuf, 32);
+    if (attrKeysPtr[i] != 0 && attrKeyLens[i] > 0) {
+      bufBytes(outBuf, attrKeysPtr[i] as ptr<u8>, attrKeyLens[i]);
+    }
+    bufByte(outBuf, 61);
+    bufByte(outBuf, q);
+    encodeXmlAttrValue(attrValsPtr[i], attrValLens[i], q, outBuf);
+    bufByte(outBuf, q);
+  }
+  if (bodyPtr == 0 || bodyLen <= 0) {
+    bufStr(outBuf, " />");
+  } else {
+    bufByte(outBuf, 62);
+    bufBytes(outBuf, bodyPtr as ptr<u8>, bodyLen);
+    bufStr(outBuf, "</");
+    bufBytes(outBuf, tagPtr as ptr<u8>, tagLen);
+    bufByte(outBuf, 62);
+  }
+  return bufLen(outBuf);
+}

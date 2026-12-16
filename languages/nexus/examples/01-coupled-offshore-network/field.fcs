@@ -1,0 +1,9 @@
+! Halliburton Landmark Nexus Master Control File (.fcs)
+TITLE Coupled Offshore Multi-Well Field & Subsea Gathering Network
+ENGLISH
+
+RUNCONTROL_FILE runcontrol.dat
+GRID_FILE       grid.dat
+WELLS_FILE      wells.dat
+SURFACE_FILE    surface.dat
+RECURRENT_FILE  recurrent.dat

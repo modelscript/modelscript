@@ -1,0 +1,185 @@
+[
+  {
+    "name": "ix_peaceman_wi",
+    "kind": "intersect_physics_model",
+    "namePath": "intersect:ix_peaceman_wi",
+    "exports": ["kx", "ky", "h", "dx", "dy", "rw", "skin", "unitFactor"],
+    "inherits": [],
+    "metadata": {
+      "label": "INTERSECT Peaceman Completion Index",
+      "category": "Wells & Completions",
+      "domain": "subsurface",
+      "description": "Peaceman (1978, 1983) anisotropic well productivity index WI = unitFactor * 2*pi*sqrt(kx*ky)*h / (ln(r_o/r_w) + skin).",
+      "provenance": "Peaceman (1978) SPEJ 18(3):183-194; Peaceman (1983) SPEJ 23(3):531-543",
+      "aliases": ["IX_PEACEMAN_WI", "PEACEMAN_WI", "WELL_COMPLETION_WI"],
+      "parameters": [
+        {
+          "key": "kx",
+          "type": "real",
+          "defaultValue": 100,
+          "unit": "mD",
+          "description": "Grid block permeability in X direction"
+        },
+        {
+          "key": "ky",
+          "type": "real",
+          "defaultValue": 100,
+          "unit": "mD",
+          "description": "Grid block permeability in Y direction"
+        },
+        {
+          "key": "h",
+          "type": "real",
+          "defaultValue": 50,
+          "unit": "ft",
+          "description": "Completion net pay thickness dz"
+        },
+        {
+          "key": "dx",
+          "type": "real",
+          "defaultValue": 100,
+          "unit": "ft",
+          "description": "Grid block dimension dx"
+        },
+        {
+          "key": "dy",
+          "type": "real",
+          "defaultValue": 100,
+          "unit": "ft",
+          "description": "Grid block dimension dy"
+        },
+        {
+          "key": "rw",
+          "type": "real",
+          "defaultValue": 0.25,
+          "unit": "ft",
+          "description": "Wellbore radius"
+        },
+        {
+          "key": "skin",
+          "type": "real",
+          "defaultValue": 0,
+          "unit": "1",
+          "description": "Formation damage skin factor"
+        },
+        {
+          "key": "unitFactor",
+          "type": "real",
+          "defaultValue": 1,
+          "unit": "1",
+          "description": "Unit conversion constant (1.0 canonical, 0.001127 FIELD)"
+        }
+      ],
+      "wasmKernel": "ix_peaceman_wi",
+      "archetypeId": 10
+    }
+  },
+  {
+    "name": "ix_fm_rate_clamp",
+    "kind": "intersect_physics_model",
+    "namePath": "intersect:ix_fm_rate_clamp",
+    "exports": ["maxOilRate", "minBhp", "maxWaterCut", "maxGasRate", "wellIndex", "shutFlag"],
+    "inherits": [],
+    "metadata": {
+      "label": "IxPy Field Management Rate & BHP Clamp",
+      "category": "Field Management",
+      "domain": "subsurface",
+      "description": "Evaluates IxPy / WELL_CONSTRAINT well operating limits (MAX_OIL_RATE, MIN_BHP, MAX_WATER_CUT, MAX_GAS_RATE, SHUT).",
+      "provenance": "Aziz & Settari (1979) Petroleum Reservoir Simulation; Peaceman (1978) SPEJ",
+      "aliases": ["IX_FM_RATE_CLAMP", "FM_RATE_CLAMP", "WELL_CONSTRAINT"],
+      "parameters": [
+        {
+          "key": "maxOilRate",
+          "type": "real",
+          "defaultValue": 2000,
+          "unit": "stb/d",
+          "description": "Maximum allowed oil rate (MAX_OIL_RATE)"
+        },
+        {
+          "key": "minBhp",
+          "type": "real",
+          "defaultValue": 1500,
+          "unit": "psia",
+          "description": "Minimum allowed bottom-hole pressure (MIN_BHP)"
+        },
+        {
+          "key": "maxWaterCut",
+          "type": "real",
+          "defaultValue": 0.8,
+          "unit": "1",
+          "description": "Maximum water cut trigger before shut-in (MAX_WATER_CUT)"
+        },
+        {
+          "key": "maxGasRate",
+          "type": "real",
+          "defaultValue": 5000,
+          "unit": "Mscf/d",
+          "description": "Maximum allowed gas rate (MAX_GAS_RATE)"
+        },
+        {
+          "key": "wellIndex",
+          "type": "real",
+          "defaultValue": 10,
+          "unit": "stb/(d*psi)",
+          "description": "Effective well productivity index"
+        },
+        {
+          "key": "shutFlag",
+          "type": "real",
+          "defaultValue": 0,
+          "unit": "1",
+          "description": "Forced shut-in trigger (1 = SHUT, 0 = OPEN)"
+        }
+      ],
+      "wasmKernel": "ix_fm_rate_clamp",
+      "archetypeId": 11
+    }
+  },
+  {
+    "name": "ix_vfp_bhp_lift",
+    "kind": "intersect_physics_model",
+    "namePath": "intersect:ix_vfp_bhp_lift",
+    "exports": ["depth", "gradHydro", "fricCoeff", "thpMin"],
+    "inherits": [],
+    "metadata": {
+      "label": "INTERSECT VFP Tubing Lift Curve",
+      "category": "Surface & VFP",
+      "domain": "subsurface",
+      "description": "Vertical Flow Performance tubing lift model combining hydrostatic head and quadratic friction drop (or 2D bilinear VFP table).",
+      "provenance": "Beggs & Brill (1973) JPT 25(5):607-617; OPM Flow Reference Manual (VFPPROD)",
+      "aliases": ["IX_VFP_BHP_LIFT", "VFP_BHP_LIFT", "SURFACE_NETWORK_VFP"],
+      "parameters": [
+        {
+          "key": "depth",
+          "type": "real",
+          "defaultValue": 8000,
+          "unit": "ft",
+          "description": "Vertical tubing depth"
+        },
+        {
+          "key": "gradHydro",
+          "type": "real",
+          "defaultValue": 0.35,
+          "unit": "psi/ft",
+          "description": "Hydrostatic fluid pressure gradient"
+        },
+        {
+          "key": "fricCoeff",
+          "type": "real",
+          "defaultValue": 0.000015,
+          "unit": "psi/(stb/d)^2",
+          "description": "Quadratic tubing friction coefficient"
+        },
+        {
+          "key": "thpMin",
+          "type": "real",
+          "defaultValue": 150,
+          "unit": "psia",
+          "description": "Minimum tubing head pressure"
+        }
+      ],
+      "wasmKernel": "ix_vfp_bhp_lift",
+      "archetypeId": 12
+    }
+  }
+]

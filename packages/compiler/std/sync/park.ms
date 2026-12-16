@@ -75,5 +75,5 @@ export function allocThreadStack(stackBytes: i32): usize {
   let sz: i32 = (req + 15) & ~15;
   let base: usize = stdAlloc(sz + 16);
   let rawTop: usize = base + (sz as usize) + (16 as usize);
-  return rawTop & (~15 as usize);
+  return rawTop & ((~15) as usize);
 }

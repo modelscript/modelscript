@@ -217,8 +217,22 @@ language modelscript {
     record_member = choice(
       symbolic_block,
       fn_decl,
+      table_decl,
       prop_decl,
       annotated_prop_decl
+    );
+
+    table_row = seq(expr, repeat(seq(",", expr)), optional(","));
+
+    table_decl = seq(
+      field("kw", ident),
+      field("type", ident),
+      "(",
+      ident_list,
+      ")",
+      "{",
+      repeat(seq(table_row, optional(";"))),
+      "}"
     );
 
     annotated_prop_decl = seq(
@@ -246,6 +260,8 @@ language modelscript {
       expr,
       ",",
       expr,
+      repeat(seq(",", expr)),
+      optional(","),
       ")",
       optional(";")
     );
@@ -254,7 +270,7 @@ language modelscript {
       repeat(annotation),
       choice("equation", "require", "process", "rule", "rules", ident),
       "{",
-      repeat(choice(if_stmt, for_stmt, when_stmt, connect_stmt, seq(expr, optional(";")))),
+      repeat(choice(if_stmt, for_stmt, when_stmt, connect_stmt, let_stmt, seq(expr, optional(";")))),
       "}"
     );
 
@@ -643,7 +659,10 @@ language modelscript {
 
     quote_expr = seq("quote", block);
 
+    qty_lit = seq(choice(float_lit, int_lit), field("unit", ident));
+
     primary_expr = choice(
+      qty_lit,
       float_lit,
       int_lit,
       seq(ident, str_lit),

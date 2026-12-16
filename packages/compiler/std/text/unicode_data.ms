@@ -168,28 +168,101 @@ export function unicodeDecomposeChar(cp: i32, compat: bool, outCps: usize): i32 
   if (cp == 0x00F1) { store<i32>(outCps, 0x006E); store<i32>(outCps + 4, 0x0303); return 2; }
   if (cp == 0x00F6) { store<i32>(outCps, 0x006F); store<i32>(outCps + 4, 0x0308); return 2; }
   if (cp == 0x00FC) { store<i32>(outCps, 0x0075); store<i32>(outCps + 4, 0x0308); return 2; }
-  // Compatibility (NFKD / NFKC) Arabic presentation form Lam-Alif & Roman/fullwidth
+  // Latin Extended-A/B common decompositions
+  if (cp == 0x0100) { store<i32>(outCps, 0x0041); store<i32>(outCps + 4, 0x0304); return 2; }
+  if (cp == 0x0101) { store<i32>(outCps, 0x0061); store<i32>(outCps + 4, 0x0304); return 2; }
+  if (cp == 0x0106) { store<i32>(outCps, 0x0043); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x0107) { store<i32>(outCps, 0x0063); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x0112) { store<i32>(outCps, 0x0045); store<i32>(outCps + 4, 0x0304); return 2; }
+  if (cp == 0x0113) { store<i32>(outCps, 0x0065); store<i32>(outCps + 4, 0x0304); return 2; }
+  if (cp == 0x014C) { store<i32>(outCps, 0x004F); store<i32>(outCps + 4, 0x0304); return 2; }
+  if (cp == 0x014D) { store<i32>(outCps, 0x006F); store<i32>(outCps + 4, 0x0304); return 2; }
+  if (cp == 0x015A) { store<i32>(outCps, 0x0053); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x015B) { store<i32>(outCps, 0x0073); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x0160) { store<i32>(outCps, 0x0053); store<i32>(outCps + 4, 0x030C); return 2; }
+  if (cp == 0x0161) { store<i32>(outCps, 0x0073); store<i32>(outCps + 4, 0x030C); return 2; }
+  if (cp == 0x017D) { store<i32>(outCps, 0x005A); store<i32>(outCps + 4, 0x030C); return 2; }
+  if (cp == 0x017E) { store<i32>(outCps, 0x007A); store<i32>(outCps + 4, 0x030C); return 2; }
+  // Greek NFD (tonos / dialytika)
+  if (cp == 0x0386) { store<i32>(outCps, 0x0391); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x0388) { store<i32>(outCps, 0x0395); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x03AC) { store<i32>(outCps, 0x03B1); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x03AD) { store<i32>(outCps, 0x03B5); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x03AE) { store<i32>(outCps, 0x03B7); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x03AF) { store<i32>(outCps, 0x03B9); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x03CC) { store<i32>(outCps, 0x03BF); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x03CD) { store<i32>(outCps, 0x03C5); store<i32>(outCps + 4, 0x0301); return 2; }
+  if (cp == 0x03CE) { store<i32>(outCps, 0x03C9); store<i32>(outCps + 4, 0x0301); return 2; }
+  // Cyrillic NFD (Й/й, Ё/ё, Ў/ў)
+  if (cp == 0x0401) { store<i32>(outCps, 0x0415); store<i32>(outCps + 4, 0x0308); return 2; }
+  if (cp == 0x0419) { store<i32>(outCps, 0x0418); store<i32>(outCps + 4, 0x0306); return 2; }
+  if (cp == 0x0439) { store<i32>(outCps, 0x0438); store<i32>(outCps + 4, 0x0306); return 2; }
+  if (cp == 0x0451) { store<i32>(outCps, 0x0435); store<i32>(outCps + 4, 0x0308); return 2; }
+  // Compatibility (NFKD / NFKC) Arabic presentation form Lam-Alif, ligatures & Roman/fullwidth
   if (compat) {
     if (cp == 0xFEFB || cp == 0xFEFC) { store<i32>(outCps, 0x0644); store<i32>(outCps + 4, 0x0627); return 2; }
     if (cp == 0xFEF7 || cp == 0xFEF8) { store<i32>(outCps, 0x0644); store<i32>(outCps + 4, 0x0623); return 2; }
     if (cp == 0xFEF9 || cp == 0xFEFA) { store<i32>(outCps, 0x0644); store<i32>(outCps + 4, 0x0625); return 2; }
     if (cp == 0xFEF5 || cp == 0xFEF6) { store<i32>(outCps, 0x0644); store<i32>(outCps + 4, 0x0622); return 2; }
+    if (cp == 0xFB01) { store<i32>(outCps, 0x0066); store<i32>(outCps + 4, 0x0069); return 2; } // fi
+    if (cp == 0xFB02) { store<i32>(outCps, 0x0066); store<i32>(outCps + 4, 0x006C); return 2; } // fl
+    if (cp == 0x00A0) { store<i32>(outCps, 0x0020); return 1; } // NBSP -> SPACE
+    if (cp == 0x2026) { store<i32>(outCps, 0x002E); store<i32>(outCps + 4, 0x002E); store<i32>(outCps + 8, 0x002E); return 3; }
     if (cp >= 0xFF01 && cp <= 0xFF5E) { store<i32>(outCps, cp - 0xFF01 + 0x0021); return 1; }
   }
   store<i32>(outCps, cp);
   return 1;
 }
 
+// Canonical NFC pairwise composition across Hangul, Latin, Greek, Cyrillic, and Arabic.
+export function unicodeComposePair(a: i32, b: i32): i32 {
+  let h: i32 = unicodeHangulCompose(a, b);
+  if (h >= 0) return h;
+  if (a == 0x0627 && b == 0x0653) return 0x0622;
+  if (a == 0x0627 && b == 0x0654) return 0x0623;
+  if (a == 0x0648 && b == 0x0654) return 0x0624;
+  if (a == 0x0627 && b == 0x0655) return 0x0625;
+  if (a == 0x064A && b == 0x0654) return 0x0626;
+  if (a == 0x0041 && b == 0x0300) return 0x00C0;
+  if (a == 0x0041 && b == 0x0301) return 0x00C1;
+  if (a == 0x0041 && b == 0x0302) return 0x00C2;
+  if (a == 0x0041 && b == 0x0308) return 0x00C4;
+  if (a == 0x0043 && b == 0x0327) return 0x00C7;
+  if (a == 0x0045 && b == 0x0301) return 0x00C9;
+  if (a == 0x0061 && b == 0x0301) return 0x00E1;
+  if (a == 0x0065 && b == 0x0301) return 0x00E9;
+  if (a == 0x03B1 && b == 0x0301) return 0x03AC;
+  if (a == 0x0418 && b == 0x0306) return 0x0419;
+  if (a == 0x0438 && b == 0x0306) return 0x0439;
+  if (a == 0x0415 && b == 0x0308) return 0x0401;
+  if (a == 0x0435 && b == 0x0308) return 0x0451;
+  return -1;
+}
+
 export function unicodeNormalizeDecompose(cps: usize, count: i32, compat: bool, outCps: usize, maxOut: i32): i32 {
   let outN: i32 = 0;
-  let tmp0: i32 = 0;
-  let tmp1: i32 = 0;
-  let tmp2: i32 = 0;
-  // Use stack-free scratch via outCps tail? No, write directly to outCps if space >= 3
   for (let i: i32 = 0; i < count && outN + 3 <= maxOut; i++) {
     let c: i32 = load<i32>(cps + ((i * 4) as usize));
     let k: i32 = unicodeDecomposeChar(c, compat, outCps + ((outN * 4) as usize));
     outN += k;
+  }
+  return outN;
+}
+
+export function unicodeNormalizeNfc(cps: usize, count: i32, outCps: usize, maxOut: i32): i32 {
+  let outN: i32 = 0;
+  for (let i: i32 = 0; i < count && outN < maxOut; i++) {
+    let c: i32 = load<i32>(cps + ((i * 4) as usize));
+    if (outN > 0) {
+      let prev: i32 = load<i32>(outCps + (((outN - 1) * 4) as usize));
+      let comp: i32 = unicodeComposePair(prev, c);
+      if (comp >= 0) {
+        store<i32>(outCps + (((outN - 1) * 4) as usize), comp);
+        continue;
+      }
+    }
+    store<i32>(outCps + ((outN * 4) as usize), c);
+    outN += 1;
   }
   return outN;
 }

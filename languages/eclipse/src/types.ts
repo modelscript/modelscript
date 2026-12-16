@@ -17,6 +17,15 @@ export interface EclipseRange {
 
 export type EclipseUnitSystem = "FIELD" | "METRIC" | "LAB";
 
+export type EclipseEosType = "PR" | "SRK" | "PR3";
+
+export interface EclipseCompositionalSpec {
+  eos?: EclipseEosType | undefined;
+  numComponents?: number | undefined;
+  components: string[];
+  initialComposition?: number[] | undefined;
+}
+
 export interface EclipsePhases {
   oil: boolean;
   water: boolean;
@@ -44,6 +53,9 @@ export interface EclipseGrid {
   permXArray?: number[] | undefined;
   permYArray?: number[] | undefined;
   permZArray?: number[] | undefined;
+  dualPorosity?: boolean | undefined;
+  dualPermeability?: boolean | undefined;
+  sigma?: number | undefined;
   range?: EclipseRange | undefined;
 }
 
@@ -156,6 +168,8 @@ export interface EclipseDeck {
   wells: Map<string, EclipseWell>;
   timeSteps: number[]; // days
   includes: string[];
+  includeGraph?: string[] | undefined;
+  compositional?: EclipseCompositionalSpec | undefined;
   sourceFile?: string | undefined;
   rawKeywords: string[];
 }

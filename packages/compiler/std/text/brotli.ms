@@ -408,6 +408,17 @@ function brCopyLen(src: usize, st: usize, code: i32): i32 {
   return 2118 + brReadBits(src, st, 24);
 }
 
+function brSignedLut(b: i32): i32 {
+  if (b == 0) return 0;
+  if (b <= 15) return 1;
+  if (b <= 47) return 2;
+  if (b <= 127) return 3;
+  if (b <= 207) return 4;
+  if (b <= 239) return 5;
+  if (b <= 254) return 6;
+  return 7;
+}
+
 function brLiteralContext(p1: i32, p2: i32, mode: i32): i32 {
   if (mode == 0) return p1 & 0x3F; // LSB6
   if (mode == 1) return p1 >> 2;   // MSB6
@@ -418,21 +429,90 @@ function brLiteralContext(p1: i32, p2: i32, mode: i32): i32 {
     let lut1: i32 = (p2 >= 0x80) ? 1 : 0;
     return (lut0 << 4) | (lut1 << 3) | ((p1 >> 3) & 7);
   }
-  // Signed
-  let s1: i32 = (p1 < 128) ? ((p1 >> 5) + 0) : (((p1 - 256) >> 5) & 7);
-  let s2: i32 = (p2 < 128) ? ((p2 >> 5) + 0) : (((p2 - 256) >> 5) & 7);
-  return (s1 << 3) | s2;
+  // Signed (RFC 7932 Section 7.1 kSignedLookup)
+  return (brSignedLut(p1) << 3) | brSignedLut(p2);
 }
 
-// Decompress RFC 7932 Brotli stream.
-// `scratch` requires >= 131072 (128 KB) bytes for Huffman trees, context maps, and work buffers.
-// Returns decompressed length >= 0, or < 0 on error.
+function brDictBits(len: i32): i32 {
+  if (len == 4 || len == 5) return 10;
+  if (len >= 6 && len <= 9) return 11;
+  if (len >= 10 && len <= 17) return 10;
+  if (len >= 18 && len <= 21) return 9;
+  if (len == 22 || len == 23) return 8;
+  if (len == 24) return 7;
+  return 0;
+}
+
+function brDictOffset(len: i32): i32 {
+  if (len == 4) return 0;
+  if (len == 5) return 4096;
+  if (len == 6) return 9216;
+  if (len == 7) return 21504;
+  if (len == 8) return 35840;
+  if (len == 9) return 52224;
+  if (len == 10) return 70656;
+  if (len == 11) return 80896;
+  if (len == 12) return 92160;
+  if (len == 13) return 104448;
+  if (len == 14) return 117760;
+  if (len == 15) return 132096;
+  if (len == 16) return 147456;
+  if (len == 17) return 163840;
+  if (len == 18) return 181248;
+  if (len == 19) return 190464;
+  if (len == 20) return 200192;
+  if (len == 21) return 210432;
+  if (len == 22) return 221184;
+  if (len == 23) return 226816;
+  if (len == 24) return 232704;
+  return -1;
+}
+
+// Emit a static dictionary word with basic RFC 7932 Appendix B transforms (0: id, 1..9: omitLast, 12..20: omitFirst, 44: upperFirst)
+function brEmitDictWord(dictPtr: usize, copyLen: i32, wordId: i32, dst: usize, outPos: i32, metaEnd: i32): i32 {
+  let nb: i32 = brDictBits(copyLen);
+  let baseOff: i32 = brDictOffset(copyLen);
+  if (nb <= 0 || baseOff < 0) return -1;
+  let mask: i32 = (1 << nb) - 1;
+  let idx: i32 = wordId & mask;
+  let xform: i32 = wordId >> nb;
+  let wOff: i32 = (baseOff >> 1) + idx * copyLen;
+  if (wOff + copyLen > 122784) return -1;
+  let omitFirst: i32 = 0;
+  let omitLast: i32 = 0;
+  if (xform >= 1 && xform <= 9) omitLast = xform;
+  else if (xform >= 12 && xform <= 20) omitFirst = xform - 11;
+  let upperFirst: bool = (xform == 44 || xform == 9);
+  let pos: i32 = outPos;
+  for (let i: i32 = omitFirst; i < copyLen - omitLast && pos < metaEnd; i++) {
+    let ch: i32 = load<u8>(dictPtr + ((wOff + i) as usize)) as i32;
+    if (upperFirst && i == omitFirst && ch >= 97 && ch <= 122) ch -= 32;
+    store<u8>(dst + (pos as usize), ch as u8);
+    pos += 1;
+  }
+  return pos;
+}
+
 export function decompressBrotli(
   src: usize,
   srcLen: i32,
   dst: usize,
   dstCap: i32,
   scratch: usize
+): i32 {
+  return decompressBrotliWithDict(src, srcLen, dst, dstCap, scratch, 0);
+}
+
+// Decompress RFC 7932 Brotli stream with optional 122,784-byte static dictionary `dictPtr`.
+// `scratch` requires >= 131072 (128 KB) bytes for Huffman trees, context maps, and work buffers.
+// Returns decompressed length >= 0, or < 0 on error.
+export function decompressBrotliWithDict(
+  src: usize,
+  srcLen: i32,
+  dst: usize,
+  dstCap: i32,
+  scratch: usize,
+  dictPtr: usize
 ): i32 {
   if (src == 0 || dst == 0 || scratch == 0 || srcLen <= 0) return -1;
   let st: usize = scratch;
@@ -454,10 +534,10 @@ export function decompressBrotli(
   //   73728..122879: htreeL (up to 16 * 3072 = 49152 -> max 16 L-trees)
   //   122880..131071: tmpScratch (8192 bytes)
   let distRing: usize = scratch + 16;
-  store<i32>(distRing, 16);
-  store<i32>(distRing + 4, 15);
-  store<i32>(distRing + 8, 11);
-  store<i32>(distRing + 12, 4);
+  store<i32>(distRing, 4);
+  store<i32>(distRing + 4, 11);
+  store<i32>(distRing + 8, 15);
+  store<i32>(distRing + 12, 16);
 
   let ctxModes: usize = scratch + 64;
   let cmapL: usize = scratch + 512;
@@ -643,7 +723,8 @@ export function decompressBrotli(
           let extra: i32 = brReadBits(src, st, nbits);
           dist = ((offset + extra) << npostfix) + lcode + ndirect + 1;
         }
-        if (dCode != 0 && dist > 0) {
+        let maxDistNow: i32 = outPos < maxBackwardDist ? outPos : maxBackwardDist;
+        if (dCode != 0 && dist > 0 && dist <= maxDistNow) {
           store<i32>(distRing + 12, load<i32>(distRing + 8));
           store<i32>(distRing + 8, load<i32>(distRing + 4));
           store<i32>(distRing + 4, load<i32>(distRing));
@@ -651,9 +732,17 @@ export function decompressBrotli(
         }
       }
 
-      if (dist <= 0 || dist > outPos || dist > maxBackwardDist) {
+      let maxDistNow: i32 = outPos < maxBackwardDist ? outPos : maxBackwardDist;
+      if (dist > maxDistNow) {
+        if (dictPtr != 0) {
+          let nextOut: i32 = brEmitDictWord(dictPtr, copyLen, dist - maxDistNow - 1, dst, outPos, metaEnd);
+          if (nextOut < 0) return -5;
+          outPos = nextOut;
+          continue;
+        }
         return -5;
       }
+      if (dist <= 0) return -5;
       for (let k: i32 = 0; k < copyLen && outPos < metaEnd; k++) {
         store<u8>(dst + (outPos as usize), load<u8>(dst + ((outPos - dist) as usize)));
         outPos = outPos + 1;

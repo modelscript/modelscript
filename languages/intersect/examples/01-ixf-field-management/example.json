@@ -1,0 +1,12 @@
+{
+  "id": "intersect-01-ixf-field-management",
+  "lang": "intersect",
+  "subFormats": ["ixf"],
+  "difficulty": 2,
+  "title": "INTERSECT Field Management with IXF & Embedded IxPy",
+  "description": "3D two-phase oil-water reservoir simulation combining structured IXF WELL_CONSTRAINT blocks with embedded IxPy field-management rate and BHP limits.",
+  "category": "Reservoir Simulation",
+  "tags": ["intersect", "ixf", "ixpy", "field-management", "tpfa"],
+  "activeFile": "field.ixf",
+  "isDefaultStarter": true
+}

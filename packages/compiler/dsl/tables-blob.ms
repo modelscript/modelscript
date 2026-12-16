@@ -13,8 +13,10 @@ import {
   dslEnableIndentScanner,
   dslSetCaseInsensitive,
   dslSetDefaultComments,
+  dslSetSingleQuoteIdent,
 } from "./automata";
-import { ACT_ERR, GlrTableView } from "./glr-recovery";
+import { GlrTableView } from "./glr-recovery";
+import { ACT_ERR } from "./glr-runtime";
 
 export const TBLB_MAGIC: i32 = 0x54424C42; // "TBLB"
 export const TBLB_VERSION: i32 = 1;
@@ -239,6 +241,8 @@ export function glrLoadTablesBlobLexer(blobPtr: usize, blobLen: i32, lexPtr: usi
         dslAddKeywordLang(lexPtr, blobPtr + ((pos + 4) as usize), sLen, tokId, langMask);
         pos += 4;
       }
+    } else if (kind == 10) {
+      dslSetSingleQuoteIdent(lexPtr, tokId);
     }
     pos += sLen;
   }

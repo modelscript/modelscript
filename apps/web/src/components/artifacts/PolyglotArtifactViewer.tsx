@@ -1144,6 +1144,10 @@ const DOMAIN_META: Record<string, { badge: string; accent: string; commentPrefix
   openscenario: { badge: "OPENSCENARIO", accent: "#3b82f6", commentPrefix: /^\s*<!--/, ext: ".xosc" },
   relap5: { badge: "RELAP5", accent: "#ef4444", commentPrefix: /^\s*(\*|=)/, ext: ".i" },
   eclipse: { badge: "ECLIPSE", accent: "#d97706", commentPrefix: /^\s*--/, ext: ".data" },
+  intersect: { badge: "INTERSECT", accent: "#f59e0b", commentPrefix: /^\s*(--|#)/, ext: ".ixf" },
+  tnavigator: { badge: "TNAVIGATOR", accent: "#0ea5e9", commentPrefix: /^\s*(--|#)/, ext: ".tnav" },
+  cmg: { badge: "CMG", accent: "#10b981", commentPrefix: /^\s*\*\*/, ext: ".dat" },
+  nexus: { badge: "NEXUS", accent: "#06b6d4", commentPrefix: /^\s*!/, ext: ".fcs" },
   sbml: { badge: "SBML", accent: "#14b8a6", commentPrefix: /^\s*<!--/, ext: ".sbml" },
   jsbsim: { badge: "JSBSIM", accent: "#6366f1", commentPrefix: /^\s*<!--/, ext: ".xml" },
   scad: { badge: "OPENSCAD", accent: "#06b6d4", commentPrefix: /^\s*\/\//, ext: ".scad" },
@@ -1650,6 +1654,10 @@ export const PolyglotArtifactViewer: React.FC<PolyglotArtifactViewerProps> = ({
         "energyplus",
         "aspen",
         "eclipse",
+        "intersect",
+        "tnavigator",
+        "cmg",
+        "nexus",
         "jsbsim",
       ].includes(d)
     ) {

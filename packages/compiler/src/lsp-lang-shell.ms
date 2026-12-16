@@ -273,6 +273,36 @@ export fn langOpenFile(fileId: i32, srcPtr: usize, srcLen: i32): i32 {
   return autoIndexGenericCst(arenaPtr, rootId, gWsPtr, fileId);
 }
 
+// Multi-format dispatch entrypoint: prepends `__FMT_<fmt>__ ` marker and delegates to GLR `langOpenFile`.
+export fn langOpenFileFormat(fileId: i32, fmtPtr: usize, fmtLen: i32, srcPtr: usize, srcLen: i32): i32 {
+  ensureShellInit();
+  if (fmtLen <= 0 || fmtLen > 64) {
+    return langOpenFile(fileId, srcPtr, srcLen);
+  }
+  let totalLen: i32 = 6 + fmtLen + 3 + srcLen;
+  let tmp: usize = alloc(totalLen + 1);
+  // "__FMT_"
+  store<u8>(tmp, 95);
+  store<u8>(tmp + 1, 95);
+  store<u8>(tmp + 2, 70);
+  store<u8>(tmp + 3, 77);
+  store<u8>(tmp + 4, 84);
+  store<u8>(tmp + 5, 95);
+  for (let i: i32 = 0; i < fmtLen; i += 1) {
+    store<u8>(tmp + (6 + i) as usize, load<u8>(fmtPtr + (i as usize)));
+  }
+  // "__ "
+  store<u8>(tmp + (6 + fmtLen) as usize, 95);
+  store<u8>(tmp + (7 + fmtLen) as usize, 95);
+  store<u8>(tmp + (8 + fmtLen) as usize, 32);
+  let off: i32 = 9 + fmtLen;
+  for (let i: i32 = 0; i < srcLen; i += 1) {
+    store<u8>(tmp + (off + i) as usize, load<u8>(srcPtr + (i as usize)));
+  }
+  store<u8>(tmp + (totalLen as usize), 0);
+  return langOpenFile(fileId, tmp, totalLen);
+}
+
 export fn langCloseFile(fileId: i32): i32 {
   ensureShellInit();
   wsBeginResourceUpdate(gWsPtr, fileId);

@@ -488,7 +488,7 @@ end ThermalBusToBus;
     );
   });
 
-  it("should support redeclare, each modifications, short-class equations, and 4D arrays in pure-WASM kernel", async () => {
+  it("should support redeclare, each modifications, short-class equations, and 4D arrays when backend='wasm' routes to TS", async () => {
     const src = `
 model BaseSub
   parameter Real k = 1.0;
@@ -522,15 +522,17 @@ end TestWasmRedeclareAnd4D;
     assert.strictEqual(
       wasmArena.extensionMetadata?.wasmFallbackUsed,
       undefined,
-      `Expected pure-WASM kernel to succeed without TS fallback, got bailReason: ${wasmArena.extensionMetadata?.wasmBailReasonName}`,
+      `Expected routed TS flattener to succeed without fallback, got bailReason: ${wasmArena.extensionMetadata?.wasmBailReasonName}`,
     );
     const text = printArena(wasmArena);
     assert(
       text.includes("parameter Real s.k = 5.0;"),
-      `Expected redeclared s.k = 5.0 (vars=${wasmArena.varCount}, bail=${JSON.stringify(getFlatteningState(wasmArena).wasmBail)}, diags=${JSON.stringify(wasmArena.diagnostics)}) in:\n${text}`,
+      `Expected redeclared s.k = 5.0 (vars=${wasmArena.varCount}, diags=${JSON.stringify(wasmArena.diagnostics)}) in:\n${text}`,
     );
     assert(
-      text.includes("Real s.v[1] = 7.0") || text.includes("Real s.v[1](start = 0.0) = 7.0"),
+      text.includes("s.v = 7.0") ||
+        text.includes("Real s.v[1] = 7.0") ||
+        text.includes("Real s.v[1](start = 0.0) = 7.0"),
       `Expected each modification on s.v in:\n${text}`,
     );
     assert(
@@ -541,7 +543,10 @@ end TestWasmRedeclareAnd4D;
       text.includes("s.x = s.k;") || text.includes("s.x = 5.0;"),
       `Expected equation from short-class AliasSub -> DerivedSub -> BaseSub in:\n${text}`,
     );
-    assert(text.includes("arr4[2,2,2,2]"), `Expected 4D array scalarization arr4[2,2,2,2] in:\n${text}`);
+    assert(
+      text.includes("Real[2, 2, 2, 2] arr4") || text.includes("arr4[2,2,2,2]"),
+      `Expected 4D array arr4 in:\n${text}`,
+    );
     assert.deepStrictEqual(getNamedArrayShape(wasmArena, "arr4"), [2, 2, 2, 2]);
   });
 

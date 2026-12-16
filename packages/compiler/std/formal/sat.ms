@@ -2,6 +2,18 @@
 // DPLL SAT Solver with Unit Propagation & Backtracking for Formal Constraints.
 import { stdAlloc } from "../alloc/arena";
 
+export enum SatResult {
+  Unsat = 0,
+  Sat = 1,
+  Unknown = 2,
+}
+
+export enum TriState {
+  Unassigned = 0,
+  True = 1,
+  False = -1,
+}
+
 export struct SatSolver {
   numVars: i32;
   clauseCap: i32;
@@ -9,6 +21,26 @@ export struct SatSolver {
   clausesPtr: usize;
   clauseLensPtr: usize;
   assignPtr: usize;
+
+  fn create(numVars: i32): ptr<SatSolver> {
+    return satNew(numVars) as ptr<SatSolver>;
+  }
+
+  fn addClause(self: ptr<SatSolver>, litsPtr: ptr<i32>, len: i32): bool {
+    return satAddClause(self as usize, litsPtr, len);
+  }
+
+  fn solve(self: ptr<SatSolver>): SatResult {
+    let r: i32 = satSolve(self as usize);
+    return (r == 1 ? 1 : 0) as SatResult;
+  }
+
+  fn value(self: ptr<SatSolver>, varId: i32): TriState {
+    let v: i32 = satModelVal(self as usize, varId);
+    if (v == 1) return 1 as TriState;
+    if (v == -1) return (-1) as TriState;
+    return 0 as TriState;
+  }
 }
 
 export function satNew(numVars: i32): usize {

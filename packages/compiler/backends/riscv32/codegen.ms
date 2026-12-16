@@ -37,7 +37,7 @@ import {
   NK_UNARY,
   NK_WHILE,
 } from "../../stage0/ast";
-import { isPtrType, ptrElemType, TY_F32, TY_F64, TY_I16, TY_I32, TY_I8, TY_U16, TY_U32, TY_U64, TY_U8 } from "../../stage0/checker";
+import { checkerSetPtrSize, isPtrType, ptrElemType, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_U16, TY_U32, TY_U64, TY_U8 } from "../../stage0/checker";
 import { prepareProgram, prepareProgramMode, prepareProgramStrict } from "../../src/pipeline";
 import {
   TK_AMP,
@@ -64,12 +64,16 @@ import {
   TK_TILDE,
 } from "../../stage0/lexer";
 import { Buf, bufByte, bufNew } from "../../src/buf";
+import { ssaLowerAstFn } from "../../src/ir/ssa-lower";
+import { ssaRunScalarOptPasses } from "../../src/ir/ssa-opt";
+import { emitSsaFnRiscv32 } from "./ssa-emit";
 
 const R_ZERO: i32 = 0;
 const R_RA: i32 = 1;
 const R_SP: i32 = 2;
 const R_T0: i32 = 5;
 const R_T1: i32 = 6;
+const R_T2: i32 = 7;
 const R_FP: i32 = 8;
 const R_A0: i32 = 10;
 const R_A1: i32 = 11;
@@ -78,6 +82,7 @@ const R_A3: i32 = 13;
 const R_A4: i32 = 14;
 const R_A5: i32 = 15;
 const R_A7: i32 = 17;
+const R_T3: i32 = 28;
 
 export struct RFixup {
   patchOffset: i32;
@@ -591,6 +596,63 @@ function emitRExpr(st: RState, exprPtr: usize): void {
     return;
   }
   if (k == NK_CALL) {
+    if (node.resolvedIdx == -2) {
+      // load<T>(ptr)
+      emitRExpr(st, node.firstChild);
+      if (node.resolvedType == TY_U8) rU32(b, rvI(0, R_A0, 4, R_A0, 0x03));
+      else if (node.resolvedType == TY_I8) rU32(b, rvI(0, R_A0, 0, R_A0, 0x03));
+      else if (node.resolvedType == TY_U16) rU32(b, rvI(0, R_A0, 5, R_A0, 0x03));
+      else if (node.resolvedType == TY_I16) rU32(b, rvI(0, R_A0, 1, R_A0, 0x03));
+      else rU32(b, rvI(0, R_A0, 2, R_A0, 0x03));
+      return;
+    }
+    if (node.resolvedIdx == -3) {
+      // store<T>(ptr, val)
+      let arg0: usize = node.firstChild;
+      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      emitRExpr(st, arg0);
+      emitRPushA0(b);
+      emitRExpr(st, arg1);
+      emitRPop(b, R_A1);
+      let storeTy: i32 = TY_I32;
+      if (node.extra != 0) storeTy = changetype<AstNode>(node.extra).resolvedType;
+      else if (arg0 != 0 && isPtrType(changetype<AstNode>(arg0).resolvedType)) storeTy = ptrElemType(changetype<AstNode>(arg0).resolvedType);
+      else if (arg1 != 0) storeTy = changetype<AstNode>(arg1).resolvedType;
+      if (storeTy == TY_U8 || storeTy == TY_I8) rU32(b, rvS(0, R_A0, R_A1, 0));
+      else if (storeTy == TY_U16 || storeTy == TY_I16) rU32(b, rvS(0, R_A0, R_A1, 1));
+      else if (storeTy == TY_I64) {
+        rU32(b, rvS(0, R_A0, R_A1, 2));
+        rU32(b, rvI(0x41F, R_A0, 5, R_T0, 0x13)); // srai t0, a0, 31
+        rU32(b, rvS(4, R_T0, R_A1, 2));
+      } else if (storeTy == TY_U64) {
+        rU32(b, rvS(0, R_A0, R_A1, 2));
+        rU32(b, rvS(4, R_ZERO, R_A1, 2));
+      } else rU32(b, rvS(0, R_A0, R_A1, 2));
+      return;
+    }
+    if (node.resolvedIdx == -4) {
+      // changetype<T>(x)
+      emitRExpr(st, node.firstChild);
+      return;
+    }
+    if (node.resolvedIdx == -5) {
+      // memory.grow(pages): align bump up to 64KB, advance by (pages << 16), return prevPages
+      emitRExpr(st, node.firstChild);
+      rU32(b, rvI(16, R_A0, 1, R_T2, 0x13)); // slli t2, a0, 16
+      let pBump: i32 = rLen(b);
+      rU32(b, rvU(0, R_T1, 0x17)); // auipc t1, 0
+      rU32(b, rvI(0, R_T1, 0, R_T1, 0x13)); // addi t1, t1, 0
+      st.bumpFixups = addRFixup(st.bumpFixups, pBump, 0);
+      rU32(b, rvI(0, R_T1, 2, R_T0, 0x03)); // lw t0, 0(t1)
+      emitRMovImm32(b, R_T3, 65535);
+      rU32(b, rvR(0, R_T0, R_T3, 0, R_T0)); // add t0, t0, t3
+      emitRMovImm32(b, R_T3, -65536);
+      rU32(b, rvR(0, R_T0, R_T3, 7, R_T0)); // and t0, t0, t3
+      rU32(b, rvR(0, R_T0, R_T2, 0, R_T3)); // add t3, t0, t2
+      rU32(b, rvS(0, R_T3, R_T1, 2)); // sw t3, 0(t1)
+      rU32(b, rvI(16, R_T0, 5, R_A0, 0x13)); // srli a0, t0, 16
+      return;
+    }
     if (node.resolvedIdx == -20) {
       // atomicLoad<T>(ptr, order)
       let arg0: usize = node.firstChild;
@@ -1075,14 +1137,17 @@ function emitRStmt(st: RState, stmtPtr: usize): void {
 }
 
 export function prepareRiscv32Program(inPath: usize, inLen: i32): usize {
+  checkerSetPtrSize(4);
   return prepareProgram(inPath, inLen);
 }
 
 export function prepareRv32ProgramStrict(inPath: usize, inLen: i32, strictMem: bool): usize {
+  checkerSetPtrSize(4);
   return prepareProgramStrict(inPath, inLen, strictMem);
 }
 
 export function prepareRv32ProgramMode(inPath: usize, inLen: i32, strictMem: bool, safeMem: bool): usize {
+  checkerSetPtrSize(4);
   return prepareProgramMode(inPath, inLen, strictMem, safeMem);
 }
 
@@ -1153,6 +1218,16 @@ export function emitRiscv32Functions(progPtr: usize, st: RState): i32 {
         annPtr = ann.next;
       }
 
+      let ssaHandled: bool = false;
+      if (isIsr == 0) {
+        let ssaFn: usize = ssaLowerAstFn(progPtr, cur, d.resolvedIdx);
+        if (ssaFn != 0) {
+          ssaRunScalarOptPasses(ssaFn);
+          ssaHandled = emitSsaFnRiscv32(st, ssaFn);
+        }
+      }
+
+      if (!ssaHandled) {
       let frameSize: i32 = ((d.intVal + 2 + (isIsr != 0 ? 10 : 0)) * 4 + 15) & ~15;
       if (frameSize < 16) frameSize = 16;
       st.frameSize = frameSize;
@@ -1229,6 +1304,7 @@ export function emitRiscv32Functions(progPtr: usize, st: RState): i32 {
       emitRMovImm32(b, R_T0, frameSize);
       rU32(b, rvR(0, R_T0, R_SP, 0, R_SP));
       rU32(b, isIsr != 0 ? 0x30200073 : 0x00008067); // mret vs ret
+      }
     }
     cur = d.next;
   }
@@ -1257,6 +1333,7 @@ export function patchRiscv32CallsAndStrings(b: usize, st: RState, startCallPatch
   let sf: usize = st.strFixups;
   while (sf != 0) {
     let sfx: RFixup = changetype<RFixup>(sf);
+    while ((rLen(b) & 3) != 0) rByte(b, 0);
     let strOff: i32 = rLen(b);
     for (let i: i32 = 0; i < sfx.len; i++) rByte(b, load<u8>(sfx.ptr + i) as i32);
     rByte(b, 0);
@@ -1281,22 +1358,28 @@ export function patchRiscv32CallsAndStrings(b: usize, st: RState, startCallPatch
         let gd: AstNode = changetype<AstNode>(gCur);
         if (gd.kind == NK_GLOBAL_LET && gd.resolvedIdx >= 0 && gd.resolvedIdx <= maxG && gd.right != 0) {
           let slotOff: i32 = globalsBase + gd.resolvedIdx * 4;
-          let rNode: AstNode = changetype<AstNode>(gd.right);
-          if (gd.resolvedType == TY_F64 || gd.resolvedType == TY_F32) {
-            let fVal: f32 = 0.0;
-            if (rNode.kind == NK_FLOAT) fVal = rNode.floatVal as f32;
-            else if (rNode.kind == NK_UNARY && rNode.op == TK_MINUS && rNode.left != 0 && changetype<AstNode>(rNode.left).kind == NK_FLOAT) {
-              fVal = (0.0 - changetype<AstNode>(rNode.left).floatVal) as f32;
-            } else if (rNode.kind == NK_INT) fVal = rNode.intVal as f32;
-            store<f32>(fScratch, fVal);
-            rPatch32(b, slotOff, load<i32>(fScratch));
-          } else {
-            let initVal: i32 = 0;
-            if (rNode.kind == NK_INT || rNode.kind == NK_BOOL) initVal = rNode.intVal as i32;
-            else if (rNode.kind == NK_UNARY && rNode.op == TK_MINUS && rNode.left != 0 && changetype<AstNode>(rNode.left).kind == NK_INT) {
-              initVal = 0 - (changetype<AstNode>(rNode.left).intVal as i32);
+          let rPtr: usize = gd.right;
+          while (rPtr != 0 && changetype<AstNode>(rPtr).kind == NK_CAST) {
+            rPtr = changetype<AstNode>(rPtr).left;
+          }
+          if (rPtr != 0) {
+            let rNode: AstNode = changetype<AstNode>(rPtr);
+            if (gd.resolvedType == TY_F64 || gd.resolvedType == TY_F32) {
+              let fVal: f32 = 0.0;
+              if (rNode.kind == NK_FLOAT) fVal = rNode.floatVal as f32;
+              else if (rNode.kind == NK_UNARY && rNode.op == TK_MINUS && rNode.left != 0 && changetype<AstNode>(rNode.left).kind == NK_FLOAT) {
+                fVal = (0.0 - changetype<AstNode>(rNode.left).floatVal) as f32;
+              } else if (rNode.kind == NK_INT) fVal = rNode.intVal as f32;
+              store<f32>(fScratch, fVal);
+              rPatch32(b, slotOff, load<i32>(fScratch));
+            } else {
+              let initVal: i32 = 0;
+              if (rNode.kind == NK_INT || rNode.kind == NK_BOOL) initVal = rNode.intVal as i32;
+              else if (rNode.kind == NK_UNARY && rNode.op == TK_MINUS && rNode.left != 0 && changetype<AstNode>(rNode.left).kind == NK_INT) {
+                initVal = 0 - (changetype<AstNode>(rNode.left).intVal as i32);
+              }
+              rPatch32(b, slotOff, initVal);
             }
-            rPatch32(b, slotOff, initVal);
           }
         }
         gCur = gd.next;

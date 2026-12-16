@@ -28,7 +28,7 @@ import {
   querySaveSnapshot,
   querySetInput,
 } from "../../std/incremental/query";
-import { emitElf64SingleLoad } from "../common/elf";
+import { emitElf64Dynamic, emitElf64SingleLoad } from "../common/elf";
 import {
   addFixup,
   createX64State,
@@ -221,6 +221,8 @@ export fn main(): i32 {
   let strictMem: bool = false;
   let safeMem: bool = false;
   let userland: bool = false;
+  let dynamicElf: bool = false;
+  let noSsa: bool = false;
 
   let argBuf: usize = alloc(512);
   let ai: i32 = 1;
@@ -261,6 +263,10 @@ export fn main(): i32 {
       strictMem = true;
     } else if (x64IsFlagEq(argBuf, al, "--userland" as ptr<u8>, 10)) {
       userland = true;
+    } else if (x64IsFlagEq(argBuf, al, "--dynamic" as ptr<u8>, 9)) {
+      dynamicElf = true;
+    } else if (x64IsFlagEq(argBuf, al, "--no-ssa" as ptr<u8>, 8)) {
+      noSsa = true;
     }
     ai += 1;
   }
@@ -291,6 +297,7 @@ export fn main(): i32 {
       merkleRoot = queryMerkleCombine(merkleRoot, queryMerkleCombine(fk, bLens[k]));
     }
     if (safeMem) merkleRoot = queryMerkleCombine(merkleRoot, 7773);
+    if (noSsa) merkleRoot = queryMerkleCombine(merkleRoot, 8887);
 
     let hitIdx: i32 = queryCheckMemo(db, Q_BUILD_ELF64, merkleRoot);
     if (hitIdx >= 0) {
@@ -359,12 +366,13 @@ export fn main(): i32 {
   xByte(b, 0xe8);
   let startCallPatch: i32 = xLen(b); xU32(b, 0);
   xByte(b, 0x89); xByte(b, 0xc7);
-  xByte(b, 0xb8); xU32(b, 60); // SYS_exit
+  xByte(b, 0xb8); xU32(b, dynamicElf ? 231 : 60); // SYS_exit_group : SYS_exit
   xByte(b, 0x0f); xByte(b, 0x05);
 
   let stPtr: usize = createX64State(progPtr, b);
   let st: XState = changetype<XState>(stPtr);
   st.targetMode = userland ? 2 : 1;
+  st.noSsa = noSsa ? 1 : 0;
   if (startBumpPatch != 0) {
     st.bumpFixups = addFixup(st.bumpFixups, startBumpPatch, 0);
   }
@@ -405,7 +413,9 @@ export fn main(): i32 {
   }
 
   let memLen: i32 = userland ? (codeLen + 0x100000) : codeLen;
-  let elf: usize = emitElf64SingleLoad(b, 2, 0x3e, 0, 0, 0, 0x401000, 0x401000, 0x1000, memLen, 7);
+  let elf: usize = dynamicElf
+    ? emitElf64Dynamic(b, 0x401000, 0x1000, memLen)
+    : emitElf64SingleLoad(b, 2, 0x3e, 0, 0, 0, 0x401000, 0x401000, 0x1000, memLen, 7);
   let elfPtr: usize = changetype<Buf>(elf).data as usize;
   let elfLen: i32 = bufLen(elf);
   let wr: i32 = host_write_file(outPath, outLen, elfPtr, elfLen);

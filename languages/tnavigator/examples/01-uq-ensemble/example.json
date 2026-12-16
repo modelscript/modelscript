@@ -1,0 +1,12 @@
+{
+  "id": "tnavigator-01-uq-ensemble",
+  "lang": "tnavigator",
+  "subFormats": ["tnav", "data"],
+  "difficulty": 2,
+  "title": "tNavigator 3D Sector LHS Uncertainty Quantification Ensemble",
+  "description": "Three-dimensional North Sea sector model combining ECLIPSE keywords with tNavigator UNCERTAINTY distributions for Latin Hypercube P10/P50/P90 forecasting.",
+  "category": "Uncertainty Quantification",
+  "tags": ["tnavigator", "uq", "lhs", "monte-carlo", "tpfa"],
+  "activeFile": "uq_sector.tnav",
+  "isDefaultStarter": true
+}

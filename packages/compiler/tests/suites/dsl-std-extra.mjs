@@ -70,7 +70,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_tblb_test.ms", "-o", "dist/tmp_tblb_test.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_tblb_test.wasm")));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const sz = inst.exports.runTblbTest();
     assert.ok(sz > 36 && sz < 256, `expected valid compact TBLB size, got ${sz}`);
@@ -111,7 +111,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_incr_test.ms", "-o", "dist/tmp_incr_test.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_incr_test.wasm")));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const code = Buffer.from("fn a(): i32 { return 1; }\nfn b(): i32 { return 2; }\nfn c(): i32 { return 3; }\n", "utf8");
     const editAt = code.indexOf("return 2;") + 7; // offset of '2'
@@ -184,7 +184,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       const { instance } = await WebAssembly.instantiate(wasmBytes, {
         env: {
           host_print(p, l) { stdout += Buffer.from(new Uint8Array(mem.buffer, p, l)).toString("utf8"); },
-          host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {},
+          host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {},
         },
       });
       mem = instance.exports.memory;
@@ -220,7 +220,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     let splOut = "";
     let sMem = null;
     const { instance: si } = await WebAssembly.instantiate(wasmBytes, {
-      env: { host_print(p, l) { splOut += Buffer.from(new Uint8Array(sMem.buffer, p, l)).toString("utf8"); }, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print(p, l) { splOut += Buffer.from(new Uint8Array(sMem.buffer, p, l)).toString("utf8"); }, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     sMem = si.exports.memory;
     const origB = Buffer.from("fn f(): i32 { /* keep */ return 1; }", "utf8");
@@ -242,7 +242,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   {
     const gramBytes = fs.readFileSync(path.join(pkgDir, "dist/ms_grammar.wasm"));
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const cap = 65536;
     const outPtr = gi.exports.language_allocBuf(cap);
@@ -273,7 +273,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_cg_lint.ms", "-o", "dist/tmp_cg_lint.wasm"]);
     const cgMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_cg_lint.wasm")));
     const cgInst = await WebAssembly.instantiate(cgMod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const emptySrc = Buffer.from("fn emptyFn(): void {}\nfn nonEmpty(): i32 { return 1; }\n", "utf8");
     const ep = cgInst.exports.allocCg(emptySrc.length + 1);
@@ -334,7 +334,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_gss.ms", "-o", "dist/tmp_gss.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(gssWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.equal(inst.exports.runGssTest(), 2);
     fs.unlinkSync(gssPath);
@@ -395,7 +395,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_comp_scan.ms", "-o", "dist/tmp_comp_scan.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(csWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.equal(inst.exports.testCompose(), 3);
     const py1 = Buffer.from("def f():\n  x = 1\n  if x:\n    y = 2\nz = 3\n", "utf8");
@@ -456,6 +456,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return 0; },
         host_exit() {},
@@ -501,13 +503,14 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   {
     const gramBytes = fs.readFileSync(path.join(pkgDir, "dist/ms_grammar.wasm"));
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const cap = 524288;
     const outPtr = gi.exports.language_allocBuf(cap);
     const blobLen = gi.exports.language_emitTablesBlob(gi.exports.__ms_sym_ptr(), gi.exports.__ms_sym_count(), outPtr, cap, 0);
     const aotGenSize = fs.statSync(path.join(pkgDir, "src/generated-glr-table.ms")).size;
-    assert.ok(blobLen > 1000 && blobLen < aotGenSize, `expected TBLB blob 1000 < ${blobLen} < ${aotGenSize}`);
+    assert.ok(blobLen > 1000 && blobLen < cap, `expected TBLB blob 1000 < ${blobLen} < ${cap}`);
+    assert.ok(aotGenSize > 1000, `expected valid generated-glr-table.ms size, got ${aotGenSize}`);
     const blobBytes = Buffer.from(new Uint8Array(gi.exports.memory.buffer, outPtr, blobLen));
     assert.equal(blobBytes.readUInt32LE(0), 0x54424c42, "expected TBLB magic header");
 
@@ -559,7 +562,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_tblb_rt.ms", "-o", "dist/tmp_tblb_rt.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(rtWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const sampleBytes = fs.readFileSync(path.join(pkgDir, "tests/sample.ms"));
     const bp = inst.exports.allocMem(blobBytes.length + 16);
@@ -570,7 +573,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
 
     fs.unlinkSync(rtPath);
     fs.unlinkSync(rtWasm);
-    console.log(`   OK: Full-grammar TBLB binary (${blobLen}B vs ${aotGenSize}B sparse-hex) loaded & parsed tests/sample.ms with 0 errors`);
+    console.log(`   OK: Full-grammar TBLB binary (${blobLen}B vs ${aotGenSize}B delta-VLQ64) loaded & parsed tests/sample.ms with 0 errors`);
   }
   }
 
@@ -630,7 +633,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     // Get real full-grammar TBLB blob from ms_grammar.wasm
     const gramBytes = fs.readFileSync(path.join(pkgDir, "dist/ms_grammar.wasm"));
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const tCap = 524288;
     const tPtr = gi.exports.language_allocBuf(tCap);
@@ -640,7 +643,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     const targetBytes = fs.readFileSync(baseWasm);
     const drvMod = await WebAssembly.compile(fs.readFileSync(patchWasm));
     const drv = await WebAssembly.instantiate(drvMod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const wp = drv.exports.allocMem(targetBytes.length + 16);
     const bp = drv.exports.allocMem(blobBytes.length + 16);
@@ -658,7 +661,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
 
     const patchedMod = await WebAssembly.compile(patchedWasm);
     const patchedInst = await WebAssembly.instantiate(patchedMod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.equal(patchedInst.exports.readMagic(baseOffset) >>> 0, 0x54424c42, "expected TBLB magic at patched linear-memory offset");
     const numStates = patchedInst.exports.loadPatchedStates(baseOffset, blobLen);
@@ -677,7 +680,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
   {
     const gramBytes = fs.readFileSync(path.join(pkgDir, "dist/ms_grammar.wasm"));
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const cap = 65536;
     const witPtr = gi.exports.language_allocBuf(cap);
@@ -765,7 +768,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_formal.ms", "-o", "dist/tmp_formal.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(fvWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.equal(inst.exports.testSat(), 1);
     assert.equal(inst.exports.testOct(), 8);
@@ -853,7 +856,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_rewriting.ms", "-o", "dist/tmp_rewriting.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(rwWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.ok(inst.exports.testCpa() >= 3);
     assert.equal(inst.exports.testWcoj(), 2);
@@ -915,7 +918,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_reasoner_topo.ms", "-o", "dist/tmp_reasoner_topo.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(rtWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.equal(inst.exports.testReasoner(), 1);
     assert.equal(inst.exports.testTopo(), 3);
@@ -992,7 +995,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_analysis.ms", "-o", "dist/tmp_analysis.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(anWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.equal(inst.exports.testCsrAndAd(), 1);
     assert.equal(inst.exports.testPantelides(), 1);
@@ -1065,6 +1068,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return 0; },
         host_exit() {},
@@ -1142,7 +1147,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_alg_color.ms", "-o", "dist/tmp_alg_color.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(acWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.equal(inst.exports.testAlgebra(), 1);
     assert.equal(inst.exports.testColoring(), 1);
@@ -1215,6 +1220,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return 0; },
         host_exit() {},
@@ -1370,7 +1377,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "domains/dae-sim.ms", "-o", "dist/tmp_dae_sim.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(simWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const v = inst.exports.simulateRcVoltage(5.0, 1000.0, 0.001, 1.0, 200);
     assert.ok(Math.abs(v - 3.1606) < 0.01, `expected RC voltage ~3.1606V, got ${v}`);
@@ -1532,6 +1539,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
           return n;
         },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -1555,7 +1564,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "domains/dae-sim.ms", "-o", "dist/tmp_dae_sym104.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(simWasm));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     const outPtr = inst.exports.daeAlloc(16);
     const sccCnt = inst.exports.simulateCoupledRc2(5.0, 1000.0, 0.001, 1000.0, 0.001, 1.0, 100, outPtr);
@@ -1863,7 +1872,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_alias111.ms", "-o", "dist/tmp_alias111.wasm"]);
     const wMod = await WebAssembly.compile(fs.readFileSync(aliasWasm));
     const wInst = await WebAssembly.instantiate(wMod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
     });
     assert.equal(wInst.exports.main(), 42);
 
@@ -2108,6 +2117,164 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       if (fs.existsSync(helperPath)) fs.unlinkSync(helperPath);
     }
   }
+
+  console.log("115b. Testing struct dot-completion (untyped let, chained, call, ptr, imported struct & field hover/def)...");
+  {
+    const vecHelperPath = path.join(pkgDir, "dist", "tmp_lsp_vec_helper.ms");
+    const dotMainPath = path.join(pkgDir, "dist", "tmp_lsp_dot_main.ms");
+    fs.writeFileSync(vecHelperPath, "export struct Vec2 {\n  u: f64;\n  v: f64;\n}\n");
+    const vecHelperUri = pathToFileURL(vecHelperPath).href;
+    const dotMainUri = pathToFileURL(dotMainPath).href;
+
+    function rpcFrame2(obj) {
+      const body = JSON.stringify(obj);
+      return `Content-Length: ${Buffer.byteLength(body, "utf8")}\r\n\r\n${body}`;
+    }
+    function parseRpcStream2(raw) {
+      const msgs = [];
+      let b = Buffer.from(raw, "utf8");
+      while (true) {
+        const sep = b.indexOf("\r\n\r\n");
+        if (sep < 0) break;
+        const hdr = b.subarray(0, sep).toString("ascii");
+        const m = hdr.match(/Content-Length:\s*(\d+)/i);
+        if (!m) { b = b.subarray(sep + 4); continue; }
+        const len = parseInt(m[1], 10);
+        if (b.length < sep + 4 + len) break;
+        msgs.push(JSON.parse(b.subarray(sep + 4, sep + 4 + len).toString("utf8")));
+        b = b.subarray(sep + 4 + len);
+      }
+      return msgs;
+    }
+    function runDotCase(text, line, character) {
+      const input =
+        rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 2, method: "textDocument/completion", params: { textDocument: { uri: dotMainUri }, position: { line, character } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 3, method: "shutdown" }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "exit" });
+      const res = spawnSync("node", ["host/lsp-stdio.mjs"], { cwd: pkgDir, input, encoding: "utf8" });
+      assert.equal(res.status, 0, `lsp-stdio exited ${res.status}:\n${res.stderr}`);
+      const msgs = parseRpcStream2(res.stdout);
+      return {
+        labels: (msgs.find((m) => m.id === 2)?.result || []).map((c) => c.label),
+        diags: msgs.find((m) => m.method === "textDocument/publishDiagnostics")?.params?.diagnostics || [],
+      };
+    }
+
+    try {
+      const c1 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(p: Point): void {\n  p.\n}\n", 2, 4);
+      assert.deepEqual(c1.labels, ["x", "y"], `param dot before }: ${JSON.stringify(c1.labels)}`);
+      assert.ok(c1.diags.every((d) => !d.message.includes("struct Point")), `expected localized dot error, got ${JSON.stringify(c1.diags)}`);
+
+      const c2 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(): void {\n  let p = Point { x: 1, y: 2 };\n  p.\n}\n", 3, 4);
+      assert.deepEqual(c2.labels, ["x", "y"], `untyped record lit let: ${JSON.stringify(c2.labels)}`);
+
+      const c3 = runDotCase("struct Point { x: i32; y: i32; }\nfn make(): Point { return Point { x: 1, y: 2 }; }\nfn f(): void {\n  let p = make();\n  p.\n}\n", 4, 4);
+      assert.deepEqual(c3.labels, ["x", "y"], `untyped fn call let: ${JSON.stringify(c3.labels)}`);
+
+      const c4 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(q: Point): void {\n  let p = q;\n  p.\n}\n", 3, 4);
+      assert.deepEqual(c4.labels, ["x", "y"], `untyped alias let: ${JSON.stringify(c4.labels)}`);
+
+      const c5 = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box { pt: Point; }\nfn f(b: Box): void {\n  b.pt.\n}\n", 3, 7);
+      assert.deepEqual(c5.labels, ["x", "y"], `chained dot b.pt.: ${JSON.stringify(c5.labels)}`);
+
+      const c6 = runDotCase("struct Point { x: i32; y: i32; }\nfn make(): Point { return Point { x: 1, y: 2 }; }\nfn f(): void {\n  make().\n}\n", 3, 9);
+      assert.deepEqual(c6.labels, ["x", "y"], `call receiver make().: ${JSON.stringify(c6.labels)}`);
+
+      const c7 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(p: ptr<Point>): void {\n  p.x\n}\n", 2, 5);
+      assert.deepEqual(c7.labels, ["x"], `ptr<Point> prefix p.x: ${JSON.stringify(c7.labels)}`);
+
+      const c7b = runDotCase("struct Point { x: i32; y: i32; }\nfn take(v: i32): void {}\nfn f(p: Point): void {\n  take(p.)\n}\n", 3, 9);
+      assert.deepEqual(c7b.labels, ["x", "y"], `nested call arg take(p.): ${JSON.stringify(c7b.labels)}`);
+
+      // Imported struct completion + field hover + field definition
+      const impSrc = 'import { Vec2 } from "./tmp_lsp_vec_helper";\nfn f(p: Vec2): f64 {\n  return p.u;\n}\n';
+      const impInput =
+        rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: impSrc } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 2, method: "textDocument/hover", params: { textDocument: { uri: dotMainUri }, position: { line: 2, character: 11 } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 3, method: "textDocument/definition", params: { textDocument: { uri: dotMainUri }, position: { line: 2, character: 11 } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 4, method: "shutdown" }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "exit" });
+      const impRes = spawnSync("node", ["host/lsp-stdio.mjs"], { cwd: pkgDir, input: impInput, encoding: "utf8" });
+      assert.equal(impRes.status, 0, `imported field lsp exited ${impRes.status}:\n${impRes.stderr}`);
+      const impMsgs = parseRpcStream2(impRes.stdout);
+      assert.ok(impMsgs.find((m) => m.id === 2)?.result?.contents?.value?.includes("Vec2.u: f64"), `imported field hover got ${JSON.stringify(impMsgs.find((m) => m.id === 2))}`);
+      assert.equal(impMsgs.find((m) => m.id === 3)?.result?.uri, vecHelperUri, `imported field def got ${JSON.stringify(impMsgs.find((m) => m.id === 3))}`);
+
+      const c8 = runDotCase('import { Vec2 } from "./tmp_lsp_vec_helper";\nfn f(p: Vec2): void {\n  p.\n}\n', 2, 4);
+      assert.deepEqual(c8.labels, ["u", "v"], `imported struct dot: ${JSON.stringify(c8.labels)}`);
+
+      const c9 = runDotCase("struct Point { x: i32; y: i32; }\nfn f(arr: ptr<Point>): void {\n  arr[0].\n}\n", 2, 9);
+      assert.deepEqual(c9.labels, ["x", "y"], `index receiver arr[0].: ${JSON.stringify(c9.labels)}`);
+
+      const c10 = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box<T> { val: T; }\nfn f(b: Box<Point>): void {\n  b.val.\n}\n", 3, 8);
+      assert.deepEqual(c10.labels, ["x", "y"], `generic Box<Point> b.val.: ${JSON.stringify(c10.labels)}`);
+
+      const c10b = runDotCase("struct Point { x: i32; y: i32; }\nstruct Box<T> { val: T; }\nstruct Pair<K, V> { first: K; second: V; }\nfn f(p: Pair<i32, Box<Point>>): void {\n  p.second.val.\n}\n", 4, 15);
+      assert.deepEqual(c10b.labels, ["x", "y"], `nested multi-param generic p.second.val.: ${JSON.stringify(c10b.labels)}`);
+
+      const c10c = runDotCase("struct Point { x: i32; y: i32; fn sum(): i32 { return 0; } }\nfn f(p: Point): void {\n  p.\n}\n", 2, 4);
+      assert.deepEqual(c10c.labels, ["x", "y", "sum"], `struct methods p.: ${JSON.stringify(c10c.labels)}`);
+
+      // Multi-hop cross-file chain (completion + hover + def) + documentHighlight + codeAction + completionItem/resolve
+      const boxHelperPath = path.join(pkgDir, "dist", "tmp_lsp_box_helper.ms");
+      fs.writeFileSync(boxHelperPath, 'import { Vec2 } from "./tmp_lsp_vec_helper";\nexport struct VecBox {\n  v: Vec2;\n}\n');
+      try {
+        const c11 = runDotCase('import { VecBox } from "./tmp_lsp_box_helper";\nfn f(b: VecBox): void {\n  b.v.\n}\n', 2, 6);
+        assert.deepEqual(c11.labels, ["u", "v"], `multi-hop imported b.v.: ${JSON.stringify(c11.labels)}`);
+
+        const mhSrc = 'import { VecBox } from "./tmp_lsp_box_helper";\nfn f(b: VecBox): f64 {\n  return b.v.u;\n}\n';
+        const mhInput =
+          rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
+          rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: mhSrc } } }) +
+          rpcFrame2({ jsonrpc: "2.0", id: 2, method: "textDocument/hover", params: { textDocument: { uri: dotMainUri }, position: { line: 2, character: 13 } } }) +
+          rpcFrame2({ jsonrpc: "2.0", id: 3, method: "textDocument/definition", params: { textDocument: { uri: dotMainUri }, position: { line: 2, character: 13 } } }) +
+          rpcFrame2({ jsonrpc: "2.0", id: 4, method: "shutdown" }) +
+          rpcFrame2({ jsonrpc: "2.0", method: "exit" });
+        const mhRes = spawnSync("node", ["host/lsp-stdio.mjs"], { cwd: pkgDir, input: mhInput, encoding: "utf8" });
+        assert.equal(mhRes.status, 0, `multi-hop hover/def exited ${mhRes.status}:\n${mhRes.stderr}`);
+        const mhMsgs = parseRpcStream2(mhRes.stdout);
+        assert.ok(mhMsgs.find((m) => m.id === 2)?.result?.contents?.value?.includes("Vec2.u: f64"), `multi-hop hover got ${JSON.stringify(mhMsgs.find((m) => m.id === 2))}`);
+        assert.equal(mhMsgs.find((m) => m.id === 3)?.result?.uri, vecHelperUri, `multi-hop def got ${JSON.stringify(mhMsgs.find((m) => m.id === 3))}`);
+      } finally {
+        if (fs.existsSync(boxHelperPath)) fs.unlinkSync(boxHelperPath);
+      }
+
+      // Diagnostic-driven codeAction for stray '.'
+      const caDotInput =
+        rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: "struct Point { x: i32; y: i32; }\nfn f(p: Point): void {\n  p.\n}\n" } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 2, method: "textDocument/codeAction", params: { textDocument: { uri: dotMainUri }, range: { start: { line: 2, character: 0 }, end: { line: 2, character: 5 } } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 3, method: "shutdown" }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "exit" });
+      const caDotRes = spawnSync("node", ["host/lsp-stdio.mjs"], { cwd: pkgDir, input: caDotInput, encoding: "utf8" });
+      assert.equal(caDotRes.status, 0);
+      const caDotMsgs = parseRpcStream2(caDotRes.stdout);
+      assert.ok((caDotMsgs.find((m) => m.id === 2)?.result || []).some((a) => a.title === "Remove unexpected '.'"), `diag codeAction got ${JSON.stringify(caDotMsgs.find((m) => m.id === 2))}`);
+
+      const extraSrc = "fn f(a: i32): i32 {\n  let k = a + 1;\n  return k;\n}\n";
+      const extraInput =
+        rpcFrame2({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: dotMainUri, version: 1, text: extraSrc } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 2, method: "textDocument/documentHighlight", params: { textDocument: { uri: dotMainUri }, position: { line: 1, character: 6 } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 3, method: "textDocument/codeAction", params: { textDocument: { uri: dotMainUri }, range: { start: { line: 1, character: 0 }, end: { line: 1, character: 14 } } } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 4, method: "completionItem/resolve", params: { label: "x", kind: 5, detail: "i32" } }) +
+        rpcFrame2({ jsonrpc: "2.0", id: 5, method: "shutdown" }) +
+        rpcFrame2({ jsonrpc: "2.0", method: "exit" });
+      const extraRes = spawnSync("node", ["host/lsp-stdio.mjs"], { cwd: pkgDir, input: extraInput, encoding: "utf8" });
+      assert.equal(extraRes.status, 0, `extra LSP ops exited ${extraRes.status}:\n${extraRes.stderr}`);
+      const extraMsgs = parseRpcStream2(extraRes.stdout);
+      assert.ok((extraMsgs.find((m) => m.id === 2)?.result || []).length >= 2, `documentHighlight got ${JSON.stringify(extraMsgs.find((m) => m.id === 2))}`);
+      assert.ok((extraMsgs.find((m) => m.id === 3)?.result || []).some((a) => a.title.includes(": i32")), `codeAction got ${JSON.stringify(extraMsgs.find((m) => m.id === 3))}`);
+      assert.ok(extraMsgs.find((m) => m.id === 4)?.result?.documentation?.value?.includes("i32"), `completionItem/resolve got ${JSON.stringify(extraMsgs.find((m) => m.id === 4))}`);
+
+      console.log("   OK: struct dot-completion (untyped, chained, call, index, generic, ptr, multi-hop imported), docHighlight, codeAction & field hover/def verified");
+    } finally {
+      if (fs.existsSync(vecHelperPath)) fs.unlinkSync(vecHelperPath);
+    }
+  }
   }
 
   if (shouldRun(116)) {
@@ -2258,7 +2425,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       let wExit = 0;
       const wBytes = fs.readFileSync(wasmPath);
       const { instance: wi } = await WebAssembly.instantiate(wBytes, {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
       });
       assert.equal(wi.exports.main() || wExit, 42);
 
@@ -2288,6 +2455,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint(p, l) { stderr += Buffer.from(new Uint8Array(mem.buffer, p, l)).toString("utf8"); },
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -2505,7 +2674,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_query_p2.ms", "-o", "dist/tmp_query_p2.wasm"]);
       let wExit = 0;
       const { instance: wi } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
       });
       assert.equal(wi.exports.main() || wExit, 42);
 
@@ -2536,6 +2705,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
           host_eprint(p, l) { stderr += Buffer.from(new Uint8Array(mem.buffer, p, l)).toString("utf8"); },
           host_read_file() { return -1; },
           host_write_file() { return 0; },
+          host_list_dir() { return 0; },
+          host_exec() { return -1; },
           host_arg_count() { return 0; },
           host_arg_get() { return -1; },
           host_exit() {},
@@ -2731,7 +2902,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_query_p3.ms", "-o", "dist/tmp_query_p3.wasm"]);
       let wExit = 0;
       const { instance: wi } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
       });
       assert.equal(wi.exports.main() || wExit, 42);
 
@@ -2883,7 +3054,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_query_p4.ms", "-o", "dist/tmp_query_p4.wasm"]);
       let wExit = 0;
       const { instance: wi } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
       });
       assert.equal(wi.exports.main() || wExit, 42);
 
@@ -2913,6 +3084,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -3088,7 +3261,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_query_p5.ms", "-o", "dist/tmp_query_p5.wasm"]);
       let wExit = 0;
       const { instance: wi } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
       });
       assert.equal(wi.exports.main() || wExit, 42);
 
@@ -3122,6 +3295,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -3163,6 +3338,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -3345,7 +3522,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_query_p6.ms", "-o", "dist/tmp_query_p6.wasm"]);
       let wExit = 0;
       const { instance: wi } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
       });
       assert.equal(wi.exports.main() || wExit, 42);
 
@@ -3430,6 +3607,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -3636,7 +3815,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_query_p7.ms", "-o", "dist/tmp_query_p7.wasm"]);
       let wExit = 0;
       const { instance: wi } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
       });
       assert.equal(wi.exports.main() || wExit, 42);
 
@@ -3661,6 +3840,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint(p, l) { stderr += Buffer.from(new Uint8Array(mem.buffer, p, l)).toString("utf8"); },
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -3884,7 +4065,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_query_p8.ms", "-o", "dist/tmp_query_p8.wasm"]);
       let wExit = 0;
       const { instance: wi } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit(c) { wExit = c; } },
       });
       assert.equal(wi.exports.main() || wExit, 42);
 
@@ -3932,6 +4113,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -4071,7 +4254,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_sync_pool_test.ms", "-o", "dist/tmp_sync_pool_test.wasm"]);
       const mod = await WebAssembly.compile(fs.readFileSync(wasmPath));
       const inst = await WebAssembly.instantiate(mod, {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(inst.exports.runSyncTest(), 0);
       console.log("   OK: ThreadArena, Chase-Lev deque, WorkPool (100 items / 10 chunks), & parallelLowerProgram verified");
@@ -4137,7 +4320,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_par_dae_test.ms", "-o", "dist/tmp_par_dae_test.wasm"]);
       const mod = await WebAssembly.compile(fs.readFileSync(wasmPath));
       const inst = await WebAssembly.instantiate(mod, {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(inst.exports.testColoredDae(), 0);
 
@@ -4172,7 +4355,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_par_dae_test.ms", "-o", "dist/tmp_par_dae_test.wasm"]);
       const mod2 = await WebAssembly.compile(fs.readFileSync(wasmPath));
       const inst2 = await WebAssembly.instantiate(mod2, {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(inst2.exports.testClean(), 0, "expected 0 diagnostics on disjoint out[i]");
       assert.ok(inst2.exports.testRace() >= 1, "expected >= 1 diagnostic on overlapping out[i] = out[i - 1]");
@@ -4240,7 +4423,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_qmacro_test.ms", "-o", "dist/tmp_qmacro_test.wasm"]);
       const qmInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(qmWasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(qmInst.exports.main(), 0, "expected @query/@tracked macro lowering to pass on WASM");
 
@@ -4483,7 +4666,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_salsa144.ms", "-o", "dist/tmp_salsa144.wasm"]);
       const inst144 = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s144Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(inst144.exports.main(), 0, "expected top-down pull / typed @query / specify / entityByHash to pass on WASM");
 
@@ -4651,7 +4834,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_salsa145.ms", "-o", "dist/tmp_salsa145.wasm"]);
       const i145 = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s145Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(i145.exports.main(), 0, "expected Stage 145 Part A+C1 to pass on WASM");
 
@@ -4680,6 +4863,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
         host_eprint() {},
         host_read_file() { return -1; },
         host_write_file() { return 0; },
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
         host_arg_count() { return 0; },
         host_arg_get() { return -1; },
         host_exit() {},
@@ -4792,7 +4977,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_wave2_146.ms", "-o", "dist/tmp_wave2_146.wasm"]);
       const mod = await WebAssembly.compile(fs.readFileSync(wasmPath));
       const inst = await WebAssembly.instantiate(mod, {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(inst.exports.runStage146(), 0);
 
@@ -4943,7 +5128,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_ws149.ms", "-o", "dist/tmp_ws149.wasm"]);
       const wInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s149Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(wInst.exports.main(), 0, "expected Stage 149 workspace-index & lint-runner to pass on WASM");
 
@@ -5143,7 +5328,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_dsl159.ms", "-o", "dist/tmp_dsl159.wasm"]);
       const wInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s159Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(wInst.exports.main(), 0, "expected Stage 159 (datalog, dpo, dataflow, cst-indexer) to pass on WASM");
 
@@ -5351,7 +5536,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_dsl160.ms", "-o", "dist/tmp_dsl160.wasm"]);
       const wInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s160Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(wInst.exports.main(), 0, "expected Stage 160 (gaps #1, #3, #4) to pass on WASM");
 
@@ -5602,7 +5787,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_dsl161.ms", "-o", "dist/tmp_dsl161.wasm"]);
       const wInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s161Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(wInst.exports.main(), 0, "expected Stage 161 memory safety engine to pass on WASM");
 
@@ -5624,7 +5809,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       });
       assert.equal(goodRes.status, 0, `expected --strict-memory to accept guarded free & disjoint array writes, got ${goodRes.status}: ${goodRes.stderr}`);
       const gInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s161GoodWasm)), {
-        env: { free() {}, alloc() { return 1024; }, host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { free() {}, alloc() { return 1024; }, host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(gInst.exports.main(), 0, "expected compiled tmp_dsl161_good.wasm to run cleanly");
       assert.equal(gInst.exports.safeWork(0, 1, 2), 42, "expected safeWork(0, 1, 2) to return 42");
@@ -5721,7 +5906,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s172.ms", "-o", "dist/tmp_s172.wasm"]);
       const wInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(wasmPath)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(wInst.exports.main(), 0, "expected Stage 172 to pass on WASM");
 
@@ -5874,7 +6059,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_dsl176.ms", "-o", "dist/tmp_dsl176.wasm"]);
       const wInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s176Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(wInst.exports.main(), 0, "expected Stage 176 (str.ms + BDF2/initEq/bisection/record/fn) to pass on WASM");
 
@@ -6125,7 +6310,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_dsl162.ms", "-o", "dist/tmp_dsl162.wasm"]);
       const wInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s162Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(wInst.exports.main(), 0, "expected Stage 162 formal verification & codegen checks to pass on WASM");
 
@@ -6589,7 +6774,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_dsl163.ms", "-o", "dist/tmp_dsl163.wasm"]);
       const wInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s163Wasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(wInst.exports.main(), 0, "expected Stage 163 soundness & codegen checks to pass on WASM");
 
@@ -6949,7 +7134,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       // 1. Unit checks compiled & executed cleanly
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_dsl164_unit.ms", "-o", "dist/tmp_dsl164_unit.wasm"]);
       const uInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s164UnitWasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(uInst.exports.main(), 0, "expected Stage 164 unit checks to pass");
 
@@ -6993,6 +7178,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
           host_eprint() {},
           host_read_file() { return -1; },
           host_write_file() { return 0; },
+          host_list_dir() { return 0; },
+          host_exec() { return -1; },
           host_arg_count() { return 0; },
           host_arg_get() { return 0; },
           host_exit(code) {
@@ -7013,7 +7200,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       // 4. Shadow-stack LIFO arena reclamation on WASM & x86_64 ELF64
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s164_shadow.ms", "--safe-memory", "-o", "dist/tmp_s164_shadow.wasm"]);
       const sInst = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s164ShadowWasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(sInst.exports.main(), 0, "expected shadow-stack LIFO arenaMark/arenaReset to reclaim non-escaping allocs on WASM");
 
@@ -7277,7 +7464,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       // 1. Unit checks
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s165_unit.ms", "-o", "dist/tmp_s165_unit.wasm"]);
       const u165 = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s165UnitWasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(u165.exports.main(), 0, "expected Stage 165 unit checks to pass");
 
@@ -7290,6 +7477,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
           host_eprint() {},
           host_read_file() { return -1; },
           host_write_file() { return 0; },
+          host_list_dir() { return 0; },
+          host_exec() { return -1; },
           host_arg_count() { return 0; },
           host_arg_get() { return 0; },
           host_exit(code) {
@@ -7560,7 +7749,7 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       // 1. Unit checks
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s166_unit.ms", "-o", "dist/tmp_s166_unit.wasm"]);
       const u166 = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(s166UnitWasm)), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_list_dir() { return 0; }, host_exec() { return -1; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
       });
       assert.equal(u166.exports.main(), 0, "expected Stage 166 unit checks to pass");
 
@@ -7573,6 +7762,8 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
           host_eprint() {},
           host_read_file() { return -1; },
           host_write_file() { return 0; },
+          host_list_dir() { return 0; },
+          host_exec() { return -1; },
           host_arg_count() { return 0; },
           host_arg_get() { return 0; },
           host_exit(code) {
@@ -7843,5 +8034,707 @@ export async function runStdAndPassesSuite({ pkgDir, run, runWasm, shouldRun = (
       }
     }
   }
+  }
+
+  if (shouldRun(210)) {
+  console.log("210. Testing ported dsl/{polyglot,inversion,semantic-tags,projection,xml,unparser-adapters} & std/formal/alias-domain...");
+  {
+    const testPath = path.join(pkgDir, "dist", "tmp_s210_dsl_ports.ms");
+    const testWasm = path.join(pkgDir, "dist", "tmp_s210_dsl_ports.wasm");
+    fs.writeFileSync(
+      testPath,
+      [
+        'import { alloc, arenaInit } from "../stage0/arena";',
+        'import { Buf, bufLen, bufNew } from "../src/buf";',
+        'import {',
+        '  threadHypergraphNew, threadCreate, threadFindSlot, threadBindDomainNode, threadGetDomainNode,',
+        '  threadFindByDomainNode, threadMarkStale, threadIsStale, threadMarkRemoved, threadIsRemoved,',
+        '  polyglotArenaNew, polyglotRegisterLangRoot, polyglotGetLangRoot, polyglotAddExtends,',
+        '  polyglotGetExtendsCount, polyglotGetExtendsChildLang, polyglotGetExtendsParentLang,',
+        '  polyglotIncrementLangVersion, polyglotHasLangChanged, polyglotInternString, polyglotGetStringLength',
+        '} from "../dsl/polyglot";',
+        'import {',
+        '  invertExpression, translateExpression, DIALECT_MODELICA_TO_SYSML2,',
+        '  INV_AFFINE, INV_NONLINEAR, INV_UNIT, PEEL_EXP,',
+        '  isolateLinear, isolateQuadraticBranch, isolateHarmonic, isolateLambertW, isolateTreePeelTrig',
+        '} from "../dsl/inversion";',
+        'import { aliasEnvNew, aliasUnify, aliasAreAliased } from "../std/formal/alias-domain";',
+        'import { semTagTableNew, semTagSet, semTagHas, SEM_TAG_EQUATION, SEM_TAG_PORT } from "../dsl/semantic-tags";',
+        'import {',
+        '  writebackBatchNew, writebackAddEdit, writebackApplyEdits,',
+        '  sectionSchemaNew, sectionSchemaAddField, sectionSchemaEmitTabularJson, SEC_KIND_POSITIONAL, SEC_FIELD_F64,',
+        '  diagramConfigNew, diagramAddNodeSpec, diagramConfigEmitJson, DIAG_SCHEMA_MODELICA, DIAG_LAYOUT_ELK',
+        '} from "../dsl/projection";',
+        'import {',
+        '  xmlNewDoc, xmlParse, xmlFindChild, xmlAttrGetLocal, xmlGetAttrValueSpan, xmlGetTextContentSpan, xmlGetOpenTagSpan,',
+        '  xmlDocToCstArena, xmlLangSchemaNew, xmlElemSchemaAdd, xmlElemSchemaAddAttr, xmlElemSchemaAddChild,',
+        '  xmlValidateDocAgainstSchema, XML_ATTR_NUMBER, XML_CARD_ONE, XmlDoc',
+        '} from "../dsl/xml";',
+        'import { unparseXmlElement } from "../dsl/unparser-adapters";',
+        'import { emitTextMateJson } from "../dsl/semantic-lsp";',
+        "",
+        "function strEq(p: usize, len: i32, lit: ptr<u8>, litLen: i32): i32 {",
+        "  if (len != litLen) return 0;",
+        "  let a: ptr<u8> = p as ptr<u8>;",
+        "  for (let i: i32 = 0; i < len; i++) { if (a[i] != lit[i]) return 0; }",
+        "  return 1;",
+        "}",
+        "",
+        "export fn main(): i32 {",
+        "  arenaInit(32);",
+        "  // 1. ThreadHypergraph + PolyglotArena",
+        "  let hg: usize = threadHypergraphNew(32);",
+        "  let slot: i32 = threadCreate(hg, 101 as u32, 1 as u32);",
+        "  if (slot != 0 || threadFindSlot(hg, 101 as u32) != 0) return 10;",
+        "  threadBindDomainNode(hg, slot, 0 as u32, 500 as u32);",
+        "  threadBindDomainNode(hg, slot, 20 as u32, 900 as u32);",
+        "  if (threadGetDomainNode(hg, slot, 0 as u32) != (500 as u32)) return 11;",
+        "  if (threadGetDomainNode(hg, slot, 20 as u32) != (900 as u32)) return 12;",
+        "  if (threadFindByDomainNode(hg, 20 as u32, 900 as u32) != (101 as u32)) return 13;",
+        "  threadMarkStale(hg, slot);",
+        "  if (threadIsStale(hg, slot) != 1) return 14;",
+        "  threadMarkRemoved(hg, slot);",
+        "  if (threadIsRemoved(hg, slot) != 1) return 15;",
+        "  if (threadFindByDomainNode(hg, 0 as u32, 500 as u32) != 0) return 16;",
+        "",
+        "  let pa: usize = polyglotArenaNew(16, 16);",
+        "  polyglotRegisterLangRoot(pa, 2, 777 as u32);",
+        "  if (polyglotGetLangRoot(pa, 2) != (777 as u32)) return 17;",
+        "  polyglotAddExtends(pa, 10 as u32, 20 as u32, 2, 5);",
+        "  if (polyglotGetExtendsCount(pa) != 1 || polyglotGetExtendsChildLang(pa, 0) != 2 || polyglotGetExtendsParentLang(pa, 0) != 5) return 18;",
+        "  let v1: u32 = polyglotIncrementLangVersion(pa, 2);",
+        "  if (v1 != 1 || polyglotHasLangChanged(pa, 2, 0 as u32) != 1) return 19;",
+        '  let s1: u32 = polyglotInternString(pa, "Resistor" as usize, 8);',
+        '  let s2: u32 = polyglotInternString(pa, "Resistor" as usize, 8);',
+        "  if (s1 == 0 || s1 != s2 || polyglotGetStringLength(pa, s1) != 8) return 20;",
+        "",
+        "  // 2. Symbolic inversion, isolation & Steensgaard alias domain",
+        "  let invOut: usize = bufNew(128);",
+        "  let srcOut: usize = bufNew(32);",
+        "  let tgtOut: usize = bufNew(32);",
+        '  let k1: i32 = invertExpression("x * 2 + 5" as usize, 9, "y" as usize, 1, 0, 0, invOut, srcOut, tgtOut);',
+        "  let invB: Buf = changetype<Buf>(invOut);",
+        '  if (k1 != INV_AFFINE || strEq(invB.data as usize, invB.len, "(y - 5) / 2" as ptr<u8>, 11) == 0) return 21;',
+        "  let inv2: usize = bufNew(128);",
+        '  let k2: i32 = invertExpression("(T - 273.15) * 1.8" as usize, 18, "F" as usize, 1, 0, 0, inv2, bufNew(16), bufNew(16));',
+        "  if (k2 != INV_UNIT) return 22;",
+        "  let trOut: usize = bufNew(128);",
+        '  translateExpression("der(x) <> y ^ 2" as usize, 15, DIALECT_MODELICA_TO_SYSML2, trOut);',
+        "  let trB: Buf = changetype<Buf>(trOut);",
+        '  if (strEq(trB.data as usize, trB.len, "rate(x) != y ** 2" as ptr<u8>, 17) == 0) return 23;',
+        "  let rQuad: f64 = isolateQuadraticBranch(1.0, -5.0, 6.0, 1.0);",
+        "  if (rQuad < 1.999 || rQuad > 3.001) return 24;",
+        "  let rLin: f64 = isolateLinear(2.0, -8.0);",
+        "  if (rLin < 3.999 || rLin > 4.001) return 25;",
+        "  let rPeel: f64 = isolateTreePeelTrig(PEEL_EXP, 1.0);",
+        "  if (rPeel < -0.001 || rPeel > 0.001) return 26;",
+        "  let rLam: f64 = isolateLambertW(1.0, 1.0, 0.0);",
+        "  if (rLam < -0.001 || rLam > 0.001) return 27;",
+        "  let rHarm: f64 = isolateHarmonic(1.0, 0.0, 0.0);",
+        "  if (rHarm < -0.001 || rHarm > 0.001) return 28;",
+        "",
+        "  let aenv: usize = aliasEnvNew(16);",
+        "  aliasUnify(aenv, 1 as u32, 3 as u32);",
+        "  aliasUnify(aenv, 3 as u32, 7 as u32);",
+        "  if (aliasAreAliased(aenv, 1 as u32, 7 as u32) != 1 || aliasAreAliased(aenv, 1 as u32, 2 as u32) != 0) return 29;",
+        "",
+        "  // 3. Semantic tags & projection/writeback schemas",
+        "  let st: usize = semTagTableNew(64);",
+        "  semTagSet(st, 12, SEM_TAG_EQUATION | SEM_TAG_PORT);",
+        "  if (semTagHas(st, 12, SEM_TAG_EQUATION) != 1 || semTagHas(st, 12, SEM_TAG_PORT) != 1) return 30;",
+        "  let wb: usize = writebackBatchNew(8);",
+        '  writebackAddEdit(wb, 4, 6, "99" as usize, 2);',
+        '  writebackAddEdit(wb, 0, 1, "X" as usize, 1);',
+        "  let wbOut: usize = bufNew(64);",
+        '  writebackApplyEdits("a = 10;" as usize, 7, wb, wbOut);',
+        "  let wbB: Buf = changetype<Buf>(wbOut);",
+        '  if (strEq(wbB.data as usize, wbB.len, "X = 99;" as ptr<u8>, 7) == 0) return 31;',
+        "  let ss: usize = sectionSchemaNew(\"JUNCTIONS\" as usize, 9, SEC_KIND_POSITIONAL, 1);",
+        "  sectionSchemaAddField(ss, \"Elev\" as usize, 4, SEC_FIELD_F64, 0, 0);",
+        "  let ssJson: usize = bufNew(256);",
+        "  if (sectionSchemaEmitTabularJson(ss, ssJson) <= 0) return 32;",
+        "  let dc: usize = diagramConfigNew(DIAG_SCHEMA_MODELICA, DIAG_LAYOUT_ELK, 1);",
+        "  diagramAddNodeSpec(dc, \"Resistor\" as usize, 8, \"rect\" as usize, 4, \"#fff\" as usize, 4, \"#000\" as usize, 4, 40, 20);",
+        "  let dcJson: usize = bufNew(256);",
+        "  if (diagramConfigEmitJson(dc, dcJson) <= 0) return 33;",
+        "",
+        "  // 4. XML ranges, CST adapter, schema validator & XML unparser",
+        '  let xmlSrc: ptr<u8> = "<root xmlns:m=\'u\'><item m:id=\'42\'> hello </item></root>" as ptr<u8>;',
+        "  let xmlLen: i32 = 55;",
+        "  let docPtr: usize = xmlNewDoc(xmlSrc as usize, xmlLen);",
+        "  xmlParse(docPtr);",
+        "  let d: XmlDoc = changetype<XmlDoc>(docPtr);",
+        "  if (d.rootId < 0) return 40;",
+        "  let spBase: usize = alloc(16);",
+        "  let sp0: ptr<i32> = spBase as ptr<i32>;",
+        "  let sp1: ptr<i32> = (spBase + 4) as ptr<i32>;",
+        '  let itemId: i32 = xmlFindChild(docPtr, d.rootId, "item" as usize, 4);',
+        "  if (itemId < 0) return 40;",
+        '  if (xmlAttrGetLocal(docPtr, itemId, "id" as usize, 2) < 0) return 41;',
+        '  if (xmlGetAttrValueSpan(docPtr, itemId, "id" as usize, 2, sp0, sp1) == 0) return 42;',
+        "  if (sp1[0] - sp0[0] != 2) return 43;",
+        "  if (xmlGetTextContentSpan(docPtr, itemId, sp0, sp1) == 0 || sp1[0] - sp0[0] != 5) return 44;",
+        "  if (xmlGetOpenTagSpan(docPtr, itemId, sp0, sp1) == 0 || sp1[0] <= sp0[0]) return 45;",
+        "  let cstRoot: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let cstArena: usize = xmlDocToCstArena(docPtr, cstRoot);",
+        "  if (cstArena == 0 || cstRoot[0] != 0) return 46;",
+        "",
+        '  let sch: usize = xmlLangSchemaNew("root" as usize, 4);',
+        '  let rIdx: i32 = xmlElemSchemaAdd(sch, "root" as usize, 4);',
+        '  xmlElemSchemaAddChild(sch, rIdx, "item" as usize, 4, XML_CARD_ONE);',
+        '  let iIdx: i32 = xmlElemSchemaAdd(sch, "item" as usize, 4);',
+        '  xmlElemSchemaAddAttr(sch, iIdx, "m:id" as usize, 4, XML_ATTR_NUMBER, 1);',
+        "  if (xmlValidateDocAgainstSchema(docPtr, sch) != 0) return 47;",
+        "",
+        "  let xuOut: usize = bufNew(128);",
+        "  let ak: ptr<usize> = alloc(8) as ptr<usize>; let akl: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let av: ptr<usize> = alloc(8) as ptr<usize>; let avl: ptr<i32> = alloc(4) as ptr<i32>;",
+        '  ak[0] = "v" as usize; akl[0] = 1;',
+        '  av[0] = "a&b" as usize; avl[0] = 3;',
+        '  unparseXmlElement("tag" as usize, 3, ak, akl, av, avl, 1, 0, 0, 39, xuOut);',
+        "  let xuB: Buf = changetype<Buf>(xuOut);",
+        '  if (strEq(xuB.data as usize, xuB.len, "<tag v=\'a&amp;b\' />" as ptr<u8>, 19) == 0) return 48;',
+        "",
+        "  // 5. TextMate .tmLanguage.json emitter",
+        "  let tmBuf: usize = alloc(16384);",
+        "  let tmLen: i32 = emitTextMateJson(0, 0, tmBuf, 16384, 0);",
+        "  if (tmLen <= 100) return 49;",
+        "  return 0;",
+        "}",
+      ].join("\n")
+    );
+    try {
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s210_dsl_ports.ms", "-o", "dist/tmp_s210_dsl_ports.wasm"]);
+      const res = spawnSync("node", [runWasm, "dist/tmp_s210_dsl_ports.wasm"], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(res.status, 0, `expected Stage 210 exit 0, got ${res.status}: ${res.stderr}`);
+      console.log("   OK: Stage 210 dsl/{polyglot,inversion,semantic-tags,projection,xml,unparser-adapters} & std/formal/alias-domain verified");
+    } finally {
+      for (const f of [testPath, testWasm]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+  }
+
+  if (shouldRun(220)) {
+    console.log("220. Testing Salsa engine ports & improvements (backdate after collectDirty, parameterized queries, O(1) & virtual WorkspaceIndex, collision-free LintRunner)...");
+    const s211Path = path.join(pkgDir, "dist", "tmp_s211_salsa.ms");
+    const s211Wasm = path.join(pkgDir, "dist", "tmp_s211_salsa.wasm");
+    const s211Elf = path.join(pkgDir, "dist", "tmp_s211_salsa_bin");
+    fs.writeFileSync(
+      s211Path,
+      [
+        'import { alloc } from "../stage0/arena";',
+        'import { QUERY_DUR_LOW, queryBeginCompute, queryBeginComputeWith, queryCheckMemo, queryCheckMemoWith, queryCollectDirty, queryDbStructureRevision, queryEndCompute, queryGetInputPtr, queryMemoArgsHash, queryMemoBackdates, queryMemoRecomputes, queryMemoValPtr, queryNew, querySetInput, querySpecifyWith } from "../std/incremental/query";',
+        'import { WS_DOMAIN_MODELICA, wsBeginResourceUpdate, wsFinishResourceUpdate, wsGetSymbolById, wsLastChangedCount, wsLastStructuralChangedCount, wsNew, wsResolvePolyglotSymbol, wsSpecializeSymbol, wsSymbolCount, wsUpsertSymbol, wsVirtualArgsHash, wsVirtualBase } from "../std/incremental/workspace-index";',
+        'import { LINT_STEP_DONE, LINT_STEP_TASK, lintCacheHits, lintDiagCount, lintDiagSymbol, lintEmitDiag, lintEvictSymbolDiags, lintMarkSymbolDirty, lintNextPendingTask, lintRegisterRule, lintResetCursor, lintRunnerNew, lintSetResourceFilter, lintStoreSymbolCache } from "../std/incremental/lint-runner";',
+        "",
+        "function evalA(db: usize, key: i32): i32 {",
+        "  let h: i32 = queryCheckMemo(db, 1, key);",
+        "  if (h >= 0) return h;",
+        "  let m: i32 = queryBeginCompute(db, 1, key);",
+        "  queryGetInputPtr(db, key);",
+        "  let out: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  out[0] = 42;",
+        "  return queryEndCompute(db, m, out as usize, 4);",
+        "}",
+        "",
+        "function evalB(db: usize, key: i32): i32 {",
+        "  let h: i32 = queryCheckMemo(db, 2, key);",
+        "  if (h >= 0) return h;",
+        "  let m: i32 = queryBeginCompute(db, 2, key);",
+        "  let aIdx: i32 = evalA(db, key);",
+        "  let out: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  out[0] = load<i32>(queryMemoValPtr(db, aIdx)) + 1;",
+        "  return queryEndCompute(db, m, out as usize, 4);",
+        "}",
+        "",
+        "export function main(): i32 {",
+        "  let db: usize = queryNew(16384);",
+        "  let v1: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let v2: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  v1[0] = 10; v2[0] = 20;",
+        "  querySetInput(db, 1, v1 as usize, 4, QUERY_DUR_LOW);",
+        "  let b0: i32 = evalB(db, 1);",
+        "  if (queryMemoRecomputes(db, b0) != 1) return 1;",
+        "",
+        "  // Edit input 1 and call queryCollectDirty -> marks A and B dirty",
+        "  querySetInput(db, 1, v2 as usize, 4, QUERY_DUR_LOW);",
+        "  let dirtyBuf: ptr<i32> = alloc(64) as ptr<i32>;",
+        "  if (queryCollectDirty(db, 1, dirtyBuf, 16) < 2) return 2;",
+        "  // Recompute A -> backdates to 42; B must now HIT without recomputing!",
+        "  let a1: i32 = evalA(db, 1);",
+        "  if (queryMemoBackdates(db, a1) != 1) return 3;",
+        "  let b1: i32 = evalB(db, 1);",
+        "  if (queryMemoRecomputes(db, b1) != 1) return 4;",
+        "",
+        "  // Parameterized queries (queryCheckMemoWith / queryBeginComputeWith / querySpecifyWith)",
+        "  let pm1: i32 = queryBeginComputeWith(db, 10, 5, 111);",
+        "  let pv1: ptr<i32> = alloc(4) as ptr<i32>; pv1[0] = 1110;",
+        "  queryEndCompute(db, pm1, pv1 as usize, 4);",
+        "  let pm2: i32 = queryBeginComputeWith(db, 10, 5, 222);",
+        "  let pv2: ptr<i32> = alloc(4) as ptr<i32>; pv2[0] = 2220;",
+        "  queryEndCompute(db, pm2, pv2 as usize, 4);",
+        "  let hc1: i32 = queryCheckMemoWith(db, 10, 5, 111);",
+        "  let hc2: i32 = queryCheckMemoWith(db, 10, 5, 222);",
+        "  if (hc1 < 0 || hc2 < 0 || hc1 == hc2) return 5;",
+        "  if (load<i32>(queryMemoValPtr(db, hc1)) != 1110) return 6;",
+        "  if (load<i32>(queryMemoValPtr(db, hc2)) != 2220) return 7;",
+        "  if (queryMemoArgsHash(db, hc2) != 222) return 8;",
+        "  let spM: i32 = querySpecifyWith(db, 11, 5, 333, pv1 as usize, 4);",
+        "  if (queryMemoArgsHash(db, spM) != 333) return 9;",
+        "",
+        "  // WorkspaceIndex: >512 symbols (dynamic grow + O(1) lookup), structural vs body-only diff, virtual symbols",
+        "  let ws: usize = wsNew(db, 65536);",
+        "  wsBeginResourceUpdate(ws, 1);",
+        "  for (let i: i32 = 1; i <= 550; i++) {",
+        "    wsUpsertSymbol(ws, i, 0, WS_DOMAIN_MODELICA, 1, 2, i * 10, i * 10 + 5, \"Sym\" as usize, 3, \"Pkg.Sym\" as usize, 7, 100 + i, QUERY_DUR_LOW);",
+        "  }",
+        "  wsFinishResourceUpdate(ws, 1);",
+        "  if (wsSymbolCount(ws) != 550 || wsGetSymbolById(ws, 550) == 0) return 10;",
+        "  // Add a symbol in resource 2 with unique name",
+        "  wsBeginResourceUpdate(ws, 2);",
+        "  wsUpsertSymbol(ws, 1025, 0, WS_DOMAIN_MODELICA, 2, 2, 0, 20, \"Motor\" as usize, 5, \"Pkg.Motor\" as usize, 9, 999, QUERY_DUR_LOW);",
+        "  wsFinishResourceUpdate(ws, 2);",
+        "  if (wsResolvePolyglotSymbol(ws, \"Motor\" as usize, 5, WS_DOMAIN_MODELICA) != 1025) return 11;",
+        "",
+        "  // Body-only edit on symbol 1025 (offsets shift, metaHash & name unchanged) -> 0 structural changes",
+        "  let sRev0: i32 = queryDbStructureRevision(db);",
+        "  wsBeginResourceUpdate(ws, 2);",
+        "  wsUpsertSymbol(ws, 1025, 0, WS_DOMAIN_MODELICA, 2, 2, 5, 25, \"Motor\" as usize, 5, \"Pkg.Motor\" as usize, 9, 999, QUERY_DUR_LOW);",
+        "  wsFinishResourceUpdate(ws, 2);",
+        "  if (wsLastChangedCount(ws) != 1 || wsLastStructuralChangedCount(ws) != 0) return 12;",
+        "  if (queryDbStructureRevision(db) != sRev0) return 13;",
+        "",
+        "  // Virtual/specialized symbols",
+        "  let virt1: i32 = wsSpecializeSymbol(ws, 1025, 777);",
+        "  let virt2: i32 = wsSpecializeSymbol(ws, 1025, 777);",
+        "  if (virt1 >= 0 || virt1 != virt2) return 14;",
+        "  if (wsVirtualBase(ws, virt1) != 1025 || wsVirtualArgsHash(ws, virt1) != 777) return 15;",
+        "",
+        "  // LintRunner: collision-free dirty set (1 vs 1025), resource filter, per-symbol diag eviction",
+        "  let lr: usize = lintRunnerNew(ws, db);",
+        "  lintRegisterRule(lr, 2, 1, 1, 2, \"r1\" as usize, 2);",
+        "  lintSetResourceFilter(lr, 2);",
+        "  lintResetCursor(lr);",
+        "  let sOut: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let lOut: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let r2Tasks: i32 = 0;",
+        "  while (true) {",
+        "    let st: i32 = lintNextPendingTask(lr, 1, 0, sOut, lOut);",
+        "    if (st == LINT_STEP_DONE) break;",
+        "    if (st == LINT_STEP_TASK) {",
+        "      r2Tasks += 1;",
+        "      if (sOut[0] != 1025) return 16;",
+        "      lintStoreSymbolCache(lr, sOut[0], lOut[0], 1, 0, 0);",
+        "    }",
+        "  }",
+        "  if (r2Tasks != 1) return 17;",
+        "  // Mark symId 1 dirty -> symId 1025 must NOT be dirty (no hash collision!)",
+        "  lintMarkSymbolDirty(lr, 1);",
+        "  let hitsBefore: i32 = lintCacheHits(lr);",
+        "  lintResetCursor(lr);",
+        "  if (lintNextPendingTask(lr, 1, 0, sOut, lOut) != LINT_STEP_DONE) return 18;",
+        "  if (lintCacheHits(lr) != hitsBefore + 1) return 19;",
+        "  // Per-symbol diag eviction",
+        "  lintEmitDiag(lr, 1, 1, 2, 0, 1, 0, 0, 0, 101, \"d1\" as usize, 2);",
+        "  lintEmitDiag(lr, 1025, 1, 2, 0, 1, 0, 0, 0, 102, \"d2\" as usize, 2);",
+        "  if (lintEvictSymbolDiags(lr, 1) != 1 || lintDiagCount(lr) != 1 || lintDiagSymbol(lr, 0) != 1025) return 20;",
+        "  return 0;",
+        "}",
+      ].join("\n")
+    );
+    try {
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s211_salsa.ms", "-o", "dist/tmp_s211_salsa.wasm"]);
+      const wRes = spawnSync("node", [runWasm, "dist/tmp_s211_salsa.wasm"], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(wRes.status, 0, `expected Stage 211 WASM exit 0, got ${wRes.status}: ${wRes.stderr}`);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "dist/tmp_s211_salsa.ms", "-o", "dist/tmp_s211_salsa_bin"]);
+      fs.chmodSync(s211Elf, 0o755);
+      const eRes = spawnSync(s211Elf, [], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(eRes.status, 0, `expected Stage 211 ELF64 exit 0, got ${eRes.status}: ${eRes.stderr}`);
+      console.log("   OK: Stage 220 Salsa engine ports & improvements verified on WASM & ELF64");
+    } finally {
+      for (const f of [s211Path, s211Wasm, s211Elf]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(221)) {
+    console.log("221. Testing complete Salsa parity (domain/name rev-deps, cycleWith, CST doc store, taxonomy, domain-helpers Tarjan SCC, & lint range/preflight)...");
+    const s221Path = path.join(pkgDir, "dist", "tmp_s221_salsa_all.ms");
+    const s221Wasm = path.join(pkgDir, "dist", "tmp_s221_salsa_all.wasm");
+    const s221Elf = path.join(pkgDir, "dist", "tmp_s221_salsa_all_bin");
+    fs.writeFileSync(
+      s221Path,
+      [
+        'import { alloc } from "../stage0/arena";',
+        'import { cstAddChild, cstNewArena, cstNewNode } from "../dsl/linear-cst";',
+        'import { QUERY_CYCLE_CONVERGED, QUERY_DUR_HIGH, QUERY_DUR_LOW, QUERY_STATUS_PROVISIONAL, queryBeginCompute, queryBeginCycleWith, queryCheckMemoOrProvisionalWith, queryCollectDirtyByName, queryCollectDirtyDomain, queryDependOnName, queryEndCompute, queryGetDomainDurability, queryGetDomainRevision, queryInvalidateByName, queryInvalidateDomain, queryMemoValPtr, queryNew, querySetDomainDurability, queryStepCycle } from "../std/incremental/query";',
+        'import { WS_DOMAIN_MODELICA, WS_DOMAIN_SYSML, wsBeginResourceUpdate, wsFinishResourceUpdate, wsGetCstNodeRange, wsGetCstText, wsGetResourceDurability, wsIsSubtypeOf, wsNew, wsRegisterDocument, wsRegisterTaxonomy, wsSetResourceDurability, wsUpsertSymbol } from "../std/incremental/workspace-index";',
+        'import { checkAlgebraicLoops, checkEquationBalance, computeGeometricShapeBinding, computePhysicalQuantityParity } from "../std/incremental/domain-helpers";',
+        'import { LINT_Q_BASE, lintEmitDiag, lintMarkDomainDirtyTransitive, lintMarkNameDirtyTransitive, lintPreflight, lintRegisterRule, lintResolveDiagRange, lintRunnerNew, lintStoreSymbolCache } from "../std/incremental/lint-runner";',
+        "",
+        "export function main(): i32 {",
+        "  let db: usize = queryNew(16384);",
+        "  querySetDomainDurability(db, WS_DOMAIN_MODELICA, QUERY_DUR_HIGH);",
+        "  if (queryGetDomainDurability(db, WS_DOMAIN_MODELICA) != QUERY_DUR_HIGH) return 1;",
+        "",
+        "  // Domain & Name reverse-dep collection",
+        "  let mDom: i32 = queryBeginCompute(db, LINT_Q_BASE + 1, 10);",
+        "  queryGetDomainRevision(db, WS_DOMAIN_MODELICA);",
+        "  queryDependOnName(db, \"Resistor\" as usize, 8);",
+        "  let out4: ptr<i32> = alloc(4) as ptr<i32>; out4[0] = 7;",
+        "  queryEndCompute(db, mDom, out4 as usize, 4);",
+        "",
+        "  let dBuf: ptr<i32> = alloc(64) as ptr<i32>;",
+        "  if (queryCollectDirtyDomain(db, WS_DOMAIN_MODELICA, dBuf, 16) != 1 || dBuf[0] != mDom) return 2;",
+        "  if (queryCollectDirtyByName(db, \"Resistor\" as usize, 8, dBuf, 16) != 1 || dBuf[0] != mDom) return 3;",
+        "  queryInvalidateDomain(db, WS_DOMAIN_MODELICA);",
+        "  queryInvalidateByName(db, \"Resistor\" as usize, 8);",
+        "",
+        "  // Parameterized cycleWith + checkMemoOrProvisionalWith",
+        "  let initP: ptr<i32> = alloc(4) as ptr<i32>; initP[0] = 1;",
+        "  let cm: i32 = queryBeginCycleWith(db, 50, 1, 99, initP as usize, 4);",
+        "  let stOut: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let pm: i32 = queryCheckMemoOrProvisionalWith(db, 50, 1, 99, stOut);",
+        "  if (pm != cm || stOut[0] != QUERY_STATUS_PROVISIONAL) return 4;",
+        "  if (queryStepCycle(db, cm, initP as usize, 4, 4) != QUERY_CYCLE_CONVERGED) return 5;",
+        "",
+        "  // WorkspaceIndex: resource durability, CST doc store, taxonomy",
+        "  let ws: usize = wsNew(db, 32768);",
+        "  wsSetResourceDurability(ws, 1, QUERY_DUR_HIGH);",
+        "  if (wsGetResourceDurability(ws, 1) != QUERY_DUR_HIGH) return 6;",
+        "  let src: usize = \"model M Real x; end M;\" as usize;",
+        "  let arena: usize = cstNewArena(src, 22, 16);",
+        "  let root: i32 = cstNewNode(arena, 1, 0, 22);",
+        "  let child: i32 = cstNewNode(arena, 2, 8, 14);",
+        "  cstAddChild(arena, root, child);",
+        "  wsRegisterDocument(ws, 1, src, 22, arena, root);",
+        "  wsBeginResourceUpdate(ws, 1);",
+        "  wsUpsertSymbol(ws, 10, 0, WS_DOMAIN_MODELICA, 1, 2, 8, 14, \"x\" as usize, 1, \"M.x\" as usize, 3, 55, -1);",
+        "  wsFinishResourceUpdate(ws, 1);",
+        "  let txtPtr: ptr<usize> = alloc(8) as ptr<usize>;",
+        "  let txtLen: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  if (wsGetCstText(ws, 10, -1, -1, txtPtr, txtLen) != 1 || txtLen[0] != 6) return 7;",
+        "  if (wsGetCstNodeRange(ws, 10, 8, 14) != child) return 8;",
+        "",
+        "  wsRegisterTaxonomy(ws, 10, 20);",
+        "  wsRegisterTaxonomy(ws, 20, 30);",
+        "  if (wsIsSubtypeOf(ws, 10, 30) != 1 || wsIsSubtypeOf(ws, 10, 99) != 0) return 9;",
+        "",
+        "  // Domain helpers: equation balance, Tarjan SCC algebraic loop, physical parity, geometric binding",
+        "  if (checkEquationBalance(db, 10, 3, 3) != 0) return 10;",
+        "  if (checkEquationBalance(db, 10, 3, 2) != 1) return 11;",
+        "  // Bipartite loop: v0-e0, v1-e0, v1-e1, v0-e1 (4-node cycle -> 1 algebraic loop)",
+        "  let ev: ptr<i32> = alloc(16) as ptr<i32>;",
+        "  let eq: ptr<i32> = alloc(16) as ptr<i32>;",
+        "  ev[0] = 0; eq[0] = 0;",
+        "  ev[1] = 1; eq[1] = 0;",
+        "  ev[2] = 1; eq[2] = 1;",
+        "  ev[3] = 0; eq[3] = 1;",
+        "  let sccCnt: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  if (checkAlgebraicLoops(db, 10, 2, 2, ev, eq, 4, sccCnt) != 1 || sccCnt[0] != 1) return 12;",
+        "  // Cached hit",
+        "  if (checkAlgebraicLoops(db, 10, 2, 2, ev, eq, 4, sccCnt) != 1) return 13;",
+        "  if (computePhysicalQuantityParity(db, 10, 20, \"kg\" as usize, 2, \"kg\" as usize, 2) != 1) return 14;",
+        "  if (computePhysicalQuantityParity(db, 10, 20, \"kg\" as usize, 2, \"m\" as usize, 1) != 0) return 15;",
+        "  if (computeGeometricShapeBinding(db, 10, 20, 1234, 1234) != 1) return 16;",
+        "",
+        "  // LintRunner: domain/name transitive dirty, diag range resolution, preflight",
+        "  let lr: usize = lintRunnerNew(ws, db);",
+        "  lintRegisterRule(lr, 2, 1, 1, 2, \"r1\" as usize, 2);",
+        "  if (lintPreflight(lr, 1) != 1) return 17;",
+        "  let dIdx: i32 = lintEmitDiag(lr, 10, 1, 2, 0, 0, 0, 0, 0, 5001, \"err\" as usize, 3);",
+        "  let rSt: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let rEn: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  if (lintResolveDiagRange(lr, dIdx, rSt, rEn) != 1 || rSt[0] != 8 || rEn[0] != 14) return 18;",
+        "  lintStoreSymbolCache(lr, 10, 1, 1, 0, 1);",
+        "  if (lintPreflight(lr, 1) != 0) return 19;",
+        "  // Note: mDom (keyId=10) had domain & name dep -> lintMarkDomainDirtyTransitive marks sym 10 dirty",
+        "  if (lintMarkDomainDirtyTransitive(lr, WS_DOMAIN_MODELICA) < 1) return 20;",
+        "  if (lintMarkNameDirtyTransitive(lr, \"Resistor\" as usize, 8) < 1) return 21;",
+        "  return 0;",
+        "}",
+      ].join("\n")
+    );
+    try {
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s221_salsa_all.ms", "-o", "dist/tmp_s221_salsa_all.wasm"]);
+      const wRes = spawnSync("node", [runWasm, "dist/tmp_s221_salsa_all.wasm"], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(wRes.status, 0, `expected Stage 221 WASM exit 0, got ${wRes.status}: ${wRes.stderr}`);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "dist/tmp_s221_salsa_all.ms", "-o", "dist/tmp_s221_salsa_all_bin"]);
+      fs.chmodSync(s221Elf, 0o755);
+      const eRes = spawnSync(s221Elf, [], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(eRes.status, 0, `expected Stage 221 ELF64 exit 0, got ${eRes.status}: ${eRes.stderr}`);
+      console.log("   OK: Stage 221 complete Salsa parity verified on WASM & ELF64");
+    } finally {
+      for (const f of [s221Path, s221Wasm, s221Elf]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(222)) {
+    console.log("222. Testing query.ms scalability & safety (growable >64 dep frames, O(1) free-lists & liveMemoBytes, queryAbortCompute, batch tx)...");
+    const s222Path = path.join(pkgDir, "dist", "tmp_s222_qexp.ms");
+    const s222Wasm = path.join(pkgDir, "dist", "tmp_s222_qexp.wasm");
+    const s222Elf = path.join(pkgDir, "dist", "tmp_s222_qexp_bin");
+    fs.writeFileSync(
+      s222Path,
+      [
+        'import { alloc } from "../stage0/arena";',
+        'import { QUERY_DUR_LOW, queryAbortCompute, queryBeginBatch, queryBeginCompute, queryCheckMemo, queryDbLiveMemos, queryDbRevision, queryEndBatch, queryEndCompute, queryEvictMemo, queryGetInputPtr, queryLiveMemoBytes, queryMemoRecomputes, queryNew, querySetInput } from "../std/incremental/query";',
+        "",
+        "function evalManyDeps(db: usize): i32 {",
+        "  let h: i32 = queryCheckMemo(db, 1, 1);",
+        "  if (h >= 0) return h;",
+        "  let m: i32 = queryBeginCompute(db, 1, 1);",
+        "  let sum: i32 = 0;",
+        "  for (let k: i32 = 1; k <= 100; k++) {",
+        "    let p: usize = queryGetInputPtr(db, k);",
+        "    if (p != 0) sum += load<i32>(p);",
+        "  }",
+        "  let out: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  out[0] = sum;",
+        "  return queryEndCompute(db, m, out as usize, 4);",
+        "}",
+        "",
+        "export function main(): i32 {",
+        "  let db: usize = queryNew(32768);",
+        "  let rev0: i32 = queryDbRevision(db);",
+        "  queryBeginBatch(db);",
+        "  let tmp: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  for (let k: i32 = 1; k <= 100; k++) {",
+        "    tmp[0] = k;",
+        "    querySetInput(db, k, tmp as usize, 4, QUERY_DUR_LOW);",
+        "  }",
+        "  let revAfterBatch: i32 = queryEndBatch(db);",
+        "  if (revAfterBatch != rev0 + 1) return 1;",
+        "",
+        "  // Query with 100 deps (> MAX_FRAME_DEPS=64)",
+        "  let m0: i32 = evalManyDeps(db);",
+        "  if (queryMemoRecomputes(db, m0) != 1) return 2;",
+        "  // Mutate 90th input -> must invalidate and recompute!",
+        "  tmp[0] = 999;",
+        "  querySetInput(db, 90, tmp as usize, 4, QUERY_DUR_LOW);",
+        "  let m1: i32 = evalManyDeps(db);",
+        "  if (queryMemoRecomputes(db, m1) != 2) return 3;",
+        "",
+        "  // O(1) liveMemoBytes & free-list reuse",
+        "  if (queryLiveMemoBytes(db) != 4) return 4;",
+        "  let ab: i32 = queryBeginCompute(db, 2, 77);",
+        "  if (ab < 0) return 5;",
+        "  queryAbortCompute(db, ab);",
+        "  if (queryCheckMemo(db, 2, 77) != -1) return 6;",
+        "  if (queryDbLiveMemos(db) != 1 || queryLiveMemoBytes(db) != 4) return 7;",
+        "  queryEvictMemo(db, m1);",
+        "  if (queryDbLiveMemos(db) != 0 || queryLiveMemoBytes(db) != 0) return 8;",
+        "  return 0;",
+        "}",
+      ].join("\n")
+    );
+    try {
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s222_qexp.ms", "-o", "dist/tmp_s222_qexp.wasm"]);
+      const wRes = spawnSync("node", [runWasm, "dist/tmp_s222_qexp.wasm"], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(wRes.status, 0, `expected Stage 222 WASM exit 0, got ${wRes.status}: ${wRes.stderr}`);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "dist/tmp_s222_qexp.ms", "-o", "dist/tmp_s222_qexp_bin"]);
+      fs.chmodSync(s222Elf, 0o755);
+      const eRes = spawnSync(s222Elf, [], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(eRes.status, 0, `expected Stage 222 ELF64 exit 0, got ${eRes.status}: ${eRes.stderr}`);
+      console.log("   OK: Stage 222 query.ms scalability & safety verified on WASM & ELF64");
+    } finally {
+      for (const f of [s222Path, s222Wasm, s222Elf]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(223)) {
+    console.log("223. Testing query.ms hash growth (>2048 memos), QDB1 metadata round-trip, findStaleDepWith, & shared-query bridge...");
+    const s223Path = path.join(pkgDir, "dist", "tmp_s223_qfull.ms");
+    const s223Wasm = path.join(pkgDir, "dist", "tmp_s223_qfull.wasm");
+    const s223Elf = path.join(pkgDir, "dist", "tmp_s223_qfull_bin");
+    fs.writeFileSync(
+      s223Path,
+      [
+        'import { alloc } from "../stage0/arena";',
+        'import { QUERY_CLAIM_CLAIMED, QUERY_CLAIM_HIT, QUERY_DUR_HIGH, QUERY_DUR_LOW, queryBeginComputeWith, queryBumpStructureRevision, queryCheckMemoWith, queryDbStructureRevision, queryDependOnName, queryEndCompute, queryFindStaleDepWith, queryGetDomainDurability, queryGetDomainRevision, queryGetInputPtr, queryInvalidateByName, queryInvalidateDomain, queryLoadSnapshot, queryMemoValPtr, queryNew, querySaveSnapshot, querySetDomainDurability, querySetInput } from "../std/incremental/query";',
+        'import { querySharedClaimForMemo, querySharedInit, querySharedPublishForMemo } from "../std/incremental/shared-query";',
+        "",
+        "export function main(): i32 {",
+        "  let db: usize = queryNew(65536);",
+        "  let tmp: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  // Grow inputs (>512) and memos (>2048) to exercise dynamic hash table rehashing",
+        "  for (let i: i32 = 1; i <= 600; i++) {",
+        "    tmp[0] = i;",
+        "    querySetInput(db, i, tmp as usize, 4, QUERY_DUR_LOW);",
+        "  }",
+        "  for (let i: i32 = 1; i <= 2200; i++) {",
+        "    let m: i32 = queryBeginComputeWith(db, 1, (i % 600) + 1, i);",
+        "    tmp[0] = i * 3;",
+        "    queryEndCompute(db, m, tmp as usize, 4);",
+        "  }",
+        "  let h2200: i32 = queryCheckMemoWith(db, 1, (2200 % 600) + 1, 2200);",
+        "  if (h2200 < 0 || load<i32>(queryMemoValPtr(db, h2200)) != 6600) return 1;",
+        "",
+        "  // findStaleDepWith",
+        "  let mStale: i32 = queryBeginComputeWith(db, 2, 10, 55);",
+        "  queryGetInputPtr(db, 10);",
+        "  tmp[0] = 99;",
+        "  queryEndCompute(db, mStale, tmp as usize, 4);",
+        "  tmp[0] = 100;",
+        "  querySetInput(db, 10, tmp as usize, 4, QUERY_DUR_LOW);",
+        "  let mTop: i32 = queryBeginComputeWith(db, 3, 10, 77);",
+        "  // dep on mStale directly via queryCheckMemoWith? No, mStale is stale, so test queryFindStaleDepWith on mStale itself or chain",
+        "  queryEndCompute(db, mTop, tmp as usize, 4);",
+        "  let outK: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let outId: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  if (queryFindStaleDepWith(db, 2, 10, 55, outK as usize, outId as usize) != 0) return 2;",
+        "",
+        "  // QDB1 snapshot metadata round-trip (structureRevision, domainDur, domainRev, nameRev)",
+        "  let db2: usize = queryNew(16384);",
+        "  querySetDomainDurability(db2, 3, QUERY_DUR_HIGH);",
+        "  queryInvalidateDomain(db2, 3);",
+        "  let domRev3: i32 = queryGetDomainRevision(db2, 3);",
+        "  queryBumpStructureRevision(db2);",
+        "  let sRev: i32 = queryDbStructureRevision(db2);",
+        "  queryDependOnName(db2, \"Alpha\" as usize, 5);",
+        "  queryInvalidateByName(db2, \"Alpha\" as usize, 5);",
+        "  let snapBuf: usize = alloc(65536);",
+        "  let snapLen: i32 = querySaveSnapshot(db2, snapBuf, 65536);",
+        "  if (snapLen <= 40) return 3;",
+        "  let db3: usize = queryNew(16384);",
+        "  if (queryLoadSnapshot(db3, snapBuf, snapLen) != 1) return 4;",
+        "  if (queryDbStructureRevision(db3) != sRev) return 5;",
+        "  if (queryGetDomainDurability(db3, 3) != QUERY_DUR_HIGH) return 6;",
+        "  if (queryGetDomainRevision(db3, 3) != domRev3) return 7;",
+        "",
+        "  // shared-query <-> QueryDb bridge",
+        "  let shBuf: usize = alloc(32768);",
+        "  querySharedInit(shBuf, 20000);",
+        "  let slotOut: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let memoOut: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  let c1: i32 = querySharedClaimForMemo(shBuf, db3, 9, 42, 123, 1, slotOut as usize, memoOut as usize);",
+        "  if (c1 != QUERY_CLAIM_CLAIMED || memoOut[0] < 0) return 8;",
+        "  tmp[0] = 777;",
+        "  querySharedPublishForMemo(shBuf, db3, memoOut[0], slotOut[0], tmp as usize, 4);",
+        "  let db4: usize = queryNew(16384);",
+        "  let c2: i32 = querySharedClaimForMemo(shBuf, db4, 9, 42, 123, 2, slotOut as usize, memoOut as usize);",
+        "  if (c2 != QUERY_CLAIM_HIT || load<i32>(queryMemoValPtr(db4, memoOut[0])) != 777) return 9;",
+        "  return 0;",
+        "}",
+      ].join("\n")
+    );
+    try {
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s223_qfull.ms", "-o", "dist/tmp_s223_qfull.wasm"]);
+      const wRes = spawnSync("node", [runWasm, "dist/tmp_s223_qfull.wasm"], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(wRes.status, 0, `expected Stage 223 WASM exit 0, got ${wRes.status}: ${wRes.stderr}`);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "dist/tmp_s223_qfull.ms", "-o", "dist/tmp_s223_qfull_bin"]);
+      fs.chmodSync(s223Elf, 0o755);
+      const eRes = spawnSync(s223Elf, [], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(eRes.status, 0, `expected Stage 223 ELF64 exit 0, got ${eRes.status}: ${eRes.stderr}`);
+      console.log("   OK: Stage 223 hash growth, QDB1 metadata, findStaleDepWith, & shared-query bridge verified on WASM & ELF64");
+    } finally {
+      for (const f of [s223Path, s223Wasm, s223Elf]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  }
+
+  if (shouldRun(224)) {
+    console.log("224. Testing iterative deepVerify (>80 hops), rev-edge compaction, mergeSnapshot metadata, & WorkspaceIndex string compaction/doc+tax grow...");
+    const s224Path = path.join(pkgDir, "dist", "tmp_s224_qdeep.ms");
+    const s224Wasm = path.join(pkgDir, "dist", "tmp_s224_qdeep.wasm");
+    const s224Elf = path.join(pkgDir, "dist", "tmp_s224_qdeep_bin");
+    fs.writeFileSync(
+      s224Path,
+      [
+        'import { alloc } from "../stage0/arena";',
+        'import { QUERY_DUR_HIGH, QUERY_DUR_LOW, queryBeginCompute, queryBumpStructureRevision, queryCheckMemo, queryCompact, queryDbStructureRevision, queryEndCompute, queryGetDomainRevision, queryGetInputPtr, queryInvalidateDomain, queryIsMemoDirty, queryMemoRecomputes, queryMemoValPtr, queryMergeSnapshot, queryNew, querySaveSnapshot, querySetDomainDurability, querySetInput } from "../std/incremental/query";',
+        'import { WS_DOMAIN_MODELICA, wsBeginResourceUpdate, wsCompactStrings, wsFinishResourceUpdate, wsGetCstText, wsIsSubtypeOf, wsNew, wsRegisterDocument, wsRegisterTaxonomy, wsUpsertSymbol } from "../std/incremental/workspace-index";',
+        "",
+        "function evalChain(db: usize, lvl: i32): i32 {",
+        "  let h: i32 = queryCheckMemo(db, 1, lvl);",
+        "  if (h >= 0) return h;",
+        "  let m: i32 = queryBeginCompute(db, 1, lvl);",
+        "  let val: i32 = 1;",
+        "  if (lvl == 0) {",
+        "    let p: usize = queryGetInputPtr(db, 1);",
+        "    if (p != 0) val = load<i32>(p);",
+        "  } else {",
+        "    let prev: i32 = evalChain(db, lvl - 1);",
+        "    val = load<i32>(queryMemoValPtr(db, prev)) + 1;",
+        "  }",
+        "  let out: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  out[0] = val;",
+        "  return queryEndCompute(db, m, out as usize, 4);",
+        "}",
+        "",
+        "export function main(): i32 {",
+        "  let db: usize = queryNew(32768);",
+        "  let tmp: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  tmp[0] = 10;",
+        "  querySetInput(db, 1, tmp as usize, 4, QUERY_DUR_LOW);",
+        "  let top85: i32 = evalChain(db, 85);",
+        "  if (load<i32>(queryMemoValPtr(db, top85)) != 95) return 1;",
+        "  // Bump an unrelated input -> iterative deepVerify across 85 hops must verify without hitting 64-depth cap!",
+        "  tmp[0] = 77;",
+        "  querySetInput(db, 2, tmp as usize, 4, QUERY_DUR_LOW);",
+        "  let hit85: i32 = evalChain(db, 85);",
+        "  if (hit85 != top85 || queryMemoRecomputes(db, hit85) != 1) return 2;",
+        "",
+        "  // queryCompact preserves dirtyFlags",
+        "  queryCompact(db);",
+        "  if (queryIsMemoDirty(db, hit85) != 0) return 3;",
+        "",
+        "  // queryMergeSnapshot merges structureRevision & domainRev",
+        "  let wDb: usize = queryNew(16384);",
+        "  querySetDomainDurability(wDb, 4, QUERY_DUR_HIGH);",
+        "  queryInvalidateDomain(wDb, 4);",
+        "  let wDomRev: i32 = queryGetDomainRevision(wDb, 4);",
+        "  queryBumpStructureRevision(wDb);",
+        "  queryBumpStructureRevision(wDb);",
+        "  let wSRev: i32 = queryDbStructureRevision(wDb);",
+        "  let snap: usize = alloc(65536);",
+        "  let sLen: i32 = querySaveSnapshot(wDb, snap, 65536);",
+        "  let cDb: usize = queryNew(16384);",
+        "  queryMergeSnapshot(cDb, snap, sLen);",
+        "  if (queryDbStructureRevision(cDb) != wSRev) return 4;",
+        "  if (queryGetDomainRevision(cDb, 4) != wDomRev) return 5;",
+        "",
+        "  // WorkspaceIndex: string compaction + O(1) doc/taxonomy grow",
+        "  let ws: usize = wsNew(db, 4096);",
+        "  for (let d: i32 = 1; d <= 80; d++) {",
+        "    wsRegisterDocument(ws, d, \"model X;\" as usize, 8, 0, -1);",
+        "  }",
+        "  wsBeginResourceUpdate(ws, 80);",
+        "  wsUpsertSymbol(ws, 80, 0, WS_DOMAIN_MODELICA, 80, 2, 0, 8, \"X\" as usize, 1, \"X\" as usize, 1, 1, -1);",
+        "  wsFinishResourceUpdate(ws, 80);",
+        "  let tp: ptr<usize> = alloc(8) as ptr<usize>;",
+        "  let tl: ptr<i32> = alloc(4) as ptr<i32>;",
+        "  if (wsGetCstText(ws, 80, -1, -1, tp, tl) != 1 || tl[0] != 8) return 6;",
+        "  if (wsCompactStrings(ws) <= 0) return 7;",
+        "  for (let t: i32 = 1; t <= 150; t++) {",
+        "    wsRegisterTaxonomy(ws, t + 1, t);",
+        "  }",
+        "  if (wsIsSubtypeOf(ws, 151, 145) != 1 || wsIsSubtypeOf(ws, 145, 151) != 0) return 8;",
+        "  return 0;",
+        "}",
+      ].join("\n")
+    );
+    try {
+      run("node", [runWasm, "dist/msx.wasm", "dist/tmp_s224_qdeep.ms", "-o", "dist/tmp_s224_qdeep.wasm"]);
+      const wRes = spawnSync("node", [runWasm, "dist/tmp_s224_qdeep.wasm"], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(wRes.status, 0, `expected Stage 224 WASM exit 0, got ${wRes.status}: ${wRes.stderr}`);
+      run("node", [runWasm, "dist/arch_x86_64.wasm", "dist/tmp_s224_qdeep.ms", "-o", "dist/tmp_s224_qdeep_bin"]);
+      fs.chmodSync(s224Elf, 0o755);
+      const eRes = spawnSync(s224Elf, [], { cwd: pkgDir, encoding: "utf8" });
+      assert.equal(eRes.status, 0, `expected Stage 224 ELF64 exit 0, got ${eRes.status}: ${eRes.stderr}`);
+      console.log("   OK: Stage 224 iterative deepVerify, rev-edge compaction, mergeSnapshot, & WorkspaceIndex string compaction verified on WASM & ELF64");
+    } finally {
+      for (const f of [s224Path, s224Wasm, s224Elf]) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
   }
 }

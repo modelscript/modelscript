@@ -8,8 +8,24 @@
 // - Backward Euler + Newton-Raphson time-domain DAE solver (daeSolve)
 
 import { stdAlloc, stdArenaInit, stdArenaMark, stdArenaReset } from "../alloc/arena";
+import { daeTable1DEval, daeTable2DEval } from "./tables";
 import { absF64, cosApprox, expApprox, floorF64, sinApprox } from "../math/ad-dual-unboxed";
-import { sigmoidF64, tanhF64 } from "../math/elementary";
+import {
+  acosF64,
+  asinF64,
+  atan2F64,
+  atanF64,
+  ceilF64,
+  coshF64,
+  log10F64,
+  logF64,
+  MATH_LN10,
+  sigmoidF64,
+  sinhF64,
+  sqrtF64,
+  tanhF64,
+  truncF64,
+} from "../math/elementary";
 import {
   NK_ASSIGN,
   NK_BINARY,
@@ -26,7 +42,12 @@ import {
   TK_CARET,
   TK_EQ,
   TK_EQEQ,
+  TK_GT,
+  TK_GTE,
+  TK_LT,
+  TK_LTE,
   TK_MINUS,
+  TK_NEQ,
   TK_PLUS,
   TK_SLASH,
   TK_STAR,
@@ -40,6 +61,68 @@ import {
   pantelidesSetDer,
   pantelidesStructuralIndex,
 } from "../math/pantelides";
+import { tearSccGreedy } from "./tearing";
+
+export newtype ModelVarId = i32;
+export newtype ModelExprId = i32;
+export newtype ModelEqId = i32;
+export newtype CustomOpId = i32;
+export newtype RecordId = i32;
+export newtype UserFnId = i32;
+
+export enum DaeModelKind {
+  Static = 1,
+  Dynamic = 2,
+  Composed = 3,
+}
+
+export enum DaeDataType {
+  Real = 0,
+  Int = 1,
+  Bool = 2,
+  String = 3,
+  Enum = 4,
+}
+
+export enum DaeVariability {
+  Continuous = 0,
+  Discrete = 1,
+  Param = 2,
+  Const = 3,
+}
+
+export enum DaeCmpOp {
+  Lt = 14,
+  Le = 15,
+  Gt = 16,
+  Ge = 17,
+  Eq = 18,
+  Ne = 19,
+}
+
+export enum DaeSolverMethod {
+  BackwardEuler = 0,
+  Bdf2 = 1,
+}
+
+export enum DaeCustomOpKind {
+  LinearHook = 0,
+  Affine = 1,
+  Poly = 2,
+  Lut1D = 3,
+  Mlp = 4,
+  Sin = 5,
+  Cos = 6,
+  Exp = 7,
+  Tanh = 8,
+  Sigmoid = 9,
+  Relu = 10,
+  Softplus = 11,
+  Square = 12,
+  Abs = 13,
+  Pow = 14,
+  HookValGrad = 15,
+}
 
 export const DAE_KIND_STATIC: i32 = 1;
 export const DAE_KIND_DYNAMIC: i32 = 2;
@@ -68,6 +151,8 @@ export const DAE_SOLVER_BDF2: i32 = 1;
 
 const DAE_ACT_REINIT: i32 = 1;
 const DAE_ACT_ASSIGN: i32 = 2;
+const DAE_ACT_TERMINATE: i32 = 3;
+const DAE_ACT_ASSERT: i32 = 4;
 
 const EXPR_CONST: i32 = 1;
 const EXPR_VAR: i32 = 2;
@@ -90,6 +175,9 @@ const EXPR_CMP_EQ: i32 = 18;
 const EXPR_CMP_NE: i32 = 19;
 const EXPR_EDGE: i32 = 20;
 const EXPR_SAMPLE: i32 = 21;
+const EXPR_CHANGE: i32 = 22;
+const EXPR_INITIAL: i32 = 23;
+const EXPR_TERMINAL: i32 = 24;
 
 export const MAX_CUSTOM_OPS: i32 = 64;
 export const MAX_CUSTOM_ARITY: i32 = 8;
@@ -110,6 +198,20 @@ export const CUSTOM_OP_SQUARE: i32 = 12;
 export const CUSTOM_OP_ABS: i32 = 13;
 export const CUSTOM_OP_POW: i32 = 14;
 export const CUSTOM_OP_HOOK_VAL_GRAD: i32 = 15;
+export const CUSTOM_OP_ASIN: i32 = 16;
+export const CUSTOM_OP_ACOS: i32 = 17;
+export const CUSTOM_OP_ATAN: i32 = 18;
+export const CUSTOM_OP_ATAN2: i32 = 19;
+export const CUSTOM_OP_LOG: i32 = 20;
+export const CUSTOM_OP_LOG10: i32 = 21;
+export const CUSTOM_OP_SINH: i32 = 22;
+export const CUSTOM_OP_COSH: i32 = 23;
+export const CUSTOM_OP_FLOOR: i32 = 24;
+export const CUSTOM_OP_CEIL: i32 = 25;
+export const CUSTOM_OP_MOD: i32 = 26;
+export const CUSTOM_OP_REM: i32 = 27;
+export const CUSTOM_OP_TABLE1D: i32 = 28;
+export const CUSTOM_OP_TABLE2D: i32 = 29;
 
 const ALIAS_ACTIVE: i32 = -1;
 const ALIAS_CONST: i32 = -2;
@@ -156,6 +258,14 @@ struct DaeWhenClause {
   rhsExprId: i32;
   prevCond: i32;
   isAlgorithm: i32;
+}
+
+struct DaeAssertRec {
+  condExprId: i32;
+  msgPtr: usize;
+  msgLen: i32;
+  isInitial: i32;
+  isTerminate: i32;
 }
 
 struct DaeRecField {
@@ -259,8 +369,217 @@ export struct DaeModel {
   userFnsPtr: usize;
   userFnCount: i32;
   userFnCap: i32;
+  tearCount: i32;
+  isInitialPhase: i32;
+  isTerminalPhase: i32;
+  terminated: i32;
+  assertFailed: i32;
+  completedSteps: i32;
+  assertsPtr: usize;
+  assertCount: i32;
+  assertCap: i32;
+  eqOfActiveVarPtr: usize;
+  indexReduced: i32;
+  inWhenRhs: i32;
+  initDerPtr: usize;
+  initStateMapPtr: usize;
+  bdfC0: f64;
+  bdfC1: f64;
+  bdfC2: f64;
+
+  fn create(): ptr<DaeModel> {
+    return daeNew() as ptr<DaeModel>;
+  }
+
+  fn createDynamic(): ptr<DaeModel> {
+    return daeDynamicNew() as ptr<DaeModel>;
+  }
+
+  fn compose(a: ptr<DaeModel>, b: ptr<DaeModel>): ptr<DaeModel> {
+    return daeCompose(a as usize, b as usize) as ptr<DaeModel>;
+  }
+
+  fn modelKind(self: ptr<DaeModel>): DaeModelKind {
+    if ((self as usize) == 0) return DaeModelKind.Dynamic;
+    if (self.kind == DAE_KIND_STATIC) return DaeModelKind.Static;
+    if (self.kind == DAE_KIND_COMPOSED) return DaeModelKind.Composed;
+    return DaeModelKind.Dynamic;
+  }
+
+  fn addVar(self: ptr<DaeModel>, namePtr: usize, nameLen: i32, startVal: f64): ModelVarId {
+    return daeVar(self as usize, namePtr, nameLen, startVal) as ModelVarId;
+  }
+
+  fn addTypedVar(
+    self: ptr<DaeModel>,
+    namePtr: usize,
+    nameLen: i32,
+    varType: DaeDataType,
+    variability: DaeVariability,
+    startVal: f64
+  ): ModelVarId {
+    return daeTypedVar(self as usize, namePtr, nameLen, varType as i32, variability as i32, startVal) as ModelVarId;
+  }
+
+  fn addParam(self: ptr<DaeModel>, namePtr: usize, nameLen: i32, val: f64): ModelVarId {
+    return daeParam(self as usize, namePtr, nameLen, val) as ModelVarId;
+  }
+
+  fn addArrayVar(self: ptr<DaeModel>, namePtr: usize, nameLen: i32, len: i32, startVal: f64): ModelVarId {
+    return daeArrayVar(self as usize, namePtr, nameLen, len, startVal) as ModelVarId;
+  }
+
+  fn findVar(self: ptr<DaeModel>, namePtr: usize, nameLen: i32): ModelVarId {
+    return daeFindVar(self as usize, namePtr, nameLen) as ModelVarId;
+  }
+
+  fn setVarStart(self: ptr<DaeModel>, varId: ModelVarId, val: f64): void {
+    daeSetVarStart(self as usize, varId as i32, val);
+  }
+
+  fn setParam(self: ptr<DaeModel>, namePtr: usize, nameLen: i32, val: f64): i32 {
+    return daeSetParam(self as usize, namePtr, nameLen, val);
+  }
+
+  fn stateVal(self: ptr<DaeModel>, varId: ModelVarId): f64 {
+    return daeGetState(self as usize, varId as i32);
+  }
+
+  fn varDataType(self: ptr<DaeModel>, varId: ModelVarId): DaeDataType {
+    let t: i32 = daeGetVarType(self as usize, varId as i32);
+    if (t == DAE_TYPE_INT) return DaeDataType.Int;
+    if (t == DAE_TYPE_BOOL) return DaeDataType.Bool;
+    if (t == DAE_TYPE_STRING) return DaeDataType.String;
+    if (t == DAE_TYPE_ENUM) return DaeDataType.Enum;
+    return DaeDataType.Real;
+  }
+
+  fn exprConst(self: ptr<DaeModel>, val: f64): ModelExprId {
+    return daeExprConst(self as usize, val) as ModelExprId;
+  }
+
+  fn exprVar(self: ptr<DaeModel>, varId: ModelVarId): ModelExprId {
+    return daeExprVar(self as usize, varId as i32) as ModelExprId;
+  }
+
+  fn exprDer(self: ptr<DaeModel>, varId: ModelVarId): ModelExprId {
+    return daeDer(self as usize, varId as i32) as ModelExprId;
+  }
+
+  fn exprAdd(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
+    return daeExprAdd(self as usize, lhs as i32, rhs as i32) as ModelExprId;
+  }
+
+  fn exprSub(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
+    return daeExprSub(self as usize, lhs as i32, rhs as i32) as ModelExprId;
+  }
+
+  fn exprMul(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
+    return daeExprMul(self as usize, lhs as i32, rhs as i32) as ModelExprId;
+  }
+
+  fn exprDiv(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
+    return daeExprDiv(self as usize, lhs as i32, rhs as i32) as ModelExprId;
+  }
+
+  fn exprNeg(self: ptr<DaeModel>, inner: ModelExprId): ModelExprId {
+    return daeExprNeg(self as usize, inner as i32) as ModelExprId;
+  }
+
+  fn exprPow(self: ptr<DaeModel>, base: ModelExprId, exp: ModelExprId): ModelExprId {
+    return daeExprPow(self as usize, base as i32, exp as i32) as ModelExprId;
+  }
+
+  fn exprTime(self: ptr<DaeModel>): ModelExprId {
+    return daeExprTime(self as usize) as ModelExprId;
+  }
+
+  fn exprPre(self: ptr<DaeModel>, varId: ModelVarId): ModelExprId {
+    return daeExprPre(self as usize, varId as i32) as ModelExprId;
+  }
+
+  fn exprCmp(self: ptr<DaeModel>, op: DaeCmpOp, lhs: ModelExprId, rhs: ModelExprId): ModelExprId {
+    return daeExprCmp(self as usize, op as i32, lhs as i32, rhs as i32) as ModelExprId;
+  }
+
+  fn exprIf(self: ptr<DaeModel>, cond: ModelExprId, thenExpr: ModelExprId, elseExpr: ModelExprId): ModelExprId {
+    return daeExprIf(self as usize, cond as i32, thenExpr as i32, elseExpr as i32) as ModelExprId;
+  }
+
+  fn exprCustom1(self: ptr<DaeModel>, opId: CustomOpId, arg0: ModelExprId): ModelExprId {
+    return daeExprCustom1(self as usize, opId as i32, arg0 as i32) as ModelExprId;
+  }
+
+  fn exprCustom2(self: ptr<DaeModel>, opId: CustomOpId, arg0: ModelExprId, arg1: ModelExprId): ModelExprId {
+    return daeExprCustom2(self as usize, opId as i32, arg0 as i32, arg1 as i32) as ModelExprId;
+  }
+
+  fn addEq(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelEqId {
+    return daeEq(self as usize, lhs as i32, rhs as i32) as ModelEqId;
+  }
+
+  fn addInitialEq(self: ptr<DaeModel>, lhs: ModelExprId, rhs: ModelExprId): ModelEqId {
+    return daeInitialEq(self as usize, lhs as i32, rhs as i32) as ModelEqId;
+  }
+
+  fn addWhenAssign(self: ptr<DaeModel>, cond: ModelExprId, target: ModelVarId, rhs: ModelExprId): i32 {
+    return daeWhenAssign(self as usize, cond as i32, target as i32, rhs as i32);
+  }
+
+  fn addWhenReinit(self: ptr<DaeModel>, cond: ModelExprId, target: ModelVarId, newExpr: ModelExprId): i32 {
+    return daeWhenReinit(self as usize, cond as i32, target as i32, newExpr as i32);
+  }
+
+  fn setSolverMethod(self: ptr<DaeModel>, method: DaeSolverMethod): void {
+    daeSetSolverMethod(self as usize, method as i32);
+  }
+
+  fn structuralSimplify(self: ptr<DaeModel>): i32 {
+    return daeStructuralSimplify(self as usize);
+  }
+
+  fn linearize(self: ptr<DaeModel>, x0Ptr: ptr<f64>, outJPtr: ptr<f64>): i32 {
+    return daeLinearize(self as usize, x0Ptr, outJPtr);
+  }
+
+  fn solve(self: ptr<DaeModel>, tEnd: f64, steps: i32, outStates: ptr<f64>): i32 {
+    return daeSolve(self as usize, tEnd, steps, outStates);
+  }
+
+  fn evalResidual(self: ptr<DaeModel>, eqIdx: i32, xVals: ptr<f64>, xPrev: ptr<f64>, dt: f64): f64 {
+    return daeEvalResidual(self as usize, eqIdx, xVals, xPrev, dt);
+  }
+
+  fn evalAllResiduals(self: ptr<DaeModel>, xVals: ptr<f64>, xPrev: ptr<f64>, dt: f64, outRes: ptr<f64>): i32 {
+    return daeEvalAllResiduals(self as usize, xVals, xPrev, dt, outRes);
+  }
+
+  fn evalJacobianEntry(self: ptr<DaeModel>, eqIdx: i32, varCol: i32, xVals: ptr<f64>, xPrev: ptr<f64>, dt: f64): f64 {
+    return daeEvalJacobianEntry(self as usize, eqIdx, varCol, xVals, xPrev, dt);
+  }
+
+  fn numVars(self: ptr<DaeModel>): i32 {
+    return daeVarCount(self as usize);
+  }
+
+  fn numEqs(self: ptr<DaeModel>): i32 {
+    return daeEqCount(self as usize);
+  }
+
+  fn numActiveVars(self: ptr<DaeModel>): i32 {
+    return daeActiveVarCount(self as usize);
+  }
+
+  fn numActiveEqs(self: ptr<DaeModel>): i32 {
+    return daeActiveEqCount(self as usize);
+  }
+
+  fn numSccs(self: ptr<DaeModel>): i32 {
+    return daeSccCount(self as usize);
+  }
 }
 
+@no_gc
 fn daeAbs(x: f64): f64 {
   return x < 0.0 ? -x : x;
 }
@@ -355,7 +674,7 @@ fn allocModel(kind: i32, varCap: i32, exprCap: i32, eqCap: i32): usize {
   m.whensPtr = 0;
   m.whenCount = 0;
   m.whenCap = 0;
-  m.solverMethod = DAE_SOLVER_BEULER;
+  m.solverMethod = DAE_SOLVER_BDF2;
   m.useBdf2Step = 0;
   m.xPrev2Ptr = 0;
   m.recFieldsPtr = 0;
@@ -370,6 +689,23 @@ fn allocModel(kind: i32, varCap: i32, exprCap: i32, eqCap: i32): usize {
   m.activeEqCount = 0;
   m.sccCount = 0;
   m.structuralSingular = 0;
+  m.tearCount = 0;
+  m.isInitialPhase = 0;
+  m.isTerminalPhase = 0;
+  m.terminated = 0;
+  m.assertFailed = 0;
+  m.completedSteps = 0;
+  m.assertsPtr = 0;
+  m.assertCount = 0;
+  m.assertCap = 0;
+  m.eqOfActiveVarPtr = 0;
+  m.indexReduced = 0;
+  m.inWhenRhs = 0;
+  m.initDerPtr = 0;
+  m.initStateMapPtr = 0;
+  m.bdfC0 = 0.0;
+  m.bdfC1 = 0.0;
+  m.bdfC2 = 0.0;
   return mp;
 }
 
@@ -582,6 +918,23 @@ export fn daeExprSample(mPtr: usize, startExprId: i32, intervalExprId: i32): i32
   return addExprInternal(changetype<DaeModel>(mPtr), EXPR_SAMPLE, -1, startExprId, intervalExprId, 0.0);
 }
 
+export fn daeExprChange(mPtr: usize, varId: i32): i32 {
+  if (mPtr == 0) return -1;
+  let m: DaeModel = changetype<DaeModel>(mPtr);
+  if (varId < 0 || varId >= m.varCount) return -1;
+  return addExprInternal(m, EXPR_CHANGE, varId, -1, -1, 0.0);
+}
+
+export fn daeExprInitial(mPtr: usize): i32 {
+  if (mPtr == 0) return -1;
+  return addExprInternal(changetype<DaeModel>(mPtr), EXPR_INITIAL, -1, -1, -1, 0.0);
+}
+
+export fn daeExprTerminal(mPtr: usize): i32 {
+  if (mPtr == 0) return -1;
+  return addExprInternal(changetype<DaeModel>(mPtr), EXPR_TERMINAL, -1, -1, -1, 0.0);
+}
+
 // Modelica 3.3+ Synchronous Clocked Partitions: Clock(start, period), previous(x), holdOnClock(u, clk)
 export fn daeClock(mPtr: usize, startSec: f64, periodSec: f64): i32 {
   if (mPtr == 0 || periodSec <= 0.0) return -1;
@@ -595,6 +948,20 @@ export fn daePrevious(mPtr: usize, varId: i32): i32 {
 export fn daeHoldOnClock(mPtr: usize, srcVarId: i32, heldVarId: i32, clockExprId: i32): i32 {
   if (mPtr == 0 || srcVarId < 0 || heldVarId < 0 || clockExprId < 0) return -1;
   return daeExprIf(mPtr, clockExprId, daeExprVar(mPtr, srcVarId), daeExprPre(mPtr, heldVarId));
+}
+
+export fn daeExprTable1D(mPtr: usize, tablePtr: usize, colIdx: i32, uExprId: i32): i32 {
+  if (mPtr == 0 || tablePtr == 0 || uExprId < 0) return -1;
+  let opId: i32 = daeRegisterCustomOp("table1d" as usize, 7, 1, CUSTOM_OP_TABLE1D, tablePtr, colIdx, 0.0);
+  if (opId < 0) return -1;
+  return daeExprCustom1(mPtr, opId, uExprId);
+}
+
+export fn daeExprTable2D(mPtr: usize, tablePtr: usize, u1ExprId: i32, u2ExprId: i32): i32 {
+  if (mPtr == 0 || tablePtr == 0 || u1ExprId < 0 || u2ExprId < 0) return -1;
+  let opId: i32 = daeRegisterCustomOp("table2d" as usize, 7, 2, CUSTOM_OP_TABLE2D, tablePtr, 0, 0.0);
+  if (opId < 0) return -1;
+  return daeExprCustom2(mPtr, opId, u1ExprId, u2ExprId);
 }
 
 // C-infinity regularized @advected(by: m_flow) junction mixing:
@@ -703,6 +1070,65 @@ export fn daeAlgorithmAssign(mPtr: usize, targetVarId: i32, rhsExprId: i32): i32
   let m: DaeModel = changetype<DaeModel>(mPtr);
   if (targetVarId < 0 || targetVarId >= m.varCount) return -1;
   return addWhenInternal(m, -1, DAE_ACT_ASSIGN, targetVarId, rhsExprId, 1);
+}
+
+export fn daeWhenAssert(mPtr: usize, condExprId: i32, assertCondExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+  if (mPtr == 0) return -1;
+  let m: DaeModel = changetype<DaeModel>(mPtr);
+  return addWhenInternal(m, condExprId, DAE_ACT_ASSERT, -1, assertCondExprId, 0);
+}
+
+export fn daeWhenTerminate(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+  if (mPtr == 0) return -1;
+  let m: DaeModel = changetype<DaeModel>(mPtr);
+  return addWhenInternal(m, condExprId, DAE_ACT_TERMINATE, -1, -1, 0);
+}
+
+fn ensureAssertCap(m: DaeModel, needed: i32): void {
+  if (needed <= m.assertCap) return;
+  let newCap: i32 = m.assertCap > 0 ? m.assertCap * 2 : 16;
+  while (newCap < needed) newCap = newCap * 2;
+  let newBuf: usize = stdAlloc(newCap * sizeof(DaeAssertRec));
+  if (m.assertCount > 0 && m.assertsPtr != 0) {
+    copyBytes(newBuf, m.assertsPtr, m.assertCount * sizeof(DaeAssertRec));
+  }
+  m.assertsPtr = newBuf;
+  m.assertCap = newCap;
+}
+
+fn getAssertRec(m: DaeModel, idx: i32): DaeAssertRec {
+  return changetype<DaeAssertRec>(m.assertsPtr + ((idx * sizeof(DaeAssertRec)) as usize));
+}
+
+fn addAssertInternal(m: DaeModel, condExprId: i32, msgPtr: usize, msgLen: i32, isInitial: i32, isTerminate: i32): i32 {
+  ensureAssertCap(m, m.assertCount + 1);
+  let id: i32 = m.assertCount;
+  let a: DaeAssertRec = getAssertRec(m, id);
+  a.condExprId = condExprId;
+  a.msgPtr = msgPtr;
+  a.msgLen = msgLen;
+  a.isInitial = isInitial;
+  a.isTerminate = isTerminate;
+  m.assertCount += 1;
+  return id;
+}
+
+export fn daeAssert(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+  if (mPtr == 0 || condExprId < 0) return -1;
+  return addAssertInternal(changetype<DaeModel>(mPtr), condExprId, msgPtr, msgLen, 0, 0);
+}
+
+export fn daeAssertInitial(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+  if (mPtr == 0 || condExprId < 0) return -1;
+  return addAssertInternal(changetype<DaeModel>(mPtr), condExprId, msgPtr, msgLen, 1, 0);
+}
+
+export fn daeTerminate(mPtr: usize, condExprId: i32, msgPtr: usize, msgLen: i32): i32 {
+  if (mPtr == 0) return -1;
+  if (condExprId >= 0) {
+    return daeWhenTerminate(mPtr, condExprId, msgPtr, msgLen);
+  }
+  return addAssertInternal(changetype<DaeModel>(mPtr), -1, msgPtr, msgLen, 0, 1);
 }
 
 export fn daeForEq(
@@ -981,18 +1407,21 @@ function cloneExprSubst(
     if (p1 >= 0 && e.varId == p1 && a1 >= 0) return a1;
     return exprId;
   }
-  if (k == EXPR_CONST || k == EXPR_DER || k == EXPR_TIME || k == EXPR_PRE) return exprId;
+  if (k == EXPR_CONST || k == EXPR_DER || k == EXPR_TIME || k == EXPR_PRE || k == EXPR_CHANGE || k == EXPR_INITIAL || k == EXPR_TERMINAL) return exprId;
   if (k == EXPR_CUSTOM) {
     let nArgs: i32 = e.right;
+    let srcOff: i32 = e.left;
+    let opId: i32 = e.varId;
+    let eVal: f64 = e.val;
     ensureCustomArgCap(m, m.customArgCount + nArgs);
     let newOff: i32 = m.customArgCount;
-    let dst: ptr<i32> = m.customArgsPtr as ptr<i32>;
-    for (let i: i32 = 0; i < nArgs; i++) {
-      let srcArg: i32 = dst[e.left + i];
-      dst[newOff + i] = cloneExprSubst(m, srcArg, p0, a0, p1, a1, depth + 1);
-    }
     m.customArgCount += nArgs;
-    return addExprInternal(m, EXPR_CUSTOM, e.varId, newOff, nArgs, e.val);
+    for (let i: i32 = 0; i < nArgs; i++) {
+      let srcArg: i32 = (m.customArgsPtr as ptr<i32>)[srcOff + i];
+      let rwArg: i32 = cloneExprSubst(m, srcArg, p0, a0, p1, a1, depth + 1);
+      (m.customArgsPtr as ptr<i32>)[newOff + i] = rwArg;
+    }
+    return addExprInternal(m, EXPR_CUSTOM, opId, newOff, nArgs, eVal);
   }
   let nVarId: i32 = e.varId;
   if (k == EXPR_IF && e.varId >= 0) {
@@ -1095,6 +1524,7 @@ function registerSymNodeVars(
   let n: SymNode = changetype<SymNode>(relAddr);
   if (n.kind == NK_IDENT) {
     let np: usize = reloc(n.namePtr, delta);
+    if (symLitEq(np, n.nameLen, "time" as usize)) return;
     let vid: i32 = getOrAddVar(m, np, n.nameLen, 0.0, 0);
     if (inDer && vid >= 0) {
       getVar(m, vid).isState = 1;
@@ -1120,7 +1550,11 @@ function registerSymNodeVars(
   if (n.kind == NK_CALL) {
     let cname: usize = reloc(n.namePtr, delta);
     let isDerCall: bool = symLitEq(cname, n.nameLen, "der" as usize);
-    registerSymNodeVars(m, n.leftPtr, delta, inDer || isDerCall, mapPtr, mask);
+    let arg: usize = n.leftPtr;
+    while (arg != 0) {
+      registerSymNodeVars(m, arg, delta, inDer || isDerCall, mapPtr, mask);
+      arg = changetype<SymNode>(reloc(arg, delta)).nextPtr;
+    }
     registerSymNodeVars(m, n.rightPtr, delta, inDer, mapPtr, mask);
     return;
   }
@@ -1143,57 +1577,96 @@ function addPinVarExprFromNode(m: DaeModel, pinNodePtr: usize, delta: usize, suf
   return daeExprVar(m as usize, vid);
 }
 
-function addStaticEqStmtList(
+function symNeedsLoweredExpr(nodePtr: usize, delta: usize): bool {
+  if (nodePtr == 0) return false;
+  let n: SymNode = changetype<SymNode>(reloc(nodePtr, delta));
+  if (n.kind == NK_IDENT) {
+    return symLitEq(reloc(n.namePtr, delta), n.nameLen, "time" as usize);
+  }
+  if (n.kind == NK_CALL) {
+    let cname: usize = reloc(n.namePtr, delta);
+    if (symLitEq(cname, n.nameLen, "if_else" as usize)) return true;
+    let arg: usize = n.leftPtr;
+    while (arg != 0) {
+      if (symNeedsLoweredExpr(arg, delta)) return true;
+      arg = changetype<SymNode>(reloc(arg, delta)).nextPtr;
+    }
+    return false;
+  }
+  if (n.kind == NK_BINARY && (n.op == TK_LT || n.op == TK_LTE || n.op == TK_GT || n.op == TK_GTE || n.op == TK_NEQ)) {
+    return true;
+  }
+  return symNeedsLoweredExpr(n.leftPtr, delta) || symNeedsLoweredExpr(n.rightPtr, delta);
+}
+
+function addStaticEqStmtListMode(
   m: DaeModel,
   firstStmt: usize,
   delta: usize,
   mapPtr: usize,
-  mask: i32
+  mask: i32,
+  isInitial: i32
 ): void {
   let cur: usize = firstStmt;
   while (cur != 0) {
     let relAddr: usize = reloc(cur, delta);
     let eqNode: SymNode = changetype<SymNode>(relAddr);
     if (eqNode.kind == NK_BLOCK) {
-      addStaticEqStmtList(m, eqNode.leftPtr, delta, mapPtr, mask);
+      addStaticEqStmtListMode(m, eqNode.leftPtr, delta, mapPtr, mask, isInitial);
     } else if (eqNode.kind == NK_EXPR_STMT && eqNode.leftPtr != 0) {
-      addStaticEqStmtList(m, eqNode.leftPtr, delta, mapPtr, mask);
+      addStaticEqStmtListMode(m, eqNode.leftPtr, delta, mapPtr, mask, isInitial);
     } else if (eqNode.kind == NK_CALL && symLitEq(reloc(eqNode.namePtr, delta), eqNode.nameLen, "connect" as usize)) {
       let argAPtr: usize = eqNode.leftPtr;
-      let argBPtr: usize = argAPtr != 0 ? changetype<SymNode>(reloc(argAPtr, delta)).nextPtr : 0;
-      if (argAPtr != 0 && argBPtr != 0) {
+      let argCur: usize = argAPtr != 0 ? changetype<SymNode>(reloc(argAPtr, delta)).nextPtr : 0;
+      if (argAPtr != 0 && argCur != 0) {
         let av: i32 = addPinVarExprFromNode(m, argAPtr, delta, 118); // 'v'
-        let bv: i32 = addPinVarExprFromNode(m, argBPtr, delta, 118);
-        daeEq(m as usize, av, bv);
-        let ai: i32 = addPinVarExprFromNode(m, argAPtr, delta, 105); // 'i'
-        let bi: i32 = addPinVarExprFromNode(m, argBPtr, delta, 105);
-        let sumI: i32 = daeExprAdd(m as usize, ai, bi);
+        let sumI: i32 = addPinVarExprFromNode(m, argAPtr, delta, 105); // 'i'
+        while (argCur != 0) {
+          let bv: i32 = addPinVarExprFromNode(m, argCur, delta, 118);
+          daeEq(m as usize, av, bv);
+          let bi: i32 = addPinVarExprFromNode(m, argCur, delta, 105);
+          sumI = daeExprAdd(m as usize, sumI, bi);
+          argCur = changetype<SymNode>(reloc(argCur, delta)).nextPtr;
+        }
         let zero: i32 = daeExprConst(m as usize, 0.0);
         daeEq(m as usize, sumI, zero);
       }
+    } else if (eqNode.kind == NK_CALL && (
+      symLitEq(reloc(eqNode.namePtr, delta), eqNode.nameLen, "assert" as usize) ||
+      symLitEq(reloc(eqNode.namePtr, delta), eqNode.nameLen, "when" as usize)
+    )) {
+      registerSymNodeVars(m, cur, delta, false, mapPtr, mask);
+      lowerSymCallStmt(m, relAddr, delta, isInitial);
     } else if (
       (eqNode.kind == NK_ASSIGN && eqNode.op == TK_EQ) ||
       (eqNode.kind == NK_BINARY && eqNode.op == TK_EQEQ)
     ) {
       registerSymNodeVars(m, eqNode.leftPtr, delta, false, mapPtr, mask);
       registerSymNodeVars(m, eqNode.rightPtr, delta, false, mapPtr, mask);
-      ensureEqCap(m, m.eqCount + 1);
-      let eqId: i32 = m.eqCount;
-      let eq: DaeEq = getEq(m, eqId);
-      eq.isSym = 1;
-      eq.exprId = -1;
-      eq.lhsId = -1;
-      eq.rhsId = -1;
-      eq.symNodePtr = relAddr;
-      eq.symDelta = delta;
-      eq.varOffset = 0;
-      eq.symSubCount = m.varCount;
-      eq.eliminated = 0;
-      eq.sccId = -1;
-      eq.symMapPtr = mapPtr;
-      eq.symMapMask = mask;
-      eq.isInitial = 0;
-      m.eqCount += 1;
+      if (isInitial != 0 || symNeedsLoweredExpr(eqNode.leftPtr, delta) || symNeedsLoweredExpr(eqNode.rightPtr, delta)) {
+        let lhsE: i32 = lowerSymExprNodeDelta(m, eqNode.leftPtr, delta);
+        let rhsE: i32 = lowerSymExprNodeDelta(m, eqNode.rightPtr, delta);
+        if (isInitial != 0) daeInitialEq(m as usize, lhsE, rhsE);
+        else daeEq(m as usize, lhsE, rhsE);
+      } else {
+        ensureEqCap(m, m.eqCount + 1);
+        let eqId: i32 = m.eqCount;
+        let eq: DaeEq = getEq(m, eqId);
+        eq.isSym = 1;
+        eq.exprId = -1;
+        eq.lhsId = -1;
+        eq.rhsId = -1;
+        eq.symNodePtr = relAddr;
+        eq.symDelta = delta;
+        eq.varOffset = 0;
+        eq.symSubCount = m.varCount;
+        eq.eliminated = 0;
+        eq.sccId = -1;
+        eq.symMapPtr = mapPtr;
+        eq.symMapMask = mask;
+        eq.isInitial = 0;
+        m.eqCount += 1;
+      }
     } else {
       registerSymNodeVars(m, cur, delta, false, mapPtr, mask);
       ensureEqCap(m, m.eqCount + 1);
@@ -1216,6 +1689,16 @@ function addStaticEqStmtList(
     }
     cur = eqNode.nextPtr;
   }
+}
+
+function addStaticEqStmtList(
+  m: DaeModel,
+  firstStmt: usize,
+  delta: usize,
+  mapPtr: usize,
+  mask: i32
+): void {
+  addStaticEqStmtListMode(m, firstStmt, delta, mapPtr, mask, 0);
 }
 
 function countEqBlockIdents(firstStmt: usize, delta: usize): i32 {
@@ -1256,7 +1739,8 @@ export fn daeFromStaticSym(
   for (let i: i32 = 0; i < symCount; i++) {
     let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
     let entMatch: bool = nameLen <= 0 || symStrEq(reloc(hdr.entPtr, baseDelta), hdr.entLen, namePtr, nameLen);
-    if (entMatch && symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "equation" as usize)) {
+    let blkPtr: usize = reloc(hdr.blkPtr, baseDelta);
+    if (entMatch && (symLitEq(blkPtr, hdr.blkLen, "equation" as usize) || symLitEq(blkPtr, hdr.blkLen, "initial_equation" as usize))) {
       totalIdents += countEqBlockIdents(hdr.firstExpr, baseDelta);
     }
   }
@@ -1271,8 +1755,11 @@ export fn daeFromStaticSym(
   for (let i: i32 = 0; i < symCount; i++) {
     let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
     let entMatch: bool = nameLen <= 0 || symStrEq(reloc(hdr.entPtr, baseDelta), hdr.entLen, namePtr, nameLen);
-    if (entMatch && symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "equation" as usize)) {
-      addStaticEqStmtList(m, hdr.firstExpr, baseDelta, mapPtr, mask);
+    let blkPtr: usize = reloc(hdr.blkPtr, baseDelta);
+    if (entMatch && symLitEq(blkPtr, hdr.blkLen, "equation" as usize)) {
+      addStaticEqStmtListMode(m, hdr.firstExpr, baseDelta, mapPtr, mask, 0);
+    } else if (entMatch && symLitEq(blkPtr, hdr.blkLen, "initial_equation" as usize)) {
+      addStaticEqStmtListMode(m, hdr.firstExpr, baseDelta, mapPtr, mask, 1);
     }
   }
 
@@ -1305,6 +1792,15 @@ export fn daeBindStaticProps(mPtr: usize, propPtr: usize, propCount: i32, baseDe
   if (mPtr == 0 || propPtr == 0 || propCount <= 0) return 0;
   let m: DaeModel = changetype<DaeModel>(mPtr);
   let relPropPtr: usize = propPtr + baseDelta;
+  let activeVars: i32 = 0;
+  for (let vi: i32 = 0; vi < m.varCount; vi++) {
+    if (getVar(m, vi).isParam == 0) activeVars += 1;
+  }
+  let activeEqsTotal: i32 = 0;
+  for (let ei: i32 = 0; ei < m.eqCount; ei++) {
+    let eqCheck: DaeEq = getEq(m, ei);
+    if (eqCheck.isInitial == 0 && eqCheck.eliminated == 0) activeEqsTotal += 1;
+  }
   let bound: i32 = 0;
   for (let i: i32 = 0; i < propCount; i++) {
     let pr: StaticPropEntry = changetype<StaticPropEntry>(relPropPtr + ((i * 32) as usize));
@@ -1317,7 +1813,7 @@ export fn daeBindStaticProps(mPtr: usize, propPtr: usize, propCount: i32, baseDe
       let v: DaeVar = getVar(m, vid);
       v.startVal = pr.defaultVal;
       v.curVal = pr.defaultVal;
-      if (v.isState == 0 && m.symPtr != 0) {
+      if (v.isParam == 0 && v.isState == 0 && activeVars > activeEqsTotal && m.symPtr != 0) {
         let isLhs: bool = false;
         let relSymPtr: usize = m.symPtr + m.baseDelta;
         for (let si: i32 = 0; si < m.symCount; si++) {
@@ -1331,7 +1827,10 @@ export fn daeBindStaticProps(mPtr: usize, propPtr: usize, propCount: i32, baseDe
             }
           }
         }
-        if (!isLhs) v.isParam = 1;
+        if (!isLhs) {
+          v.isParam = 1;
+          activeVars -= 1;
+        }
       }
       bound += 1;
     }
@@ -1374,6 +1873,42 @@ function resolveBuiltinOrCustomOp(namePtr: usize, nameLen: i32, arity: i32): i32
   if (symLitEq(namePtr, nameLen, "pow" as usize) && arity == 2) {
     return daeRegisterCustomOp(namePtr, nameLen, 2, CUSTOM_OP_POW, 0, 0, 0.0);
   }
+  if (symLitEq(namePtr, nameLen, "asin" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_ASIN, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "acos" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_ACOS, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "atan" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_ATAN, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "atan2" as usize) && arity == 2) {
+    return daeRegisterCustomOp(namePtr, nameLen, 2, CUSTOM_OP_ATAN2, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "log" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_LOG, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "log10" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_LOG10, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "sinh" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_SINH, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "cosh" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_COSH, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "floor" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_FLOOR, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "ceil" as usize)) {
+    return daeRegisterCustomOp(namePtr, nameLen, 1, CUSTOM_OP_CEIL, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "mod" as usize) && arity == 2) {
+    return daeRegisterCustomOp(namePtr, nameLen, 2, CUSTOM_OP_MOD, 0, 0, 0.0);
+  }
+  if (symLitEq(namePtr, nameLen, "rem" as usize) && arity == 2) {
+    return daeRegisterCustomOp(namePtr, nameLen, 2, CUSTOM_OP_REM, 0, 0, 0.0);
+  }
   return -1;
 }
 
@@ -1391,10 +1926,11 @@ function getOrAddMemberVar(m: DaeModel, nodePtr: usize): i32 {
   return vid;
 }
 
-function lowerSymExprNode(m: DaeModel, nodePtr: usize): i32 {
+function lowerSymExprNodeDelta(m: DaeModel, nodePtr: usize, delta: usize): i32 {
   let mPtr: usize = m as usize;
   if (nodePtr == 0) return daeExprConst(mPtr, 0.0);
-  let n: SymNode = changetype<SymNode>(nodePtr);
+  let relAddr: usize = reloc(nodePtr, delta);
+  let n: SymNode = changetype<SymNode>(relAddr);
   if (n.kind == NK_FLOAT) {
     return daeExprConst(mPtr, n.floatVal);
   }
@@ -1402,102 +1938,197 @@ function lowerSymExprNode(m: DaeModel, nodePtr: usize): i32 {
     return daeExprConst(mPtr, n.intVal as f64);
   }
   if (n.kind == NK_IDENT) {
-    let vid: i32 = getOrAddVar(m, n.namePtr, n.nameLen, 0.0, 0);
+    let np: usize = reloc(n.namePtr, delta);
+    if (symLitEq(np, n.nameLen, "time" as usize)) return daeExprTime(mPtr);
+    let vid: i32 = getOrAddVar(m, np, n.nameLen, 0.0, 0);
     return daeExprVar(mPtr, vid);
   }
   if (n.kind == NK_MEMBER) {
-    let vid: i32 = getOrAddMemberVar(m, nodePtr);
+    let tmp: usize = stdAlloc(256);
+    let len: i32 = flattenMemberName(nodePtr, delta, tmp, 0);
+    let vid: i32 = findVarInRange(m, 0, m.varCount, tmp, len);
+    if (vid < 0) {
+      let perm: usize = stdAlloc(len + 1);
+      copyBytes(perm, tmp, len);
+      vid = addVarInternal(m, perm, len, 0.0, 0);
+    }
     return daeExprVar(mPtr, vid);
   }
   if (n.kind == NK_UNARY) {
-    let inner: i32 = lowerSymExprNode(m, n.leftPtr);
+    let inner: i32 = lowerSymExprNodeDelta(m, n.leftPtr, delta);
     if (n.op == TK_MINUS) return daeExprNeg(mPtr, inner);
     return inner;
   }
   if (n.kind == NK_BINARY) {
-    let lhs: i32 = lowerSymExprNode(m, n.leftPtr);
-    let rhs: i32 = lowerSymExprNode(m, n.rightPtr);
+    let lhs: i32 = lowerSymExprNodeDelta(m, n.leftPtr, delta);
+    let rhs: i32 = lowerSymExprNodeDelta(m, n.rightPtr, delta);
     if (n.op == TK_PLUS) return daeExprAdd(mPtr, lhs, rhs);
     if (n.op == TK_MINUS) return daeExprSub(mPtr, lhs, rhs);
     if (n.op == TK_STAR) return daeExprMul(mPtr, lhs, rhs);
     if (n.op == TK_SLASH) return daeExprDiv(mPtr, lhs, rhs);
     if (n.op == TK_CARET) return daeExprPow(mPtr, lhs, rhs);
+    if (n.op == TK_LT) return daeExprCmp(mPtr, DAE_CMP_LT, lhs, rhs);
+    if (n.op == TK_LTE) return daeExprCmp(mPtr, DAE_CMP_LE, lhs, rhs);
+    if (n.op == TK_GT) return daeExprCmp(mPtr, DAE_CMP_GT, lhs, rhs);
+    if (n.op == TK_GTE) return daeExprCmp(mPtr, DAE_CMP_GE, lhs, rhs);
+    if (n.op == TK_EQEQ) return daeExprCmp(mPtr, DAE_CMP_EQ, lhs, rhs);
+    if (n.op == TK_NEQ) return daeExprCmp(mPtr, DAE_CMP_NE, lhs, rhs);
     return daeExprSub(mPtr, lhs, rhs);
   }
   if (n.kind == NK_CALL) {
-    if (symLitEq(n.namePtr, n.nameLen, "der" as usize) && n.leftPtr != 0) {
-      let argN: SymNode = changetype<SymNode>(n.leftPtr);
+    let cname: usize = reloc(n.namePtr, delta);
+    if (symLitEq(cname, n.nameLen, "der" as usize) && n.leftPtr != 0) {
+      let argAddr: usize = reloc(n.leftPtr, delta);
+      let argN: SymNode = changetype<SymNode>(argAddr);
       if (argN.kind == NK_IDENT) {
-        let vid: i32 = getOrAddVar(m, argN.namePtr, argN.nameLen, 0.0, 0);
+        let vid: i32 = getOrAddVar(m, reloc(argN.namePtr, delta), argN.nameLen, 0.0, 0);
         return daeDer(mPtr, vid);
       }
       if (argN.kind == NK_MEMBER) {
-        let vid: i32 = getOrAddMemberVar(m, n.leftPtr);
+        let tmp: usize = stdAlloc(256);
+        let len: i32 = flattenMemberName(n.leftPtr, delta, tmp, 0);
+        let vid: i32 = findVarInRange(m, 0, m.varCount, tmp, len);
+        if (vid < 0) {
+          let perm: usize = stdAlloc(len + 1);
+          copyBytes(perm, tmp, len);
+          vid = addVarInternal(m, perm, len, 0.0, 0);
+        }
         return daeDer(mPtr, vid);
       }
+    }
+    if (symLitEq(cname, n.nameLen, "if_else" as usize) && n.leftPtr != 0) {
+      let cPtr: usize = n.leftPtr;
+      let tPtr: usize = changetype<SymNode>(reloc(cPtr, delta)).nextPtr;
+      let ePtr: usize = tPtr != 0 ? changetype<SymNode>(reloc(tPtr, delta)).nextPtr : 0;
+      return daeExprIf(mPtr, lowerSymExprNodeDelta(m, cPtr, delta), lowerSymExprNodeDelta(m, tPtr, delta), lowerSymExprNodeDelta(m, ePtr, delta));
     }
     let argCount: i32 = 0;
     let ac: usize = n.leftPtr;
     while (ac != 0) {
       argCount += 1;
-      ac = changetype<SymNode>(ac).nextPtr;
+      ac = changetype<SymNode>(reloc(ac, delta)).nextPtr;
     }
-    let opId: i32 = resolveBuiltinOrCustomOp(n.namePtr, n.nameLen, argCount);
+    let opId: i32 = resolveBuiltinOrCustomOp(cname, n.nameLen, argCount);
     if (opId >= 0 && argCount > 0 && argCount <= MAX_CUSTOM_ARITY) {
       let mark: usize = stdArenaMark();
       let argExprs: ptr<i32> = stdAlloc(argCount * 4) as ptr<i32>;
       let ai: i32 = 0;
       let curArg: usize = n.leftPtr;
       while (curArg != 0 && ai < argCount) {
-        argExprs[ai] = lowerSymExprNode(m, curArg);
+        argExprs[ai] = lowerSymExprNodeDelta(m, curArg, delta);
         ai += 1;
-        curArg = changetype<SymNode>(curArg).nextPtr;
+        curArg = changetype<SymNode>(reloc(curArg, delta)).nextPtr;
       }
       let ce: i32 = daeExprCustom(mPtr, opId, argExprs, argCount);
       stdArenaReset(mark);
       return ce;
     }
-    if (n.leftPtr != 0) return lowerSymExprNode(m, n.leftPtr);
+    if (n.leftPtr != 0) return lowerSymExprNodeDelta(m, n.leftPtr, delta);
   }
   return daeExprConst(mPtr, 0.0);
 }
 
-function lowerSymEqList(m: DaeModel, firstStmt: usize): void {
+function lowerSymExprNode(m: DaeModel, nodePtr: usize): i32 {
+  return lowerSymExprNodeDelta(m, nodePtr, 0);
+}
+
+function lowerSymCallStmt(m: DaeModel, relCallAddr: usize, delta: usize, isInitial: i32): void {
+  let mPtr: usize = m as usize;
+  let eqNode: SymNode = changetype<SymNode>(relCallAddr);
+  let cname: usize = reloc(eqNode.namePtr, delta);
+  if (symLitEq(cname, eqNode.nameLen, "assert" as usize) && eqNode.leftPtr != 0) {
+    let condId: i32 = lowerSymExprNodeDelta(m, eqNode.leftPtr, delta);
+    if (isInitial != 0) daeAssertInitial(mPtr, condId, 0, 0);
+    else daeAssert(mPtr, condId, 0, 0);
+    return;
+  }
+  if (symLitEq(cname, eqNode.nameLen, "when" as usize) && eqNode.leftPtr != 0) {
+    let condPtr: usize = eqNode.leftPtr;
+    let actPtr: usize = changetype<SymNode>(reloc(condPtr, delta)).nextPtr;
+    if (actPtr == 0) return;
+    let condId: i32 = lowerSymExprNodeDelta(m, condPtr, delta);
+    let actNode: SymNode = changetype<SymNode>(reloc(actPtr, delta));
+    if (actNode.kind == NK_CALL) {
+      let aname: usize = reloc(actNode.namePtr, delta);
+      if (symLitEq(aname, actNode.nameLen, "reinit" as usize) && actNode.leftPtr != 0) {
+        let vPtr: usize = actNode.leftPtr;
+        let valPtr: usize = changetype<SymNode>(reloc(vPtr, delta)).nextPtr;
+        let vExpr: i32 = lowerSymExprNodeDelta(m, vPtr, delta);
+        let ve: DaeExpr = getExpr(m, vExpr);
+        let valExpr: i32 = lowerSymExprNodeDelta(m, valPtr, delta);
+        if (ve.kind == EXPR_VAR) daeWhenReinit(mPtr, condId, ve.varId, valExpr);
+        return;
+      }
+      if (symLitEq(aname, actNode.nameLen, "terminate" as usize)) {
+        daeWhenTerminate(mPtr, condId, 0, 0);
+        return;
+      }
+      if (symLitEq(aname, actNode.nameLen, "assert" as usize) && actNode.leftPtr != 0) {
+        daeWhenAssert(mPtr, condId, lowerSymExprNodeDelta(m, actNode.leftPtr, delta), 0, 0);
+        return;
+      }
+    } else if (
+      (actNode.kind == NK_ASSIGN && actNode.op == TK_EQ) ||
+      (actNode.kind == NK_BINARY && actNode.op == TK_EQEQ)
+    ) {
+      let lExpr: i32 = lowerSymExprNodeDelta(m, actNode.leftPtr, delta);
+      let le: DaeExpr = getExpr(m, lExpr);
+      let rExpr: i32 = lowerSymExprNodeDelta(m, actNode.rightPtr, delta);
+      if (le.kind == EXPR_VAR) daeWhenAssign(mPtr, condId, le.varId, rExpr);
+    }
+  }
+}
+
+function lowerSymEqListMode(m: DaeModel, firstStmt: usize, isInitial: i32): void {
   let mPtr: usize = m as usize;
   let cur: usize = firstStmt;
   while (cur != 0) {
     let eqNode: SymNode = changetype<SymNode>(cur);
     if (eqNode.kind == NK_BLOCK) {
-      lowerSymEqList(m, eqNode.leftPtr);
+      lowerSymEqListMode(m, eqNode.leftPtr, isInitial);
     } else if (eqNode.kind == NK_EXPR_STMT && eqNode.leftPtr != 0) {
-      lowerSymEqList(m, eqNode.leftPtr);
+      lowerSymEqListMode(m, eqNode.leftPtr, isInitial);
     } else if (eqNode.kind == NK_CALL && symLitEq(eqNode.namePtr, eqNode.nameLen, "connect" as usize)) {
       let argAPtr: usize = eqNode.leftPtr;
-      let argBPtr: usize = argAPtr != 0 ? changetype<SymNode>(argAPtr).nextPtr : 0;
-      if (argAPtr != 0 && argBPtr != 0) {
+      let argCur: usize = argAPtr != 0 ? changetype<SymNode>(argAPtr).nextPtr : 0;
+      if (argAPtr != 0 && argCur != 0) {
         let av: i32 = addPinVarExprFromNode(m, argAPtr, 0, 118); // 'v'
-        let bv: i32 = addPinVarExprFromNode(m, argBPtr, 0, 118);
-        daeEq(mPtr, av, bv);
-        let ai: i32 = addPinVarExprFromNode(m, argAPtr, 0, 105); // 'i'
-        let bi: i32 = addPinVarExprFromNode(m, argBPtr, 0, 105);
-        let sumI: i32 = daeExprAdd(mPtr, ai, bi);
+        let sumI: i32 = addPinVarExprFromNode(m, argAPtr, 0, 105); // 'i'
+        while (argCur != 0) {
+          let bv: i32 = addPinVarExprFromNode(m, argCur, 0, 118);
+          daeEq(mPtr, av, bv);
+          let bi: i32 = addPinVarExprFromNode(m, argCur, 0, 105);
+          sumI = daeExprAdd(mPtr, sumI, bi);
+          argCur = changetype<SymNode>(argCur).nextPtr;
+        }
         let zero: i32 = daeExprConst(mPtr, 0.0);
         daeEq(mPtr, sumI, zero);
       }
+    } else if (eqNode.kind == NK_CALL && (
+      symLitEq(eqNode.namePtr, eqNode.nameLen, "assert" as usize) ||
+      symLitEq(eqNode.namePtr, eqNode.nameLen, "when" as usize)
+    )) {
+      lowerSymCallStmt(m, cur, 0, isInitial);
     } else if (
       (eqNode.kind == NK_ASSIGN && eqNode.op == TK_EQ) ||
       (eqNode.kind == NK_BINARY && eqNode.op == TK_EQEQ)
     ) {
       let lhsExpr: i32 = lowerSymExprNode(m, eqNode.leftPtr);
       let rhsExpr: i32 = lowerSymExprNode(m, eqNode.rightPtr);
-      daeEq(mPtr, lhsExpr, rhsExpr);
+      if (isInitial != 0) daeInitialEq(mPtr, lhsExpr, rhsExpr);
+      else daeEq(mPtr, lhsExpr, rhsExpr);
     } else {
       let exprId: i32 = lowerSymExprNode(m, cur);
       let zero: i32 = daeExprConst(mPtr, 0.0);
-      daeEq(mPtr, exprId, zero);
+      if (isInitial != 0) daeInitialEq(mPtr, exprId, zero);
+      else daeEq(mPtr, exprId, zero);
     }
     cur = eqNode.nextPtr;
   }
+}
+
+function lowerSymEqList(m: DaeModel, firstStmt: usize): void {
+  lowerSymEqListMode(m, firstStmt, 0);
 }
 
 export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
@@ -1546,7 +2177,9 @@ export fn daeFromEntity(entNamePtr: usize, entNameLen: i32): usize {
       let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
       let entMatch: bool = entNameLen <= 0 || symStrEq(hdr.entPtr, hdr.entLen, entNamePtr, entNameLen);
       if (entMatch && symLitEq(hdr.blkPtr, hdr.blkLen, "equation" as usize)) {
-        lowerSymEqList(m, hdr.firstExpr);
+        lowerSymEqListMode(m, hdr.firstExpr, 0);
+      } else if (entMatch && symLitEq(hdr.blkPtr, hdr.blkLen, "initial_equation" as usize)) {
+        lowerSymEqListMode(m, hdr.firstExpr, 1);
       }
     }
   }
@@ -1799,7 +2432,10 @@ function bindVarConst(m: DaeModel, varId: i32, val: f64): bool {
   let rv: i32 = resolveRootVar(m, varId);
   if (rv < 0) return false;
   let v: DaeVar = getVar(m, rv);
-  if (v.isParam != 0 || v.variability != DAE_VAR_CONTINUOUS || v.aliasTo == ALIAS_CONST || v.isState != 0) return false;
+  if (v.isParam != 0 || v.variability != DAE_VAR_CONTINUOUS || v.isState != 0) return false;
+  if (v.aliasTo == ALIAS_CONST) {
+    return daeAbs(v.aliasConst - val) < 1.0e-12;
+  }
   v.aliasTo = ALIAS_CONST;
   v.aliasConst = val;
   v.startVal = val;
@@ -1810,14 +2446,25 @@ function bindVarConst(m: DaeModel, varId: i32, val: f64): bool {
 function bindVarAlias(m: DaeModel, varA: i32, varB: i32): bool {
   let ra: i32 = resolveRootVar(m, varA);
   let rb: i32 = resolveRootVar(m, varB);
-  if (ra < 0 || rb < 0 || ra == rb) return false;
+  if (ra < 0 || rb < 0) return false;
+  if (ra == rb) return true;
   let va: DaeVar = getVar(m, ra);
   let vb: DaeVar = getVar(m, rb);
   if (va.isParam != 0 || vb.isParam != 0 || va.variability != DAE_VAR_CONTINUOUS || vb.variability != DAE_VAR_CONTINUOUS) return false;
   if (va.isState != 0 && vb.isState != 0) return false;
   if (va.isState == 0) {
+    if (vb.startVal == 0.0 && va.startVal != 0.0) {
+      vb.startVal = va.startVal;
+      vb.curVal = va.startVal;
+      vb.preVal = va.startVal;
+    }
     va.aliasTo = rb;
     return true;
+  }
+  if (va.startVal == 0.0 && vb.startVal != 0.0) {
+    va.startVal = vb.startVal;
+    va.curVal = vb.startVal;
+    va.preVal = vb.startVal;
   }
   vb.aliasTo = ra;
   return true;
@@ -1828,6 +2475,9 @@ function trySimplifyDynPair(m: DaeModel, lhs: i32, rhs: i32, tmpF: ptr<f64>, tmp
   let s2: i32 = 0;
   if (isConstDynExpr(m, rhs, tmpF)) {
     let c: f64 = tmpF[0];
+    if (isConstDynExpr(m, lhs, tmpF)) {
+      return daeAbs(tmpF[0] - c) < 1.0e-12;
+    }
     let v1: i32 = matchDynSimpleVar(m, lhs, tmpI);
     if (v1 >= 0) {
       return bindVarConst(m, v1, tmpI[0] > 0 ? c : -c);
@@ -1992,7 +2642,13 @@ function collectDynIncidence(
 ): void {
   if (exprId < 0) return;
   let e: DaeExpr = getExpr(m, exprId);
-  if (e.kind == EXPR_CONST) return;
+  if (e.kind == EXPR_CONST || e.kind == EXPR_TIME || e.kind == EXPR_PRE || e.kind == EXPR_CHANGE || e.kind == EXPR_INITIAL || e.kind == EXPR_TERMINAL) return;
+  if (e.kind == EXPR_IF) {
+    collectDynIncidence(m, e.varId, eqRow, pg, derNodeOf, eqTouchMask);
+    collectDynIncidence(m, e.left, eqRow, pg, derNodeOf, eqTouchMask);
+    collectDynIncidence(m, e.right, eqRow, pg, derNodeOf, eqTouchMask);
+    return;
+  }
   if (e.kind == EXPR_VAR) {
     let rv: i32 = resolveRootVar(m, e.varId);
     if (rv < 0) return;
@@ -2071,6 +2727,827 @@ function collectSymIncidence(
   }
   collectSymIncidence(m, eq, n.leftPtr, inDer, eqRow, pg, derNodeOf, eqTouchMask);
   collectSymIncidence(m, eq, n.rightPtr, inDer, eqRow, pg, derNodeOf, eqTouchMask);
+}
+
+function isDynConstVal(m: DaeModel, exprId: i32, val: f64): bool {
+  if (exprId < 0) return false;
+  let e: DaeExpr = getExpr(m, exprId);
+  return e.kind == EXPR_CONST && e.val == val;
+}
+
+function foldDynNeg(m: DaeModel, x: i32): i32 {
+  if (x < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+  let e: DaeExpr = getExpr(m, x);
+  if (e.kind == EXPR_CONST) return addExprInternal(m, EXPR_CONST, -1, -1, -1, -e.val);
+  if (e.kind == EXPR_NEG) return e.left;
+  return addExprInternal(m, EXPR_NEG, -1, x, -1, 0.0);
+}
+
+function foldDynAdd(m: DaeModel, l: i32, r: i32): i32 {
+  if (isDynConstVal(m, l, 0.0)) return r;
+  if (isDynConstVal(m, r, 0.0)) return l;
+  let le: DaeExpr = getExpr(m, l);
+  let re: DaeExpr = getExpr(m, r);
+  if (le.kind == EXPR_CONST && re.kind == EXPR_CONST) {
+    return addExprInternal(m, EXPR_CONST, -1, -1, -1, le.val + re.val);
+  }
+  return addExprInternal(m, EXPR_ADD, -1, l, r, 0.0);
+}
+
+function foldDynSub(m: DaeModel, l: i32, r: i32): i32 {
+  if (isDynConstVal(m, r, 0.0)) return l;
+  if (isDynConstVal(m, l, 0.0)) return foldDynNeg(m, r);
+  let le: DaeExpr = getExpr(m, l);
+  let re: DaeExpr = getExpr(m, r);
+  if (le.kind == EXPR_CONST && re.kind == EXPR_CONST) {
+    return addExprInternal(m, EXPR_CONST, -1, -1, -1, le.val - re.val);
+  }
+  return addExprInternal(m, EXPR_SUB, -1, l, r, 0.0);
+}
+
+function foldDynMul(m: DaeModel, l: i32, r: i32): i32 {
+  if (isDynConstVal(m, l, 0.0) || isDynConstVal(m, r, 0.0)) {
+    return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+  }
+  if (isDynConstVal(m, l, 1.0)) return r;
+  if (isDynConstVal(m, r, 1.0)) return l;
+  let le: DaeExpr = getExpr(m, l);
+  let re: DaeExpr = getExpr(m, r);
+  if (le.kind == EXPR_CONST && re.kind == EXPR_CONST) {
+    return addExprInternal(m, EXPR_CONST, -1, -1, -1, le.val * re.val);
+  }
+  return addExprInternal(m, EXPR_MUL, -1, l, r, 0.0);
+}
+
+function foldDynDiv(m: DaeModel, l: i32, r: i32): i32 {
+  if (isDynConstVal(m, l, 0.0)) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+  if (isDynConstVal(m, r, 1.0)) return l;
+  return addExprInternal(m, EXPR_DIV, -1, l, r, 0.0);
+}
+
+function normalizeOrderExpr(m: DaeModel, exprId: i32): i32 {
+  if (exprId < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+  let e: DaeExpr = getExpr(m, exprId);
+  if (e.kind == EXPR_VAR) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+    let v: DaeVar = getVar(m, rv);
+    if (v.aliasTo == ALIAS_CONST) return addExprInternal(m, EXPR_CONST, -1, -1, -1, v.aliasConst);
+    return addExprInternal(m, EXPR_VAR, rv, -1, -1, 0.0);
+  }
+  if (e.kind == EXPR_DER) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+    let ord: i32 = e.left > 1 ? e.left : 1;
+    return addExprInternal(m, EXPR_DER, rv, ord, -1, 0.0);
+  }
+  if (e.kind == EXPR_NEG) return foldDynNeg(m, normalizeOrderExpr(m, e.left));
+  if (e.kind == EXPR_ADD) return foldDynAdd(m, normalizeOrderExpr(m, e.left), normalizeOrderExpr(m, e.right));
+  if (e.kind == EXPR_SUB) return foldDynSub(m, normalizeOrderExpr(m, e.left), normalizeOrderExpr(m, e.right));
+  if (e.kind == EXPR_MUL) return foldDynMul(m, normalizeOrderExpr(m, e.left), normalizeOrderExpr(m, e.right));
+  if (e.kind == EXPR_DIV) return foldDynDiv(m, normalizeOrderExpr(m, e.left), normalizeOrderExpr(m, e.right));
+  if (e.kind == EXPR_POW) return addExprInternal(m, EXPR_POW, -1, normalizeOrderExpr(m, e.left), normalizeOrderExpr(m, e.right), 0.0);
+  return exprId;
+}
+
+function diffOrderExprTime(m: DaeModel, exprId: i32): i32 {
+  if (exprId < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+  let e: DaeExpr = getExpr(m, exprId);
+  if (e.kind == EXPR_CONST || e.kind == EXPR_PRE || e.kind == EXPR_INITIAL || e.kind == EXPR_TERMINAL) {
+    return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+  }
+  if (e.kind == EXPR_TIME) {
+    return addExprInternal(m, EXPR_CONST, -1, -1, -1, 1.0);
+  }
+  if (e.kind == EXPR_VAR) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+    let v: DaeVar = getVar(m, rv);
+    if (v.isParam != 0 || v.variability != DAE_VAR_CONTINUOUS || v.aliasTo == ALIAS_CONST) {
+      return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+    }
+    return addExprInternal(m, EXPR_DER, rv, 1, -1, 0.0);
+  }
+  if (e.kind == EXPR_DER) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+    let ord: i32 = e.left > 1 ? e.left : 1;
+    return addExprInternal(m, EXPR_DER, rv, ord + 1, -1, 0.0);
+  }
+  if (e.kind == EXPR_NEG) {
+    return foldDynNeg(m, diffOrderExprTime(m, e.left));
+  }
+  if (e.kind == EXPR_ADD) {
+    return foldDynAdd(m, diffOrderExprTime(m, e.left), diffOrderExprTime(m, e.right));
+  }
+  if (e.kind == EXPR_SUB) {
+    return foldDynSub(m, diffOrderExprTime(m, e.left), diffOrderExprTime(m, e.right));
+  }
+  if (e.kind == EXPR_MUL) {
+    let du: i32 = diffOrderExprTime(m, e.left);
+    let dv: i32 = diffOrderExprTime(m, e.right);
+    return foldDynAdd(m, foldDynMul(m, du, e.right), foldDynMul(m, e.left, dv));
+  }
+  if (e.kind == EXPR_DIV) {
+    let du: i32 = diffOrderExprTime(m, e.left);
+    let dv: i32 = diffOrderExprTime(m, e.right);
+    let num: i32 = foldDynSub(m, foldDynMul(m, du, e.right), foldDynMul(m, e.left, dv));
+    let den: i32 = foldDynMul(m, e.right, e.right);
+    return foldDynDiv(m, num, den);
+  }
+  if (e.kind == EXPR_POW) {
+    let re: DaeExpr = getExpr(m, e.right);
+    if (re.kind == EXPR_CONST) {
+      let c: f64 = re.val;
+      if (c == 0.0) return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+      let du: i32 = diffOrderExprTime(m, e.left);
+      if (c == 1.0) return du;
+      let cExpr: i32 = addExprInternal(m, EXPR_CONST, -1, -1, -1, c);
+      let pExpr: i32 = c == 2.0
+        ? e.left
+        : addExprInternal(m, EXPR_POW, -1, e.left, addExprInternal(m, EXPR_CONST, -1, -1, -1, c - 1.0), 0.0);
+      return foldDynMul(m, foldDynMul(m, cExpr, pExpr), du);
+    }
+  }
+  if (e.kind == EXPR_CUSTOM && e.right == 1 && m.customArgsPtr != 0) {
+    let argId: i32 = (m.customArgsPtr as ptr<i32>)[e.left];
+    let da: i32 = diffOrderExprTime(m, argId);
+    if (isDynConstVal(m, da, 0.0)) return da;
+    let op: DaeCustomOp = getCustomOp(e.varId);
+    if (op.evalCallbackId == CUSTOM_OP_SIN) {
+      let cosId: i32 = daeFindCustomOp("cos" as usize, 3);
+      if (cosId < 0) cosId = daeRegisterCustomOp("cos" as usize, 3, 1, CUSTOM_OP_COS, 0, 0, 0.0);
+      return foldDynMul(m, daeExprCustom1(m as usize, cosId, argId), da);
+    }
+    if (op.evalCallbackId == CUSTOM_OP_COS) {
+      let sinId: i32 = daeFindCustomOp("sin" as usize, 3);
+      if (sinId < 0) sinId = daeRegisterCustomOp("sin" as usize, 3, 1, CUSTOM_OP_SIN, 0, 0, 0.0);
+      return foldDynMul(m, foldDynNeg(m, daeExprCustom1(m as usize, sinId, argId)), da);
+    }
+    if (op.evalCallbackId == CUSTOM_OP_EXP) {
+      return foldDynMul(m, exprId, da);
+    }
+  }
+  return addExprInternal(m, EXPR_CONST, -1, -1, -1, 0.0);
+}
+
+function evalOrderExprDual(
+  m: DaeModel,
+  exprId: i32,
+  seedBaseU: i32,
+  seedOrd: i32,
+  slot: ptr<f64>
+): void {
+  if (exprId < 0) {
+    slot[0] = 0.0;
+    slot[1] = 0.0;
+    return;
+  }
+  let e: DaeExpr = getExpr(m, exprId);
+  if (e.kind == EXPR_CONST) {
+    slot[0] = e.val;
+    slot[1] = 0.0;
+    return;
+  }
+  if (e.kind == EXPR_TIME || e.kind == EXPR_INITIAL || e.kind == EXPR_TERMINAL) {
+    slot[0] = 0.0;
+    slot[1] = 0.0;
+    return;
+  }
+  if (e.kind == EXPR_VAR) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) {
+      slot[0] = 0.0;
+      slot[1] = 0.0;
+      return;
+    }
+    let v: DaeVar = getVar(m, rv);
+    if (v.isParam != 0 || v.variability != DAE_VAR_CONTINUOUS || v.aliasTo == ALIAS_CONST) {
+      slot[0] = v.aliasTo == ALIAS_CONST ? v.aliasConst : v.startVal;
+      slot[1] = 0.0;
+      return;
+    }
+    slot[0] = v.startVal;
+    slot[1] = (v.activeIdx == seedBaseU && seedOrd == 0) ? 1.0 : 0.0;
+    return;
+  }
+  if (e.kind == EXPR_DER) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    let ord: i32 = e.left > 1 ? e.left : 1;
+    slot[0] = 0.0;
+    if (rv >= 0 && getVar(m, rv).activeIdx == seedBaseU && ord == seedOrd) {
+      slot[1] = 1.0;
+    } else {
+      slot[1] = 0.0;
+    }
+    return;
+  }
+  if (e.kind == EXPR_NEG) {
+    evalOrderExprDual(m, e.left, seedBaseU, seedOrd, slot);
+    slot[0] = -slot[0];
+    slot[1] = -slot[1];
+    return;
+  }
+  if (e.kind == EXPR_CUSTOM) {
+    let nArgs: i32 = e.right;
+    if (nArgs <= 0 || nArgs > MAX_CUSTOM_ARITY || m.customArgsPtr == 0) {
+      slot[0] = 0.0;
+      slot[1] = 0.0;
+      return;
+    }
+    let mark: usize = stdArenaMark();
+    let argVals: ptr<f64> = stdAlloc(nArgs * 8) as ptr<f64>;
+    let argDers: ptr<f64> = stdAlloc(nArgs * 8) as ptr<f64>;
+    let partials: ptr<f64> = stdAlloc(nArgs * 8) as ptr<f64>;
+    let argIds: ptr<i32> = m.customArgsPtr as ptr<i32>;
+    for (let i: i32 = 0; i < nArgs; i++) {
+      evalOrderExprDual(m, argIds[e.left + i], seedBaseU, seedOrd, slot);
+      argVals[i] = slot[0];
+      argDers[i] = slot[1];
+    }
+    let val: f64 = evalCustomOp(e.varId, argVals, nArgs, partials);
+    let derAcc: f64 = 0.0;
+    for (let i: i32 = 0; i < nArgs; i++) derAcc += partials[i] * argDers[i];
+    stdArenaReset(mark);
+    slot[0] = val;
+    slot[1] = derAcc;
+    return;
+  }
+  evalOrderExprDual(m, e.left, seedBaseU, seedOrd, slot);
+  let lv: f64 = slot[0];
+  let ld: f64 = slot[1];
+  evalOrderExprDual(m, e.right, seedBaseU, seedOrd, slot);
+  let rv: f64 = slot[0];
+  let rd: f64 = slot[1];
+  if (e.kind == EXPR_ADD) {
+    slot[0] = lv + rv;
+    slot[1] = ld + rd;
+  } else if (e.kind == EXPR_SUB) {
+    slot[0] = lv - rv;
+    slot[1] = ld - rd;
+  } else if (e.kind == EXPR_MUL) {
+    slot[0] = lv * rv;
+    slot[1] = ld * rv + lv * rd;
+  } else if (e.kind == EXPR_DIV) {
+    slot[0] = rv != 0.0 ? lv / rv : 0.0;
+    slot[1] = rv != 0.0 ? (ld * rv - lv * rd) / (rv * rv) : 0.0;
+  } else if (e.kind == EXPR_POW) {
+    let ei: i32 = rv as i32;
+    if ((ei as f64) == rv && ei >= 0 && ei <= 16) {
+      slot[0] = powConstF64(lv, ei);
+      slot[1] = ei == 0 ? 0.0 : (ei as f64) * powConstF64(lv, ei - 1) * ld;
+    } else {
+      slot[0] = 0.0;
+      slot[1] = 0.0;
+    }
+  } else {
+    slot[0] = 0.0;
+    slot[1] = 0.0;
+  }
+}
+
+struct PantelidesIdxState {
+  nVars: i32;
+  maxPVars: i32;
+  pVarCount: i32;
+  pvBase: ptr<i32>;
+  pvOrder: ptr<i32>;
+  pvDer: ptr<i32>;
+  pvParent: ptr<i32>;
+  pAssign: ptr<i32>;
+  maxPEqs: i32;
+  pEqCount: i32;
+  peExpr: ptr<i32>;
+  peLevel: ptr<i32>;
+  peDer: ptr<i32>;
+  eqTouch: ptr<i32>;
+}
+
+function getOrCreatePVarNode(st: PantelidesIdxState, u: i32, ord: i32): i32 {
+  if (u < 0 || u >= st.nVars || ord < 0 || ord > 8) return -1;
+  let cur: i32 = u;
+  let curOrd: i32 = 0;
+  while (curOrd < ord) {
+    let nxt: i32 = st.pvDer[cur];
+    if (nxt < 0) {
+      if (st.pVarCount >= st.maxPVars) return -1;
+      nxt = st.pVarCount;
+      st.pVarCount += 1;
+      st.pvBase[nxt] = u;
+      st.pvOrder[nxt] = curOrd + 1;
+      st.pvDer[nxt] = -1;
+      st.pvParent[nxt] = cur;
+      st.pAssign[nxt] = -1;
+      st.pvDer[cur] = nxt;
+    }
+    cur = nxt;
+    curOrd += 1;
+  }
+  return cur;
+}
+
+function markPEqIncidence(
+  m: DaeModel,
+  st: PantelidesIdxState,
+  exprId: i32,
+  peIdx: i32
+): void {
+  if (exprId < 0) return;
+  let e: DaeExpr = getExpr(m, exprId);
+  if (e.kind == EXPR_CONST || e.kind == EXPR_TIME || e.kind == EXPR_PRE || e.kind == EXPR_INITIAL || e.kind == EXPR_TERMINAL) return;
+  if (e.kind == EXPR_VAR) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) return;
+    let v: DaeVar = getVar(m, rv);
+    if (v.activeIdx >= 0) {
+      let pv: i32 = getOrCreatePVarNode(st, v.activeIdx, 0);
+      if (pv >= 0) st.eqTouch[peIdx * st.maxPVars + pv] = 1;
+    }
+    return;
+  }
+  if (e.kind == EXPR_DER) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) return;
+    let v: DaeVar = getVar(m, rv);
+    if (v.activeIdx >= 0) {
+      let ord: i32 = e.left > 1 ? e.left : 1;
+      let pv: i32 = getOrCreatePVarNode(st, v.activeIdx, ord);
+      if (pv >= 0) st.eqTouch[peIdx * st.maxPVars + pv] = 1;
+      let p0: i32 = getOrCreatePVarNode(st, v.activeIdx, 0);
+      if (p0 >= 0) st.eqTouch[peIdx * st.maxPVars + p0] = 1;
+    }
+    return;
+  }
+  if (e.kind == EXPR_CUSTOM) {
+    let nArgs: i32 = e.right;
+    if (nArgs > 0 && m.customArgsPtr != 0) {
+      let argIds: ptr<i32> = m.customArgsPtr as ptr<i32>;
+      for (let i: i32 = 0; i < nArgs; i++) {
+        markPEqIncidence(m, st, argIds[e.left + i], peIdx);
+      }
+    }
+    return;
+  }
+  if (e.kind == EXPR_IF) markPEqIncidence(m, st, e.varId, peIdx);
+  markPEqIncidence(m, st, e.left, peIdx);
+  markPEqIncidence(m, st, e.right, peIdx);
+}
+
+function pIdxAugment(
+  st: PantelidesIdxState,
+  peIdx: i32,
+  visEq: ptr<i32>,
+  visVar: ptr<i32>
+): bool {
+  if (visEq[peIdx] != 0) return false;
+  visEq[peIdx] = 1;
+  let rowOff: i32 = peIdx * st.maxPVars;
+  for (let p: i32 = 0; p < st.pVarCount; p++) {
+    if (st.eqTouch[rowOff + p] != 0 && st.pvDer[p] < 0) {
+      if (st.pAssign[p] < 0) {
+        st.pAssign[p] = peIdx;
+        return true;
+      }
+    }
+  }
+  for (let p: i32 = 0; p < st.pVarCount; p++) {
+    if (st.eqTouch[rowOff + p] != 0 && st.pvDer[p] < 0 && visVar[p] == 0) {
+      visVar[p] = 1;
+      let prevEq: i32 = st.pAssign[p];
+      if (prevEq < 0 || pIdxAugment(st, prevEq, visEq, visVar)) {
+        st.pAssign[p] = peIdx;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function ddAugmentLimit(
+  nEqs: i32,
+  nCands: i32,
+  candLimit: i32,
+  eqIdx: i32,
+  adj: ptr<i32>,
+  asg: ptr<i32>,
+  visC: ptr<i32>
+): bool {
+  for (let c: i32 = 0; c < candLimit; c++) {
+    if (adj[eqIdx * nCands + c] != 0 && asg[c] < 0) {
+      asg[c] = eqIdx;
+      return true;
+    }
+  }
+  for (let c: i32 = 0; c < candLimit; c++) {
+    if (adj[eqIdx * nCands + c] != 0 && visC[c] == 0) {
+      visC[c] = 1;
+      let prev: i32 = asg[c];
+      if (prev < 0 || ddAugmentLimit(nEqs, nCands, candLimit, prev, adj, asg, visC)) {
+        asg[c] = eqIdx;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function rewriteReducedExpr(
+  m: DaeModel,
+  st: PantelidesIdxState,
+  exprId: i32,
+  isDummy: ptr<i32>,
+  finalVarId: ptr<i32>
+): i32 {
+  if (exprId < 0) return -1;
+  let e: DaeExpr = getExpr(m, exprId);
+  if (e.kind == EXPR_CONST || e.kind == EXPR_TIME || e.kind == EXPR_PRE || e.kind == EXPR_INITIAL || e.kind == EXPR_TERMINAL) {
+    return exprId;
+  }
+  if (e.kind == EXPR_VAR) {
+    return exprId;
+  }
+  if (e.kind == EXPR_DER) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) return exprId;
+    let v: DaeVar = getVar(m, rv);
+    if (v.activeIdx < 0) return exprId;
+    let ord: i32 = e.left > 1 ? e.left : 1;
+    let p: i32 = getOrCreatePVarNode(st, v.activeIdx, ord);
+    if (p < 0) return exprId;
+    if (isDummy[p] != 0 && finalVarId[p] >= 0) {
+      return addExprInternal(m, EXPR_VAR, finalVarId[p], -1, -1, 0.0);
+    }
+    let parent: i32 = st.pvParent[p];
+    if (parent >= 0 && finalVarId[parent] >= 0) {
+      let sv: i32 = finalVarId[parent];
+      getVar(m, sv).isState = 1;
+      return addExprInternal(m, EXPR_DER, sv, -1, -1, 0.0);
+    }
+    return exprId;
+  }
+  if (e.kind == EXPR_NEG) {
+    return addExprInternal(m, EXPR_NEG, -1, rewriteReducedExpr(m, st, e.left, isDummy, finalVarId), -1, 0.0);
+  }
+  if (e.kind == EXPR_CUSTOM) {
+    let nArgs: i32 = e.right;
+    let srcOff: i32 = e.left;
+    let opId: i32 = e.varId;
+    let eVal: f64 = e.val;
+    if (nArgs > 0 && m.customArgsPtr != 0) {
+      ensureCustomArgCap(m, m.customArgCount + nArgs);
+      let newOff: i32 = m.customArgCount;
+      m.customArgCount += nArgs;
+      for (let i: i32 = 0; i < nArgs; i++) {
+        let srcArg: i32 = (m.customArgsPtr as ptr<i32>)[srcOff + i];
+        let rwArg: i32 = rewriteReducedExpr(m, st, srcArg, isDummy, finalVarId);
+        (m.customArgsPtr as ptr<i32>)[newOff + i] = rwArg;
+      }
+      return addExprInternal(m, EXPR_CUSTOM, opId, newOff, nArgs, eVal);
+    }
+    return exprId;
+  }
+  let nVar: i32 = e.kind == EXPR_IF ? rewriteReducedExpr(m, st, e.varId, isDummy, finalVarId) : e.varId;
+  let nl: i32 = e.left >= 0 ? rewriteReducedExpr(m, st, e.left, isDummy, finalVarId) : -1;
+  let nr: i32 = e.right >= 0 ? rewriteReducedExpr(m, st, e.right, isDummy, finalVarId) : -1;
+  return addExprInternal(m, e.kind, nVar, nl, nr, e.val);
+}
+
+// Pantelides Index Reduction + Mattsson-Soderlind Dummy Derivatives on dynamic DAEModel.
+function daeReduceIndexInternal(
+  m: DaeModel,
+  activeVars: ptr<i32>,
+  nVars: i32,
+  activeEqs: ptr<i32>,
+  nEqs: i32
+): bool {
+  if (m.kind != DAE_KIND_DYNAMIC || nVars <= 0 || nEqs != nVars || m.indexReduced != 0) return false;
+  for (let r: i32 = 0; r < nEqs; r++) {
+    if (getEq(m, activeEqs[r]).isSym != 0) return false;
+  }
+  m.indexReduced = 1;
+
+  let maxPVars: i32 = nVars * 8 + 16;
+  let maxPEqs: i32 = nEqs * 8 + 16;
+  let stPtr: usize = stdAlloc(sizeof(PantelidesIdxState));
+  let st: PantelidesIdxState = changetype<PantelidesIdxState>(stPtr);
+  st.nVars = nVars;
+  st.maxPVars = maxPVars;
+  st.pVarCount = nVars;
+  st.pvBase = stdAlloc(maxPVars * 4) as ptr<i32>;
+  st.pvOrder = stdAlloc(maxPVars * 4) as ptr<i32>;
+  st.pvDer = stdAlloc(maxPVars * 4) as ptr<i32>;
+  st.pvParent = stdAlloc(maxPVars * 4) as ptr<i32>;
+  st.pAssign = stdAlloc(maxPVars * 4) as ptr<i32>;
+  st.maxPEqs = maxPEqs;
+  st.pEqCount = nEqs;
+  st.peExpr = stdAlloc(maxPEqs * 4) as ptr<i32>;
+  st.peLevel = stdAlloc(maxPEqs * 4) as ptr<i32>;
+  st.peDer = stdAlloc(maxPEqs * 4) as ptr<i32>;
+  st.eqTouch = stdAlloc(maxPEqs * maxPVars * 4) as ptr<i32>;
+
+  for (let i: i32 = 0; i < maxPVars; i++) {
+    st.pvBase[i] = -1;
+    st.pvOrder[i] = 0;
+    st.pvDer[i] = -1;
+    st.pvParent[i] = -1;
+    st.pAssign[i] = -1;
+  }
+  for (let u: i32 = 0; u < nVars; u++) {
+    st.pvBase[u] = u;
+    st.pvOrder[u] = 0;
+    if (getVar(m, activeVars[u]).isState != 0) {
+      getOrCreatePVarNode(st, u, 1);
+    }
+  }
+  for (let r: i32 = 0; r < maxPEqs; r++) {
+    st.peExpr[r] = -1;
+    st.peLevel[r] = 0;
+    st.peDer[r] = -1;
+  }
+  for (let r: i32 = 0; r < nEqs; r++) {
+    let eq: DaeEq = getEq(m, activeEqs[r]);
+    let normE: i32 = normalizeOrderExpr(m, eq.exprId);
+    st.peExpr[r] = normE;
+    markPEqIncidence(m, st, normE, r);
+  }
+
+  let visEq: ptr<i32> = stdAlloc(maxPEqs * 4) as ptr<i32>;
+  let visVar: ptr<i32> = stdAlloc(maxPVars * 4) as ptr<i32>;
+
+  let curEq: i32 = 0;
+  let safety: i32 = 0;
+  while (curEq < st.pEqCount && safety < maxPEqs) {
+    safety += 1;
+    if (st.peDer[curEq] >= 0) {
+      curEq += 1;
+      continue;
+    }
+    for (let i: i32 = 0; i < st.pEqCount; i++) visEq[i] = 0;
+    for (let i: i32 = 0; i < st.pVarCount; i++) visVar[i] = 0;
+    if (pIdxAugment(st, curEq, visEq, visVar)) {
+      curEq += 1;
+      continue;
+    }
+    // Check max differentiation level to prevent runaway on genuinely singular systems
+    let maxCurLv: i32 = 0;
+    let visEqCnt: i32 = 0;
+    for (let e: i32 = 0; e < st.pEqCount; e++) {
+      if (visEq[e] != 0 && st.peDer[e] < 0) {
+        visEqCnt += 1;
+        if (st.peLevel[e] > maxCurLv) maxCurLv = st.peLevel[e];
+      }
+    }
+    if (visEqCnt == 0 || maxCurLv >= 5 || st.pEqCount + visEqCnt >= maxPEqs) return false;
+
+    // Differentiate visited highest-order variables
+    let snapVars: i32 = st.pVarCount;
+    for (let p: i32 = 0; p < snapVars; p++) {
+      if (visVar[p] != 0) {
+        getOrCreatePVarNode(st, st.pvBase[p], st.pvOrder[p] + 1);
+      }
+    }
+
+    // Differentiate visited MSS equations
+    let snapEqs: i32 = st.pEqCount;
+    for (let e: i32 = 0; e < snapEqs; e++) {
+      if (visEq[e] != 0 && st.peDer[e] < 0) {
+        let dExpr: i32 = diffOrderExprTime(m, st.peExpr[e]);
+        let ne: i32 = st.pEqCount;
+        st.pEqCount += 1;
+        st.peExpr[ne] = dExpr;
+        st.peLevel[ne] = st.peLevel[e] + 1;
+        st.peDer[e] = ne;
+        st.peDer[ne] = -1;
+        markPEqIncidence(m, st, dExpr, ne);
+      }
+    }
+    curEq += 1;
+  }
+
+  // Verify every top-level equation (peDer < 0) is matched
+  let topMatched: i32 = 0;
+  let topTotal: i32 = 0;
+  for (let e: i32 = 0; e < st.pEqCount; e++) {
+    if (st.peDer[e] < 0) topTotal += 1;
+  }
+  for (let p: i32 = 0; p < st.pVarCount; p++) {
+    if (st.pvDer[p] < 0 && st.pAssign[p] >= 0 && st.peDer[st.pAssign[p]] < 0) {
+      topMatched += 1;
+    }
+  }
+  if (topMatched != topTotal || st.pEqCount <= nEqs) return false;
+
+  // Phase B: Mattsson-Soderlind Dummy Derivatives selection from maxOrder down to 1
+  let eqMaxOrd: ptr<i32> = stdAlloc(st.pEqCount * 4) as ptr<i32>;
+  let maxOrd: i32 = 0;
+  for (let e: i32 = 0; e < st.pEqCount; e++) {
+    let mo: i32 = 0;
+    let rowOff: i32 = e * st.maxPVars;
+    for (let p: i32 = 0; p < st.pVarCount; p++) {
+      if (st.eqTouch[rowOff + p] != 0 && st.pvOrder[p] > mo) mo = st.pvOrder[p];
+    }
+    eqMaxOrd[e] = mo;
+    if (mo > maxOrd) maxOrd = mo;
+  }
+  let isDummy: ptr<i32> = stdAlloc(st.pVarCount * 4) as ptr<i32>;
+  let slot: ptr<f64> = m.dualSlotPtr as ptr<f64>;
+
+  let eqLvList: ptr<i32> = stdAlloc(st.pEqCount * 4) as ptr<i32>;
+  let candList: ptr<i32> = stdAlloc(st.pVarCount * 4) as ptr<i32>;
+  let visC: ptr<i32> = stdAlloc(st.pVarCount * 4) as ptr<i32>;
+  let asgC: ptr<i32> = stdAlloc(st.pVarCount * 4) as ptr<i32>;
+  let inEPrev: ptr<i32> = stdAlloc(st.pEqCount * 4) as ptr<i32>;
+  let inMPrev: ptr<i32> = stdAlloc(st.pVarCount * 4) as ptr<i32>;
+  let inECur: ptr<i32> = stdAlloc(st.pEqCount * 4) as ptr<i32>;
+  let inMCur: ptr<i32> = stdAlloc(st.pVarCount * 4) as ptr<i32>;
+
+  for (let ord: i32 = maxOrd; ord >= 1; ord--) {
+    for (let e: i32 = 0; e < st.pEqCount; e++) inECur[e] = 0;
+    let kEqs: i32 = 0;
+    for (let e: i32 = 0; e < st.pEqCount; e++) {
+      let fromChild: bool = st.peDer[e] >= 0 && inEPrev[st.peDer[e]] != 0;
+      let newConstraintAtOrd: bool = st.peDer[e] < 0 && st.peLevel[e] >= 1 && eqMaxOrd[e] == ord;
+      if (fromChild || newConstraintAtOrd) {
+        inECur[e] = 1;
+        eqLvList[kEqs] = e;
+        kEqs += 1;
+      }
+    }
+    if (kEqs == 0) continue;
+
+    let kCands: i32 = 0;
+    let nTier1: i32 = 0;
+    for (let ordPass: i32 = ord; ordPass >= 0; ordPass--) {
+      for (let tierPass: i32 = 0; tierPass < 3; tierPass++) {
+        if (ordPass == ord && tierPass == 2) continue;
+        for (let p: i32 = 0; p < st.pVarCount; p++) {
+          if (st.pvOrder[p] != ordPass || isDummy[p] != 0) continue;
+          let fromPrev: bool = st.pvDer[p] >= 0 && inMPrev[st.pvDer[p]] != 0;
+          let atOrdUnmatched: bool = false;
+          if (st.pvOrder[p] == ord && st.pvDer[p] < 0) {
+            for (let ei: i32 = 0; ei < kEqs; ei++) {
+              if (st.eqTouch[eqLvList[ei] * st.maxPVars + p] != 0) {
+                atOrdUnmatched = true;
+                break;
+              }
+            }
+          }
+          let lowerInCur: bool = st.pvOrder[p] >= 1 && st.pvOrder[p] < ord && st.pvDer[p] < 0;
+          if (lowerInCur) {
+            lowerInCur = false;
+            for (let ei: i32 = 0; ei < kEqs; ei++) {
+              if (st.eqTouch[eqLvList[ei] * st.maxPVars + p] != 0) {
+                lowerInCur = true;
+                break;
+              }
+            }
+          }
+          if (!(fromPrev || atOrdUnmatched || lowerInCur)) continue;
+          let baseU: i32 = st.pvBase[p];
+          let hasNzStart: bool = baseU >= 0 && baseU < nVars && getVar(m, activeVars[baseU]).startVal != 0.0;
+          let peAsg: i32 = st.pAssign[p];
+          let onUndiffEq: bool = ordPass < ord && peAsg >= 0 && st.peLevel[peAsg] == 0 && st.peDer[peAsg] < 0;
+          if (ordPass == ord) {
+            if ((tierPass == 0 && !hasNzStart) || (tierPass == 1 && hasNzStart)) {
+              candList[kCands] = p;
+              kCands += 1;
+            }
+          } else {
+            if (
+              (tierPass == 0 && !onUndiffEq && !hasNzStart) ||
+              (tierPass == 1 && !onUndiffEq && hasNzStart) ||
+              (tierPass == 2 && onUndiffEq)
+            ) {
+              candList[kCands] = p;
+              kCands += 1;
+            }
+          }
+        }
+      }
+      if (ordPass == ord) nTier1 = kCands;
+    }
+    if (kCands < kEqs) return false;
+
+    let adjNum: ptr<i32> = stdAlloc(kEqs * kCands * 4) as ptr<i32>;
+    let adjStr: ptr<i32> = stdAlloc(kEqs * kCands * 4) as ptr<i32>;
+    for (let ei: i32 = 0; ei < kEqs; ei++) {
+      let peId: i32 = eqLvList[ei];
+      for (let ci: i32 = 0; ci < kCands; ci++) {
+        let p: i32 = candList[ci];
+        if (st.eqTouch[peId * st.maxPVars + p] != 0) {
+          adjStr[ei * kCands + ci] = 1;
+          evalOrderExprDual(m, st.peExpr[peId], st.pvBase[p], st.pvOrder[p], slot);
+          if (daeAbs(slot[1]) > 1.0e-12) {
+            adjNum[ei * kCands + ci] = 1;
+          }
+        }
+      }
+    }
+
+    for (let ci: i32 = 0; ci < kCands; ci++) asgC[ci] = -1;
+    let numOk: bool = true;
+    for (let ei: i32 = 0; ei < kEqs; ei++) {
+      let matched: bool = false;
+      if (nTier1 > 0) {
+        for (let ci: i32 = 0; ci < kCands; ci++) visC[ci] = 0;
+        matched = ddAugmentLimit(kEqs, kCands, nTier1, ei, adjNum, asgC, visC);
+      }
+      if (!matched) {
+        for (let ci: i32 = 0; ci < kCands; ci++) visC[ci] = 0;
+        matched = ddAugmentLimit(kEqs, kCands, kCands, ei, adjNum, asgC, visC);
+      }
+      if (!matched) {
+        numOk = false;
+        break;
+      }
+    }
+    if (!numOk) {
+      for (let ci: i32 = 0; ci < kCands; ci++) asgC[ci] = -1;
+      for (let ei: i32 = 0; ei < kEqs; ei++) {
+        let matched: bool = false;
+        if (nTier1 > 0) {
+          for (let ci: i32 = 0; ci < kCands; ci++) visC[ci] = 0;
+          matched = ddAugmentLimit(kEqs, kCands, nTier1, ei, adjStr, asgC, visC);
+        }
+        if (!matched) {
+          for (let ci: i32 = 0; ci < kCands; ci++) visC[ci] = 0;
+          matched = ddAugmentLimit(kEqs, kCands, kCands, ei, adjStr, asgC, visC);
+        }
+        if (!matched) return false;
+      }
+    }
+
+    for (let p: i32 = 0; p < st.pVarCount; p++) inMCur[p] = 0;
+    for (let ci: i32 = 0; ci < kCands; ci++) {
+      let matchedEi: i32 = asgC[ci];
+      if (matchedEi >= 0) {
+        let p: i32 = candList[ci];
+        let eqIdx: i32 = eqLvList[matchedEi];
+        inMCur[p] = 1;
+        if (st.pvOrder[p] >= 1 && st.peLevel[eqIdx] >= 1) {
+          isDummy[p] = 1;
+        }
+      }
+    }
+    for (let e: i32 = 0; e < st.pEqCount; e++) inEPrev[e] = inECur[e];
+    for (let p: i32 = 0; p < st.pVarCount; p++) inMPrev[p] = inMCur[p];
+  }
+
+  // Allocate DaeVars for kept dummies and auxiliary higher-order states
+  let finalVarId: ptr<i32> = stdAlloc(st.pVarCount * 4) as ptr<i32>;
+  for (let p: i32 = 0; p < st.pVarCount; p++) finalVarId[p] = -1;
+  for (let u: i32 = 0; u < nVars; u++) {
+    let origId: i32 = activeVars[u];
+    getVar(m, origId).isState = 0;
+    finalVarId[u] = origId;
+  }
+  let dummyCount: i32 = 0;
+  for (let p: i32 = nVars; p < st.pVarCount; p++) {
+    if (isDummy[p] != 0) {
+      finalVarId[p] = daeVar(m as usize, "_dummy" as usize, 6, 0.0);
+      dummyCount += 1;
+    } else if (st.pvDer[p] >= 0 && isDummy[st.pvDer[p]] == 0) {
+      finalVarId[p] = daeVar(m as usize, "_state" as usize, 6, 0.0);
+      dummyCount += 1;
+    }
+  }
+  if (nVars + dummyCount != st.pEqCount) return false;
+
+  // Rewrite active equations in-place for 0..nEqs-1 and append nEqs..pEqCount-1
+  for (let e: i32 = 0; e < st.pEqCount; e++) {
+    let rw: i32 = rewriteReducedExpr(m, st, st.peExpr[e], isDummy, finalVarId);
+    if (e < nEqs) {
+      let eq: DaeEq = getEq(m, activeEqs[e]);
+      eq.exprId = rw;
+      eq.lhsId = -1;
+      eq.rhsId = -1;
+    } else {
+      ensureEqCap(m, m.eqCount + 1);
+      let eqId: i32 = m.eqCount;
+      let eq: DaeEq = getEq(m, eqId);
+      eq.isSym = 0;
+      eq.exprId = rw;
+      eq.lhsId = -1;
+      eq.rhsId = -1;
+      eq.symNodePtr = 0;
+      eq.symDelta = 0;
+      eq.varOffset = 0;
+      eq.symSubCount = m.varCount;
+      eq.eliminated = 0;
+      eq.sccId = -1;
+      eq.symMapPtr = 0;
+      eq.symMapMask = 0;
+      eq.isInitial = 0;
+      m.eqCount += 1;
+    }
+  }
+  for (let i: i32 = 0; i < m.eqCount; i++) {
+    let eq: DaeEq = getEq(m, i);
+    if (eq.isInitial != 0 && eq.eliminated == 0 && eq.isSym == 0 && eq.exprId >= 0) {
+      eq.exprId = rewriteReducedExpr(m, st, eq.exprId, isDummy, finalVarId);
+    }
+  }
+  return true;
 }
 
 function trySimplifySymResidual(
@@ -2163,91 +3640,112 @@ export fn daeStructuralSimplify(modelPtr: usize): i32 {
     }
   }
 
-  // 2. Assign compact active indices for remaining continuous unknowns and equations
+  // 2 & 3. Assign active indices, build Pantelides incidence graph, and reduce index if higher-index
   let nVars: i32 = 0;
-  for (let i: i32 = 0; i < m.varCount; i++) {
-    let v: DaeVar = getVar(m, i);
-    if (v.isParam == 0 && v.variability == DAE_VAR_CONTINUOUS && v.aliasTo == ALIAS_ACTIVE) {
-      v.activeIdx = nVars;
-      nVars += 1;
-    }
-  }
   let nEqs: i32 = 0;
-  for (let i: i32 = 0; i < m.eqCount; i++) {
-    let eq: DaeEq = getEq(m, i);
-    if (eq.eliminated == 0 && eq.isInitial == 0) nEqs += 1;
-  }
+  let activeVars: ptr<i32> = 0 as ptr<i32>;
+  let activeEqs: ptr<i32> = 0 as ptr<i32>;
+  let derNodeOf: ptr<i32> = 0 as ptr<i32>;
+  let pg: usize = 0;
+  let touchMat: ptr<i32> = 0 as ptr<i32>;
+  let singular: i32 = 0;
 
-  m.activeVarCount = nVars;
-  m.activeEqCount = nEqs;
-  if (nEqs == 0 || nVars == 0) {
-    m.sccCount = 0;
-    m.structuralSingular = nEqs == nVars ? 0 : (nEqs > nVars ? nEqs - nVars : nVars - nEqs);
-    m.simplified = 1;
-    return 0;
-  }
-
-  let activeVars: ptr<i32> = stdAlloc(nVars * 4) as ptr<i32>;
-  let activeEqs: ptr<i32> = stdAlloc(nEqs * 4) as ptr<i32>;
-  m.activeVarsPtr = activeVars as usize;
-  m.activeEqsPtr = activeEqs as usize;
-
-  let vi: i32 = 0;
-  for (let i: i32 = 0; i < m.varCount; i++) {
-    let v: DaeVar = getVar(m, i);
-    if (v.activeIdx >= 0) {
-      activeVars[vi] = i;
-      vi += 1;
+  for (let idxPass: i32 = 0; idxPass < 2; idxPass++) {
+    for (let i: i32 = 0; i < m.varCount; i++) {
+      getVar(m, i).activeIdx = -1;
     }
-  }
-  let ei: i32 = 0;
-  for (let i: i32 = 0; i < m.eqCount; i++) {
-    let eq: DaeEq = getEq(m, i);
-    if (eq.eliminated == 0 && eq.isInitial == 0) {
-      activeEqs[ei] = i;
-      ei += 1;
-    }
-  }
-
-  // 3. Build Pantelides variable-equation incidence graph & run structural singularity check
-  let derNodeOf: ptr<i32> = stdAlloc(nVars * 4) as ptr<i32>;
-  let nDer: i32 = 0;
-  for (let u: i32 = 0; u < nVars; u++) {
-    let v: DaeVar = getVar(m, activeVars[u]);
-    if (v.isState != 0) {
-      derNodeOf[u] = nVars + nDer;
-      nDer += 1;
-    } else {
-      derNodeOf[u] = -1;
-    }
-  }
-
-  let totalPVars: i32 = nVars + nDer;
-  let pg: usize = pantelidesNew(nEqs, totalPVars);
-  for (let u: i32 = 0; u < nVars; u++) {
-    if (derNodeOf[u] >= 0) {
-      pantelidesSetDer(pg, u, derNodeOf[u]);
-    }
-  }
-
-  let touchMat: ptr<i32> = stdAlloc(nEqs * nVars * 4) as ptr<i32>;
-  for (let r: i32 = 0; r < nEqs; r++) {
-    let eq: DaeEq = getEq(m, activeEqs[r]);
-    let rowSlice: ptr<i32> = (touchMat as usize + ((r * nVars * 4) as usize)) as ptr<i32>;
-    if (eq.isSym != 0) {
-      let sn: SymNode = changetype<SymNode>(eq.symNodePtr);
-      if ((sn.kind == NK_ASSIGN && sn.op == TK_EQ) || (sn.kind == NK_BINARY && sn.op == TK_EQEQ)) {
-        collectSymIncidence(m, eq, sn.leftPtr, false, r, pg, derNodeOf, rowSlice);
-        collectSymIncidence(m, eq, sn.rightPtr, false, r, pg, derNodeOf, rowSlice);
-      } else {
-        collectSymIncidence(m, eq, eq.symNodePtr - eq.symDelta, false, r, pg, derNodeOf, rowSlice);
+    nVars = 0;
+    for (let i: i32 = 0; i < m.varCount; i++) {
+      let v: DaeVar = getVar(m, i);
+      if (v.isParam == 0 && v.variability == DAE_VAR_CONTINUOUS && v.aliasTo == ALIAS_ACTIVE) {
+        v.activeIdx = nVars;
+        nVars += 1;
       }
-    } else {
-      collectDynIncidence(m, eq.exprId, r, pg, derNodeOf, rowSlice);
     }
-  }
+    nEqs = 0;
+    for (let i: i32 = 0; i < m.eqCount; i++) {
+      let eq: DaeEq = getEq(m, i);
+      if (eq.eliminated == 0 && eq.isInitial == 0) nEqs += 1;
+    }
 
-  let singular: i32 = pantelidesStructuralIndex(pg);
+    m.activeVarCount = nVars;
+    m.activeEqCount = nEqs;
+    if (nEqs == 0 || nVars == 0) {
+      m.sccCount = 0;
+      m.tearCount = 0;
+      m.eqOfActiveVarPtr = 0;
+      m.structuralSingular = nEqs == nVars ? 0 : (nEqs > nVars ? nEqs - nVars : nVars - nEqs);
+      m.simplified = 1;
+      return 0;
+    }
+
+    activeVars = stdAlloc(nVars * 4) as ptr<i32>;
+    activeEqs = stdAlloc(nEqs * 4) as ptr<i32>;
+    m.activeVarsPtr = activeVars as usize;
+    m.activeEqsPtr = activeEqs as usize;
+
+    let vi: i32 = 0;
+    for (let i: i32 = 0; i < m.varCount; i++) {
+      let v: DaeVar = getVar(m, i);
+      if (v.activeIdx >= 0) {
+        activeVars[vi] = i;
+        vi += 1;
+      }
+    }
+    let ei: i32 = 0;
+    for (let i: i32 = 0; i < m.eqCount; i++) {
+      let eq: DaeEq = getEq(m, i);
+      if (eq.eliminated == 0 && eq.isInitial == 0) {
+        activeEqs[ei] = i;
+        ei += 1;
+      }
+    }
+
+    derNodeOf = stdAlloc(nVars * 4) as ptr<i32>;
+    let nDer: i32 = 0;
+    for (let u: i32 = 0; u < nVars; u++) {
+      let v: DaeVar = getVar(m, activeVars[u]);
+      if (v.isState != 0) {
+        derNodeOf[u] = nVars + nDer;
+        nDer += 1;
+      } else {
+        derNodeOf[u] = -1;
+      }
+    }
+
+    let totalPVars: i32 = nVars + nDer;
+    pg = pantelidesNew(nEqs, totalPVars);
+    for (let u: i32 = 0; u < nVars; u++) {
+      if (derNodeOf[u] >= 0) {
+        pantelidesSetDer(pg, u, derNodeOf[u]);
+      }
+    }
+
+    touchMat = stdAlloc(nEqs * nVars * 4) as ptr<i32>;
+    for (let r: i32 = 0; r < nEqs; r++) {
+      let eq: DaeEq = getEq(m, activeEqs[r]);
+      let rowSlice: ptr<i32> = (touchMat as usize + ((r * nVars * 4) as usize)) as ptr<i32>;
+      if (eq.isSym != 0) {
+        let sn: SymNode = changetype<SymNode>(eq.symNodePtr);
+        if ((sn.kind == NK_ASSIGN && sn.op == TK_EQ) || (sn.kind == NK_BINARY && sn.op == TK_EQEQ)) {
+          collectSymIncidence(m, eq, sn.leftPtr, false, r, pg, derNodeOf, rowSlice);
+          collectSymIncidence(m, eq, sn.rightPtr, false, r, pg, derNodeOf, rowSlice);
+        } else {
+          collectSymIncidence(m, eq, eq.symNodePtr - eq.symDelta, false, r, pg, derNodeOf, rowSlice);
+        }
+      } else {
+        collectDynIncidence(m, eq.exprId, r, pg, derNodeOf, rowSlice);
+      }
+    }
+
+    singular = pantelidesStructuralIndex(pg);
+    if (idxPass == 0 && singular > 0 && nEqs == nVars && m.indexReduced == 0) {
+      if (daeReduceIndexInternal(m, activeVars, nVars, activeEqs, nEqs)) {
+        continue;
+      }
+    }
+    break;
+  }
   m.structuralSingular = singular;
 
   // Recover Pantelides equation->variable matching for BLT causalization
@@ -2258,8 +3756,9 @@ export fn daeStructuralSimplify(modelPtr: usize): i32 {
     let matchedEq: i32 = asg[pNode];
     eqOfVar[u] = matchedEq >= 0 ? matchedEq : (u < nEqs ? u : 0);
   }
+  m.eqOfActiveVarPtr = eqOfVar as usize;
 
-  // 4. Build BLT dependency graph & run Tarjan SCC causalization
+  // 4. Build BLT dependency graph & run Tarjan SCC causalization + algebraic tearing
   let blt: usize = topoNew(nEqs, nEqs * nVars + 8);
   for (let r: i32 = 0; r < nEqs; r++) {
     for (let u: i32 = 0; u < nVars; u++) {
@@ -2278,6 +3777,42 @@ export fn daeStructuralSimplify(modelPtr: usize): i32 {
     getEq(m, activeEqs[r]).sccId = sccOut[r];
   }
 
+  // Run greedy algebraic tearing on coupled SCCs of size > 1
+  let totalTears: i32 = 0;
+  let sccEqBuf: ptr<i32> = stdAlloc(nEqs * 4) as ptr<i32>;
+  let sccVarBuf: ptr<i32> = stdAlloc(nVars * 4) as ptr<i32>;
+  for (let cid: i32 = 0; cid < sccCnt; cid++) {
+    let ke: i32 = 0;
+    for (let r: i32 = 0; r < nEqs; r++) {
+      if (sccOut[r] == cid) {
+        sccEqBuf[ke] = r;
+        ke += 1;
+      }
+    }
+    if (ke <= 1) continue;
+    let kv: i32 = 0;
+    for (let u: i32 = 0; u < nVars; u++) {
+      let pe: i32 = eqOfVar[u];
+      if (pe >= 0 && pe < nEqs && sccOut[pe] == cid) {
+        sccVarBuf[kv] = u;
+        kv += 1;
+      }
+    }
+    if (kv == ke) {
+      let subInc: ptr<i32> = stdAlloc(ke * ke * 4) as ptr<i32>;
+      let isTear: ptr<i32> = stdAlloc(ke * 4) as ptr<i32>;
+      let eqOrd: ptr<i32> = stdAlloc(ke * 4) as ptr<i32>;
+      for (let ei: i32 = 0; ei < ke; ei++) {
+        let rr: i32 = sccEqBuf[ei];
+        for (let vi: i32 = 0; vi < ke; vi++) {
+          let uu: i32 = sccVarBuf[vi];
+          subInc[ei * ke + vi] = touchMat[rr * nVars + uu];
+        }
+      }
+      totalTears += tearSccGreedy(ke, subInc, isTear, eqOrd);
+    }
+  }
+  m.tearCount = totalTears;
   m.sccCount = sccCnt;
   m.simplified = 1;
   return sccCnt;
@@ -2559,6 +4094,113 @@ function evalCustomOp(opId: i32, args: ptr<f64>, nArgs: i32, outPartials: ptr<f6
     }
     return p[0];
   }
+  if (kind == CUSTOM_OP_ASIN) {
+    if (hasOut) {
+      let d2: f64 = 1.0 - u * u;
+      outPartials[0] = d2 > 1.0e-15 ? (1.0 / sqrtF64(d2)) : 0.0;
+    }
+    if (u < -1.0) return asinF64(-1.0);
+    if (u > 1.0) return asinF64(1.0);
+    return asinF64(u);
+  }
+  if (kind == CUSTOM_OP_ACOS) {
+    if (hasOut) {
+      let d2: f64 = 1.0 - u * u;
+      outPartials[0] = d2 > 1.0e-15 ? (-1.0 / sqrtF64(d2)) : 0.0;
+    }
+    if (u < -1.0) return acosF64(-1.0);
+    if (u > 1.0) return acosF64(1.0);
+    return acosF64(u);
+  }
+  if (kind == CUSTOM_OP_ATAN) {
+    if (hasOut) outPartials[0] = 1.0 / (1.0 + u * u);
+    return atanF64(u);
+  }
+  if (kind == CUSTOM_OP_ATAN2) {
+    let x2v: f64 = nArgs >= 2 ? args[1] : 1.0;
+    if (hasOut) {
+      let r2: f64 = u * u + x2v * x2v;
+      if (r2 > 1.0e-30) {
+        outPartials[0] = x2v / r2;
+        if (nArgs >= 2) outPartials[1] = -u / r2;
+      }
+    }
+    return atan2F64(u, x2v);
+  }
+  if (kind == CUSTOM_OP_LOG) {
+    if (u > 0.0) {
+      if (hasOut) outPartials[0] = 1.0 / u;
+      return logF64(u);
+    }
+    return -1.0e308;
+  }
+  if (kind == CUSTOM_OP_LOG10) {
+    if (u > 0.0) {
+      if (hasOut) outPartials[0] = 1.0 / (u * MATH_LN10);
+      return log10F64(u);
+    }
+    return -1.0e308;
+  }
+  if (kind == CUSTOM_OP_SINH) {
+    if (hasOut) outPartials[0] = coshF64(u);
+    return sinhF64(u);
+  }
+  if (kind == CUSTOM_OP_COSH) {
+    if (hasOut) outPartials[0] = sinhF64(u);
+    return coshF64(u);
+  }
+  if (kind == CUSTOM_OP_FLOOR) {
+    return floorF64(u);
+  }
+  if (kind == CUSTOM_OP_CEIL) {
+    return ceilF64(u);
+  }
+  if (kind == CUSTOM_OP_MOD) {
+    let bv: f64 = nArgs >= 2 ? args[1] : 1.0;
+    if (bv == 0.0) return 0.0;
+    let q: f64 = floorF64(u / bv);
+    if (hasOut) {
+      outPartials[0] = 1.0;
+      if (nArgs >= 2) outPartials[1] = -q;
+    }
+    return u - q * bv;
+  }
+  if (kind == CUSTOM_OP_REM) {
+    let bv: f64 = nArgs >= 2 ? args[1] : 1.0;
+    if (bv == 0.0) return 0.0;
+    let q: f64 = truncF64(u / bv);
+    if (hasOut) {
+      outPartials[0] = 1.0;
+      if (nArgs >= 2) outPartials[1] = -q;
+    }
+    return u - q * bv;
+  }
+  if (kind == CUSTOM_OP_TABLE1D) {
+    let val: f64 = daeTable1DEval(op.paramPtr, op.paramCount, u);
+    if (hasOut) {
+      let eps: f64 = 1.0e-6;
+      let vp: f64 = daeTable1DEval(op.paramPtr, op.paramCount, u + eps);
+      let vm: f64 = daeTable1DEval(op.paramPtr, op.paramCount, u - eps);
+      outPartials[0] = (vp - vm) / (2.0 * eps);
+    }
+    return val;
+  }
+  if (kind == CUSTOM_OP_TABLE2D) {
+    let u2: f64 = nArgs >= 2 ? args[1] : 0.0;
+    let val: f64 = daeTable2DEval(op.paramPtr, u, u2);
+    if (hasOut) {
+      let eps: f64 = 1.0e-6;
+      let v1p: f64 = daeTable2DEval(op.paramPtr, u + eps, u2);
+      let v1m: f64 = daeTable2DEval(op.paramPtr, u - eps, u2);
+      outPartials[0] = (v1p - v1m) / (2.0 * eps);
+      if (nArgs >= 2) {
+        let v2p: f64 = daeTable2DEval(op.paramPtr, u, u2 + eps);
+        let v2m: f64 = daeTable2DEval(op.paramPtr, u, u2 - eps);
+        outPartials[1] = (v2p - v2m) / (2.0 * eps);
+      }
+    }
+    return val;
+  }
   return 0.0;
 }
 
@@ -2617,13 +4259,30 @@ function evalVarDualSlot(
     return;
   }
   if (isDer) {
+    if (m.initDerPtr != 0 && m.initStateMapPtr != 0) {
+      let initMap: ptr<i32> = m.initStateMapPtr as ptr<i32>;
+      let sIdx: i32 = initMap[aIdx];
+      if (sIdx >= 0) {
+        slot[0] = (m.initDerPtr as ptr<f64>)[sIdx];
+        slot[1] = (m.activeVarCount + sIdx) == seedCol ? 1.0 : 0.0;
+      } else {
+        slot[0] = 0.0;
+        slot[1] = 0.0;
+      }
+      return;
+    }
     if (dt > 0.0) {
       let prev: f64 = (xPrev as usize) != 0 ? xPrev[aIdx] : 0.0;
       if (m.useBdf2Step != 0 && m.xPrev2Ptr != 0) {
         let prev2Arr: ptr<f64> = m.xPrev2Ptr as ptr<f64>;
         let prev2: f64 = prev2Arr[aIdx];
-        slot[0] = (3.0 * xVals[aIdx] - 4.0 * prev + prev2) / (2.0 * dt);
-        slot[1] = aIdx == seedCol ? (1.5 / dt) : 0.0;
+        if (m.bdfC0 != 0.0) {
+          slot[0] = m.bdfC0 * xVals[aIdx] + m.bdfC1 * prev + m.bdfC2 * prev2;
+          slot[1] = aIdx == seedCol ? m.bdfC0 : 0.0;
+        } else {
+          slot[0] = (3.0 * xVals[aIdx] - 4.0 * prev + prev2) / (2.0 * dt);
+          slot[1] = aIdx == seedCol ? (1.5 / dt) : 0.0;
+        }
       } else {
         slot[0] = (xVals[aIdx] - prev) / dt;
         slot[1] = aIdx == seedCol ? (1.0 / dt) : 0.0;
@@ -2674,8 +4333,41 @@ function evalDynDualSlot(
   if (e.kind == EXPR_PRE) {
     let rvPre: i32 = resolveRootVar(m, e.varId);
     let preOut: f64 = 0.0;
-    if (rvPre >= 0) preOut = getVar(m, rvPre).preVal;
+    if (rvPre >= 0) {
+      let vPre: DaeVar = getVar(m, rvPre);
+      if (m.inWhenRhs != 0 && vPre.variability == DAE_VAR_CONTINUOUS && vPre.isParam == 0) {
+        evalVarDualSlot(m, rvPre, false, xVals, -1, xPrev, dt, slot);
+        return;
+      }
+      preOut = vPre.preVal;
+    }
     slot[0] = preOut;
+    slot[1] = 0.0;
+    return;
+  }
+  if (e.kind == EXPR_CHANGE) {
+    let rvChg: i32 = resolveRootVar(m, e.varId);
+    let chgOut: f64 = 0.0;
+    if (rvChg >= 0) {
+      let vc: DaeVar = getVar(m, rvChg);
+      let curV: f64 = vc.curVal;
+      if (vc.isParam == 0 && vc.variability == DAE_VAR_CONTINUOUS && vc.aliasTo == ALIAS_ACTIVE) {
+        let aIdx: i32 = m.simplified != 0 ? vc.activeIdx : unsimplifiedUnknownIdx(m, rvChg);
+        if (aIdx >= 0 && (xVals as usize) != 0) curV = xVals[aIdx];
+      }
+      if (m.isInitialPhase == 0 && curV != vc.preVal) chgOut = 1.0;
+    }
+    slot[0] = chgOut;
+    slot[1] = 0.0;
+    return;
+  }
+  if (e.kind == EXPR_INITIAL) {
+    slot[0] = m.isInitialPhase != 0 ? 1.0 : 0.0;
+    slot[1] = 0.0;
+    return;
+  }
+  if (e.kind == EXPR_TERMINAL) {
+    slot[0] = m.isTerminalPhase != 0 ? 1.0 : 0.0;
     slot[1] = 0.0;
     return;
   }
@@ -2691,7 +4383,7 @@ function evalDynDualSlot(
     evalDynDualSlot(m, e.left, xVals, seedCol, xPrev, dt, slot);
     let curEdge: f64 = slot[0];
     let edgeOut: f64 = 0.0;
-    if (curEdge > 0.5 && e.varId == 0) edgeOut = 1.0;
+    if (m.isInitialPhase == 0 && curEdge > 0.5 && e.varId == 0) edgeOut = 1.0;
     slot[0] = edgeOut;
     slot[1] = 0.0;
     return;
@@ -2703,12 +4395,16 @@ function evalDynDualSlot(
     let ivT: f64 = slot[0];
     let sampOut: f64 = 0.0;
     if (ivT > 0.0 && m.curTime + 1.0e-12 >= stT) {
-      let kCur: f64 = floorF64((m.curTime - stT + 1.0e-12) / ivT);
-      let kPrev: f64 = -1.0;
-      if (m.prevTime + 1.0e-12 >= stT) {
-        kPrev = floorF64((m.prevTime - stT + 1.0e-12) / ivT);
+      if (m.isInitialPhase != 0) {
+        if (daeAbs(m.curTime - stT) <= 1.0e-12) sampOut = 1.0;
+      } else {
+        let kCur: f64 = floorF64((m.curTime - stT + 1.0e-12) / ivT);
+        let kPrev: f64 = -1.0;
+        if (m.prevTime + 1.0e-12 >= stT) {
+          kPrev = floorF64((m.prevTime - stT + 1.0e-12) / ivT);
+        }
+        if (kCur > kPrev) sampOut = 1.0;
       }
-      if (kCur > kPrev) sampOut = 1.0;
     }
     slot[0] = sampOut;
     slot[1] = 0.0;
@@ -2980,6 +4676,491 @@ export fn daeLinearize(modelPtr: usize, x0Ptr: ptr<f64>, outJPtr: ptr<f64>): i32
   return nVars;
 }
 
+function solveNewtonDense(
+  m: DaeModel,
+  n: i32,
+  eqList: ptr<i32>,
+  xVec: ptr<f64>,
+  xPrev: ptr<f64>,
+  dt: f64,
+  fVec: ptr<f64>,
+  jMat: ptr<f64>,
+  slot: ptr<f64>
+): bool {
+  for (let it: i32 = 0; it < 24; it++) {
+    let maxRes: f64 = 0.0;
+    for (let col: i32 = 0; col < n; col++) {
+      for (let row: i32 = 0; row < n; row++) {
+        evalEqDualSlot(m, eqList[row], xVec, col, xPrev, dt, slot);
+        let fv: f64 = slot[0];
+        if (col == 0) {
+          fVec[row] = fv;
+          let af: f64 = daeAbs(fv);
+          if (af > maxRes) maxRes = af;
+        }
+        jMat[row * n + col] = slot[1];
+      }
+    }
+    if (maxRes < 1.0e-12) return true;
+    let iterMark: usize = stdArenaMark();
+    let stepSize: f64 = newtonStepDense(n, xVec, fVec, jMat);
+    stdArenaReset(iterMark);
+    if (stepSize < 0.0) return false;
+    if (stepSize < 1.0e-12) return true;
+  }
+  return true;
+}
+
+function solveNewtonBlt(
+  m: DaeModel,
+  n: i32,
+  activeEqs: ptr<i32>,
+  sccCnt: i32,
+  sccEqOff: ptr<i32>,
+  sccEqList: ptr<i32>,
+  sccVarOff: ptr<i32>,
+  sccVarList: ptr<i32>,
+  xVec: ptr<f64>,
+  xPrev: ptr<f64>,
+  dt: f64,
+  xSub: ptr<f64>,
+  fVec: ptr<f64>,
+  jMat: ptr<f64>,
+  slot: ptr<f64>
+): bool {
+  for (let cid: i32 = 0; cid < sccCnt; cid++) {
+    let eStart: i32 = sccEqOff[cid];
+    let eEnd: i32 = sccEqOff[cid + 1];
+    let k: i32 = eEnd - eStart;
+    if (k <= 0) continue;
+    let vStart: i32 = sccVarOff[cid];
+    if (k == 1) {
+      let eqId: i32 = activeEqs[sccEqList[eStart]];
+      let vCol: i32 = sccVarList[vStart];
+      let conv1: bool = false;
+      for (let it: i32 = 0; it < 24; it++) {
+        evalEqDualSlot(m, eqId, xVec, vCol, xPrev, dt, slot);
+        let fv: f64 = slot[0];
+        if (daeAbs(fv) < 1.0e-12) {
+          conv1 = true;
+          break;
+        }
+        let df: f64 = slot[1];
+        if (daeAbs(df) < 1.0e-15) return false;
+        let dx: f64 = fv / df;
+        xVec[vCol] = xVec[vCol] - dx;
+        if (daeAbs(dx) < 1.0e-12) {
+          conv1 = true;
+          break;
+        }
+      }
+      if (!conv1) {
+        evalEqDualSlot(m, eqId, xVec, -1, xPrev, dt, slot);
+        if (daeAbs(slot[0]) > 1.0e-8) return false;
+      }
+    } else {
+      for (let i: i32 = 0; i < k; i++) xSub[i] = xVec[sccVarList[vStart + i]];
+      let convK: bool = false;
+      for (let it: i32 = 0; it < 24; it++) {
+        let maxRes: f64 = 0.0;
+        for (let c: i32 = 0; c < k; c++) {
+          let vCol: i32 = sccVarList[vStart + c];
+          xVec[vCol] = xSub[c];
+        }
+        for (let c: i32 = 0; c < k; c++) {
+          let vCol: i32 = sccVarList[vStart + c];
+          for (let r: i32 = 0; r < k; r++) {
+            let eqId: i32 = activeEqs[sccEqList[eStart + r]];
+            evalEqDualSlot(m, eqId, xVec, vCol, xPrev, dt, slot);
+            let fv: f64 = slot[0];
+            if (c == 0) {
+              fVec[r] = fv;
+              let af: f64 = daeAbs(fv);
+              if (af > maxRes) maxRes = af;
+            }
+            jMat[r * k + c] = slot[1];
+          }
+        }
+        if (maxRes < 1.0e-12) {
+          convK = true;
+          break;
+        }
+        let iterMark: usize = stdArenaMark();
+        let stepSize: f64 = newtonStepDense(k, xSub, fVec, jMat);
+        stdArenaReset(iterMark);
+        if (stepSize < 0.0) return false;
+        for (let i: i32 = 0; i < k; i++) xVec[sccVarList[vStart + i]] = xSub[i];
+        if (stepSize < 1.0e-12) {
+          convK = true;
+          break;
+        }
+      }
+      if (!convK) return false;
+    }
+  }
+  return true;
+}
+
+function exprHasTimeOrState(m: DaeModel, exprId: i32, depth: i32): bool {
+  if (exprId < 0 || depth > 32) return false;
+  let e: DaeExpr = getExpr(m, exprId);
+  if (e.kind == EXPR_TIME || e.kind == EXPR_DER) return true;
+  if (e.kind == EXPR_VAR) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv < 0) return false;
+    let v: DaeVar = getVar(m, rv);
+    return v.isParam == 0 && v.variability == DAE_VAR_CONTINUOUS && v.aliasTo != ALIAS_CONST;
+  }
+  if (e.kind == EXPR_CONST || e.kind == EXPR_PRE || e.kind == EXPR_INITIAL || e.kind == EXPR_TERMINAL) return false;
+  if (e.kind == EXPR_IF && exprHasTimeOrState(m, e.varId, depth + 1)) return true;
+  return exprHasTimeOrState(m, e.left, depth + 1) || exprHasTimeOrState(m, e.right, depth + 1);
+}
+
+function collectEqCmpIds(
+  m: DaeModel,
+  exprId: i32,
+  outIds: ptr<i32>,
+  outCnt: ptr<i32>,
+  maxCnt: i32,
+  depth: i32
+): void {
+  if (exprId < 0 || depth > 48 || outCnt[0] >= maxCnt) return;
+  let e: DaeExpr = getExpr(m, exprId);
+  if (e.kind >= EXPR_CMP_LT && e.kind <= EXPR_CMP_GE && exprHasTimeOrState(m, exprId, 0)) {
+    let nCur: i32 = outCnt[0];
+    let dup: bool = false;
+    for (let i: i32 = 0; i < nCur; i++) {
+      if (outIds[i] == exprId) {
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) {
+      outIds[nCur] = exprId;
+      outCnt[0] = nCur + 1;
+    }
+  }
+  if (e.kind == EXPR_CUSTOM) {
+    let nArgs: i32 = e.right;
+    if (nArgs > 0 && m.customArgsPtr != 0) {
+      let argIds: ptr<i32> = m.customArgsPtr as ptr<i32>;
+      for (let i: i32 = 0; i < nArgs; i++) {
+        collectEqCmpIds(m, argIds[e.left + i], outIds, outCnt, maxCnt, depth + 1);
+      }
+    }
+    return;
+  }
+  if (e.kind == EXPR_IF) collectEqCmpIds(m, e.varId, outIds, outCnt, maxCnt, depth + 1);
+  collectEqCmpIds(m, e.left, outIds, outCnt, maxCnt, depth + 1);
+  collectEqCmpIds(m, e.right, outIds, outCnt, maxCnt, depth + 1);
+}
+
+function syncVarsFromVec(m: DaeModel, n: i32, activeVars: ptr<i32>, xVec: ptr<f64>): void {
+  for (let i: i32 = 0; i < n; i++) {
+    getVar(m, activeVars[i]).curVal = xVec[i];
+  }
+  for (let i: i32 = 0; i < m.varCount; i++) {
+    let va: DaeVar = getVar(m, i);
+    if (va.aliasTo >= 0) {
+      let rva: i32 = resolveRootVar(m, i);
+      if (rva >= 0) {
+        let rRoot: DaeVar = getVar(m, rva);
+        va.curVal = rRoot.aliasTo == ALIAS_CONST ? rRoot.aliasConst : rRoot.curVal;
+      }
+    }
+  }
+}
+
+function markInitExprTouches(
+  m: DaeModel,
+  exprId: i32,
+  varFlags: ptr<i32>,
+  derFlags: ptr<i32>,
+  depth: i32
+): bool {
+  if (exprId < 0 || depth > 48) return false;
+  let e: DaeExpr = getExpr(m, exprId);
+  if (e.kind == EXPR_VAR) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv >= 0) {
+      let v: DaeVar = getVar(m, rv);
+      if (v.activeIdx >= 0) {
+        varFlags[v.activeIdx] = 1;
+        return true;
+      }
+    }
+    return false;
+  }
+  if (e.kind == EXPR_DER) {
+    let rv: i32 = resolveRootVar(m, e.varId);
+    if (rv >= 0) {
+      let v: DaeVar = getVar(m, rv);
+      if (v.activeIdx >= 0) {
+        derFlags[v.activeIdx] = 1;
+        return true;
+      }
+    }
+    return false;
+  }
+  if (e.kind == EXPR_CONST || e.kind == EXPR_TIME || e.kind == EXPR_PRE || e.kind == EXPR_CHANGE || e.kind == EXPR_INITIAL || e.kind == EXPR_TERMINAL) {
+    return false;
+  }
+  if (e.kind == EXPR_CUSTOM) {
+    let anyC: bool = false;
+    let nArgs: i32 = e.right;
+    if (nArgs > 0 && m.customArgsPtr != 0) {
+      let argIds: ptr<i32> = m.customArgsPtr as ptr<i32>;
+      for (let i: i32 = 0; i < nArgs; i++) {
+        if (markInitExprTouches(m, argIds[e.left + i], varFlags, derFlags, depth + 1)) anyC = true;
+      }
+    }
+    return anyC;
+  }
+  let touched: bool = false;
+  if (e.kind == EXPR_IF && markInitExprTouches(m, e.varId, varFlags, derFlags, depth + 1)) touched = true;
+  if (markInitExprTouches(m, e.left, varFlags, derFlags, depth + 1)) touched = true;
+  if (markInitExprTouches(m, e.right, varFlags, derFlags, depth + 1)) touched = true;
+  return touched;
+}
+
+function solveInitNK(
+  m: DaeModel,
+  n: i32,
+  k: i32,
+  activeVars: ptr<i32>,
+  activeEqs: ptr<i32>,
+  initEqs: ptr<i32>,
+  nInitUse: i32,
+  pinActiveIdx: ptr<i32>,
+  xVec: ptr<f64>,
+  xdotActiveOut: ptr<f64>,
+  stateMap: ptr<i32>,
+  slot: ptr<f64>
+): bool {
+  let nTot: i32 = n + k;
+  let mark: usize = stdArenaMark();
+  let zVec: ptr<f64> = stdAlloc(nTot * 8) as ptr<f64>;
+  let fInit: ptr<f64> = stdAlloc(nTot * 8) as ptr<f64>;
+  let jInit: ptr<f64> = stdAlloc(nTot * nTot * 8) as ptr<f64>;
+  let startVals: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
+  for (let i: i32 = 0; i < n; i++) {
+    let sv: f64 = getVar(m, activeVars[i]).startVal;
+    startVals[i] = sv;
+    zVec[i] = xVec[i];
+  }
+  for (let i: i32 = 0; i < k; i++) zVec[n + i] = 0.0;
+
+  let xdotPtr: usize = (zVec as usize) + ((n * 8) as usize);
+  m.initDerPtr = xdotPtr;
+  m.initStateMapPtr = stateMap as usize;
+
+  let conv: bool = false;
+  let nPins: i32 = k - nInitUse;
+  for (let it: i32 = 0; it < 24; it++) {
+    let maxRes: f64 = 0.0;
+    for (let col: i32 = 0; col < nTot; col++) {
+      for (let row: i32 = 0; row < n; row++) {
+        evalEqDualSlot(m, activeEqs[row], zVec, col, zVec, 0.0, slot);
+        if (col == 0) {
+          let fv: f64 = slot[0];
+          fInit[row] = fv;
+          let af: f64 = daeAbs(fv);
+          if (af > maxRes) maxRes = af;
+        }
+        jInit[row * nTot + col] = slot[1];
+      }
+      for (let ii: i32 = 0; ii < nInitUse; ii++) {
+        let row: i32 = n + ii;
+        evalEqDualSlot(m, initEqs[ii], zVec, col, zVec, 0.0, slot);
+        if (col == 0) {
+          let fv: f64 = slot[0];
+          fInit[row] = fv;
+          let af: f64 = daeAbs(fv);
+          if (af > maxRes) maxRes = af;
+        }
+        jInit[row * nTot + col] = slot[1];
+      }
+      for (let pi: i32 = 0; pi < nPins; pi++) {
+        let row: i32 = n + nInitUse + pi;
+        let aIdx: i32 = pinActiveIdx[pi];
+        if (col == 0) {
+          let fv: f64 = zVec[aIdx] - startVals[aIdx];
+          fInit[row] = fv;
+          let af: f64 = daeAbs(fv);
+          if (af > maxRes) maxRes = af;
+        }
+        jInit[row * nTot + col] = col == aIdx ? 1.0 : 0.0;
+      }
+    }
+    if (maxRes < 1.0e-11) {
+      conv = true;
+      break;
+    }
+    let iterMark: usize = stdArenaMark();
+    let stepSize: f64 = newtonStepDense(nTot, zVec, fInit, jInit);
+    stdArenaReset(iterMark);
+    if (stepSize < 0.0) {
+      conv = false;
+      break;
+    }
+    if (stepSize < 1.0e-11) {
+      conv = true;
+      break;
+    }
+  }
+
+  m.initDerPtr = 0;
+  m.initStateMapPtr = 0;
+
+  if (conv) {
+    for (let i: i32 = 0; i < n; i++) {
+      let zv: f64 = zVec[i];
+      if (zv == zv && zv < 1.0e300 && zv > -1.0e300) {
+        xVec[i] = zv;
+      }
+      if ((xdotActiveOut as usize) != 0) {
+        let si: i32 = stateMap[i];
+        if (si >= 0) {
+          let dv: f64 = zVec[n + si];
+          xdotActiveOut[i] = (dv == dv && dv < 1.0e300 && dv > -1.0e300) ? dv : 0.0;
+        } else {
+          xdotActiveOut[i] = 0.0;
+        }
+      }
+    }
+  }
+  stdArenaReset(mark);
+  return conv;
+}
+
+function solveConsistentInit(
+  m: DaeModel,
+  n: i32,
+  activeVars: ptr<i32>,
+  activeEqs: ptr<i32>,
+  xVec: ptr<f64>,
+  xdotActiveOut: ptr<f64>,
+  fVec: ptr<f64>,
+  jMat: ptr<f64>,
+  slot: ptr<f64>
+): void {
+  if (n <= 0) return;
+  let mark: usize = stdArenaMark();
+  let initEqs: ptr<i32> = stdAlloc((m.eqCount > 0 ? m.eqCount : 1) * 4) as ptr<i32>;
+  let initHasVar: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
+  let initHasDer: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
+  let tmpVarFlags: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
+  let tmpDerFlags: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
+  let nInit: i32 = 0;
+
+  for (let i: i32 = 0; i < m.eqCount; i++) {
+    let eq: DaeEq = getEq(m, i);
+    if (eq.isInitial == 0 || eq.eliminated != 0) continue;
+    // Handle `pre(v) = rhs` initial equations directly
+    if (eq.isSym == 0 && eq.exprId >= 0) {
+      let ee: DaeExpr = getExpr(m, eq.exprId);
+      if (ee.kind == EXPR_SUB && ee.left >= 0) {
+        let le: DaeExpr = getExpr(m, ee.left);
+        if (le.kind == EXPR_PRE) {
+          let rv: i32 = resolveRootVar(m, le.varId);
+          if (rv >= 0) {
+            evalDynDualSlot(m, ee.right, xVec, -1, xVec, 0.0, slot);
+            let tv: DaeVar = getVar(m, rv);
+            tv.preVal = slot[0];
+            tv.curVal = slot[0];
+          }
+          continue;
+        }
+      }
+    }
+    if (eq.isSym != 0) {
+      initEqs[nInit] = i;
+      nInit += 1;
+      continue;
+    }
+    for (let u: i32 = 0; u < n; u++) {
+      tmpVarFlags[u] = 0;
+      tmpDerFlags[u] = 0;
+    }
+    if (markInitExprTouches(m, eq.exprId, tmpVarFlags, tmpDerFlags, 0)) {
+      initEqs[nInit] = i;
+      nInit += 1;
+      for (let u: i32 = 0; u < n; u++) {
+        if (tmpVarFlags[u] != 0) initHasVar[u] = 1;
+        if (tmpDerFlags[u] != 0) initHasDer[u] = 1;
+      }
+    }
+  }
+
+  if (nInit == n) {
+    solveNewtonDense(m, n, initEqs, xVec, xVec, 0.0, fVec, jMat, slot);
+    stdArenaReset(mark);
+    return;
+  }
+
+  let stateMap: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
+  let stateActiveIdx: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
+  let k: i32 = 0;
+  for (let i: i32 = 0; i < n; i++) {
+    if (getVar(m, activeVars[i]).isState != 0) {
+      stateMap[i] = k;
+      stateActiveIdx[k] = i;
+      k += 1;
+    } else {
+      stateMap[i] = -1;
+    }
+  }
+
+  let anyZeroOrDer: bool = false;
+  for (let s: i32 = 0; s < k; s++) {
+    let aIdx: i32 = stateActiveIdx[s];
+    if (initHasDer[aIdx] != 0 || (initHasVar[aIdx] != 0 && getVar(m, activeVars[aIdx]).startVal == 0.0)) {
+      anyZeroOrDer = true;
+      break;
+    }
+  }
+  let ok: bool = false;
+  if (nInit > 0 && nInit <= k && (nInit == k || anyZeroOrDer)) {
+    let nPins: i32 = k - nInit;
+    let pinActiveIdx: ptr<i32> = stdAlloc((nPins > 0 ? nPins : 1) * 4) as ptr<i32>;
+    let statePinned: ptr<i32> = stdAlloc((k > 0 ? k : 1) * 4) as ptr<i32>;
+    let pPos: i32 = 0;
+    for (let s: i32 = 0; s < k && pPos < nPins; s++) {
+      let aIdx: i32 = stateActiveIdx[s];
+      if (initHasVar[aIdx] == 0 && initHasDer[aIdx] == 0) {
+        pinActiveIdx[pPos] = aIdx;
+        statePinned[s] = 1;
+        pPos += 1;
+      }
+    }
+    for (let s: i32 = 0; s < k && pPos < nPins; s++) {
+      if (statePinned[s] != 0) continue;
+      let aIdx: i32 = stateActiveIdx[s];
+      if (initHasVar[aIdx] == 0) {
+        pinActiveIdx[pPos] = aIdx;
+        statePinned[s] = 1;
+        pPos += 1;
+      }
+    }
+    for (let s: i32 = 0; s < k && pPos < nPins; s++) {
+      if (statePinned[s] != 0) continue;
+      pinActiveIdx[pPos] = stateActiveIdx[s];
+      statePinned[s] = 1;
+      pPos += 1;
+    }
+    if (pPos == nPins) {
+      ok = solveInitNK(m, n, k, activeVars, activeEqs, initEqs, nInit, pinActiveIdx, xVec, xdotActiveOut, stateMap, slot);
+    }
+  }
+
+  if (!ok) {
+    let pinAll: ptr<i32> = stdAlloc((k > 0 ? k : 1) * 4) as ptr<i32>;
+    for (let s: i32 = 0; s < k; s++) pinAll[s] = stateActiveIdx[s];
+    solveInitNK(m, n, k, activeVars, activeEqs, initEqs, 0, pinAll, xVec, xdotActiveOut, stateMap, slot);
+  }
+  stdArenaReset(mark);
+}
+
 export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>): i32 {
   if (modelPtr == 0 || steps <= 0 || tEnd <= 0.0 || outStates == 0) return -1;
   let m: DaeModel = changetype<DaeModel>(modelPtr);
@@ -2999,15 +5180,97 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
   let xVec: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
   let xPrev: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
   let xPrev2: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
+  let xPrev3: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
+  let xPred: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
+  let xdot0: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
   let xInterp: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
+  let xSave: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
   let fVec: ptr<f64> = stdAlloc(n * 8) as ptr<f64>;
   let jMat: ptr<f64> = stdAlloc(n * n * 8) as ptr<f64>;
+  let isStateActive: ptr<i32> = stdAlloc(n * 4) as ptr<i32>;
+  let stateActiveCnt: i32 = 0;
+  for (let i: i32 = 0; i < n; i++) {
+    if (getVar(m, activeVars[i]).isState != 0) {
+      isStateActive[i] = 1;
+      stateActiveCnt += 1;
+    } else {
+      isStateActive[i] = 0;
+    }
+  }
+  if (stateActiveCnt == 0) {
+    for (let i: i32 = 0; i < n; i++) isStateActive[i] = 1;
+  }
+
+  // Build BLT block schedule when structural simplification produced >1 regular SCCs
+  let bltOk: bool = false;
+  let sccCnt: i32 = m.sccCount;
+  let sccEqOff: ptr<i32> = 0 as ptr<i32>;
+  let sccEqList: ptr<i32> = 0 as ptr<i32>;
+  let sccVarOff: ptr<i32> = 0 as ptr<i32>;
+  let sccVarList: ptr<i32> = 0 as ptr<i32>;
+  if (m.structuralSingular == 0 && sccCnt > 1 && m.eqOfActiveVarPtr != 0) {
+    sccEqOff = stdAlloc((sccCnt + 1) * 4) as ptr<i32>;
+    sccEqList = stdAlloc(n * 4) as ptr<i32>;
+    sccVarOff = stdAlloc((sccCnt + 1) * 4) as ptr<i32>;
+    sccVarList = stdAlloc(n * 4) as ptr<i32>;
+    let eqOfVar: ptr<i32> = m.eqOfActiveVarPtr as ptr<i32>;
+    let eqPos: i32 = 0;
+    let varPos: i32 = 0;
+    bltOk = true;
+    for (let cid: i32 = 0; cid < sccCnt; cid++) {
+      sccEqOff[cid] = eqPos;
+      for (let r: i32 = 0; r < n; r++) {
+        if (getEq(m, activeEqs[r]).sccId == cid) {
+          sccEqList[eqPos] = r;
+          eqPos += 1;
+        }
+      }
+      sccVarOff[cid] = varPos;
+      for (let u: i32 = 0; u < n; u++) {
+        let pe: i32 = eqOfVar[u];
+        if (pe >= 0 && pe < n && getEq(m, activeEqs[pe]).sccId == cid) {
+          sccVarList[varPos] = u;
+          varPos += 1;
+        }
+      }
+      if ((eqPos - sccEqOff[cid]) != (varPos - sccVarOff[cid]) || (eqPos - sccEqOff[cid]) <= 0) {
+        bltOk = false;
+        break;
+      }
+    }
+    sccEqOff[sccCnt] = eqPos;
+    sccVarOff[sccCnt] = varPos;
+    if (eqPos != n || varPos != n) bltOk = false;
+  }
+
+  // Collect continuous relation crossing expressions in active equations (depending on time or continuous vars)
+  let maxIfCond: i32 = m.exprCount > 0 ? m.exprCount : 1;
+  let ifCondIds: ptr<i32> = stdAlloc(maxIfCond * 4) as ptr<i32>;
+  let ifCondCntBox: ptr<i32> = stdAlloc(4) as ptr<i32>;
+  ifCondCntBox[0] = 0;
+  for (let r: i32 = 0; r < n; r++) {
+    let eqC: DaeEq = getEq(m, activeEqs[r]);
+    if (eqC.isSym == 0 && eqC.exprId >= 0) {
+      collectEqCmpIds(m, eqC.exprId, ifCondIds, ifCondCntBox, maxIfCond, 0);
+    }
+  }
+  let ifCondCnt: i32 = ifCondCntBox[0];
 
   m.curTime = 0.0;
   m.prevTime = 0.0;
   m.lastEventTime = -1.0;
   m.useBdf2Step = 0;
   m.xPrev2Ptr = 0;
+  m.bdfC0 = 0.0;
+  m.bdfC1 = 0.0;
+  m.bdfC2 = 0.0;
+  m.inWhenRhs = 0;
+  m.isInitialPhase = 1;
+  m.isTerminalPhase = 0;
+  m.terminated = 0;
+  m.assertFailed = 0;
+  m.completedSteps = 0;
+
   for (let i: i32 = 0; i < m.varCount; i++) {
     let vInit: DaeVar = getVar(m, i);
     vInit.preVal = vInit.startVal;
@@ -3018,222 +5281,564 @@ export fn daeSolve(modelPtr: usize, tEnd: f64, steps: i32, outStates: ptr<f64>):
     xVec[i] = sv;
     xPrev[i] = sv;
     xPrev2[i] = sv;
+    xPrev3[i] = sv;
+    xdot0[i] = 0.0;
   }
 
-  // Initial equation solving phase at t = 0.0 (when initial equations match active unknown count)
-  let initEqs: ptr<i32> = stdAlloc((m.eqCount > 0 ? m.eqCount : 1) * 4) as ptr<i32>;
-  let nInit: i32 = 0;
-  for (let i: i32 = 0; i < m.eqCount; i++) {
-    if (getEq(m, i).isInitial != 0) {
-      initEqs[nInit] = i;
-      nInit += 1;
-    }
+  // Consistent DAE initialization phase at t = 0.0
+  solveConsistentInit(m, n, activeVars, activeEqs, xVec, xdot0, fVec, jMat, slot);
+  for (let i: i32 = 0; i < n; i++) {
+    let tv0: DaeVar = getVar(m, activeVars[i]);
+    tv0.curVal = xVec[i];
+    tv0.preVal = xVec[i];
+    xPrev[i] = xVec[i];
+    xPrev2[i] = xVec[i];
+    xPrev3[i] = xVec[i];
   }
-  if (nInit == n && n > 0) {
-    for (let it: i32 = 0; it < 24; it++) {
-      let maxRes0: f64 = 0.0;
-      for (let col: i32 = 0; col < n; col++) {
-        for (let row: i32 = 0; row < n; row++) {
-          evalEqDualSlot(m, initEqs[row], xVec, col, xVec, 0.0, slot);
-          let fv0: f64 = slot[0];
-          if (col == 0) {
-            fVec[row] = fv0;
-            let af0: f64 = daeAbs(fv0);
-            if (af0 > maxRes0) maxRes0 = af0;
-          }
-          jMat[row * n + col] = slot[1];
-        }
-      }
-      if (maxRes0 < 1.0e-12) break;
-      let iMark0: usize = stdArenaMark();
-      let step0: f64 = newtonStepDense(n, xVec, fVec, jMat);
-      stdArenaReset(iMark0);
-      if (step0 < 0.0 || step0 < 1.0e-12) break;
-    }
-    for (let i: i32 = 0; i < n; i++) {
-      let tv0: DaeVar = getVar(m, activeVars[i]);
-      tv0.curVal = xVec[i];
-      tv0.preVal = xVec[i];
-      xPrev[i] = xVec[i];
-      xPrev2[i] = xVec[i];
-    }
-  }
+  syncVarsFromVec(m, n, activeVars, xVec);
 
+  // Initialize edge() states and evaluate t = 0 sample()/initial() when triggers
+  for (let ei: i32 = 0; ei < m.exprCount; ei++) {
+    let ee: DaeExpr = getExpr(m, ei);
+    if (ee.kind == EXPR_EDGE) {
+      evalDynDualSlot(m, ee.left, xVec, -1, xVec, 0.0, slot);
+      ee.varId = slot[0] > 0.5 ? 1 : 0;
+    }
+  }
   for (let wi: i32 = 0; wi < m.whenCount; wi++) {
     let w0: DaeWhenClause = getWhen(m, wi);
     if (w0.isAlgorithm == 0 && w0.condExprId >= 0) {
       evalDynDualSlot(m, w0.condExprId, xVec, -1, xVec, 0.0, slot);
-      w0.prevCond = slot[0] > 0.5 ? 1 : 0;
+      let initC: i32 = slot[0] > 0.5 ? 1 : 0;
+      let ce0: DaeExpr = getExpr(m, w0.condExprId);
+      if (initC != 0 && (ce0.kind == EXPR_SAMPLE || ce0.kind == EXPR_INITIAL)) {
+        m.lastEventTime = 0.0;
+        if (w0.actionKind == DAE_ACT_TERMINATE) {
+          m.terminated = 1;
+          m.isTerminalPhase = 1;
+        } else if (w0.actionKind == DAE_ACT_ASSERT) {
+          evalDynDualSlot(m, w0.rhsExprId, xVec, -1, xVec, 0.0, slot);
+          if (slot[0] <= 0.5) {
+            m.assertFailed = 1;
+            m.terminated = 1;
+          }
+        } else {
+          evalDynDualSlot(m, w0.rhsExprId, xVec, -1, xVec, 0.0, slot);
+          let tv0: DaeVar = getVar(m, w0.targetVarId);
+          let nv0: f64 = slot[0];
+          if (tv0.varType == DAE_TYPE_INT || tv0.varType == DAE_TYPE_ENUM) nv0 = (nv0 as i32) as f64;
+          else if (tv0.varType == DAE_TYPE_BOOL) nv0 = nv0 > 0.5 ? 1.0 : 0.0;
+          tv0.curVal = nv0;
+          if (w0.actionKind == DAE_ACT_REINIT && tv0.activeIdx >= 0) {
+            xVec[tv0.activeIdx] = nv0;
+            xPrev[tv0.activeIdx] = nv0;
+            xPrev2[tv0.activeIdx] = nv0;
+          }
+        }
+      }
+      w0.prevCond = initC;
     } else {
       w0.prevCond = 0;
     }
   }
 
-  let dt: f64 = tEnd / (steps as f64);
+  // Evaluate initial assertions / terminate hooks
+  for (let ai: i32 = 0; ai < m.assertCount; ai++) {
+    let ar: DaeAssertRec = getAssertRec(m, ai);
+    if (ar.isTerminate != 0 && ar.isInitial != 0) {
+      m.terminated = 1;
+      m.isTerminalPhase = 1;
+    } else if (ar.isInitial != 0 && ar.condExprId >= 0) {
+      evalDynDualSlot(m, ar.condExprId, xVec, -1, xVec, 0.0, slot);
+      if (slot[0] <= 0.5) {
+        m.assertFailed = 1;
+        m.terminated = 1;
+      }
+    }
+  }
+  if (m.terminated != 0) {
+    m.isInitialPhase = 0;
+    stdArenaReset(mark);
+    return m.assertFailed != 0 ? -2 : n;
+  }
+
+  let dtOut: f64 = tEnd / (steps as f64);
+  let hCur: f64 = dtOut;
+  let hMin: f64 = dtOut * 1.0e-5;
+  let hPrev: f64 = 0.0;
+  let hPrev2: f64 = 0.0;
+  let hasH1: bool = false;
+  let hasH2: bool = false;
+  let rtol: f64 = 8.0e-6;
+  let atol: f64 = 1.0e-8;
   let hadReinit: bool = false;
+  let reinitFired: ptr<i32> = stdAlloc((m.whenCount > 0 ? m.whenCount : 1) * 4) as ptr<i32>;
+  let reinitVals: ptr<f64> = stdAlloc((m.whenCount > 0 ? m.whenCount : 1) * 8) as ptr<f64>;
 
   for (let s: i32 = 0; s < steps; s++) {
-    m.prevTime = m.curTime;
-    m.curTime = ((s + 1) as f64) * dt;
-    for (let i: i32 = 0; i < m.varCount; i++) {
-      let vs: DaeVar = getVar(m, i);
-      vs.preVal = vs.curVal;
-    }
-    for (let i: i32 = 0; i < n; i++) {
-      xPrev2[i] = xPrev[i];
-      xPrev[i] = xVec[i];
-    }
-    if (s > 0 && !hadReinit && m.solverMethod == DAE_SOLVER_BDF2) {
-      m.useBdf2Step = 1;
-      m.xPrev2Ptr = xPrev2 as usize;
-    } else {
-      m.useBdf2Step = 0;
-      m.xPrev2Ptr = 0;
-    }
-    hadReinit = false;
+    let tEndStep: f64 = ((s + 1) as f64) * dtOut;
+    let tSub: f64 = m.curTime;
+    let subCount: i32 = 0;
 
-    for (let it: i32 = 0; it < 24; it++) {
-      let maxRes: f64 = 0.0;
-      for (let col: i32 = 0; col < n; col++) {
-        for (let row: i32 = 0; row < n; row++) {
-          evalEqDualSlot(m, activeEqs[row], xVec, col, xPrev, dt, slot);
-          let fv: f64 = slot[0];
-          if (col == 0) {
-            fVec[row] = fv;
-            let af: f64 = daeAbs(fv);
-            if (af > maxRes) maxRes = af;
-          }
-          jMat[row * n + col] = slot[1];
+    while (tSub < tEndStep - 1.0e-12 * dtOut && subCount < 512 && m.terminated == 0) {
+      subCount += 1;
+      let tRem: f64 = tEndStep - tSub;
+      let hTry: f64 = hCur < tRem ? hCur : tRem;
+      if (tRem - hTry < 1.0e-9 * dtOut || subCount >= 500) {
+        hTry = tRem;
+      }
+
+      m.isInitialPhase = 0;
+      m.isTerminalPhase = (s == steps - 1 && tSub + hTry >= tEndStep - 1.0e-12 * dtOut) ? 1 : 0;
+      m.prevTime = tSub;
+      m.curTime = tSub + hTry;
+      for (let i: i32 = 0; i < m.varCount; i++) {
+        let vs: DaeVar = getVar(m, i);
+        vs.preVal = vs.curVal;
+      }
+      for (let i: i32 = 0; i < n; i++) {
+        xPrev[i] = xVec[i];
+        xSave[i] = xVec[i];
+      }
+
+      // Compute predictor xPred (quadratic Lagrange when 3 history points exist)
+      if (hasH2 && !hadReinit && m.solverMethod == DAE_SOLVER_BDF2 && hPrev > 0.0 && hPrev2 > 0.0) {
+        let denomL: f64 = hPrev * hPrev2 * (hPrev + hPrev2);
+        let l0: f64 = (hTry * (hTry + hPrev) * hPrev) / denomL;
+        let l1: f64 = (-hTry * (hTry + hPrev + hPrev2) * (hPrev + hPrev2)) / denomL;
+        let l2: f64 = ((hTry + hPrev) * (hTry + hPrev + hPrev2) * hPrev2) / denomL;
+        for (let i: i32 = 0; i < n; i++) {
+          xPred[i] = l0 * xPrev3[i] + l1 * xPrev2[i] + l2 * xPrev[i];
+          if (ifCondCnt == 0 && m.whenCount == 0) xVec[i] = xPred[i];
+        }
+      } else if (hasH1 && !hadReinit && hPrev > 0.0) {
+        let rLin: f64 = hTry / hPrev;
+        for (let i: i32 = 0; i < n; i++) {
+          xPred[i] = xPrev[i] + rLin * (xPrev[i] - xPrev2[i]);
+          if (ifCondCnt == 0 && m.whenCount == 0) xVec[i] = xPred[i];
+        }
+      } else if (!hasH1 && !hadReinit) {
+        for (let i: i32 = 0; i < n; i++) {
+          xPred[i] = xPrev[i] + hTry * xdot0[i];
+        }
+      } else {
+        for (let i: i32 = 0; i < n; i++) {
+          xPred[i] = xPrev[i];
         }
       }
-      if (maxRes < 1.0e-12) break;
 
-      let iterMark: usize = stdArenaMark();
-      let stepSize: f64 = newtonStepDense(n, xVec, fVec, jMat);
-      stdArenaReset(iterMark);
-      if (stepSize < 0.0) {
+      if (hasH1 && !hadReinit && m.solverMethod == DAE_SOLVER_BDF2 && hPrev > 0.0) {
+        let rBdf: f64 = hTry / hPrev;
+        let dBdf: f64 = hTry * (1.0 + rBdf);
+        m.useBdf2Step = 1;
+        m.xPrev2Ptr = xPrev2 as usize;
+        m.bdfC0 = (1.0 + 2.0 * rBdf) / dBdf;
+        m.bdfC1 = -(1.0 + rBdf) / hTry;
+        m.bdfC2 = (rBdf * rBdf) / dBdf;
+      } else {
         m.useBdf2Step = 0;
         m.xPrev2Ptr = 0;
+        m.bdfC0 = 0.0;
+        m.bdfC1 = 0.0;
+        m.bdfC2 = 0.0;
+      }
+
+      let stepOk: bool = false;
+      if (bltOk) {
+        stepOk = solveNewtonBlt(m, n, activeEqs, sccCnt, sccEqOff, sccEqList, sccVarOff, sccVarList, xVec, xPrev, hTry, xInterp, fVec, jMat, slot);
+        if (!stepOk) {
+          for (let i: i32 = 0; i < n; i++) xVec[i] = xSave[i];
+        }
+      }
+      if (!stepOk) {
+        stepOk = solveNewtonDense(m, n, activeEqs, xVec, xPrev, hTry, fVec, jMat, slot);
+      }
+      if (!stepOk) {
+        for (let i: i32 = 0; i < n; i++) xVec[i] = xSave[i];
+        if (hTry > hMin * 1.5 && subCount < 500) {
+          hCur = hTry * 0.5;
+          if (hCur < hMin) hCur = hMin;
+          m.curTime = tSub;
+          continue;
+        }
+        m.useBdf2Step = 0;
+        m.xPrev2Ptr = 0;
+        m.bdfC0 = 0.0;
         stdArenaReset(mark);
         return -1;
       }
-      if (stepSize < 1.0e-12) break;
-    }
 
-    // Sync solved continuous values and aliases before evaluating when/algorithm clauses
-    for (let i: i32 = 0; i < n; i++) {
-      getVar(m, activeVars[i]).curVal = xVec[i];
-    }
-    for (let i: i32 = 0; i < m.varCount; i++) {
-      let va: DaeVar = getVar(m, i);
-      if (va.aliasTo >= 0) {
-        let rva: i32 = resolveRootVar(m, i);
-        if (rva >= 0) {
-          let rRoot: DaeVar = getVar(m, rva);
-          va.curVal = rRoot.aliasTo == ALIAS_CONST ? rRoot.aliasConst : rRoot.curVal;
+      // Adaptive LTE check for BDF2 and initial Backward Euler / 2-point transition steps
+      let errNorm: f64 = 0.0;
+      if (hasH2 && !hadReinit && m.solverMethod == DAE_SOLVER_BDF2 && hTry > hMin * 1.5 && subCount < 500) {
+        for (let i: i32 = 0; i < n; i++) {
+          if (isStateActive[i] == 0) continue;
+          let ax: f64 = daeAbs(xVec[i]);
+          let ap: f64 = daeAbs(xPrev[i]);
+          let sc: f64 = atol + rtol * (ax > ap ? ax : ap);
+          let eVal: f64 = (daeAbs(xVec[i] - xPred[i]) * 0.25) / sc;
+          if (eVal > errNorm) errNorm = eVal;
+        }
+        if (errNorm > 1.0) {
+          for (let i: i32 = 0; i < n; i++) xVec[i] = xSave[i];
+          hCur = hTry * 0.5;
+          if (hCur < hMin) hCur = hMin;
+          m.curTime = tSub;
+          continue;
+        }
+      } else if (hasH1 && !hasH2 && !hadReinit && m.solverMethod == DAE_SOLVER_BDF2 && hTry > hMin * 1.5 && subCount < 500) {
+        for (let i: i32 = 0; i < n; i++) {
+          if (isStateActive[i] == 0) continue;
+          let ax: f64 = daeAbs(xVec[i]);
+          let ap: f64 = daeAbs(xPrev[i]);
+          let sc: f64 = atol + rtol * (ax > ap ? ax : ap);
+          let eVal: f64 = (daeAbs(xVec[i] - xPred[i]) * 0.15) / sc;
+          if (eVal > errNorm) errNorm = eVal;
+        }
+        if (errNorm > 1.0) {
+          for (let i: i32 = 0; i < n; i++) xVec[i] = xSave[i];
+          hCur = hTry * 0.5;
+          if (hCur < hMin) hCur = hMin;
+          m.curTime = tSub;
+          continue;
+        }
+      } else if (!hasH1 && !hadReinit && m.solverMethod == DAE_SOLVER_BDF2 && hTry > hMin * 1.5 && subCount < 500) {
+        for (let i: i32 = 0; i < n; i++) {
+          if (isStateActive[i] == 0) continue;
+          let ax: f64 = daeAbs(xVec[i]);
+          let ap: f64 = daeAbs(xPrev[i]);
+          let sc: f64 = atol + rtol * (ax > ap ? ax : ap);
+          let eVal: f64 = (daeAbs(xVec[i] - xPred[i]) * 0.5) / sc;
+          if (eVal > errNorm) errNorm = eVal;
+        }
+        if (errNorm > 1.0) {
+          for (let i: i32 = 0; i < n; i++) xVec[i] = xSave[i];
+          hCur = hTry * 0.5;
+          if (hCur < hMin) hCur = hMin;
+          m.curTime = tSub;
+          continue;
         }
       }
-    }
 
-    for (let wi: i32 = 0; wi < m.whenCount; wi++) {
-      let w: DaeWhenClause = getWhen(m, wi);
-      if (w.isAlgorithm != 0) {
-        evalDynDualSlot(m, w.rhsExprId, xVec, -1, xPrev, dt, slot);
-        let tv: DaeVar = getVar(m, w.targetVarId);
-        let valAlg: f64 = slot[0];
-        if (tv.varType == DAE_TYPE_INT || tv.varType == DAE_TYPE_ENUM) {
-          let iValAlg: i32 = valAlg as i32;
-          valAlg = iValAlg as f64;
-        } else if (tv.varType == DAE_TYPE_BOOL) {
-          valAlg = valAlg > 0.5 ? 1.0 : 0.0;
-        }
-        tv.curVal = valAlg;
-        if (tv.activeIdx >= 0) xVec[tv.activeIdx] = valAlg;
-      } else if (w.condExprId >= 0) {
-        evalDynDualSlot(m, w.condExprId, xVec, -1, xPrev, dt, slot);
-        let curCond: i32 = slot[0] > 0.5 ? 1 : 0;
-        if (w.prevCond == 0 && curCond != 0) {
-          // Localize zero-crossing event via 16-step bisection along [xPrev, xVec]
-          let savedCurT: f64 = m.curTime;
-          let evalStatePtr: ptr<f64> = xVec;
-          let ce: DaeExpr = getExpr(m, w.condExprId);
-          if (ce.kind >= EXPR_CMP_LT && ce.kind <= EXPR_CMP_GE) {
+      let didCross: bool = false;
+      // Relation zero-crossing localization for time/state-dependent `if` and comparison expressions
+      if (ifCondCnt > 0) {
+        let savedT: f64 = m.curTime;
+        let earliestMid: f64 = 2.0;
+        let earliestLo: f64 = 0.0;
+        let anyIfCross: bool = false;
+        for (let ii: i32 = 0; ii < ifCondCnt; ii++) {
+          let cidExpr: i32 = ifCondIds[ii];
+          m.curTime = m.prevTime;
+          evalDynDualSlot(m, cidExpr, xPrev, -1, xPrev, hTry, slot);
+          let c0: i32 = slot[0] > 0.5 ? 1 : 0;
+          m.curTime = savedT;
+          evalDynDualSlot(m, cidExpr, xVec, -1, xPrev, hTry, slot);
+          let c1: i32 = slot[0] > 0.5 ? 1 : 0;
+          if (c0 != c1) {
+            anyIfCross = true;
             let lo: f64 = 0.0;
             let hi: f64 = 1.0;
             for (let bi: i32 = 0; bi < 16; bi++) {
               let mid: f64 = 0.5 * (lo + hi);
-              for (let k: i32 = 0; k < n; k++) {
-                xInterp[k] = xPrev[k] + mid * (xVec[k] - xPrev[k]);
-              }
-              m.curTime = m.prevTime + mid * dt;
-              evalDynDualSlot(m, w.condExprId, xInterp, -1, xPrev, dt, slot);
-              if (slot[0] > 0.5) hi = mid;
-              else lo = mid;
+              for (let k: i32 = 0; k < n; k++) xInterp[k] = xPrev[k] + mid * (xVec[k] - xPrev[k]);
+              m.curTime = m.prevTime + mid * hTry;
+              evalDynDualSlot(m, cidExpr, xInterp, -1, xPrev, hTry, slot);
+              let cm: i32 = slot[0] > 0.5 ? 1 : 0;
+              if (cm == c0) lo = mid;
+              else hi = mid;
             }
-            for (let k: i32 = 0; k < n; k++) {
-              xInterp[k] = xPrev[k] + hi * (xVec[k] - xPrev[k]);
+            if (hi < earliestMid) {
+              earliestMid = hi;
+              earliestLo = lo;
             }
-            m.curTime = m.prevTime + hi * dt;
-            m.lastEventTime = m.curTime;
-            evalStatePtr = xInterp;
-          } else {
-            m.lastEventTime = m.curTime;
-          }
-          evalDynDualSlot(m, w.rhsExprId, evalStatePtr, -1, xPrev, dt, slot);
-          m.curTime = savedCurT;
-          let tv: DaeVar = getVar(m, w.targetVarId);
-          let newVal: f64 = slot[0];
-          if (w.actionKind == DAE_ACT_REINIT) {
-            tv.curVal = newVal;
-            if (tv.activeIdx >= 0) xVec[tv.activeIdx] = newVal;
-            hadReinit = true;
-          } else {
-            if (tv.varType == DAE_TYPE_INT || tv.varType == DAE_TYPE_ENUM) {
-              let iNewVal: i32 = newVal as i32;
-              newVal = iNewVal as f64;
-            } else if (tv.varType == DAE_TYPE_BOOL) {
-              newVal = newVal > 0.5 ? 1.0 : 0.0;
-            }
-            tv.curVal = newVal;
           }
         }
-        w.prevCond = curCond;
+        m.curTime = savedT;
+        if (anyIfCross) {
+          didCross = true;
+          if (earliestMid > 1.0e-6) {
+            let dt1: f64 = earliestMid < 1.0 - 1.0e-6 ? earliestLo * hTry : (hTry > 1.0e-7 ? hTry - 1.0e-9 : hTry * 0.99);
+            let dt2: f64 = savedT - (m.prevTime + dt1);
+            if (dt1 > 1.0e-9 && dt2 > 0.0) {
+              m.useBdf2Step = 0;
+              m.xPrev2Ptr = 0;
+              m.bdfC0 = 0.0;
+              let fracGuess: f64 = hTry > 0.0 ? dt1 / hTry : 1.0;
+              for (let k: i32 = 0; k < n; k++) xVec[k] = xPrev[k] + fracGuess * (xVec[k] - xPrev[k]);
+              m.curTime = m.prevTime + dt1;
+              m.lastEventTime = m.curTime;
+              if (solveNewtonDense(m, n, activeEqs, xVec, xPrev, dt1, fVec, jMat, slot)) {
+                for (let k: i32 = 0; k < n; k++) xInterp[k] = xVec[k];
+                m.curTime = savedT;
+                if (!solveNewtonDense(m, n, activeEqs, xVec, xInterp, dt2, fVec, jMat, slot)) {
+                  for (let k: i32 = 0; k < n; k++) xVec[k] = xInterp[k];
+                }
+              } else {
+                m.curTime = savedT;
+                for (let k: i32 = 0; k < n; k++) xVec[k] = xSave[k];
+                solveNewtonDense(m, n, activeEqs, xVec, xPrev, hTry, fVec, jMat, slot);
+              }
+            }
+          }
+        }
       }
-    }
 
-    for (let ei: i32 = 0; ei < m.exprCount; ei++) {
-      let ee: DaeExpr = getExpr(m, ei);
-      if (ee.kind == EXPR_EDGE) {
-        evalDynDualSlot(m, ee.left, xVec, -1, xPrev, dt, slot);
-        ee.varId = slot[0] > 0.5 ? 1 : 0;
+      // Sync solved continuous values and aliases before evaluating when/algorithm clauses
+      syncVarsFromVec(m, n, activeVars, xVec);
+
+      let anyReinit: bool = false;
+      let reinitTime: f64 = m.curTime;
+      let reinitHasInterp: bool = false;
+      for (let wi: i32 = 0; wi < m.whenCount; wi++) reinitFired[wi] = 0;
+
+      for (let wi: i32 = 0; wi < m.whenCount; wi++) {
+        let w: DaeWhenClause = getWhen(m, wi);
+        if (w.isAlgorithm != 0) {
+          evalDynDualSlot(m, w.rhsExprId, xVec, -1, xPrev, hTry, slot);
+          let tv: DaeVar = getVar(m, w.targetVarId);
+          let valAlg: f64 = slot[0];
+          if (tv.varType == DAE_TYPE_INT || tv.varType == DAE_TYPE_ENUM) {
+            let iValAlg: i32 = valAlg as i32;
+            valAlg = iValAlg as f64;
+          } else if (tv.varType == DAE_TYPE_BOOL) {
+            valAlg = valAlg > 0.5 ? 1.0 : 0.0;
+          }
+          tv.curVal = valAlg;
+          if (tv.activeIdx >= 0) xVec[tv.activeIdx] = valAlg;
+        } else if (w.condExprId >= 0) {
+          evalDynDualSlot(m, w.condExprId, xVec, -1, xPrev, hTry, slot);
+          let curCond: i32 = slot[0] > 0.5 ? 1 : 0;
+          if (w.prevCond == 0 && curCond != 0) {
+            let savedCurT: f64 = m.curTime;
+            let evalStatePtr: ptr<f64> = xVec;
+            let ce: DaeExpr = getExpr(m, w.condExprId);
+            if (ce.kind >= EXPR_CMP_LT && ce.kind <= EXPR_CMP_GE) {
+              let lo: f64 = 0.0;
+              let hi: f64 = 1.0;
+              for (let bi: i32 = 0; bi < 16; bi++) {
+                let mid: f64 = 0.5 * (lo + hi);
+                for (let k: i32 = 0; k < n; k++) {
+                  xInterp[k] = xPrev[k] + mid * (xVec[k] - xPrev[k]);
+                }
+                m.curTime = m.prevTime + mid * hTry;
+                evalDynDualSlot(m, w.condExprId, xInterp, -1, xPrev, hTry, slot);
+                if (slot[0] > 0.5) hi = mid;
+                else lo = mid;
+              }
+              for (let k: i32 = 0; k < n; k++) {
+                xInterp[k] = xPrev[k] + hi * (xVec[k] - xPrev[k]);
+              }
+              m.curTime = m.prevTime + hi * hTry;
+              m.lastEventTime = m.curTime;
+              evalStatePtr = xInterp;
+            } else if (ce.kind == EXPR_EDGE && ce.left >= 0 && getExpr(m, ce.left).kind >= EXPR_CMP_LT && getExpr(m, ce.left).kind <= EXPR_CMP_GE) {
+              let lo: f64 = 0.0;
+              let hi: f64 = 1.0;
+              for (let bi: i32 = 0; bi < 16; bi++) {
+                let mid: f64 = 0.5 * (lo + hi);
+                for (let k: i32 = 0; k < n; k++) {
+                  xInterp[k] = xPrev[k] + mid * (xVec[k] - xPrev[k]);
+                }
+                m.curTime = m.prevTime + mid * hTry;
+                evalDynDualSlot(m, ce.left, xInterp, -1, xPrev, hTry, slot);
+                if (slot[0] > 0.5) hi = mid;
+                else lo = mid;
+              }
+              for (let k: i32 = 0; k < n; k++) {
+                xInterp[k] = xPrev[k] + hi * (xVec[k] - xPrev[k]);
+              }
+              m.curTime = m.prevTime + hi * hTry;
+              m.lastEventTime = m.curTime;
+              evalStatePtr = xInterp;
+            } else if (ce.kind == EXPR_SAMPLE) {
+              evalDynDualSlot(m, ce.left, xVec, -1, xPrev, hTry, slot);
+              let stT: f64 = slot[0];
+              evalDynDualSlot(m, ce.right, xVec, -1, xPrev, hTry, slot);
+              let ivT: f64 = slot[0];
+              if (ivT > 0.0) {
+                let kCur: f64 = floorF64((savedCurT - stT + 1.0e-12) / ivT);
+                let tEv: f64 = stT + kCur * ivT;
+                if (tEv < m.prevTime) tEv = m.prevTime;
+                if (tEv > savedCurT) tEv = savedCurT;
+                let frac: f64 = hTry > 0.0 ? (tEv - m.prevTime) / hTry : 1.0;
+                for (let k: i32 = 0; k < n; k++) {
+                  xInterp[k] = xPrev[k] + frac * (xVec[k] - xPrev[k]);
+                }
+                m.curTime = tEv;
+                m.lastEventTime = tEv;
+                evalStatePtr = xInterp;
+              } else {
+                m.lastEventTime = m.curTime;
+              }
+            } else {
+              m.lastEventTime = m.curTime;
+            }
+
+            if (w.actionKind == DAE_ACT_TERMINATE) {
+              m.terminated = 1;
+              m.isTerminalPhase = 1;
+              if (evalStatePtr == xInterp) {
+                for (let k: i32 = 0; k < n; k++) xVec[k] = xInterp[k];
+              }
+              m.curTime = savedCurT;
+              w.prevCond = curCond;
+              break;
+            } else if (w.actionKind == DAE_ACT_ASSERT) {
+              m.inWhenRhs = 1;
+              evalDynDualSlot(m, w.rhsExprId, evalStatePtr, -1, xPrev, hTry, slot);
+              m.inWhenRhs = 0;
+              m.curTime = savedCurT;
+              if (slot[0] <= 0.5) {
+                m.assertFailed = 1;
+                m.terminated = 1;
+                w.prevCond = curCond;
+                break;
+              }
+            } else if (w.actionKind == DAE_ACT_REINIT) {
+              m.inWhenRhs = 1;
+              evalDynDualSlot(m, w.rhsExprId, evalStatePtr, -1, xPrev, hTry, slot);
+              m.inWhenRhs = 0;
+              reinitFired[wi] = 1;
+              reinitVals[wi] = slot[0];
+              anyReinit = true;
+              if (evalStatePtr == xInterp && (!reinitHasInterp || m.curTime < reinitTime)) {
+                reinitTime = m.curTime;
+                reinitHasInterp = true;
+                for (let k: i32 = 0; k < n; k++) xSave[k] = xInterp[k];
+              }
+              m.curTime = savedCurT;
+            } else {
+              m.inWhenRhs = 1;
+              evalDynDualSlot(m, w.rhsExprId, evalStatePtr, -1, xPrev, hTry, slot);
+              m.inWhenRhs = 0;
+              m.curTime = savedCurT;
+              let tv: DaeVar = getVar(m, w.targetVarId);
+              let newVal: f64 = slot[0];
+              if (tv.varType == DAE_TYPE_INT || tv.varType == DAE_TYPE_ENUM) {
+                let iNewVal: i32 = newVal as i32;
+                newVal = iNewVal as f64;
+              } else if (tv.varType == DAE_TYPE_BOOL) {
+                newVal = newVal > 0.5 ? 1.0 : 0.0;
+              }
+              tv.curVal = newVal;
+              if (tv.activeIdx >= 0) xVec[tv.activeIdx] = newVal;
+            }
+          }
+          w.prevCond = curCond;
+        }
       }
+
+      if (anyReinit && m.terminated == 0) {
+        let savedCurT2: f64 = m.curTime;
+        if (reinitHasInterp) {
+          for (let k: i32 = 0; k < n; k++) xVec[k] = xSave[k];
+        }
+        for (let wi: i32 = 0; wi < m.whenCount; wi++) {
+          if (reinitFired[wi] != 0) {
+            let wR: DaeWhenClause = getWhen(m, wi);
+            let tvR: DaeVar = getVar(m, wR.targetVarId);
+            tvR.curVal = reinitVals[wi];
+            if (tvR.activeIdx >= 0) xVec[tvR.activeIdx] = reinitVals[wi];
+          }
+        }
+        let dtRem: f64 = savedCurT2 - reinitTime;
+        if (reinitHasInterp && dtRem > 1.0e-9) {
+          for (let k: i32 = 0; k < n; k++) xInterp[k] = xVec[k];
+          m.useBdf2Step = 0;
+          m.xPrev2Ptr = 0;
+          m.bdfC0 = 0.0;
+          if (solveNewtonDense(m, n, activeEqs, xVec, xInterp, dtRem, fVec, jMat, slot)) {
+            syncVarsFromVec(m, n, activeVars, xVec);
+            for (let wi: i32 = 0; wi < m.whenCount; wi++) {
+              let wUp: DaeWhenClause = getWhen(m, wi);
+              if (wUp.isAlgorithm == 0 && wUp.condExprId >= 0) {
+                evalDynDualSlot(m, wUp.condExprId, xVec, -1, xInterp, dtRem, slot);
+                wUp.prevCond = slot[0] > 0.5 ? 1 : 0;
+              }
+            }
+          }
+        }
+        syncVarsFromVec(m, n, activeVars, xVec);
+      }
+
+      for (let ei: i32 = 0; ei < m.exprCount; ei++) {
+        let ee: DaeExpr = getExpr(m, ei);
+        if (ee.kind == EXPR_EDGE) {
+          evalDynDualSlot(m, ee.left, xVec, -1, xPrev, hTry, slot);
+          ee.varId = slot[0] > 0.5 ? 1 : 0;
+        }
+      }
+
+      // Check top-level assertions & terminate hooks
+      for (let ai: i32 = 0; ai < m.assertCount; ai++) {
+        let ar: DaeAssertRec = getAssertRec(m, ai);
+        if (ar.isInitial != 0) continue;
+        if (ar.isTerminate != 0) {
+          m.terminated = 1;
+          m.isTerminalPhase = 1;
+          break;
+        }
+        if (ar.condExprId >= 0) {
+          evalDynDualSlot(m, ar.condExprId, xVec, -1, xPrev, hTry, slot);
+          if (slot[0] <= 0.5) {
+            m.assertFailed = 1;
+            m.terminated = 1;
+            break;
+          }
+        }
+      }
+
+      if (anyReinit || didCross) {
+        hadReinit = true;
+        hasH1 = false;
+        hasH2 = false;
+        hPrev = 0.0;
+        hPrev2 = 0.0;
+      } else {
+        for (let i: i32 = 0; i < n; i++) {
+          xPrev3[i] = xPrev2[i];
+          xPrev2[i] = xPrev[i];
+        }
+        hPrev2 = hPrev;
+        hPrev = hTry;
+        hasH2 = hasH1;
+        hasH1 = true;
+        hadReinit = false;
+        if (hTry >= hCur * 0.99) {
+          if (errNorm < 0.05) {
+            let hGrow: f64 = hCur * 1.6;
+            hCur = hGrow < dtOut ? hGrow : dtOut;
+          } else if (errNorm < 0.3) {
+            let hGrow: f64 = hCur * 1.25;
+            hCur = hGrow < dtOut ? hGrow : dtOut;
+          }
+        }
+      }
+
+      tSub = tSub + hTry;
     }
 
     let rowBase: i32 = s * n;
     for (let i: i32 = 0; i < n; i++) {
       outStates[rowBase + i] = xVec[i];
     }
+    m.completedSteps = s + 1;
+    if (m.terminated != 0) break;
   }
 
   m.useBdf2Step = 0;
   m.xPrev2Ptr = 0;
+  m.bdfC0 = 0.0;
+  m.bdfC1 = 0.0;
+  m.bdfC2 = 0.0;
+  m.isInitialPhase = 0;
 
-  for (let i: i32 = 0; i < n; i++) {
-    getVar(m, activeVars[i]).curVal = xVec[i];
-  }
-  for (let i: i32 = 0; i < m.varCount; i++) {
-    let v: DaeVar = getVar(m, i);
-    if (v.aliasTo >= 0) {
-      let rv: i32 = resolveRootVar(m, i);
-      if (rv >= 0) {
-        let rootV: DaeVar = getVar(m, rv);
-        v.curVal = rootV.aliasTo == ALIAS_CONST ? rootV.aliasConst : rootV.curVal;
-      }
-    }
-  }
+  syncVarsFromVec(m, n, activeVars, xVec);
 
+  let exitCode: i32 = m.assertFailed != 0 ? -2 : n;
   stdArenaReset(mark);
-  return n;
+  return exitCode;
 }
 
 // ============================================================================
@@ -3292,6 +5897,42 @@ export fn daeSccCount(modelPtr: usize): i32 {
 
 export fn daeStructuralSingularCount(modelPtr: usize): i32 {
   return modelPtr != 0 ? changetype<DaeModel>(modelPtr).structuralSingular : -1;
+}
+
+export fn daeTearCount(modelPtr: usize): i32 {
+  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).tearCount : 0;
+}
+
+export fn daeCompletedSteps(modelPtr: usize): i32 {
+  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).completedSteps : 0;
+}
+
+export fn daeTerminated(modelPtr: usize): i32 {
+  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).terminated : 0;
+}
+
+export fn daeAssertFailed(modelPtr: usize): i32 {
+  return modelPtr != 0 ? changetype<DaeModel>(modelPtr).assertFailed : 0;
+}
+
+export fn daeActiveVarNamePtr(modelPtr: usize, activeIdx: i32): usize {
+  if (modelPtr == 0 || activeIdx < 0) return 0;
+  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  if (activeIdx >= m.activeVarCount || m.activeVarsPtr == 0) return 0;
+  let activeVars: ptr<i32> = m.activeVarsPtr as ptr<i32>;
+  let vid: i32 = activeVars[activeIdx];
+  if (vid < 0 || vid >= m.varCount) return 0;
+  return getVar(m, vid).namePtr;
+}
+
+export fn daeActiveVarNameLen(modelPtr: usize, activeIdx: i32): i32 {
+  if (modelPtr == 0 || activeIdx < 0) return 0;
+  let m: DaeModel = changetype<DaeModel>(modelPtr);
+  if (activeIdx >= m.activeVarCount || m.activeVarsPtr == 0) return 0;
+  let activeVars: ptr<i32> = m.activeVarsPtr as ptr<i32>;
+  let vid: i32 = activeVars[activeIdx];
+  if (vid < 0 || vid >= m.varCount) return 0;
+  return getVar(m, vid).nameLen;
 }
 
 export fn daeFindVar(modelPtr: usize, namePtr: usize, nameLen: i32): i32 {

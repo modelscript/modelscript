@@ -1,0 +1,13 @@
+# IxPy Sidecar Field-Management Water-Cut & Rate Control Script
+w1 = fm.get_well("PROD1")
+g1 = fm.get_group("G1")
+
+# Enforce minimum BHP floor and maximum oil/gas production targets
+w1.set_constraint("MIN_BHP", 2000.0)
+w1.set_constraint("MAX_OIL_RATE", 1400.0)
+w1.set_constraint("MAX_GAS_RATE", 800.0)
+w1.set_constraint("WATER_CUT", 0.65)
+
+# Shut in producer if water cut exceeds economic threshold
+if w1.water_cut > 0.65:
+    fm.shut_well("PROD1")

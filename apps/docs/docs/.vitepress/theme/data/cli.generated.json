@@ -1326,6 +1326,71 @@
     "subcommands": []
   },
   {
+    "name": "cad",
+    "specs": [
+      "cad <action> <file>"
+    ],
+    "aliases": [],
+    "describe": "Evaluate, mesh, compile WGSL, export STEP/STL, or 3D-drag parametric CAD scripts",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "description": "CAD kernel operation to perform",
+        "choices": [
+          "eval",
+          "mesh",
+          "step",
+          "wgsl",
+          "drag"
+        ]
+      },
+      {
+        "name": "file",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to parametric CAD script"
+      }
+    ],
+    "options": [
+      {
+        "name": "out",
+        "aliases": [
+          "o"
+        ],
+        "type": "string",
+        "description": "Output file path (STL, STEP, WGSL, or patched script)"
+      },
+      {
+        "name": "bounds",
+        "aliases": [],
+        "type": "number",
+        "description": "Half-extent for Dual Contouring extraction [-bounds, bounds]^3",
+        "default": 20
+      },
+      {
+        "name": "depth",
+        "aliases": [],
+        "type": "number",
+        "description": "Octree depth (1..7) for Dual Contouring",
+        "default": 5
+      },
+      {
+        "name": "pick",
+        "aliases": [],
+        "type": "string",
+        "description": "Surface pick point 'x,y,z' for 'drag' action"
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Target surface point 'x,y,z' for 'drag' action"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "cae",
     "specs": [
       "cae <action> [target]"
@@ -1654,6 +1719,36 @@
         "description": "Exit non-zero if any warning diagnostics are emitted"
       },
       {
+        "name": "frozen",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Enforce modelscript.lock presence and SHA-256 integrity of cached/materialized dependencies"
+      },
+      {
+        "name": "no-fallback",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Fail if a WASM parser is unavailable instead of degrading to structural checks"
+      },
+      {
+        "name": "stages",
+        "aliases": [],
+        "type": "string",
+        "description": "Comma-separated CI stages: lint,correspondence,verify,simulate,tapeout"
+      },
+      {
+        "name": "experimental-presets",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Allow running experimental presets backed by Pre-Alpha languages"
+      },
+      {
+        "name": "publish-index",
+        "aliases": [],
+        "type": "string",
+        "description": "Publish modelscript.lock dependency graph metadata to a central index URL"
+      },
+      {
         "name": "json",
         "aliases": [],
         "type": "boolean",
@@ -1763,6 +1858,57 @@
     "subcommands": []
   },
   {
+    "name": "cmg",
+    "specs": [
+      "cmg <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform (inspect, lint, solve, to-dae, to-modelica)",
+        "choices": [
+          "inspect",
+          "summary",
+          "lint",
+          "solve",
+          "to-dae",
+          "to-modelica"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "CMG deck file(s) (.dat, .cmg, .inc) to process",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output file path (e.g. for Modelica export)"
+      },
+      {
+        "name": "days",
+        "aliases": [
+          "d"
+        ],
+        "type": "number",
+        "description": "Simulation duration in days (default: 365.0)"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "compile",
     "specs": [
       "compile <name> [paths..]",
@@ -1805,14 +1951,15 @@
           "t"
         ],
         "type": "string",
-        "description": "target output representation (dae, modelica, sysml2, ssp, fmu)",
+        "description": "target output representation (dae, modelica, sysml2, ssp, fmu, hil)",
         "choices": [
           "dae",
           "modelica",
           "sysml2",
           "sysml",
           "ssp",
-          "fmu"
+          "fmu",
+          "hil"
         ],
         "default": "dae"
       },
@@ -1855,6 +2002,17 @@
           "diff"
         ],
         "default": "hybrid"
+      },
+      {
+        "name": "engine",
+        "aliases": [],
+        "type": "string",
+        "description": "Compilation engine: 'legacy' (default TS/runtime) or 'msx' (native ModelScript Modelica compiler)",
+        "choices": [
+          "legacy",
+          "msx"
+        ],
+        "default": "legacy"
       },
       {
         "name": "timing",
@@ -4508,6 +4666,17 @@
         "default": "hybrid"
       },
       {
+        "name": "engine",
+        "aliases": [],
+        "type": "string",
+        "description": "FMU generation engine: 'legacy' (default) or 'msx' (native ModelScript Modelica compiler)",
+        "choices": [
+          "legacy",
+          "msx"
+        ],
+        "default": "legacy"
+      },
+      {
         "name": "golden",
         "aliases": [],
         "type": "string",
@@ -5943,7 +6112,7 @@
         "name": "action",
         "aliases": [],
         "type": "string",
-        "description": "Action: inspect | lint | ids | clash | verify | floorplan | dae | tgg | repair | optimize | diff | bcf | fea | cfd | campus | lifecycle | to-usd | to-json | from-json | to-xml | from-xml | to-zip | from-zip | where-check",
+        "description": "Action: inspect | lint | ids | clash | verify | floorplan | dae | tgg | repair | optimize | diff | bcf | fea | cfd | campus | lifecycle | to-usd | to-json | from-json | to-xml | from-xml | to-zip | from-zip | where-check | pr-gate",
         "choices": [
           "inspect",
           "lint",
@@ -5968,7 +6137,8 @@
           "from-xml",
           "to-zip",
           "from-zip",
-          "where-check"
+          "where-check",
+          "pr-gate"
         ]
       },
       {
@@ -6148,6 +6318,108 @@
         "aliases": [],
         "type": "string",
         "description": "Override registry base URL"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "ingest",
+    "specs": [
+      "ingest <source> [targets..]"
+    ],
+    "aliases": [],
+    "describe": "Extract BFO/IOF claim triples from unstructured specs and verify against formal models",
+    "positionals": [
+      {
+        "name": "source",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to unstructured spec (.md, .txt, .eml, .pdf)"
+      },
+      {
+        "name": "targets",
+        "aliases": [],
+        "type": "string",
+        "description": "Formal model files to ground and verify against (.mo, .sysml, .step, .kicad_pcb)",
+        "array": true,
+        "default": []
+      }
+    ],
+    "options": [
+      {
+        "name": "against",
+        "aliases": [],
+        "type": "string",
+        "description": "Additional formal model paths to verify claims against",
+        "array": true
+      },
+      {
+        "name": "store",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to BFO/IOF JSON-LD claim store",
+        "default": ".modelscript/claims.jsonld"
+      },
+      {
+        "name": "sharded",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Write claims to a per-source shard under .modelscript/claims/ to avoid Git merge conflicts",
+        "default": false
+      },
+      {
+        "name": "apply",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Persist extracted & grounded claims into the BFO/IOF claim store",
+        "default": false
+      },
+      {
+        "name": "simulate",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Simulate Modelica targets to verify claims against computed/time-varying variables",
+        "default": false
+      },
+      {
+        "name": "stop-time",
+        "aliases": [],
+        "type": "number",
+        "description": "Simulation stop time (seconds) when --simulate is enabled",
+        "default": 1
+      },
+      {
+        "name": "min-confidence",
+        "aliases": [],
+        "type": "number",
+        "description": "Minimum alignment confidence to bind a claim to a symbol (0.0 - 1.0)",
+        "default": 0.55
+      },
+      {
+        "name": "llm-endpoint",
+        "aliases": [],
+        "type": "string",
+        "description": "Optional OpenAI-compatible endpoint for neural claim extraction"
+      },
+      {
+        "name": "llm-model",
+        "aliases": [],
+        "type": "string",
+        "description": "Model name for --llm-endpoint",
+        "default": "gpt-4o-mini"
+      },
+      {
+        "name": "sync-api",
+        "aliases": [],
+        "type": "string",
+        "description": "Optional ModelScript API base URL to sync BFO/IOF claim triples (e.g. http://localhost:3001)"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit machine-readable JSON",
+        "default": false
       }
     ],
     "subcommands": []
@@ -6403,6 +6675,57 @@
       }
     ],
     "options": [],
+    "subcommands": []
+  },
+  {
+    "name": "intersect",
+    "specs": [
+      "intersect <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform (inspect, lint, solve, to-dae, to-modelica)",
+        "choices": [
+          "inspect",
+          "summary",
+          "lint",
+          "solve",
+          "to-dae",
+          "to-modelica"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "INTERSECT deck file(s) (.ixf, .ixpy, .data) to process",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output file path (e.g. for Modelica export)"
+      },
+      {
+        "name": "days",
+        "aliases": [
+          "d"
+        ],
+        "type": "number",
+        "description": "Simulation duration in days (default: 365.0)"
+      }
+    ],
     "subcommands": []
   },
   {
@@ -8502,6 +8825,30 @@
         "type": "boolean",
         "description": "Run on-demand deep formal verification checks (Modelica M7xxx & SysML v2 S7xxx)",
         "default": false
+      },
+      {
+        "name": "pedantic",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Run SOTA pedantic, annotation, and physical modeling lints (Modelica M4160–M4169)",
+        "default": false
+      },
+      {
+        "name": "claims",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to BFO/IOF claims JSON-LD store (defaults to .modelscript/claims.jsonld if present)"
+      },
+      {
+        "name": "engine",
+        "aliases": [],
+        "type": "string",
+        "description": "Modelica lint engine: 'legacy' (default) or 'msx' (native ModelScript Modelica compiler)",
+        "choices": [
+          "legacy",
+          "msx"
+        ],
+        "default": "legacy"
       }
     ],
     "subcommands": []
@@ -9672,6 +10019,57 @@
         ],
         "type": "string",
         "description": "Output file path (e.g. for DAE dump)"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "nexus",
+    "specs": [
+      "nexus <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform (inspect, lint, solve, to-dae, to-modelica)",
+        "choices": [
+          "inspect",
+          "summary",
+          "lint",
+          "solve",
+          "to-dae",
+          "to-modelica"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "Nexus deck file(s) (.fcs, .nx, .dat) to process",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output file path (e.g. for Modelica export)"
+      },
+      {
+        "name": "days",
+        "aliases": [
+          "d"
+        ],
+        "type": "number",
+        "description": "Simulation duration in days (default: 365.0)"
       }
     ],
     "subcommands": []
@@ -14693,13 +15091,14 @@
         "name": "engine",
         "aliases": [],
         "type": "string",
-        "description": "simulation backend: js (pure JavaScript), arena (arena-native DoD), wasm (WebAssembly via emcc), c (native compiled), jit (in-memory JIT)",
+        "description": "simulation backend: js (pure JavaScript), arena (arena-native DoD), wasm (WebAssembly via emcc), c (native compiled), jit (in-memory JIT), msx (native ModelScript compiler)",
         "choices": [
           "js",
           "arena",
           "wasm",
           "c",
-          "jit"
+          "jit",
+          "msx"
         ],
         "default": "js"
       },
@@ -15973,6 +16372,13 @@
               "ours"
             ],
             "default": "fail"
+          },
+          {
+            "name": "claims",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Project pulled PLM/ALM artifacts into sharded BFO/IOF claims under .modelscript/claims/",
+            "default": false
           }
         ],
         "subcommands": []
@@ -16039,6 +16445,67 @@
           }
         ],
         "subcommands": []
+      },
+      {
+        "name": "resolve",
+        "specs": [
+          "resolve <name>"
+        ],
+        "aliases": [],
+        "describe": "Resolve 3-way ALM sync conflicts for a remote dependency using 'theirs' or 'ours'",
+        "positionals": [
+          {
+            "name": "name",
+            "aliases": [],
+            "type": "string",
+            "description": "Remote dependency name to resolve"
+          }
+        ],
+        "options": [
+          {
+            "name": "strategy",
+            "aliases": [],
+            "description": "Conflict resolution strategy",
+            "choices": [
+              "theirs",
+              "ours"
+            ]
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "consumers",
+        "specs": [
+          "consumers <target>"
+        ],
+        "aliases": [],
+        "describe": "Query cross-repo lockfile index for all repositories consuming a package or requirement target",
+        "positionals": [
+          {
+            "name": "target",
+            "aliases": [],
+            "type": "string",
+            "description": "Package name, requirement module, or remote source URI substring to look up"
+          }
+        ],
+        "options": [
+          {
+            "name": "index",
+            "aliases": [],
+            "type": "string",
+            "description": "Base URL of the ModelScript API / lockfile dependency index",
+            "default": "https://modelscript.net"
+          },
+          {
+            "name": "json",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Output consumer records as JSON",
+            "default": false
+          }
+        ],
+        "subcommands": []
       }
     ]
   },
@@ -16058,7 +16525,7 @@
           "export <file>"
         ],
         "aliases": [],
-        "describe": "Export SysML v2 models to OMG standard interchange (.sysmlx), SSP containers, or FMI 3.0 FMUs",
+        "describe": "Export SysML v2 models to OMG interchange (.sysmlx, .kpar, .xmi), SSP containers, or FMI 3.0 FMUs",
         "positionals": [
           {
             "name": "file",
@@ -16073,9 +16540,11 @@
             "aliases": [
               "f"
             ],
-            "description": "Export format (sysmlx = OMG JSON-LD, ssp = SSP package, fmu = Monolithic FMU)",
+            "description": "Export format (sysmlx = OMG JSON-LD, kpar = OMG KerML Project Archive, xmi = OMG XMI 2.5.1, ssp = SSP package, fmu = Monolithic FMU)",
             "choices": [
               "sysmlx",
+              "kpar",
+              "xmi",
               "ssp",
               "fmu"
             ],
@@ -16520,7 +16989,7 @@
               "pull"
             ],
             "aliases": [],
-            "describe": "Pull model elements from Cameo Teamwork Cloud (TWC)-compatible servers or OpenMBEE MMS and generate .sysml",
+            "describe": "Pull model elements from Cameo Teamwork Cloud (TWC), OpenMBEE MMS, or OMG Systems Modeling API v2 and generate .sysml",
             "positionals": [],
             "options": [
               {
@@ -16531,7 +17000,8 @@
                 "description": "Target enterprise repository system",
                 "choices": [
                   "twc",
-                  "mms"
+                  "mms",
+                  "omg-api"
                 ]
               },
               {
@@ -16586,7 +17056,7 @@
               "push <file>"
             ],
             "aliases": [],
-            "describe": "Push local SysML v2 source changes upstream to Cameo Teamwork Cloud-compatible servers or OpenMBEE MMS",
+            "describe": "Push local SysML v2 source changes upstream to TWC, OpenMBEE MMS, or OMG Systems Modeling API v2",
             "positionals": [
               {
                 "name": "file",
@@ -16604,7 +17074,8 @@
                 "description": "Target enterprise repository system",
                 "choices": [
                   "twc",
-                  "mms"
+                  "mms",
+                  "omg-api"
                 ]
               },
               {
@@ -16908,6 +17379,102 @@
     "subcommands": []
   },
   {
+    "name": "thread",
+    "specs": [
+      "thread"
+    ],
+    "aliases": [],
+    "describe": "Audit the local BFO/IOF digital thread (.modelscript/claims.jsonld) for conflicts and stale sources",
+    "positionals": [],
+    "options": [
+      {
+        "name": "store",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to BFO/IOF claims JSON-LD store",
+        "default": ".modelscript/claims.jsonld"
+      },
+      {
+        "name": "impact",
+        "aliases": [],
+        "type": "string",
+        "description": "Compute bidirectional blast radius for a changed spec, symbol, or model file"
+      },
+      {
+        "name": "trace",
+        "aliases": [],
+        "type": "string",
+        "description": "Trace a signal, symbol, connector, or wire end-to-end across C, AUTOSAR, CAN-DBC, KiCad, Harness & Claims"
+      },
+      {
+        "name": "workspace",
+        "aliases": [],
+        "type": "string",
+        "description": "Workspace directory to scan for cross-language E/E and harness artifacts",
+        "default": "."
+      },
+      {
+        "name": "variant",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter claims to a specific product variant or BOM configuration (e.g. Rev3-EU)"
+      },
+      {
+        "name": "persist-graph",
+        "aliases": [],
+        "type": "string",
+        "description": "Persist evaluated cross-language correspondence graph to a PagedStorageEngine binary index file"
+      },
+      {
+        "name": "query-graph",
+        "aliases": [],
+        "type": "string",
+        "description": "Query a previously persisted PagedStorageEngine correspondence graph file (pair with --trace or --impact)"
+      },
+      {
+        "name": "budgets",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Print a Mass / Power / Cost / Electrical parameter budget rollup table",
+        "default": false
+      },
+      {
+        "name": "dossier",
+        "aliases": [],
+        "type": "string",
+        "description": "Export an auditable Requirement Verification Matrix / Design History File (.md or .json)"
+      },
+      {
+        "name": "bundle",
+        "aliases": [],
+        "type": "string",
+        "description": "Export a portable, self-contained Digital Thread bundle (.msbundle.json) for sharing"
+      },
+      {
+        "name": "mermaid",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output traceability graph as a Mermaid flowchart",
+        "default": false
+      },
+      {
+        "name": "strict",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Exit with code 1 if any conflict, stale, or ungrounded claim exists",
+        "default": false
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit machine-readable JSON audit report",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "three-mf",
     "specs": [
       "three-mf <action> [files..]"
@@ -16940,6 +17507,65 @@
       }
     ],
     "options": [],
+    "subcommands": []
+  },
+  {
+    "name": "tnavigator",
+    "specs": [
+      "tnavigator <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform (inspect, lint, solve, to-dae, to-modelica)",
+        "choices": [
+          "inspect",
+          "summary",
+          "lint",
+          "solve",
+          "to-dae",
+          "to-modelica"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "tNavigator deck file(s) (.tnav, .data, .dat) to process",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output file path (e.g. for Modelica export)"
+      },
+      {
+        "name": "days",
+        "aliases": [
+          "d"
+        ],
+        "type": "number",
+        "description": "Simulation duration in days (default: 365.0)"
+      },
+      {
+        "name": "samples",
+        "aliases": [
+          "s"
+        ],
+        "type": "number",
+        "description": "Number of LHS UQ ensemble samples (default: 10)"
+      }
+    ],
     "subcommands": []
   },
   {
@@ -17791,6 +18417,39 @@
         "aliases": [],
         "type": "boolean",
         "description": "Output vendoring result summary as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "vendor-job",
+    "specs": [
+      "vendor-job <spec>"
+    ],
+    "aliases": [],
+    "describe": "Execute an external vendor-tool job and ingest output metrics into the BFO/IOF claim store",
+    "positionals": [
+      {
+        "name": "spec",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to vendor job JSON spec ({ name, command, metricsJson, store? })"
+      }
+    ],
+    "options": [
+      {
+        "name": "apply",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Update .modelscript/claims.jsonld with verified vendor-job metrics",
+        "default": false
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit machine-readable JSON",
         "default": false
       }
     ],

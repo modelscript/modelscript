@@ -79,6 +79,7 @@ export fn main(): i32 {
 
   let stPtr: usize = createX64State(progPtr, b);
   let st: XState = changetype<XState>(stPtr);
+  st.targetMode = 3;
   st.bumpFixups = addFixup(st.bumpFixups, startBumpPatch, 0);
 
   let mainWasmIdx: i32 = emitX64Functions(progPtr, st);

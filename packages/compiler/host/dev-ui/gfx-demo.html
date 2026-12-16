@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ModelScript GFX1 Demo (WebGPU / Canvas2D)</title>
+  <style>
+    :root {
+      --bg: #0b1120; --panel: #111827; --border: #1f2937;
+      --text: #e5e7eb; --muted: #9ca3af; --accent: #38bdf8;
+      --warn: #facc15; --err: #f87171; --ok: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+    .brand { font-weight: 700; font-size: 14px; letter-spacing: 0.3px; display: flex; align-items: center; gap: 10px; }
+    .badge { font-size: 11px; padding: 2px 9px; border-radius: 999px; background: rgba(56,189,248,0.15); color: var(--accent); border: 1px solid rgba(56,189,248,0.3); font-weight: 600; }
+    .badge.ok { background: rgba(74,222,128,0.15); color: var(--ok); border-color: rgba(74,222,128,0.35); }
+    .badge.warn { background: rgba(250,204,21,0.15); color: var(--warn); border-color: rgba(250,204,21,0.35); }
+    .controls { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+    button, select { background: #1e293b; color: var(--text); border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+    button.primary { background: #0284c7; border-color: #0ea5e9; font-weight: 600; }
+    button.primary:hover { background: #0369a1; }
+    main { flex: 1; display: flex; min-height: 0; }
+    .stage { flex: 1; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 45%, #111b33 0%, #070b14 100%); padding: 20px; min-width: 0; }
+    canvas { border-radius: 10px; border: 1px solid #1e293b; box-shadow: 0 20px 50px rgba(0,0,0,0.55); max-width: 100%; max-height: 100%; background: #090d16; }
+    .sidebar { width: 310px; background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: auto; }
+    .pane-hdr { padding: 8px 14px; font-size: 12px; font-weight: 600; color: var(--muted); background: #0f172a; border-bottom: 1px solid var(--border); }
+    .card { padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.6; }
+    .kv { display: flex; justify-content: space-between; margin: 2px 0; }
+    .kv span:first-child { color: var(--muted); }
+    .kv code { color: var(--accent); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    pre { margin: 0; padding: 10px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #cbd5e1; white-space: pre-wrap; overflow: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>ModelScript GFX1 Runner</span>
+      <span id="backend-badge" class="badge">Detecting...</span>
+      <span id="fps-badge" class="badge">0 FPS</span>
+    </div>
+    <div class="controls">
+      <label style="display:flex;align-items:center;gap:5px;">
+        Speed
+        <input id="speed-range" type="range" min="0" max="200" value="80" style="width:90px;" />
+      </label>
+      <button id="wire-btn">Wireframe: Off</button>
+      <button id="pause-btn" class="primary">Pause</button>
+      <button id="mode-btn">Force Canvas2D</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="stage">
+      <canvas id="gfx-canvas" width="640" height="480"></canvas>
+    </div>
+    <aside class="sidebar">
+      <div class="pane-hdr">GFX1 Wire Inspector</div>
+      <div class="card">
+        <div class="kv"><span>Magic</span><code>0x31584647 ("GFX1")</code></div>
+        <div class="kv"><span>Resolution</span><code id="stat-res">640x480</code></div>
+        <div class="kv"><span>Buffers</span><code id="stat-bufs">0</code></div>
+        <div class="kv"><span>Pipelines</span><code id="stat-pipes">0</code></div>
+        <div class="kv"><span>Commands</span><code id="stat-cmds">0</code></div>
+        <div class="kv"><span>Wire Size</span><code id="stat-bytes">0 B</code></div>
+      </div>
+      <div class="pane-hdr">Scene Contents</div>
+      <div class="card" style="color:var(--muted);">
+        <div>1. <strong>3D Indexed Cube</strong> (8 vertices, 36 indices, depth-tested, back-face culled, animated perspective MVP)</div>
+        <div style="margin-top:6px;">2. <strong>2D Triangle Overlay</strong> (3 vertices, alpha-blended, ortho-positioned in the same pass)</div>
+      </div>
+      <div class="pane-hdr">WGSL Shaders</div>
+      <pre id="wgsl-preview"></pre>
+    </aside>
+  </main>
+
+  <script type="module">
+    import { createWebGpuImports, decodeGfxCmdBuf } from "../wgpu-bridge.mjs";
+
+    const VERT_WGSL = `
+struct Uniforms {
+  mvp: mat4x4<f32>,
+};
+@group(0) @binding(0) var<uniform> ubo: Uniforms;
+
+struct VsIn {
+  @location(0) pos: vec3<f32>,
+  @location(1) color: vec4<f32>,
+};
+
+struct VsOut {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn main(in: VsIn) -> VsOut {
+  var out: VsOut;
+  out.pos = ubo.mvp * vec4<f32>(in.pos, 1.0);
+  out.color = in.color;
+  return out;
+}
+`.trim();
+
+    const FRAG_WGSL = `
+@fragment
+fn main(@location(0) color: vec4<f32>) -> @location(0) vec4<f32> {
+  return color;
+}
+`.trim();
+
+    document.getElementById("wgsl-preview").textContent = VERT_WGSL + "\n\n" + FRAG_WGSL;
+
+    const canvas = document.getElementById("gfx-canvas");
+    const backendBadge = document.getElementById("backend-badge");
+    const fpsBadge = document.getElementById("fps-badge");
+    const speedRange = document.getElementById("speed-range");
+    const wireBtn = document.getElementById("wire-btn");
+    const pauseBtn = document.getElementById("pause-btn");
+    const modeBtn = document.getElementById("mode-btn");
+
+    const mem = new WebAssembly.Memory({ initial: 4 });
+    const encoder = new TextEncoder();
+    const vertBytes = encoder.encode(VERT_WGSL);
+    const fragBytes = encoder.encode(FRAG_WGSL);
+
+    let forceCanvas2d = false;
+    let wireframe = false;
+    let paused = false;
+    let wgpu = null;
+
+    function updateBackendBadge(name) {
+      backendBadge.textContent = name;
+      backendBadge.className = "badge " + (name === "WebGPU" ? "ok" : "warn");
+    }
+
+    function initBridge() {
+      wgpu = createWebGpuImports(() => mem, canvas, {
+        forceCanvas2d,
+        onBackendChange: updateBackendBadge,
+      });
+      wgpu.wgpu_init(canvas.width, canvas.height);
+    }
+    initBridge();
+
+    modeBtn.addEventListener("click", () => {
+      forceCanvas2d = !forceCanvas2d;
+      modeBtn.textContent = forceCanvas2d ? "Auto WebGPU" : "Force Canvas2D";
+      initBridge();
+    });
+    wireBtn.addEventListener("click", () => {
+      wireframe = !wireframe;
+      wireBtn.textContent = wireframe ? "Wireframe: On" : "Wireframe: Off";
+    });
+    pauseBtn.addEventListener("click", () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? "Resume" : "Pause";
+    });
+
+    // Math helpers (column-major 4x4 matrices)
+    function mat4Mul(a, b) {
+      const out = new Float32Array(16);
+      for (let col = 0; col < 4; col++) {
+        for (let row = 0; row < 4; row++) {
+          out[col * 4 + row] =
+            a[0 * 4 + row] * b[col * 4 + 0] +
+            a[1 * 4 + row] * b[col * 4 + 1] +
+            a[2 * 4 + row] * b[col * 4 + 2] +
+            a[3 * 4 + row] * b[col * 4 + 3];
+        }
+      }
+      return out;
+    }
+
+    function mat4Perspective(fovRad, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovRad * 0.5);
+      const nf = 1.0 / (near - far);
+      return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, far * nf, -1,
+        0, 0, far * near * nf, 0,
+      ]);
+    }
+
+    function mat4Translate(x, y, z) {
+      return new Float32Array([
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        x, y, z, 1,
+      ]);
+    }
+
+    function mat4RotY(a) {
+      const c = Math.cos(a), s = Math.sin(a);
+      return new Float32Array([
+        c, 0, -s, 0,
+        0, 1, 0, 0,
+        s, 0, c, 0,
+        0, 0, 0, 1,
+      ]);
+    }
+
+    function mat4RotX(a) {
+      const c = Math.cos(a), s = Math.sin(a);
+      return new Float32Array([
+        1, 0, 0, 0,
+        0, c, s, 0,
+        0, -s, c, 0,
+        0, 0, 0, 1,
+      ]);
+    }
+
+    function makeVertexBuffer(verts) {
+      // Each vertex: [x, y, z, nx, ny, nz, r, g, b, a, u, v] = 12 floats = 48 bytes
+      const buf = new ArrayBuffer(verts.length * 48);
+      const fv = new Float32Array(buf);
+      for (let i = 0; i < verts.length; i++) {
+        const v = verts[i];
+        const base = i * 12;
+        fv[base + 0] = v[0]; fv[base + 1] = v[1]; fv[base + 2] = v[2];
+        fv[base + 3] = 0;    fv[base + 4] = 0;    fv[base + 5] = 1;
+        fv[base + 6] = v[3]; fv[base + 7] = v[4]; fv[base + 8] = v[5]; fv[base + 9] = v[6];
+        fv[base + 10] = 0;   fv[base + 11] = 0;
+      }
+      return new Uint8Array(buf);
+    }
+
+    // 3D Cube (8 vertices, 36 triangle indices, 24 line indices)
+    const cubeVbuf = makeVertexBuffer([
+      [-0.75, -0.75,  0.75, 0.95, 0.25, 0.35, 1.0],
+      [ 0.75, -0.75,  0.75, 0.25, 0.90, 0.45, 1.0],
+      [ 0.75,  0.75,  0.75, 0.20, 0.70, 0.98, 1.0],
+      [-0.75,  0.75,  0.75, 0.98, 0.80, 0.20, 1.0],
+      [-0.75, -0.75, -0.75, 0.85, 0.30, 0.95, 1.0],
+      [ 0.75, -0.75, -0.75, 0.20, 0.95, 0.85, 1.0],
+      [ 0.75,  0.75, -0.75, 0.98, 0.55, 0.20, 1.0],
+      [-0.75,  0.75, -0.75, 0.65, 0.95, 0.30, 1.0],
+    ]);
+
+    const cubeTriIbuf = new Uint8Array(new Uint32Array([
+      0, 1, 2,  0, 2, 3, // front
+      5, 4, 7,  5, 7, 6, // back
+      4, 0, 3,  4, 3, 7, // left
+      1, 5, 6,  1, 6, 2, // right
+      3, 2, 6,  3, 6, 7, // top
+      4, 5, 1,  4, 1, 0, // bottom
+    ]).buffer);
+
+    const cubeLineIbuf = new Uint8Array(new Uint32Array([
+      0, 1, 1, 2, 2, 3, 3, 0,
+      4, 5, 5, 6, 6, 7, 7, 4,
+      0, 4, 1, 5, 2, 6, 3, 7,
+    ]).buffer);
+
+    // 2D Triangle overlay in NDC
+    const tri2dVbuf = makeVertexBuffer([
+      [-0.88,  0.88, 0.0, 0.22, 0.74, 0.97, 0.92],
+      [-0.92,  0.62, 0.0, 0.29, 0.87, 0.50, 0.92],
+      [-0.64,  0.66, 0.0, 0.98, 0.80, 0.08, 0.92],
+    ]);
+
+    function encodeGfx1(width, height, buffers, pipelines, commands) {
+      let total = 16;
+      for (const b of buffers) total += 12 + b.data.byteLength;
+      total += 4 + pipelines.length * 20;
+      total += 4 + commands.length * 24;
+
+      const out = new Uint8Array(total);
+      const dv = new DataView(out.buffer);
+      dv.setUint32(0, 0x31584647, true);
+      dv.setUint32(4, width, true);
+      dv.setUint32(8, height, true);
+      dv.setUint32(12, buffers.length, true);
+      let off = 16;
+      for (const b of buffers) {
+        dv.setUint32(off, b.id, true);
+        dv.setUint32(off + 4, b.usage, true);
+        dv.setUint32(off + 8, b.data.byteLength, true);
+        off += 12;
+        out.set(b.data, off);
+        off += b.data.byteLength;
+      }
+      dv.setUint32(off, pipelines.length, true);
+      off += 4;
+      for (const p of pipelines) {
+        dv.setUint32(off, p.id, true);
+        dv.setUint32(off + 4, p.topology, true);
+        dv.setUint32(off + 8, p.blend, true);
+        dv.setUint32(off + 12, p.cull, true);
+        dv.setUint32(off + 16, p.depthTest, true);
+        off += 20;
+      }
+      dv.setUint32(off, commands.length, true);
+      off += 4;
+      for (const c of commands) {
+        dv.setUint32(off + 0, c[0] >>> 0, true);
+        dv.setUint32(off + 4, c[1] >>> 0, true);
+        dv.setUint32(off + 8, c[2] >>> 0, true);
+        dv.setUint32(off + 12, c[3] >>> 0, true);
+        dv.setUint32(off + 16, c[4] >>> 0, true);
+        dv.setUint32(off + 20, c[5] >>> 0, true);
+        off += 24;
+      }
+      return out;
+    }
+
+    const f32Bits = (f) => {
+      const ab = new ArrayBuffer(4);
+      new Float32Array(ab)[0] = f;
+      return new Uint32Array(ab)[0];
+    };
+    const DEPTH_1 = f32Bits(1.0);
+
+    let angle = 0.4;
+    let lastTime = performance.now();
+    let frameCount = 0;
+    let fpsAccum = 0;
+    let statsUpdated = false;
+
+    function tick(now) {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+
+      frameCount++;
+      fpsAccum += dt;
+      if (fpsAccum >= 0.5) {
+        fpsBadge.textContent = `${Math.round(frameCount / fpsAccum)} FPS`;
+        frameCount = 0;
+        fpsAccum = 0;
+      }
+
+      if (!paused) {
+        const speed = (Number(speedRange.value) / 100) * 1.4;
+        angle += dt * speed;
+      }
+
+      const w = canvas.width;
+      const h = canvas.height;
+      const proj = mat4Perspective(Math.PI / 3.2, w / h, 0.1, 50.0);
+      const view = mat4Translate(0.0, 0.0, -3.2);
+      const model = mat4Mul(mat4RotY(angle), mat4RotX(angle * 0.65));
+      const mvp3d = mat4Mul(proj, mat4Mul(view, model));
+      const ident2d = new Float32Array([
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+      ]);
+
+      const uboData = new Uint8Array(128);
+      uboData.set(new Uint8Array(mvp3d.buffer), 0);
+      uboData.set(new Uint8Array(ident2d.buffer), 64);
+
+      const buffers = [
+        { id: 1, usage: 1, data: cubeVbuf },
+        { id: 2, usage: 2, data: wireframe ? cubeLineIbuf : cubeTriIbuf },
+        { id: 3, usage: 1, data: tri2dVbuf },
+        { id: 4, usage: 4, data: uboData },
+      ];
+      const pipelines = [
+        { id: 1, topology: wireframe ? 1 : 0, blend: 0, cull: wireframe ? 0 : 1, depthTest: 1 },
+        { id: 2, topology: 0, blend: 1, cull: 0, depthTest: 0 },
+      ];
+      const commands = [
+        [1, 0xff20110b, DEPTH_1, 0, 0, 0], // BEGIN_PASS (little-endian RGBA8: #0b1120ff)
+        [2, 1, 0, 0, 0, 0],                // SET_PIPELINE 1 (3D cube)
+        [5, 4, 0, 64, 0, 0],               // SET_UNIFORM (3D MVP @ 0)
+        [3, 1, 0, 0, 0, 0],                // SET_VBUF cube
+        [4, 2, 0, 0, 0, 0],                // SET_IBUF cube
+        [7, wireframe ? 24 : 36, 0, 0, 0, 0], // DRAW_INDEXED
+        [2, 2, 0, 0, 0, 0],                // SET_PIPELINE 2 (2D overlay)
+        [5, 4, 64, 64, 0, 0],              // SET_UNIFORM (2D ident @ 64)
+        [3, 3, 0, 0, 0, 0],                // SET_VBUF 2D tri
+        [6, 3, 0, 0, 0, 0],                // DRAW
+        [8, 0, 0, 0, 0, 0],                // END_PASS
+      ];
+
+      const gfxBytes = encodeGfx1(w, h, buffers, pipelines, commands);
+
+      if (!statsUpdated) {
+        const decoded = decodeGfxCmdBuf(gfxBytes);
+        document.getElementById("stat-res").textContent = `${decoded.width}x${decoded.height}`;
+        document.getElementById("stat-bufs").textContent = String(decoded.buffers.length);
+        document.getElementById("stat-pipes").textContent = String(decoded.pipelines.length);
+        document.getElementById("stat-cmds").textContent = String(decoded.commands.length);
+        document.getElementById("stat-bytes").textContent = `${gfxBytes.byteLength} B`;
+        statsUpdated = true;
+      }
+
+      // Copy into WASM linear memory and invoke the bridge
+      const memU8 = new Uint8Array(mem.buffer);
+      const vertPtr = 1024;
+      const fragPtr = vertPtr + vertBytes.length + 16;
+      const cmdPtr = fragPtr + fragBytes.length + 16;
+      memU8.set(vertBytes, vertPtr);
+      memU8.set(fragBytes, fragPtr);
+      memU8.set(gfxBytes, cmdPtr);
+
+      wgpu.wgpu_submit_cmdbuf(
+        cmdPtr,
+        gfxBytes.byteLength,
+        vertPtr,
+        vertBytes.length,
+        fragPtr,
+        fragBytes.length,
+      );
+      wgpu.wgpu_present();
+
+      requestAnimationFrame(tick);
+    }
+
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

@@ -1,5 +1,92 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Zero-allocation Option<T> (TS `T | null` + `??` coalescing) and Result<T, E> value types.
+// Zero-allocation Option<T> and Result<T, E> value types (plus OptI32/OptF64/ResI32/ResF64 compatibility).
+
+export struct Option<T> {
+  hasVal: bool;
+  val: T;
+
+  fn isSome(self: Option<T>): bool {
+    return self.hasVal;
+  }
+
+  fn isNone(self: Option<T>): bool {
+    return !self.hasVal;
+  }
+
+  fn unwrapOr(self: Option<T>, fallback: T): T {
+    return self.hasVal ? self.val : fallback;
+  }
+
+  fn unwrap(self: Option<T>): T {
+    return self.val;
+  }
+
+  fn expect(self: Option<T>): T {
+    if (!self.hasVal) {
+      callIndirect1(0x7FFFFFFF as usize, 0);
+    }
+    return self.val;
+  }
+
+  fn unwrapOrTrap(self: Option<T>): T {
+    return self.expect();
+  }
+}
+
+export struct Result<T> {
+  ok: bool;
+  val: T;
+  err: i32;
+
+  fn isOk(self: Result<T>): bool {
+    return self.ok;
+  }
+
+  fn isErr(self: Result<T>): bool {
+    return !self.ok;
+  }
+
+  fn unwrapOr(self: Result<T>, fallback: T): T {
+    return self.ok ? self.val : fallback;
+  }
+
+  fn unwrap(self: Result<T>): T {
+    return self.val;
+  }
+
+  fn unwrapErr(self: Result<T>): i32 {
+    return self.err;
+  }
+
+  fn expect(self: Result<T>): T {
+    if (!self.ok) {
+      callIndirect1(0x7FFFFFFF as usize, 0);
+    }
+    return self.val;
+  }
+
+  fn unwrapOrTrap(self: Result<T>): T {
+    return self.expect();
+  }
+}
+
+export fn optSome<T>(v: T): Option<T> {
+  return Option<T> { hasVal: true, val: v };
+}
+
+export fn optNone<T>(defaultVal: T): Option<T> {
+  return Option<T> { hasVal: false, val: defaultVal };
+}
+
+export fn resOk<T>(v: T): Result<T> {
+  return Result<T> { ok: true, val: v, err: 0 };
+}
+
+export fn resErr<T>(zeroVal: T, code: i32): Result<T> {
+  return Result<T> { ok: false, val: zeroVal, err: code };
+}
+
+// --- Backward-compatible concrete Option/Result types & helpers ---
 
 export struct OptI32 {
   isSome: bool;

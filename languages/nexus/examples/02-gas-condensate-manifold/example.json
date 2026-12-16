@@ -1,0 +1,11 @@
+{
+  "id": "nexus-02-gas-condensate-manifold",
+  "lang": "nexus",
+  "subFormats": ["nx", "nex"],
+  "difficulty": 3,
+  "title": "Gas-Condensate Multi-Manifold Gathering Network",
+  "description": "Coupled 3D reservoir depletion and two-stage choked gathering network routing four wells through two cluster manifolds into a central gas-condensate separator.",
+  "category": "Surface Network Hydraulics",
+  "tags": ["nexus", "gas-condensate", "manifold", "choke", "tpfa"],
+  "activeFile": "network.nx"
+}

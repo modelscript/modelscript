@@ -54,6 +54,8 @@ interface LintArgs {
   pedantic?: boolean | undefined;
   /** Optional path to BFO/IOF claims JSON-LD store (defaults to .modelscript/claims.jsonld if present). */
   claims?: string | undefined;
+  /** Modelica lint engine (`"legacy"` default or `"msx"` native ModelScript compiler). */
+  engine?: "legacy" | "msx" | undefined;
 }
 
 interface LintDiagnosticItem {
@@ -931,6 +933,12 @@ export const Lint: CommandModule<{}, LintArgs> = {
       .option("claims", {
         description: "Path to BFO/IOF claims JSON-LD store (defaults to .modelscript/claims.jsonld if present)",
         type: "string",
+      })
+      .option("engine", {
+        description: "Modelica lint engine: 'legacy' (default) or 'msx' (native ModelScript Modelica compiler)",
+        type: "string",
+        choices: ["legacy", "msx"],
+        default: "legacy",
       }) as unknown as Argv<LintArgs>;
   },
   handler: async (args) => {
@@ -1049,7 +1057,7 @@ export const Lint: CommandModule<{}, LintArgs> = {
     const cstDiagnostics: LintDiagnosticItem[] = [];
     const sysmlCstDiagnostics: LintDiagnosticItem[] = [];
 
-    if (hasModelica) {
+    if (hasModelica && args.engine !== "msx") {
       const localMIdx = createModelicaWorkspaceIndex();
       const { parser, facade } = await getModelicaParser();
       const { getModelicaErrorCodeDef } = await import("@modelscript/modelica");
@@ -1184,7 +1192,29 @@ export const Lint: CommandModule<{}, LintArgs> = {
     let engineM: ReturnType<typeof createModelicaQueryEngine> | null = null;
     let engineS: ReturnType<typeof createSysML2QueryEngine> | null = null;
 
-    if (hasModelica) {
+    const { isMsxEngineEnabled } = await import("../lib/msx-modelica-bridge.js");
+    if (hasModelica && isMsxEngineEnabled(args.engine)) {
+      const { inferMsxModelicaClassName, lintWithMsx } = await import("../lib/msx-modelica-bridge.js");
+      const libDir = allPaths.find((p) => fs.existsSync(path.resolve(p)) && fs.statSync(path.resolve(p)).isDirectory());
+      for (const item of modelicaItems) {
+        const filePath = item.uri.startsWith("file://") ? item.uri.slice("file://".length) : item.uri;
+        const className = inferMsxModelicaClassName(item.text, filePath);
+        const msxRes = lintWithMsx(filePath, className, libDir ? { libDir } : {});
+        for (const d of msxRes.diagnostics) {
+          diagnostics.push({
+            severity: d.severity,
+            lintName: d.codeLabel,
+            code: d.code,
+            domain: "modelica",
+            message: d.message,
+            symbolId: null,
+            resourceId: item.uri,
+            startOffset: 0,
+            endOffset: 1,
+          });
+        }
+      }
+    } else if (hasModelica) {
       engineM = createModelicaQueryEngine(db, cstProvider);
       const diagsM = await engineM.runAllLintsAsync();
       for (const d of diagsM) {

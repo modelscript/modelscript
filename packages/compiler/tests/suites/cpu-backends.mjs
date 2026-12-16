@@ -421,7 +421,9 @@ export fn main(): i32 {
     const noopEnv = {
       env: {
         host_print() {}, host_eprint() {}, host_read_file() { return -1; },
-        host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {},
+        host_write_file() { return 0; }, host_list_dir() { return -1; }, host_exec() { return -1; },
+        host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {},
+        host_thread_id() { return 0; }, host_thread_spawn() { return -1; }, host_http_post() { return -1; },
       },
     };
     const { instance: gramInst } = await WebAssembly.instantiate(gramBytes, noopEnv);
@@ -544,7 +546,9 @@ export fn main(): i32 {
     const noopEnv = {
       env: {
         host_print() {}, host_eprint() {}, host_read_file() { return -1; },
-        host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {},
+        host_write_file() { return 0; }, host_list_dir() { return -1; }, host_exec() { return -1; },
+        host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {},
+        host_thread_id() { return 0; }, host_thread_spawn() { return -1; }, host_http_post() { return -1; },
       },
     };
     const { instance: gramInst } = await WebAssembly.instantiate(gramBytes, noopEnv);
@@ -726,7 +730,7 @@ entity RCCircuitIf {
     run("node", [runWasm, "dist/msx.wasm", "backends/riscv32/elf32.ms", "-o", "dist/arch_riscv32_elf32.wasm"]);
     run("node", ["host/ms.mjs", "tests/mcu-riscv32.ms", "--target=riscv32-baremetal", "-o", "dist/firmware.bin"]);
     const rbin = fs.readFileSync(path.join(pkgDir, "dist/firmware.bin"));
-    assert.equal(rbin.readUInt32LE(0), 0x20010137);
+    assert.equal(rbin.readUInt32LE(0), 0xF14022F3); // csrr t0, mhartid (SMP park stub)
     assert.ok(rbin.toString("latin1").includes("RV32 MCU Ready!"));
 
     run("node", ["host/ms.mjs", "tests/mcu-riscv32.ms", "--target=riscv32-elf", "-o", "dist/firmware.elf"]);

@@ -2,7 +2,8 @@
 // Portable Zero-Alloc Streams, Buffered I/O, and Pull-Based Iterators.
 import { stdAlloc } from "../alloc/arena";
 import { ringPop, ringPush, VecU8, vecU8Get, vecU8Len, vecU8Push } from "../collections/containers";
-import { osCapabilities, osWriteConsole } from "../os/os";
+import { osAutoTarget, osCapabilities, osWriteConsole } from "../os/os";
+import { nesConsoleInit } from "../sys/bsp/nes_ppu";
 
 export const STREAM_MEM: i32 = 1;
 export const STREAM_VEC: i32 = 2;
@@ -70,6 +71,18 @@ export function streamFromOs(target: i32): usize {
   s.cap = 0;
   s.pos = 0;
   return sp;
+}
+
+export function streamStdout(): usize {
+  return streamFromOs(osAutoTarget());
+}
+
+export function stdoutWrite(dataPtr: usize, dataLen: i32): i32 {
+  return osWriteConsole(osAutoTarget(), dataPtr, dataLen);
+}
+
+export function stdoutInitNes(): void {
+  nesConsoleInit();
 }
 
 export function streamWrite(sPtr: usize, dataPtr: usize, dataLen: i32): i32 {
@@ -164,6 +177,7 @@ export struct BufWriter {
   bufPtr: usize;
   cap: i32;
   pos: i32;
+  totalWritten: i32;
 }
 
 export struct BufReader {
@@ -171,7 +185,8 @@ export struct BufReader {
   bufPtr: usize;
   cap: i32;
   pos: i32;
-  len: i32;
+  fill: i32;
+  eof: i32;
   bytesRead: i32;
 }
 
@@ -183,6 +198,7 @@ export function bwNew(streamPtr: usize, bufCap: i32): usize {
   bw.bufPtr = stdAlloc(c);
   bw.cap = c;
   bw.pos = 0;
+  bw.totalWritten = 0;
   return wp;
 }
 
@@ -191,6 +207,7 @@ export function bwFlush(bwPtr: usize): i32 {
   let bw: BufWriter = changetype<BufWriter>(bwPtr);
   if (bw.pos <= 0 || bw.streamPtr == 0) return 0;
   let written: i32 = streamWrite(bw.streamPtr, bw.bufPtr, bw.pos);
+  if (written > 0) bw.totalWritten += written;
   bw.pos = 0;
   return written;
 }
@@ -277,7 +294,8 @@ export function brNew(streamPtr: usize, bufCap: i32): usize {
   br.bufPtr = stdAlloc(c);
   br.cap = c;
   br.pos = 0;
-  br.len = 0;
+  br.fill = 0;
+  br.eof = 0;
   br.bytesRead = 0;
   return rp;
 }
@@ -285,12 +303,15 @@ export function brNew(streamPtr: usize, bufCap: i32): usize {
 export function brReadByte(brPtr: usize): i32 {
   if (brPtr == 0) return -1;
   let br: BufReader = changetype<BufReader>(brPtr);
-  if (br.pos >= br.len) {
-    if (br.streamPtr == 0) return -1;
+  if (br.pos >= br.fill) {
+    if (br.eof != 0 || br.streamPtr == 0) return -1;
     let n: i32 = streamRead(br.streamPtr, br.bufPtr, br.cap);
-    if (n <= 0) return -1;
+    if (n <= 0) {
+      br.eof = 1;
+      return -1;
+    }
     br.pos = 0;
-    br.len = n;
+    br.fill = n;
   }
   let b: i32 = load<u8>(br.bufPtr + (br.pos as usize)) as i32;
   br.pos += 1;
@@ -300,6 +321,194 @@ export function brReadByte(brPtr: usize): i32 {
 
 export function brBytesRead(brPtr: usize): i32 {
   return brPtr != 0 ? changetype<BufReader>(brPtr).bytesRead : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Track 3: Zero-Libc Buffered Streaming (BufWriter & BufReader)
+// ---------------------------------------------------------------------------
+
+export function bufWriterNew(streamPtr: usize, cap: i32): usize {
+  let c: i32 = cap > 0 ? cap : 4096;
+  let wp: usize = stdAlloc(sizeof(BufWriter));
+  let bw: BufWriter = changetype<BufWriter>(wp);
+  bw.streamPtr = streamPtr;
+  bw.bufPtr = stdAlloc(c);
+  bw.cap = c;
+  bw.pos = 0;
+  bw.totalWritten = 0;
+  return wp;
+}
+
+export function bufWriterFlush(bwPtr: usize): i32 {
+  if (bwPtr == 0) return -1;
+  let bw: BufWriter = changetype<BufWriter>(bwPtr);
+  if (bw.pos <= 0) return 0;
+  if (bw.streamPtr == 0) return -1;
+  let n: i32 = streamWrite(bw.streamPtr, bw.bufPtr, bw.pos);
+  if (n < 0) return -1;
+  bw.totalWritten += n;
+  bw.pos = 0;
+  return n;
+}
+
+export function bufWriterByte(bwPtr: usize, b: i32): i32 {
+  if (bwPtr == 0) return -1;
+  let bw: BufWriter = changetype<BufWriter>(bwPtr);
+  if (bw.pos < bw.cap) {
+    store<u8>(bw.bufPtr + (bw.pos as usize), (b & 255) as u8);
+    bw.pos += 1;
+    return 1;
+  }
+  let fl: i32 = bufWriterFlush(bwPtr);
+  if (fl <= 0) return -1;
+  store<u8>(bw.bufPtr + (bw.pos as usize), (b & 255) as u8);
+  bw.pos += 1;
+  return 1;
+}
+
+export function bufWriterBytes(bwPtr: usize, srcPtr: usize, len: i32): i32 {
+  if (bwPtr == 0) return -1;
+  if (len <= 0) return 0;
+  if (srcPtr == 0) return -1;
+  let bw: BufWriter = changetype<BufWriter>(bwPtr);
+  if (len >= bw.cap) {
+    if (bw.pos > 0) {
+      let fl: i32 = bufWriterFlush(bwPtr);
+      if (fl <= 0) return -1;
+    }
+    if (bw.streamPtr == 0) return -1;
+    let n: i32 = streamWrite(bw.streamPtr, srcPtr, len);
+    if (n < 0) return -1;
+    bw.totalWritten += n;
+    return n;
+  }
+  let copied: i32 = 0;
+  while (copied < len) {
+    let avail: i32 = bw.cap - bw.pos;
+    if (avail <= 0) {
+      let fl: i32 = bufWriterFlush(bwPtr);
+      if (fl <= 0) return copied > 0 ? copied : -1;
+      avail = bw.cap - bw.pos;
+    }
+    let rem: i32 = len - copied;
+    let chunk: i32 = rem < avail ? rem : avail;
+    for (let i: i32 = 0; i < chunk; i++) {
+      store<u8>(bw.bufPtr + ((bw.pos + i) as usize), load<u8>(srcPtr + ((copied + i) as usize)));
+    }
+    bw.pos += chunk;
+    copied += chunk;
+  }
+  return copied;
+}
+
+export function bufWriterPos(bwPtr: usize): i32 {
+  return bwPtr != 0 ? changetype<BufWriter>(bwPtr).pos : 0;
+}
+
+export function bufWriterTotal(bwPtr: usize): i32 {
+  return bwPtr != 0 ? changetype<BufWriter>(bwPtr).totalWritten : 0;
+}
+
+export function bufReaderNew(streamPtr: usize, cap: i32): usize {
+  let c: i32 = cap > 0 ? cap : 4096;
+  let rp: usize = stdAlloc(sizeof(BufReader));
+  let br: BufReader = changetype<BufReader>(rp);
+  br.streamPtr = streamPtr;
+  br.bufPtr = stdAlloc(c);
+  br.cap = c;
+  br.pos = 0;
+  br.fill = 0;
+  br.eof = 0;
+  br.bytesRead = 0;
+  return rp;
+}
+
+export function bufReaderByte(brPtr: usize): i32 {
+  if (brPtr == 0) return -1;
+  let br: BufReader = changetype<BufReader>(brPtr);
+  if (br.pos < br.fill) {
+    let b: i32 = load<u8>(br.bufPtr + (br.pos as usize)) as i32;
+    br.pos += 1;
+    br.bytesRead += 1;
+    return b;
+  }
+  if (br.eof != 0 || br.streamPtr == 0) return -1;
+  let n: i32 = streamRead(br.streamPtr, br.bufPtr, br.cap);
+  if (n <= 0) {
+    br.eof = 1;
+    return -1;
+  }
+  br.pos = 1;
+  br.fill = n;
+  br.bytesRead += 1;
+  return load<u8>(br.bufPtr) as i32;
+}
+
+export function bufReaderReadBytes(brPtr: usize, dstPtr: usize, maxLen: i32): i32 {
+  if (brPtr == 0 || dstPtr == 0) return -1;
+  if (maxLen <= 0) return 0;
+  let br: BufReader = changetype<BufReader>(brPtr);
+  let total: i32 = 0;
+  while (total < maxLen) {
+    if (br.pos < br.fill) {
+      let avail: i32 = br.fill - br.pos;
+      let rem: i32 = maxLen - total;
+      let chunk: i32 = rem < avail ? rem : avail;
+      for (let i: i32 = 0; i < chunk; i++) {
+        store<u8>(dstPtr + ((total + i) as usize), load<u8>(br.bufPtr + ((br.pos + i) as usize)));
+      }
+      br.pos += chunk;
+      br.bytesRead += chunk;
+      total += chunk;
+    } else {
+      if (br.eof != 0 || br.streamPtr == 0) break;
+      let rem: i32 = maxLen - total;
+      if (rem >= br.cap) {
+        let n: i32 = streamRead(br.streamPtr, dstPtr + (total as usize), rem);
+        if (n <= 0) {
+          br.eof = 1;
+          break;
+        }
+        br.bytesRead += n;
+        total += n;
+      } else {
+        let n: i32 = streamRead(br.streamPtr, br.bufPtr, br.cap);
+        if (n <= 0) {
+          br.eof = 1;
+          break;
+        }
+        br.pos = 0;
+        br.fill = n;
+      }
+    }
+  }
+  return total;
+}
+
+export function bufReaderReadLine(brPtr: usize, dstPtr: usize, maxLen: i32): i32 {
+  if (brPtr == 0 || maxLen < 0) return -1;
+  let count: i32 = 0;
+  let gotAny: i32 = 0;
+  while (true) {
+    if (count >= maxLen) break;
+    let ch: i32 = bufReaderByte(brPtr);
+    if (ch < 0) {
+      if (gotAny == 0) return -1;
+      break;
+    }
+    gotAny = 1;
+    if (ch == 10) {
+      if (count > 0 && dstPtr != 0 && load<u8>(dstPtr + ((count - 1) as usize)) == 13) {
+        count -= 1;
+      }
+      break;
+    }
+    if (dstPtr != 0) {
+      store<u8>(dstPtr + (count as usize), ch as u8);
+    }
+    count += 1;
+  }
+  return count;
 }
 
 // ---------------------------------------------------------------------------

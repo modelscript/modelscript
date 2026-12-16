@@ -1,0 +1,103 @@
+-- INTERSECT Multi-Well Field Management Example (.ixf)
+RUNSPEC
+TITLE
+  Offshore Brent INTERSECT Field Management Study
+/
+
+DIMENS
+  6 6 2 /
+
+FIELD
+OIL
+WATER
+
+GRID
+DX
+  72*100.0 /
+DY
+  72*100.0 /
+DZ
+  72*20.0 /
+TOPS
+  36*7500.0 /
+PORO
+  72*0.24 /
+PERMX
+  72*250.0 /
+PERMY
+  72*250.0 /
+PERMZ
+  72*50.0 /
+
+PROPS
+DENSITY
+  50.0 62.4 0.05 /
+PVDO
+  1000.0 1.12 1.45
+  2500.0 1.18 1.25
+  4000.0 1.24 1.10 /
+SWOF
+  0.20 0.00 0.90 4.0
+  0.50 0.22 0.35 1.5
+  0.80 0.78 0.00 0.0 /
+
+SOLUTION
+PRESSURE
+  72*3800.0 /
+SWAT
+  72*0.20 /
+
+SCHEDULE
+WELSPECS
+  'PROD1' 'G1' 2 2 7550.0 'OIL' /
+  'PROD2' 'G1' 5 2 7550.0 'OIL' /
+  'INJ1'  'G1' 4 5 7550.0 'WATER' /
+/
+
+COMPDAT
+  'PROD1' 2 2 1 2 'OPEN' 1* 15.0 0.5 /
+  'PROD2' 5 2 1 2 'OPEN' 1* 14.0 0.5 /
+  'INJ1'  4 5 1 2 'OPEN' 1* 16.0 0.5 /
+/
+
+WCONPROD
+  'PROD1' 'OPEN' 'ORAT' 2500.0 1* 1* 1* 1800.0 /
+  'PROD2' 'OPEN' 'ORAT' 2000.0 1* 1* 1* 1800.0 /
+/
+
+WCONINJE
+  'INJ1' 'WATER' 'OPEN' 'RATE' 2200.0 1* 4500.0 /
+/
+
+MODEL_DEFINITION "BrentIntersectField" {
+  RESERVOIR_MODEL "BrentSandstone" {
+    NX = 6
+    NY = 6
+    NZ = 2
+    PORO = 0.24
+    PERMX = 250.0
+    PERMY = 250.0
+    PERMZ = 50.0
+    INITIAL_PRESSURE = 3800.0
+  }
+  FIELD_MANAGEMENT "MainFM" {
+    WELL_CONSTRAINT "PROD1" {
+      WELL = "PROD1"
+      MIN_BHP = 2100.0
+      MAX_OIL_RATE = 1500.0
+      MAX_WATER_CUT = 0.75
+    }
+    START_PYTHON
+      w2 = fm.get_well("PROD2")
+      g1 = fm.get_group("G1")
+      w2.set_constraint("MIN_BHP", 2000.0)
+      w2.set_constraint("MAX_OIL_RATE", 1200.0)
+      fm.set_group_constraint("G1", "MAX_OIL_RATE", 2500.0)
+    END_PYTHON
+  }
+}
+
+TSTEP
+  30.0 30.0 30.0 30.0 /
+
+END

@@ -1918,6 +1918,46 @@
     "fileCount": 1
   },
   {
+    "id": "cmg-01-imex-waterflood",
+    "lang": "cmg",
+    "subFormats": ["dat"],
+    "difficulty": 1,
+    "title": "CMG IMEX 3D Quarter Five-Spot Waterflood",
+    "description": "Black-oil 3D Cartesian quarter five-spot sandstone waterflood simulation using CMG IMEX *KEYWORD deck syntax with repeat-count array expansion.",
+    "category": "Reservoir Simulation",
+    "tags": ["cmg", "imex", "waterflood", "black-oil", "tpfa"],
+    "activeFile": "imex_waterflood.dat",
+    "fileNames": ["imex_waterflood.dat"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "cmg-02-gem-co2-eor",
+    "lang": "cmg",
+    "subFormats": ["dat"],
+    "difficulty": 3,
+    "title": "CMG GEM Compositional CO2 Miscible EOR Flood",
+    "description": "Four-component Peng-Robinson equation-of-state compositional reservoir simulation modeling CO2 miscible enhanced oil recovery with GEM.",
+    "category": "Compositional Reservoir",
+    "tags": ["cmg", "gem", "eos", "co2", "compositional"],
+    "activeFile": "gem_co2.dat",
+    "fileNames": ["gem_co2.dat"],
+    "fileCount": 1
+  },
+  {
+    "id": "cmg-03-stars-thermal-fractured",
+    "lang": "cmg",
+    "subFormats": ["dat"],
+    "difficulty": 4,
+    "title": "CMG STARS Thermal Steamflood in Dual-Porosity Fractured Carbonate",
+    "description": "Non-isothermal steamflooding in a naturally fractured dual-porosity carbonate reservoir with thermal cracking reactions and Warren-Root matrix-fracture transfer.",
+    "category": "Thermal & Fractured Reservoir",
+    "tags": ["cmg", "stars", "thermal", "dual-porosity", "steamflood"],
+    "activeFile": "stars_steam.dat",
+    "fileNames": ["stars_steam.dat"],
+    "fileCount": 1
+  },
+  {
     "id": "comtrade-01-balanced-3ph-sine",
     "lang": "comtrade",
     "subFormats": ["cfg", "dat"],
@@ -5358,6 +5398,33 @@
     "fileCount": 1
   },
   {
+    "id": "intersect-01-ixf-field-management",
+    "lang": "intersect",
+    "subFormats": ["ixf"],
+    "difficulty": 2,
+    "title": "INTERSECT Field Management with IXF & Embedded IxPy",
+    "description": "3D two-phase oil-water reservoir simulation combining structured IXF WELL_CONSTRAINT blocks with embedded IxPy field-management rate and BHP limits.",
+    "category": "Reservoir Simulation",
+    "tags": ["intersect", "ixf", "ixpy", "field-management", "tpfa"],
+    "activeFile": "field.ixf",
+    "fileNames": ["field.ixf"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "intersect-02-ixpy-watercut-control",
+    "lang": "intersect",
+    "subFormats": ["ixpy"],
+    "difficulty": 2,
+    "title": "IxPy Sidecar Water-Cut & Gas-Rate Control",
+    "description": "Standalone IxPy field-management policy enforcing minimum BHP, oil/gas rate caps, and automatic water-cut shut-in triggers.",
+    "category": "Reservoir Simulation",
+    "tags": ["intersect", "ixpy", "water-cut", "field-management"],
+    "activeFile": "control.ixpy",
+    "fileNames": ["control.ixpy"],
+    "fileCount": 1
+  },
+  {
     "id": "irig106-01-basic-pcm-flight-test",
     "lang": "irig106",
     "subFormats": ["tmats-ch9"],
@@ -7073,6 +7140,32 @@
     "activeFile": "viirs_swath_l1b.cdl",
     "fileNames": ["viirs_swath_l1b.cdl"],
     "fileCount": 1
+  },
+  {
+    "id": "nexus-02-gas-condensate-manifold",
+    "lang": "nexus",
+    "subFormats": ["nx", "nex"],
+    "difficulty": 3,
+    "title": "Gas-Condensate Multi-Manifold Gathering Network",
+    "description": "Coupled 3D reservoir depletion and two-stage choked gathering network routing four wells through two cluster manifolds into a central gas-condensate separator.",
+    "category": "Surface Network Hydraulics",
+    "tags": ["nexus", "gas-condensate", "manifold", "choke", "tpfa"],
+    "activeFile": "network.nx",
+    "fileNames": ["network.nx"],
+    "fileCount": 1
+  },
+  {
+    "id": "nexus-01-coupled-offshore-network",
+    "lang": "nexus",
+    "subFormats": ["fcs", "dat"],
+    "difficulty": 4,
+    "title": "Coupled Offshore Multi-Well Reservoir & Gathering Network",
+    "description": "Multi-file Nexus .fcs master control deck coupling a 3D subsurface reservoir grid, three Peaceman production wells, subsea wellheads, manifold chokes, and a fixed-pressure FPSO separator.",
+    "category": "Coupled Reservoir-Network",
+    "tags": ["nexus", "fcs", "multi-file", "offshore", "newton-raphson"],
+    "activeFile": "field.fcs",
+    "fileNames": ["field.fcs", "grid.dat", "recurrent.dat", "runcontrol.dat", "surface.dat", "wells.dat"],
+    "fileCount": 6
   },
   {
     "id": "nifti-01-brain-phantom-ras",
@@ -11373,6 +11466,33 @@
     "tags": ["tle"],
     "activeFile": "noaa19.3le",
     "fileNames": ["noaa19.3le"],
+    "fileCount": 1
+  },
+  {
+    "id": "tnavigator-01-uq-ensemble",
+    "lang": "tnavigator",
+    "subFormats": ["tnav", "data"],
+    "difficulty": 2,
+    "title": "tNavigator 3D Sector LHS Uncertainty Quantification Ensemble",
+    "description": "Three-dimensional North Sea sector model combining ECLIPSE keywords with tNavigator UNCERTAINTY distributions for Latin Hypercube P10/P50/P90 forecasting.",
+    "category": "Uncertainty Quantification",
+    "tags": ["tnavigator", "uq", "lhs", "monte-carlo", "tpfa"],
+    "activeFile": "uq_sector.tnav",
+    "fileNames": ["uq_sector.tnav"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "tnavigator-02-history-matching",
+    "lang": "tnavigator",
+    "subFormats": ["tnav", "data"],
+    "difficulty": 3,
+    "title": "tNavigator Five-Spot Waterflood Assisted History Matching",
+    "description": "Assisted history matching deck with UNCERTAINTY multipliers, HM_OBJECTIVE well rate/BHP targets, and Python workflow scripting.",
+    "category": "History Matching",
+    "tags": ["tnavigator", "history-matching", "hm", "rmse", "waterflood"],
+    "activeFile": "hm_5spot.tnav",
+    "fileNames": ["hm_5spot.tnav"],
     "fileCount": 1
   },
   {

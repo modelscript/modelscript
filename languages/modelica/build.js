@@ -16,8 +16,14 @@ for (const file of ["stl_monitor.ts", "stl_tree.ts"]) {
   }
 }
 
-// Stage modularized AssemblyScript flattener & annotation submodules into as-gen/.
-for (const subDirName of ["flattener", "annotation"]) {
+// Remove any retired AssemblyScript flattener staging artifacts in as-gen/flattener/.
+const retiredFlattenerAsGen = path.join(import.meta.dirname, "as-gen/flattener");
+if (fs.existsSync(retiredFlattenerAsGen)) {
+  fs.rmSync(retiredFlattenerAsGen, { recursive: true, force: true });
+}
+
+// Stage modularized AssemblyScript annotation submodules into as-gen/.
+for (const subDirName of ["annotation"]) {
   const subSrcDir = path.join(import.meta.dirname, "assembly", subDirName);
   const subDestDir = path.join(import.meta.dirname, "as-gen", subDirName);
   if (fs.existsSync(subSrcDir)) {
@@ -40,11 +46,5 @@ runLanguageParserBuild({
   dir: import.meta.dirname,
   languageModule: "./src/language.js",
   languageExportName: "modelicaLanguage",
-  extraWatchFiles: [
-    "assembly/flattener.ts",
-    "assembly/flattener",
-    "assembly/annotation.ts",
-    "assembly/annotation",
-    "src/lints",
-  ],
+  extraWatchFiles: ["assembly/annotation.ts", "assembly/annotation", "src/lints"],
 });

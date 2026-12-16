@@ -77,16 +77,14 @@ export fn main(): i32 {
   aU32(b, 0xD503205F); // wfe
   aU32(b, 0x17FFFFFF); // b -4
 
-  // Primary core: SP = 0x80000 (Raspberry Pi kernel8.img load base)
-  aU32(b, 0xD2A00100); // movz x0, #0x8, lsl #16
-  aU32(b, 0x9100001F); // mov sp, x0
-
-  // Init bump heap
+  // Init PC-relative 256KB stack + bump heap (works on both raspi3b@0x80000 and virt@0x40200000)
   let heapAdrPatch: i32 = aLen(b);
-  aU32(b, 0x10000000); // adr x0, __bm_heap
+  aU32(b, 0x10000000); // adr x0, __bm_heap_base (16-byte aligned image end)
+  aU32(b, 0x91410000); // add x0, x0, #0x40, lsl #12 (+256KB -> stack top & bump heap start)
+  aU32(b, 0x9100001F); // mov sp, x0 (stack grows down into [heapOff .. heapOff+0x40000))
   let bumpAdrPatch: i32 = aLen(b);
   aU32(b, 0x10000001); // adr x1, __bm_bump
-  aU32(b, 0xF9000020); // str x0, [x1]
+  aU32(b, 0xF9000020); // str x0, [x1] (bump heap grows up from heapOff+0x40000)
 
   // Call main()
   let startCallPatch: i32 = aLen(b);
@@ -104,6 +102,7 @@ export fn main(): i32 {
   while ((aLen(b) & 7) != 0) aByte(b, 0);
   let bumpOff: i32 = aLen(b);
   aU64(b, 0, 0);
+  while ((aLen(b) & 15) != 0) aByte(b, 0);
   let heapOff: i32 = aLen(b);
 
   aPatchAdr21(b, heapAdrPatch, heapOff);

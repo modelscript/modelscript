@@ -276,6 +276,39 @@ export function verifyOntologyProgram(progPtr: usize): i32 {
   let cur: usize = changetype<AstNode>(progPtr).firstChild;
   while (cur != 0) {
     let d: AstNode = changetype<AstNode>(cur);
+    if (d.kind == NK_ENTITY && d.typeNode != 0) {
+      let metaRef: AstNode = changetype<AstNode>(d.typeNode);
+      if (metaRef.nameLen > 0) {
+        let mCur: usize = changetype<AstNode>(progPtr).firstChild;
+        while (mCur != 0) {
+          let md: AstNode = changetype<AstNode>(mCur);
+          if (md.kind == NK_METACLASS && sliceEq(md.namePtr, md.nameLen, metaRef.namePtr, metaRef.nameLen)) {
+            let mf: usize = md.firstChild;
+            while (mf != 0) {
+              let mfN: AstNode = changetype<AstNode>(mf);
+              if ((mfN.kind == NK_FIELD || mfN.kind == NK_PROP) && mfN.right == 0 && mfN.nameLen > 0) {
+                let foundField: bool = false;
+                let ef: usize = d.firstChild;
+                while (ef != 0) {
+                  let efN: AstNode = changetype<AstNode>(ef);
+                  if ((efN.kind == NK_FIELD || efN.kind == NK_PROP) && efN.right != 0 && sliceEq(efN.namePtr, efN.nameLen, mfN.namePtr, mfN.nameLen)) {
+                    foundField = true;
+                    break;
+                  }
+                  ef = efN.next;
+                }
+                if (!foundField) {
+                  checkErrorCode(d, CERR_ONTOLOGY_ERROR, 0, 0);
+                }
+              }
+              mf = mfN.next;
+            }
+            break;
+          }
+          mCur = md.next;
+        }
+      }
+    }
     if ((d.kind == NK_ENTITY || d.kind == NK_METACLASS) && d.nameLen > 0) {
       let cid: i32 = ontoIntern(oPtr, d.namePtr, d.nameLen);
       if (d.left != 0) {

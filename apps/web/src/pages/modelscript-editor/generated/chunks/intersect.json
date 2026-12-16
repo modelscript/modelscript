@@ -1,0 +1,31 @@
+[
+  {
+    "id": "intersect-01-ixf-field-management",
+    "lang": "intersect",
+    "subFormats": ["ixf"],
+    "difficulty": 2,
+    "title": "INTERSECT Field Management with IXF & Embedded IxPy",
+    "description": "3D two-phase oil-water reservoir simulation combining structured IXF WELL_CONSTRAINT blocks with embedded IxPy field-management rate and BHP limits.",
+    "category": "Reservoir Simulation",
+    "tags": ["intersect", "ixf", "ixpy", "field-management", "tpfa"],
+    "activeFile": "field.ixf",
+    "fileNames": ["field.ixf"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "-- INTERSECT Multi-Well Field Management Example (.ixf)\nRUNSPEC\nTITLE\n  Offshore Brent INTERSECT Field Management Study\n/\n\nDIMENS\n  6 6 2 /\n\nFIELD\nOIL\nWATER\n\nGRID\nDX\n  72*100.0 /\nDY\n  72*100.0 /\nDZ\n  72*20.0 /\nTOPS\n  36*7500.0 /\nPORO\n  72*0.24 /\nPERMX\n  72*250.0 /\nPERMY\n  72*250.0 /\nPERMZ\n  72*50.0 /\n\nPROPS\nDENSITY\n  50.0 62.4 0.05 /\nPVDO\n  1000.0 1.12 1.45\n  2500.0 1.18 1.25\n  4000.0 1.24 1.10 /\nSWOF\n  0.20 0.00 0.90 4.0\n  0.50 0.22 0.35 1.5\n  0.80 0.78 0.00 0.0 /\n\nSOLUTION\nPRESSURE\n  72*3800.0 /\nSWAT\n  72*0.20 /\n\nSCHEDULE\nWELSPECS\n  'PROD1' 'G1' 2 2 7550.0 'OIL' /\n  'PROD2' 'G1' 5 2 7550.0 'OIL' /\n  'INJ1'  'G1' 4 5 7550.0 'WATER' /\n/\n\nCOMPDAT\n  'PROD1' 2 2 1 2 'OPEN' 1* 15.0 0.5 /\n  'PROD2' 5 2 1 2 'OPEN' 1* 14.0 0.5 /\n  'INJ1'  4 5 1 2 'OPEN' 1* 16.0 0.5 /\n/\n\nWCONPROD\n  'PROD1' 'OPEN' 'ORAT' 2500.0 1* 1* 1* 1800.0 /\n  'PROD2' 'OPEN' 'ORAT' 2000.0 1* 1* 1* 1800.0 /\n/\n\nWCONINJE\n  'INJ1' 'WATER' 'OPEN' 'RATE' 2200.0 1* 4500.0 /\n/\n\nMODEL_DEFINITION \"BrentIntersectField\" {\n  RESERVOIR_MODEL \"BrentSandstone\" {\n    NX = 6\n    NY = 6\n    NZ = 2\n    PORO = 0.24\n    PERMX = 250.0\n    PERMY = 250.0\n    PERMZ = 50.0\n    INITIAL_PRESSURE = 3800.0\n  }\n  FIELD_MANAGEMENT \"MainFM\" {\n    WELL_CONSTRAINT \"PROD1\" {\n      WELL = \"PROD1\"\n      MIN_BHP = 2100.0\n      MAX_OIL_RATE = 1500.0\n      MAX_WATER_CUT = 0.75\n    }\n    START_PYTHON\n      w2 = fm.get_well(\"PROD2\")\n      g1 = fm.get_group(\"G1\")\n      w2.set_constraint(\"MIN_BHP\", 2000.0)\n      w2.set_constraint(\"MAX_OIL_RATE\", 1200.0)\n      fm.set_group_constraint(\"G1\", \"MAX_OIL_RATE\", 2500.0)\n    END_PYTHON\n  }\n}\n\nTSTEP\n  30.0 30.0 30.0 30.0 /\n\nEND\n"
+  },
+  {
+    "id": "intersect-02-ixpy-watercut-control",
+    "lang": "intersect",
+    "subFormats": ["ixpy"],
+    "difficulty": 2,
+    "title": "IxPy Sidecar Water-Cut & Gas-Rate Control",
+    "description": "Standalone IxPy field-management policy enforcing minimum BHP, oil/gas rate caps, and automatic water-cut shut-in triggers.",
+    "category": "Reservoir Simulation",
+    "tags": ["intersect", "ixpy", "water-cut", "field-management"],
+    "activeFile": "control.ixpy",
+    "fileNames": ["control.ixpy"],
+    "fileCount": 1,
+    "code": "# IxPy Sidecar Field-Management Water-Cut & Rate Control Script\nw1 = fm.get_well(\"PROD1\")\ng1 = fm.get_group(\"G1\")\n\n# Enforce minimum BHP floor and maximum oil/gas production targets\nw1.set_constraint(\"MIN_BHP\", 2000.0)\nw1.set_constraint(\"MAX_OIL_RATE\", 1400.0)\nw1.set_constraint(\"MAX_GAS_RATE\", 800.0)\nw1.set_constraint(\"WATER_CUT\", 0.65)\n\n# Shut in producer if water cut exceeds economic threshold\nif w1.water_cut > 0.65:\n    fm.shut_well(\"PROD1\")\n"
+  }
+]

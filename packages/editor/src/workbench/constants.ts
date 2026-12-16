@@ -1373,7 +1373,7 @@ C_pkg 0.6p 0.4p 0.8p
   {
     id: "eclipse",
     name: "ECLIPSE-compat",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "data",
     extensions: [".data", ".grdecl", ".inc"],
     family: "ini",
@@ -1386,6 +1386,115 @@ DIMENS
 OIL
 WATER
 END
+`,
+    supportsDiagram: true,
+    supportsSimulation: true,
+    supports3d: true,
+  },
+  {
+    id: "intersect",
+    name: "SLB INTERSECT",
+    tier: "alpha",
+    ext: "ixf",
+    extensions: [".ixf", ".ixpy", ".data"],
+    family: "ini",
+    defaultCode: `RUNSPEC
+TITLE
+  INTERSECT Waterflood + IxPy Model
+DIMENS
+  6 6 2 /
+OIL
+WATER
+FIELD_MANAGEMENT {
+  WELL_CONSTRAINT P1 { MIN_BHP = 2100.0 }
+}
+START_PYTHON
+well = get_well("P1")
+set_constraint(well, "MAX_OIL_RATE", 500.0)
+END_PYTHON
+`,
+    supportsDiagram: true,
+    supportsSimulation: true,
+    supports3d: true,
+  },
+  {
+    id: "tnavigator",
+    name: "RFD tNavigator",
+    tier: "alpha",
+    ext: "tnav",
+    extensions: [".tnav", ".data", ".dat"],
+    family: "ini",
+    defaultCode: `RUNSPEC
+TITLE
+  tNavigator UQ & History Matching Model
+DIMENS
+  8 8 3 /
+OIL
+WATER
+UNCERTAINTY
+  PORO_MULT poro UNIFORM 0.85 1.15 /
+/
+END
+`,
+    supportsDiagram: true,
+    supportsSimulation: true,
+    supports3d: true,
+  },
+  {
+    id: "cmg",
+    name: "CMG (IMEX / GEM / STARS)",
+    tier: "alpha",
+    ext: "dat",
+    extensions: [".dat", ".cmg", ".inc"],
+    family: "ini",
+    defaultCode: `** CMG IMEX 3D Waterflood Deck
+*RESULTS *SIMULATOR *IMEX
+*INUNIT *FIELD
+*GRID *CART 9 9 3
+*DI *CON 120.0
+*DJ *CON 120.0
+*DK *CON 30.0
+*POR *CON 0.22
+*PERMI *CON 150.0
+*PERMJ *CON 150.0
+*PERMK *CON 30.0
+*WELL 'PROD1'
+*PRODUCER 'PROD1'
+*PERF *GEO 'PROD1'
+  5 5 1 3
+`,
+    supportsDiagram: true,
+    supportsSimulation: true,
+    supports3d: true,
+  },
+  {
+    id: "nexus",
+    name: "Halliburton Nexus",
+    tier: "alpha",
+    ext: "fcs",
+    extensions: [".fcs", ".nx", ".dat"],
+    family: "ini",
+    defaultCode: `TITLE Coupled Offshore Reservoir & Gathering Network
+ENGLISH
+GRID 8 8 3
+DX 160.0
+DY 160.0
+DZ 30.0
+PORO 0.22
+PERMX 210.0
+PERMY 210.0
+PERMZ 35.0
+PINIT 4400.0
+WELLSPEC PROD1
+  5 5 1 0.25 0.0 15.0
+NODES
+  WH_P1 WELLHEAD 0.0 0.0
+  SEP SEPARATOR 0.0 300.0
+CONNS
+  LINE_1 WH_P1 SEP 0.5 2500.0
+WELLHEAD
+  PROD1 WH_P1
+TIME 30 60 90
 `,
     supportsDiagram: true,
     supportsSimulation: true,
@@ -5326,6 +5435,10 @@ const DIALECT_OWNED_COMPANION_EXTS: Readonly<Record<string, readonly string[]>> 
   "hec-hms": [".hms", ".basin", ".met", ".control", ".gage"],
   energyplus: [".idf", ".epjson", ".epw"],
   eclipse: [".data", ".grdecl", ".inc", ".ecl"],
+  intersect: [".ixf", ".ixpy"],
+  tnavigator: [".tnav"],
+  cmg: [".cmg"],
+  nexus: [".fcs", ".nx"],
   tough: [".tgh", ".tough", ".dat", "mesh", "incon"],
   psse: [".raw", ".dyr", ".seq", ".sav", ".con", ".mon", ".sub"],
   pslf: [".epc", ".dyd"],

@@ -1,0 +1,11 @@
+{
+  "id": "nexus-01-coupled-offshore-network",
+  "lang": "nexus",
+  "subFormats": ["fcs", "dat"],
+  "difficulty": 4,
+  "title": "Coupled Offshore Multi-Well Reservoir & Gathering Network",
+  "description": "Multi-file Nexus .fcs master control deck coupling a 3D subsurface reservoir grid, three Peaceman production wells, subsea wellheads, manifold chokes, and a fixed-pressure FPSO separator.",
+  "category": "Coupled Reservoir-Network",
+  "tags": ["nexus", "fcs", "multi-file", "offshore", "newton-raphson"],
+  "activeFile": "field.fcs"
+}

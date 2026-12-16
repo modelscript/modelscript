@@ -18,6 +18,7 @@ import {
 import { aotGlrLastArena, parseWithAotGlr } from "./generated-glr-table";
 import {
   lspCoreAnalyze,
+  lspCoreAnalyzeToBuf,
   lspCoreBuildReparseBuf,
   lspCoreCancel,
   lspCoreCommitFile,
@@ -29,6 +30,22 @@ import {
   lspCoreSaveSnapshot,
   lspCoreSetSafeMemory,
 } from "./lsp-core";
+import {
+  lspCoreBuildDotProbeBuf,
+  lspCoreCodeAction,
+  lspCoreComplete,
+  lspCoreDefinition,
+  lspCoreDocumentHighlight,
+  lspCoreDocumentSymbols,
+  lspCoreFindIdentRefs,
+  lspCoreFoldingRanges,
+  lspCoreHover,
+  lspCoreInlayHints,
+  lspCoreProbeBufPtr,
+  lspCoreReferences,
+  lspCoreSemanticTokens,
+  lspCoreSignatureHelp,
+} from "./lsp-queries";
 
 let gInputBuf: usize = 0;
 let gWarmedUp: i32 = 0;
@@ -88,6 +105,85 @@ export fn lspAnalyzeFile(fileId: i32, srcPtr: usize, srcLen: i32, durability: i3
   if (mark != 0) arenaReset(mark);
   gWarmedUp = 1;
   return rc;
+}
+
+export fn lspComplete(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+  arenaInit(32);
+  let mark: usize = arenaMark();
+  let probePtr: usize = 0;
+  let probeLen: i32 = 0;
+  if (lspCoreBuildDotProbeBuf(srcPtr, srcLen, line1, col0) != 0) {
+    let pSrc: usize = lspCoreProbeBufPtr();
+    let pRoot: i32 = parseWithAotGlr(pSrc, srcLen);
+    let pArena: usize = aotGlrLastArena();
+    let slot: usize = alloc(16);
+    lspCoreAnalyzeToBuf(pArena, pRoot, pSrc, srcLen, slot, slot + 8);
+    probePtr = load<usize>(slot);
+    probeLen = load<i32>(slot + 8);
+  }
+  let rc: i32 = lspCoreComplete(fileId, srcPtr, srcLen, line1, col0, probePtr, probeLen);
+  arenaReset(mark);
+  return rc;
+}
+
+export fn lspHover(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+  arenaInit(32);
+  return lspCoreHover(fileId, srcPtr, srcLen, line1, col0);
+}
+
+export fn lspDefinition(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+  arenaInit(32);
+  return lspCoreDefinition(fileId, srcPtr, srcLen, line1, col0);
+}
+
+export fn lspDocumentSymbols(fileId: i32): i32 {
+  arenaInit(32);
+  return lspCoreDocumentSymbols(fileId);
+}
+
+export fn lspFoldingRanges(fileId: i32): i32 {
+  arenaInit(32);
+  return lspCoreFoldingRanges(fileId);
+}
+
+export fn lspInlayHints(fileId: i32, startLine0: i32, endLine0: i32): i32 {
+  arenaInit(32);
+  return lspCoreInlayHints(fileId, startLine0, endLine0);
+}
+
+export fn lspSignatureHelp(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+  arenaInit(32);
+  return lspCoreSignatureHelp(fileId, srcPtr, srcLen, line1, col0);
+}
+
+export fn lspReferences(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+  arenaInit(32);
+  return lspCoreReferences(fileId, srcPtr, srcLen, line1, col0);
+}
+
+export fn lspSemanticTokens(fileId: i32): i32 {
+  arenaInit(32);
+  return lspCoreSemanticTokens(fileId);
+}
+
+export fn lspFindIdentRefs(srcPtr: usize, srcLen: i32, wordPtr: usize, wordLen: i32): i32 {
+  arenaInit(32);
+  let mark: usize = arenaMark();
+  let root: i32 = parseWithAotGlr(srcPtr, srcLen);
+  let arena: usize = aotGlrLastArena();
+  let rc: i32 = lspCoreFindIdentRefs(arena, root, srcPtr, wordPtr, wordLen);
+  arenaReset(mark);
+  return rc;
+}
+
+export fn lspDocumentHighlight(fileId: i32, srcPtr: usize, srcLen: i32, line1: i32, col0: i32): i32 {
+  arenaInit(32);
+  return lspCoreDocumentHighlight(fileId, srcPtr, srcLen, line1, col0);
+}
+
+export fn lspCodeAction(fileId: i32, startLine1: i32, endLine1: i32): i32 {
+  arenaInit(32);
+  return lspCoreCodeAction(fileId, startLine1, endLine1);
 }
 
 export fn main(): i32 {

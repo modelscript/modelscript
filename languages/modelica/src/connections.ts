@@ -32,13 +32,6 @@ interface ConnExtraStateFields {
   innerPrefs?: Iterable<unknown> | undefined;
 }
 
-interface ConnectionFlattenerWasmExports {
-  flattener_create?: ((daePtr: number) => number) | undefined;
-  flattener_destroy?: ((flattenerPtr: number) => void) | undefined;
-  flattener_expandConnections?: ((flattenerPtr: number, flags: number) => number) | undefined;
-  flattener_unionSets?: ((flattenerPtr: number, varA: number, varB: number) => void) | undefined;
-}
-
 interface ConnSymbolMeta {
   isInner?: boolean | undefined;
   isOuter?: boolean | undefined;
@@ -295,55 +288,7 @@ export class ModelicaPortBalancer {
         ocGraphMeta.queriedRoots?.size > 0),
     );
 
-    let hasConnectEq = false;
-    let hasOutsideConnect = false;
-    for (let i = 0; i < dae.eqCount; i++) {
-      if (dae.getEqKind(i) === EqKind.Connect) {
-        hasConnectEq = true;
-        if (dae.getEqAux(i) !== 0) {
-          hasOutsideConnect = true;
-        }
-      }
-    }
-    let hasStreamVar = false;
-    if (hasConnectEq && !hasOutsideConnect) {
-      for (let i = 0; i < dae.varCount; i++) {
-        if (!dae.isVarRemoved(i) && dae.getVarFlowPrefix(i) === "stream") {
-          hasStreamVar = true;
-          break;
-        }
-      }
-    }
-
-    // Fast path: delegate standard acausal connections to the in-WASM AssemblyScript connection kernel
-    // when no expandable buses, stream connectors, or hierarchical outside connector flags are present.
     const state = getFlatteningState(dae);
-    const flattenerExports = dae.exports as (typeof dae.exports & ConnectionFlattenerWasmExports) | undefined;
-    if (
-      hasConnectEq &&
-      !hasOutsideConnect &&
-      !hasStreamVar &&
-      options?.backend !== "ts" &&
-      flattenerExports &&
-      typeof flattenerExports.flattener_expandConnections === "function" &&
-      !options?.omcCompatibility &&
-      expBuses.length === 0
-    ) {
-      const existingWasmFlattener = state.wasmFlattener;
-      const wasmFlattener =
-        existingWasmFlattener ?? (flattenerExports.flattener_create ? flattenerExports.flattener_create(dae.ptr) : 0);
-      if (wasmFlattener) {
-        try {
-          const expanded = flattenerExports.flattener_expandConnections(wasmFlattener, 0);
-          if (expanded > 0) return;
-        } finally {
-          if (!existingWasmFlattener && typeof flattenerExports.flattener_destroy === "function") {
-            flattenerExports.flattener_destroy(wasmFlattener);
-          }
-        }
-      }
-    }
-
     const uf = new IntUnionFind(dae.varCount);
     const resolvedPairs: [number, number, number][] = [];
     const connectPairs: [number, number, number][] = [];
@@ -1002,10 +947,6 @@ export class ModelicaPortBalancer {
           resolvedPairs.push([fromExact, toExact, eqIdx]);
           if (!varConnectEqIdx.has(fromExact)) varConnectEqIdx.set(fromExact, eqIdx);
           if (!varConnectEqIdx.has(toExact)) varConnectEqIdx.set(toExact, eqIdx);
-          if (flattenerExports?.flattener_unionSets) {
-            const wasmFlattener = state.wasmFlattener;
-            if (wasmFlattener) flattenerExports.flattener_unionSets(wasmFlattener, fromExact, toExact);
-          }
         }
       } else {
         const fromDesc = prefixMap.get(fromStr);
@@ -1192,10 +1133,6 @@ export class ModelicaPortBalancer {
                   resolvedPairs.push([idxA, idxB, eqIdx]);
                   if (!varConnectEqIdx.has(idxA)) varConnectEqIdx.set(idxA, eqIdx);
                   if (!varConnectEqIdx.has(idxB)) varConnectEqIdx.set(idxB, eqIdx);
-                  if (flattenerExports?.flattener_unionSets) {
-                    const wasmFlattener = state.wasmFlattener;
-                    if (wasmFlattener) flattenerExports.flattener_unionSets(wasmFlattener, idxA, idxB);
-                  }
                 }
               } else if (
                 (idxB === -1 || dae.isVarRemoved(idxB)) &&

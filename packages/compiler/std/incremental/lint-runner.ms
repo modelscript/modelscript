@@ -2,11 +2,14 @@
 // GC-free Incremental Lint Runner (`lint__*` hook registry, per-symbol QueryDb caching,
 // transitive dirty-lint marking, time-sliced/budgeted iteration, related locations, & fault isolation).
 // Ported from `packages/runtime/src/workspace/query_engine/lint_runner.ts`.
-import { stdAlloc } from "../alloc/arena";
+import { stdAlloc, stdArenaMark, stdArenaReset } from "../alloc/arena";
 import {
   queryBeginCompute,
   queryCheckMemo,
   queryCollectDirty,
+  queryCollectDirtyByName,
+  queryCollectDirtyDomain,
+  queryDbLiveMemos,
   queryEndCompute,
   queryGetInputPtr,
   queryMemoKeyId,
@@ -68,14 +71,20 @@ export struct LintRunner {
   dbPtr: usize;
   rulesPtr: usize;
   ruleCount: i32;
+  ruleCap: i32;
   diagsPtr: usize;
   diagCount: i32;
+  diagCap: i32;
   failuresPtr: usize;
   failureCount: i32;
+  failureCap: i32;
   strSlabPtr: usize;
   strSlabOff: i32;
   strSlabCap: i32;
   dirtyPtr: usize;
+  dirtyCap: i32;
+  dirtyCount: i32;
+  filterResourceId: i32;
   cursorSymIdx: i32;
   cursorRuleIdx: i32;
   sliceSteps: i32;
@@ -112,22 +121,33 @@ export function lintRunnerNew(wsPtr: usize, dbPtr: usize): usize {
   let lr: LintRunner = changetype<LintRunner>(ptr);
   lr.wsPtr = wsPtr;
   lr.dbPtr = dbPtr;
+  lr.ruleCap = MAX_LINT_RULES;
   lr.rulesPtr = stdAlloc(MAX_LINT_RULES * sizeof(LintRule));
   lr.ruleCount = 0;
+  lr.diagCap = MAX_LINT_DIAGS;
   lr.diagsPtr = stdAlloc(MAX_LINT_DIAGS * sizeof(LintDiag));
   lr.diagCount = 0;
+  lr.failureCap = MAX_LINT_FAILURES;
   lr.failuresPtr = stdAlloc(MAX_LINT_FAILURES * sizeof(LintFailure));
   lr.failureCount = 0;
   lr.strSlabCap = 32768;
   lr.strSlabPtr = stdAlloc(32768);
   lr.strSlabOff = 0;
-  lr.dirtyPtr = stdAlloc(MAX_DIRTY_SYMS);
+  lr.dirtyCap = MAX_DIRTY_SYMS;
+  lr.dirtyPtr = stdAlloc(MAX_DIRTY_SYMS * 4);
+  lr.dirtyCount = 0;
+  lr.filterResourceId = -1;
   lr.cursorSymIdx = 0;
   lr.cursorRuleIdx = 0;
   lr.sliceSteps = 0;
   lr.cacheHits = 0;
   lr.recomputes = 0;
   return ptr;
+}
+
+export function lintSetResourceFilter(lrPtr: usize, resourceId: i32): void {
+  if (lrPtr == 0) return;
+  changetype<LintRunner>(lrPtr).filterResourceId = resourceId;
 }
 
 export function lintRegisterRule(
@@ -141,7 +161,16 @@ export function lintRegisterRule(
 ): i32 {
   if (lrPtr == 0) return -1;
   let lr: LintRunner = changetype<LintRunner>(lrPtr);
-  if (lr.ruleCount >= MAX_LINT_RULES) return -1;
+  if (lr.ruleCount >= lr.ruleCap) {
+    let newCap: i32 = lr.ruleCap * 2;
+    let newBuf: usize = stdAlloc(newCap * sizeof(LintRule));
+    let oldBytes: i32 = lr.ruleCount * sizeof(LintRule);
+    for (let i: i32 = 0; i < oldBytes; i++) {
+      store<u8>(newBuf + (i as usize), load<u8>(lr.rulesPtr + (i as usize)));
+    }
+    lr.rulesPtr = newBuf;
+    lr.ruleCap = newCap;
+  }
   let r: LintRule = lrRuleAt(lr, lr.ruleCount);
   r.used = 1;
   r.ruleKind = ruleKind;
@@ -154,21 +183,85 @@ export function lintRegisterRule(
   return lr.ruleCount - 1;
 }
 
+function growDirtySet(lr: LintRunner): void {
+  let oldCap: i32 = lr.dirtyCap;
+  let oldTbl: ptr<i32> = lr.dirtyPtr as ptr<i32>;
+  let newCap: i32 = oldCap * 2;
+  let newPtr: usize = stdAlloc(newCap * 4);
+  let newTbl: ptr<i32> = newPtr as ptr<i32>;
+  let mask: i32 = newCap - 1;
+  let cnt: i32 = 0;
+  for (let i: i32 = 0; i < oldCap; i++) {
+    let k: i32 = oldTbl[i];
+    if (k > 0) {
+      let slot: i32 = (k * 2654435761) & mask;
+      while (newTbl[slot] != 0) slot = (slot + 1) & mask;
+      newTbl[slot] = k;
+      cnt += 1;
+    }
+  }
+  lr.dirtyPtr = newPtr;
+  lr.dirtyCap = newCap;
+  lr.dirtyCount = cnt;
+}
+
 export function lintMarkSymbolDirty(lrPtr: usize, symId: i32): void {
   if (lrPtr == 0 || symId <= 0) return;
   let lr: LintRunner = changetype<LintRunner>(lrPtr);
-  let slot: i32 = symId & (MAX_DIRTY_SYMS - 1);
-  store<u8>(lr.dirtyPtr + (slot as usize), 1);
+  if ((lr.dirtyCount + 1) * 2 >= lr.dirtyCap) growDirtySet(lr);
+  let cap: i32 = lr.dirtyCap;
+  let mask: i32 = cap - 1;
+  let tbl: ptr<i32> = lr.dirtyPtr as ptr<i32>;
+  let slot: i32 = (symId * 2654435761) & mask;
+  let firstTomb: i32 = -1;
+  for (let p: i32 = 0; p < cap; p++) {
+    let cur: i32 = tbl[slot];
+    if (cur == symId) return;
+    if (cur == 0) {
+      tbl[firstTomb >= 0 ? firstTomb : slot] = symId;
+      lr.dirtyCount += 1;
+      return;
+    }
+    if (cur < 0 && firstTomb < 0) firstTomb = slot;
+    slot = (slot + 1) & mask;
+  }
+  if (firstTomb >= 0) {
+    tbl[firstTomb] = symId;
+    lr.dirtyCount += 1;
+  }
 }
 
 function isSymMarkedDirty(lr: LintRunner, symId: i32): bool {
-  let slot: i32 = symId & (MAX_DIRTY_SYMS - 1);
-  return (load<u8>(lr.dirtyPtr + (slot as usize)) as i32) != 0;
+  if (symId <= 0) return false;
+  let cap: i32 = lr.dirtyCap;
+  let mask: i32 = cap - 1;
+  let tbl: ptr<i32> = lr.dirtyPtr as ptr<i32>;
+  let slot: i32 = (symId * 2654435761) & mask;
+  for (let p: i32 = 0; p < cap; p++) {
+    let cur: i32 = tbl[slot];
+    if (cur == 0) return false;
+    if (cur == symId) return true;
+    slot = (slot + 1) & mask;
+  }
+  return false;
 }
 
 function clearSymDirty(lr: LintRunner, symId: i32): void {
-  let slot: i32 = symId & (MAX_DIRTY_SYMS - 1);
-  store<u8>(lr.dirtyPtr + (slot as usize), 0);
+  if (symId <= 0) return;
+  let cap: i32 = lr.dirtyCap;
+  let mask: i32 = cap - 1;
+  let tbl: ptr<i32> = lr.dirtyPtr as ptr<i32>;
+  let slot: i32 = (symId * 2654435761) & mask;
+  for (let p: i32 = 0; p < cap; p++) {
+    let cur: i32 = tbl[slot];
+    if (cur == 0) return;
+    if (cur == symId) {
+      tbl[slot] = -1;
+      if (lr.dirtyCount > 0) lr.dirtyCount -= 1;
+      return;
+    }
+    slot = (slot + 1) & mask;
+  }
 }
 
 export function lintMarkDirtyTransitive(lrPtr: usize, seedSymId: i32): i32 {
@@ -177,8 +270,10 @@ export function lintMarkDirtyTransitive(lrPtr: usize, seedSymId: i32): i32 {
   lintMarkSymbolDirty(lrPtr, seedSymId);
   let marked: i32 = 1;
   if (lr.dbPtr != 0) {
-    let dirtyMemos: ptr<i32> = stdAlloc(256 * 4) as ptr<i32>;
-    let cnt: i32 = queryCollectDirty(lr.dbPtr, seedSymId, dirtyMemos, 256);
+    let maxOut: i32 = queryDbLiveMemos(lr.dbPtr) + 64;
+    let mark: usize = stdArenaMark();
+    let dirtyMemos: ptr<i32> = stdAlloc(maxOut * 4) as ptr<i32>;
+    let cnt: i32 = queryCollectDirty(lr.dbPtr, seedSymId, dirtyMemos, maxOut);
     for (let i: i32 = 0; i < cnt; i++) {
       let mIdx: i32 = dirtyMemos[i];
       let qk: i32 = queryMemoKind(lr.dbPtr, mIdx);
@@ -188,13 +283,79 @@ export function lintMarkDirtyTransitive(lrPtr: usize, seedSymId: i32): i32 {
         marked += 1;
       }
     }
+    stdArenaReset(mark);
   }
+  return marked;
+}
+
+function markDirtyMemoList(lrPtr: usize, lr: LintRunner, dirtyMemos: ptr<i32>, cnt: i32): i32 {
+  let marked: i32 = 0;
+  for (let i: i32 = 0; i < cnt; i++) {
+    let mIdx: i32 = dirtyMemos[i];
+    let qk: i32 = queryMemoKind(lr.dbPtr, mIdx);
+    let depSym: i32 = queryMemoKeyId(lr.dbPtr, mIdx);
+    if (qk >= LINT_Q_BASE && depSym > 0) {
+      lintMarkSymbolDirty(lrPtr, depSym);
+      marked += 1;
+    }
+  }
+  return marked;
+}
+
+export function lintMarkDomainDirtyTransitive(lrPtr: usize, domainId: i32): i32 {
+  if (lrPtr == 0) return 0;
+  let lr: LintRunner = changetype<LintRunner>(lrPtr);
+  if (lr.dbPtr == 0) return 0;
+  let maxOut: i32 = queryDbLiveMemos(lr.dbPtr) + 64;
+  let mark: usize = stdArenaMark();
+  let dirtyMemos: ptr<i32> = stdAlloc(maxOut * 4) as ptr<i32>;
+  let cnt: i32 = queryCollectDirtyDomain(lr.dbPtr, domainId, dirtyMemos, maxOut);
+  let marked: i32 = markDirtyMemoList(lrPtr, lr, dirtyMemos, cnt);
+  stdArenaReset(mark);
+  return marked;
+}
+
+export function lintMarkNameDirtyTransitive(lrPtr: usize, namePtr: usize, nameLen: i32): i32 {
+  if (lrPtr == 0 || namePtr == 0 || nameLen <= 0) return 0;
+  let lr: LintRunner = changetype<LintRunner>(lrPtr);
+  if (lr.dbPtr == 0) return 0;
+  let maxOut: i32 = queryDbLiveMemos(lr.dbPtr) + 64;
+  let mark: usize = stdArenaMark();
+  let dirtyMemos: ptr<i32> = stdAlloc(maxOut * 4) as ptr<i32>;
+  let cnt: i32 = queryCollectDirtyByName(lr.dbPtr, namePtr, nameLen, dirtyMemos, maxOut);
+  let marked: i32 = markDirtyMemoList(lrPtr, lr, dirtyMemos, cnt);
+  stdArenaReset(mark);
   return marked;
 }
 
 export function lintClearDiags(lrPtr: usize): void {
   if (lrPtr == 0) return;
   changetype<LintRunner>(lrPtr).diagCount = 0;
+}
+
+export function lintEvictSymbolDiags(lrPtr: usize, symId: i32): i32 {
+  if (lrPtr == 0 || symId <= 0) return 0;
+  let lr: LintRunner = changetype<LintRunner>(lrPtr);
+  let w: i32 = 0;
+  let removed: i32 = 0;
+  let diagSize: i32 = sizeof(LintDiag);
+  for (let i: i32 = 0; i < lr.diagCount; i++) {
+    let d: LintDiag = lrDiagAt(lr, i);
+    if (d.symbolId == symId) {
+      removed += 1;
+      continue;
+    }
+    if (w != i) {
+      let dst: usize = lr.diagsPtr + ((w * diagSize) as usize);
+      let src: usize = lr.diagsPtr + ((i * diagSize) as usize);
+      for (let b: i32 = 0; b < diagSize; b++) {
+        store<u8>(dst + (b as usize), load<u8>(src + (b as usize)));
+      }
+    }
+    w += 1;
+  }
+  lr.diagCount = w;
+  return removed;
 }
 
 export function lintEmitDiag(
@@ -213,7 +374,16 @@ export function lintEmitDiag(
 ): i32 {
   if (lrPtr == 0) return -1;
   let lr: LintRunner = changetype<LintRunner>(lrPtr);
-  if (lr.diagCount >= MAX_LINT_DIAGS) return -1;
+  if (lr.diagCount >= lr.diagCap) {
+    let newCap: i32 = lr.diagCap * 2;
+    let newBuf: usize = stdAlloc(newCap * sizeof(LintDiag));
+    let oldBytes: i32 = lr.diagCount * sizeof(LintDiag);
+    for (let i: i32 = 0; i < oldBytes; i++) {
+      store<u8>(newBuf + (i as usize), load<u8>(lr.diagsPtr + (i as usize)));
+    }
+    lr.diagsPtr = newBuf;
+    lr.diagCap = newCap;
+  }
   let idx: i32 = lr.diagCount;
   let d: LintDiag = lrDiagAt(lr, idx);
   d.symbolId = symId;
@@ -296,6 +466,7 @@ export function lintStoreSymbolCache(
   queryGetInputPtr(lr.dbPtr, symId);
 
   let capBytes: i32 = 4 + cnt * 96;
+  let mark: usize = stdArenaMark();
   let buf: usize = stdAlloc(capBytes);
   store<i32>(buf, cnt);
   let pos: i32 = 4;
@@ -321,7 +492,7 @@ export function lintStoreSymbolCache(
     }
   }
   let res: i32 = queryEndCompute(lr.dbPtr, mIdx, buf, pos);
-  clearSymDirty(lr, symId);
+  stdArenaReset(mark);
   lr.recomputes += 1;
   return res;
 }
@@ -329,7 +500,16 @@ export function lintStoreSymbolCache(
 export function lintRecordFailure(lrPtr: usize, symId: i32, lintId: i32, errCode: i32): i32 {
   if (lrPtr == 0) return -1;
   let lr: LintRunner = changetype<LintRunner>(lrPtr);
-  if (lr.failureCount >= MAX_LINT_FAILURES) return -1;
+  if (lr.failureCount >= lr.failureCap) {
+    let newCap: i32 = lr.failureCap * 2;
+    let newBuf: usize = stdAlloc(newCap * sizeof(LintFailure));
+    let oldBytes: i32 = lr.failureCount * sizeof(LintFailure);
+    for (let i: i32 = 0; i < oldBytes; i++) {
+      store<u8>(newBuf + (i as usize), load<u8>(lr.failuresPtr + (i as usize)));
+    }
+    lr.failuresPtr = newBuf;
+    lr.failureCap = newCap;
+  }
   let f: LintFailure = lrFailAt(lr, lr.failureCount);
   f.used = 1;
   f.symbolId = symId;
@@ -388,6 +568,11 @@ export function lintNextPendingTask(
       continue;
     }
     let sym: WsSymbol = changetype<WsSymbol>(sp);
+    if (lr.filterResourceId >= 0 && sym.resourceId != lr.filterResourceId) {
+      lr.cursorSymIdx += 1;
+      lr.cursorRuleIdx = 0;
+      continue;
+    }
     while (lr.cursorRuleIdx < lr.ruleCount) {
       let r: LintRule = lrRuleAt(lr, lr.cursorRuleIdx);
       if (r.used == 0 || (r.tierMask & tierMask) == 0 || (r.ruleKind >= 0 && sym.ruleKind != r.ruleKind)) {
@@ -408,6 +593,7 @@ export function lintNextPendingTask(
         return LINT_STEP_TASK;
       }
     }
+    clearSymDirty(lr, sym.id);
     lr.cursorSymIdx += 1;
     lr.cursorRuleIdx = 0;
   }
@@ -440,4 +626,54 @@ export function lintCacheHits(lrPtr: usize): i32 {
 
 export function lintRecomputes(lrPtr: usize): i32 {
   return lrPtr == 0 ? 0 : changetype<LintRunner>(lrPtr).recomputes;
+}
+
+export function lintResolveDiagRange(
+  lrPtr: usize,
+  diagIdx: i32,
+  outStartPtr: ptr<i32>,
+  outEndPtr: ptr<i32>
+): i32 {
+  if (lrPtr == 0 || outStartPtr == 0 || outEndPtr == 0) return 0;
+  let lr: LintRunner = changetype<LintRunner>(lrPtr);
+  if (diagIdx < 0 || diagIdx >= lr.diagCount) return 0;
+  let d: LintDiag = lrDiagAt(lr, diagIdx);
+  if (d.endOffset > d.startOffset) {
+    outStartPtr[0] = d.startOffset;
+    outEndPtr[0] = d.endOffset;
+    return 1;
+  }
+  if (lr.wsPtr != 0 && d.symbolId > 0) {
+    let sp: usize = wsGetSymbolById(lr.wsPtr, d.symbolId);
+    if (sp != 0) {
+      let sym: WsSymbol = changetype<WsSymbol>(sp);
+      outStartPtr[0] = sym.startOffset;
+      outEndPtr[0] = sym.endOffset;
+      return 1;
+    }
+  }
+  outStartPtr[0] = d.startOffset;
+  outEndPtr[0] = d.endOffset;
+  return 0;
+}
+
+export function lintPreflight(lrPtr: usize, tierMask: i32): i32 {
+  if (lrPtr == 0) return 0;
+  let lr: LintRunner = changetype<LintRunner>(lrPtr);
+  let ws: WorkspaceIndex = changetype<WorkspaceIndex>(lr.wsPtr);
+  let pending: i32 = 0;
+  for (let s: i32 = 0; s < ws.symbolCount; s++) {
+    let sp: usize = wsSymbolAtIndex(lr.wsPtr, s);
+    if (sp == 0) continue;
+    let sym: WsSymbol = changetype<WsSymbol>(sp);
+    if (lr.filterResourceId >= 0 && sym.resourceId != lr.filterResourceId) continue;
+    for (let rIdx: i32 = 0; rIdx < lr.ruleCount; rIdx++) {
+      let r: LintRule = lrRuleAt(lr, rIdx);
+      if (r.used == 0 || (r.tierMask & tierMask) == 0 || (r.ruleKind >= 0 && sym.ruleKind != r.ruleKind)) continue;
+      if (lintCheckSymbolCache(lrPtr, sym.id, r.lintId, tierMask) == 0) {
+        pending += 1;
+      }
+    }
+  }
+  return pending;
 }

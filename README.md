@@ -480,15 +480,19 @@ ModelScript compiles **256 documented engineering languages and industrial forma
 </details>
 
 <details>
-<summary><strong>Oil, Gas & Subsurface (5)</strong> — OLGA-compat, PipelineStudio-compat, ECLIPSE-compat, CWLS LAS Well Logs, …</summary>
+<summary><strong>Oil, Gas & Subsurface (9)</strong> — OLGA-compat, PipelineStudio-compat, ECLIPSE-compat, INTERSECT, tNavigator, CMG, Nexus, CWLS LAS Well Logs, …</summary>
 
-| Language                                                           | Extensions        |  Maturity   | Domain & Capabilities                                                                                              |
-| :----------------------------------------------------------------- | :---------------- | :---------: | :----------------------------------------------------------------------------------------------------------------- |
-| **OLGA-compat**<br>[`languages/olga/`](./languages/olga/)          | `.opi`, `.genkey` |   `Alpha`   | Transient multiphase flow assurance _(WASM GLR · Lint (13) · DAE Arena · Simulate · Projections: Modelica)_        |
-| **PipelineStudio-compat**<br>[`languages/lps/`](./languages/lps/)  | `.lps`            | `Pre-Alpha` | Gas & liquid pipeline hydraulics _(WASM GLR · Lint (12) · DAE Arena · Simulate · Projections: Modelica, SysML v2)_ |
-| **ECLIPSE-compat**<br>[`languages/eclipse/`](./languages/eclipse/) | `.data`           | `Pre-Alpha` | Reservoir engineering _(WASM GLR · Lint (10) · DAE Arena · Simulate · Projections: Modelica)_                      |
-| **CWLS LAS Well Logs**<br>[`languages/las/`](./languages/las/)     | `.las`            | `Pre-Alpha` | Petrophysical wireline well-log curves & formation evaluation _(WASM GLR · Lint (7))_                              |
-| **SEG-Y**<br>[`languages/segy/`](./languages/segy/)                | `.sgy`            | `Pre-Alpha` | Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver _(WASM GLR · Lint (12) · DAE Arena)_                  |
+| Language                                                             | Extensions        |  Maturity   | Domain & Capabilities                                                                                                        |
+| :------------------------------------------------------------------- | :---------------- | :---------: | :--------------------------------------------------------------------------------------------------------------------------- |
+| **OLGA-compat**<br>[`languages/olga/`](./languages/olga/)            | `.opi`, `.genkey` |   `Alpha`   | Transient multiphase flow assurance _(WASM GLR · Lint (13) · DAE Arena · Simulate · Projections: Modelica)_                  |
+| **PipelineStudio-compat**<br>[`languages/lps/`](./languages/lps/)    | `.lps`            | `Pre-Alpha` | Gas & liquid pipeline hydraulics _(WASM GLR · Lint (12) · DAE Arena · Simulate · Projections: Modelica, SysML v2)_           |
+| **ECLIPSE-compat**<br>[`languages/eclipse/`](./languages/eclipse/)   | `.data`           |   `Alpha`   | Reservoir engineering _(WASM GLR · Lint (10) · DAE Arena · Simulate · Projections: Modelica)_                                |
+| **INTERSECT**<br>[`languages/intersect/`](./languages/intersect/)    | `.ixf`, `.ixpy`   |   `Alpha`   | SLB INTERSECT reservoir + IxPy field management _(WASM GLR · Lint (6) · DAE Arena · Simulate · Projections: Modelica)_       |
+| **tNavigator**<br>[`languages/tnavigator/`](./languages/tnavigator/) | `.tnav`, `.data`  |   `Alpha`   | RFD tNavigator UQ & assisted history matching _(WASM GLR · Lint (6) · DAE Arena · Simulate · Projections: Modelica)_         |
+| **CMG**<br>[`languages/cmg/`](./languages/cmg/)                      | `.dat`, `.cmg`    |   `Alpha`   | CMG IMEX / GEM / STARS fractured & thermal reservoir _(WASM GLR · Lint (10) · DAE Arena · Simulate · Projections: Modelica)_ |
+| **Nexus**<br>[`languages/nexus/`](./languages/nexus/)                | `.fcs`, `.nx`     |   `Alpha`   | Halliburton Nexus coupled surface–subsurface network _(WASM GLR · Lint (10) · DAE Arena · Simulate · Projections: Modelica)_ |
+| **CWLS LAS Well Logs**<br>[`languages/las/`](./languages/las/)       | `.las`            | `Pre-Alpha` | Petrophysical wireline well-log curves & formation evaluation _(WASM GLR · Lint (7))_                                        |
+| **SEG-Y**<br>[`languages/segy/`](./languages/segy/)                  | `.sgy`            | `Pre-Alpha` | Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver _(WASM GLR · Lint (12) · DAE Arena)_                            |
 
 </details>
 
@@ -609,42 +613,43 @@ ModelScript is organized as a **pnpm** and **Nx** monorepo containing **5 applic
 <details>
 <summary><strong>Core Packages (<code>packages/</code> — 33 packages)</strong></summary>
 
-| Package                                                   | Responsibility                                                                                                             |
-| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| [`@modelscript/dsl`](./packages/dsl/)                     | Grammar DSL, WebAssembly GLR parser generator, Triple Graph Grammar rewriting, and critical-pair analysis                  |
-| [`@modelscript/compiler`](./packages/compiler/)           | Self-hosting ModelScript compiler in AssemblyScript targeting WebAssembly                                                  |
-| [`@modelscript/native`](./packages/native/)               | Native CPU kernels (`wasm2c`), WebGPU/CUDA/HIP hardware backends, N-API bindings, and standalone HPC worker binary         |
-| [`@modelscript/runtime`](./packages/runtime/)             | Linear-memory equation arena, incremental query cache, multi-file indexing, eigensolvers, and 26-oracle formal coordinator |
-| [`@modelscript/sdk`](./packages/sdk/)                     | TypeScript and AssemblyScript SDK for authoring custom language capabilities, visualizers, and WASM kernels                |
-| [`@modelscript/simulate`](./packages/simulate/)           | Numerical time-domain solvers, WebGPU batched simulation, power-grid/protection analysis, FEA/CFD runners, and surrogates  |
-| [`@modelscript/solve`](./packages/solve/)                 | Core interval arithmetic, problem/solver abstractions, verification certificates, and scoped WASM scratch memory           |
-| [`@modelscript/wasm-core`](./packages/wasm-core/)         | Shared AssemblyScript linear-memory, dense linear algebra, SIMD, PRNG, and hashing primitives                              |
-| [`@modelscript/lsp`](./packages/lsp/)                     | Multi-language LSP engine with workspace indexing, CodeLens metrics, quick-fixes, and background worker pool               |
-| [`@modelscript/diagram`](./packages/diagram/)             | Schematic layout engine, engineering chart builders (SLD, P-Q, R-X, TCC), network diffs, and SVG rendering                 |
-| [`@modelscript/canvas`](./packages/canvas/)               | Zoomable spatial whiteboard with LOD rendering, digital-thread wiring, and CRDT collaboration state                        |
-| [`@modelscript/exchange`](./packages/exchange/)           | FMI 2.0/3.0 FMU import/export, SSP packaging, co-simulation orchestration, C99/DLL codegen, and telemetry adapters         |
-| [`@modelscript/manufacturing`](./packages/manufacturing/) | Process planning, factory flow simulation, layout routing, and G-code/PLC/QIF/AASX output                                  |
-| [`@modelscript/formal`](./packages/formal/)               | Standalone abstract interpretation, CHC/SMT solving, Craig interpolation, controller synthesis, and DAE reachability       |
-| [`@modelscript/ontology`](./packages/ontology/)           | WebAssembly OWL 2 reasoner, SHACL validator, SWRL rules, BFO/IOF mapping, and SPARQL pattern engine                        |
-| [`@modelscript/ml`](./packages/ml/)                       | Relational hypergraph compilation, dataset geometry checks, recipe debugging, and RL evaluation harness                    |
-| [`@modelscript/scada`](./packages/scada/)                 | Supervisory SCADA compiler (`scl`/`dnp3`/grid), unified namespace model, runtime safety shields, and alarm logic           |
-| [`@modelscript/cad`](./packages/cad/)                     | Mechanical and electronic CAD geometry, OpenCascade/Manifold B-Rep operations, STEP I/O, tolerance stacks, and Gerber/PCB  |
-| [`@modelscript/eda`](./packages/eda/)                     | Digital EDA intermediate representation, logic synthesis, place-and-route, static timing, equivalence checking, and DRC    |
-| [`@modelscript/pdk`](./packages/pdk/)                     | Streamable open-PDK manifests and cell mappings (`sky130`, `gf180mcu`, `ihp-sg13g2`)                                       |
-| [`@modelscript/cad-viewer`](./packages/cad-viewer/)       | Three.js / React Three Fiber 3D CAD, FEA/CFD field, WebXR, and verification overlay viewport components                    |
-| [`@modelscript/rotunda`](./packages/rotunda/)             | WebXR spatial workbench, 3D diagram editor, component gallery catalog, and scene orchestration                             |
-| [`@modelscript/mcp`](./packages/mcp/)                     | Model Context Protocol server exposing 281 compilation, simulation, verification, and domain tools to AI assistants        |
-| [`@modelscript/ide-client`](./packages/ide/)              | Shared VS Code Desktop and Web extension client, DAP simulation debugger, `.monb` notebooks, and custom webview editors    |
-| [`@modelscript/ide-packager`](./packages/ide-packager/)   | VS Code manifest, TextMate grammar, and multi-target extension bundler                                                     |
-| [`@modelscript/embed`](./packages/embed/)                 | Embeddable `<modelscript-viewer>` Web Component, iframe RPC client, and shareable permalink codec                          |
-| [`@modelscript/design-tokens`](./packages/design-tokens/) | Shared CSS design tokens and theme primitives across web, docs, and IDE views                                              |
-| [`@modelscript/editor`](./packages/editor/)               | Host-agnostic editor workbench components and LSP transport layer                                                          |
-| [`@modelscript/editor-dev`](./packages/editor-dev/)       | Lightweight development host for testing grammars and single-language editor integrations                                  |
-| [`@modelscript/api-types`](./packages/api-types/)         | Generated OpenAPI TypeScript contract definitions shared across web, CLI, and external clients                             |
-| [`@modelscript/rlvr-core`](./packages/rlvr-core/)         | Verifiable RL environment runtime, multi-gate grading rubrics, and starter evaluation suites                               |
-| [`@modelscript/webgpu-slm`](./packages/webgpu-slm/)       | WASM and WebGPU runtime for small language models, browser QLoRA/GRPO training, and GGUF export                            |
-| [`@modelscript/react`](./packages/react/)                 | React UI hooks and engineering inspection widgets backed by WebAssembly workers                                            |
-| [`@modelscript/examples`](./packages/examples/)           | 21 polyglot reference workspaces (drone reachability, microgrid, vehicle dynamics, digital twins, and RL suites)           |
+| Package                                                   | Responsibility                                                                                                               |
+| :-------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| [`@modelscript/dsl`](./packages/dsl/)                     | Grammar DSL, WebAssembly GLR parser generator, Triple Graph Grammar rewriting, and critical-pair analysis                    |
+| [`@modelscript/compiler`](./packages/compiler/)           | Self-hosting ModelScript compiler in AssemblyScript targeting WebAssembly                                                    |
+| [`@modelscript/native`](./packages/native/)               | Native CPU kernels (`wasm2c`), WebGPU/CUDA/HIP hardware backends, N-API bindings, and standalone HPC worker binary           |
+| [`@modelscript/runtime`](./packages/runtime/)             | Linear-memory equation arena, incremental query cache, multi-file indexing, eigensolvers, and 26-oracle formal coordinator   |
+| [`@modelscript/sdk`](./packages/sdk/)                     | TypeScript and AssemblyScript SDK for authoring custom language capabilities, visualizers, and WASM kernels                  |
+| [`@modelscript/simulate`](./packages/simulate/)           | Numerical time-domain solvers, WebGPU batched simulation, power-grid/protection analysis, FEA/CFD runners, and surrogates    |
+| [`@modelscript/reservoir`](./packages/reservoir/)         | Subsurface reservoir workflows — DFN upscaling, ES-MDA history matching, EOS/SCAL, UQ, surveillance, EOR, lift/FDP, SPE-PRMS |
+| [`@modelscript/solve`](./packages/solve/)                 | Core interval arithmetic, problem/solver abstractions, verification certificates, and scoped WASM scratch memory             |
+| [`@modelscript/wasm-core`](./packages/wasm-core/)         | Shared AssemblyScript linear-memory, dense linear algebra, SIMD, PRNG, and hashing primitives                                |
+| [`@modelscript/lsp`](./packages/lsp/)                     | Multi-language LSP engine with workspace indexing, CodeLens metrics, quick-fixes, and background worker pool                 |
+| [`@modelscript/diagram`](./packages/diagram/)             | Schematic layout engine, engineering chart builders (SLD, P-Q, R-X, TCC), network diffs, and SVG rendering                   |
+| [`@modelscript/canvas`](./packages/canvas/)               | Zoomable spatial whiteboard with LOD rendering, digital-thread wiring, and CRDT collaboration state                          |
+| [`@modelscript/exchange`](./packages/exchange/)           | FMI 2.0/3.0 FMU import/export, SSP packaging, co-simulation orchestration, C99/DLL codegen, and telemetry adapters           |
+| [`@modelscript/manufacturing`](./packages/manufacturing/) | Process planning, factory flow simulation, layout routing, and G-code/PLC/QIF/AASX output                                    |
+| [`@modelscript/formal`](./packages/formal/)               | Standalone abstract interpretation, CHC/SMT solving, Craig interpolation, controller synthesis, and DAE reachability         |
+| [`@modelscript/ontology`](./packages/ontology/)           | WebAssembly OWL 2 reasoner, SHACL validator, SWRL rules, BFO/IOF mapping, and SPARQL pattern engine                          |
+| [`@modelscript/ml`](./packages/ml/)                       | Relational hypergraph compilation, dataset geometry checks, recipe debugging, and RL evaluation harness                      |
+| [`@modelscript/scada`](./packages/scada/)                 | Supervisory SCADA compiler (`scl`/`dnp3`/grid), unified namespace model, runtime safety shields, and alarm logic             |
+| [`@modelscript/cad`](./packages/cad/)                     | Mechanical and electronic CAD geometry, OpenCascade/Manifold B-Rep operations, STEP I/O, tolerance stacks, and Gerber/PCB    |
+| [`@modelscript/eda`](./packages/eda/)                     | Digital EDA intermediate representation, logic synthesis, place-and-route, static timing, equivalence checking, and DRC      |
+| [`@modelscript/pdk`](./packages/pdk/)                     | Streamable open-PDK manifests and cell mappings (`sky130`, `gf180mcu`, `ihp-sg13g2`)                                         |
+| [`@modelscript/cad-viewer`](./packages/cad-viewer/)       | Three.js / React Three Fiber 3D CAD, FEA/CFD field, WebXR, and verification overlay viewport components                      |
+| [`@modelscript/rotunda`](./packages/rotunda/)             | WebXR spatial workbench, 3D diagram editor, component gallery catalog, and scene orchestration                               |
+| [`@modelscript/mcp`](./packages/mcp/)                     | Model Context Protocol server exposing 281 compilation, simulation, verification, and domain tools to AI assistants          |
+| [`@modelscript/ide-client`](./packages/ide/)              | Shared VS Code Desktop and Web extension client, DAP simulation debugger, `.monb` notebooks, and custom webview editors      |
+| [`@modelscript/ide-packager`](./packages/ide-packager/)   | VS Code manifest, TextMate grammar, and multi-target extension bundler                                                       |
+| [`@modelscript/embed`](./packages/embed/)                 | Embeddable `<modelscript-viewer>` Web Component, iframe RPC client, and shareable permalink codec                            |
+| [`@modelscript/design-tokens`](./packages/design-tokens/) | Shared CSS design tokens and theme primitives across web, docs, and IDE views                                                |
+| [`@modelscript/editor`](./packages/editor/)               | Host-agnostic editor workbench components and LSP transport layer                                                            |
+| [`@modelscript/editor-dev`](./packages/editor-dev/)       | Lightweight development host for testing grammars and single-language editor integrations                                    |
+| [`@modelscript/api-types`](./packages/api-types/)         | Generated OpenAPI TypeScript contract definitions shared across web, CLI, and external clients                               |
+| [`@modelscript/rlvr-core`](./packages/rlvr-core/)         | Verifiable RL environment runtime, multi-gate grading rubrics, and starter evaluation suites                                 |
+| [`@modelscript/webgpu-slm`](./packages/webgpu-slm/)       | WASM and WebGPU runtime for small language models, browser QLoRA/GRPO training, and GGUF export                              |
+| [`@modelscript/react`](./packages/react/)                 | React UI hooks and engineering inspection widgets backed by WebAssembly workers                                              |
+| [`@modelscript/examples`](./packages/examples/)           | 21 polyglot reference workspaces (drone reachability, microgrid, vehicle dynamics, digital twins, and RL suites)             |
 
 </details>
 

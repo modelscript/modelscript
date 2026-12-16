@@ -3,6 +3,7 @@
 import { host_eprint } from "../../stage0/arena";
 import {
   AstNode,
+  NK_ANNOTATION,
   NK_ASSIGN,
   NK_BINARY,
   NK_BLOCK,
@@ -16,6 +17,7 @@ import {
   NK_IF,
   NK_INT,
   NK_LET,
+  NK_MEMBER,
   NK_RETURN,
   NK_TERNARY,
   NK_UNARY,
@@ -35,6 +37,32 @@ function inlStrEq(p1: usize, l1: i32, p2: usize, l2: i32): bool {
 }
 
 const INLINE_NODE_BUDGET: i32 = 24;
+const INLINE_ANNOTATED_BUDGET: i32 = 64;
+
+function inlAnnHasInline(annHead: usize): bool {
+  let cur: usize = annHead;
+  while (cur != 0) {
+    let an = changetype<AstNode>(cur);
+    if (an.kind != NK_ANNOTATION) break;
+    if (an.nameLen == 6 && inlStrEq(an.namePtr, 6, "inline" as usize, 6)) return true;
+    cur = an.next;
+  }
+  return false;
+}
+
+function fnHasInlineAnn(fnPtr: usize): bool {
+  if (fnPtr == 0) return false;
+  let d = changetype<AstNode>(fnPtr);
+  if (d.typeNode != 0 && inlAnnHasInline(d.typeNode)) return true;
+  if (d.left != 0 && inlAnnHasInline(d.left)) return true;
+  return false;
+}
+
+function isLoadIntrinsicCall(n: AstNode): bool {
+  if (n.kind != NK_CALL || n.left == 0) return false;
+  let cal = changetype<AstNode>(n.left);
+  return cal.kind == NK_IDENT && cal.nameLen == 4 && inlStrEq(cal.namePtr, 4, "load" as usize, 4);
+}
 
 function countSubstNodes(exprPtr: usize, paramsHead: usize, argsHead: usize, budget: i32): i32 {
   if (exprPtr == 0) return 0;
@@ -65,6 +93,12 @@ function countSubstNodes(exprPtr: usize, paramsHead: usize, argsHead: usize, bud
     total += countSubstNodes(n.extra, paramsHead, argsHead, budget - total);
     if (total > budget) return total;
   }
+  let arg = n.firstChild;
+  while (arg != 0) {
+    total += countSubstNodes(arg, paramsHead, argsHead, budget - total);
+    if (total > budget) return total;
+    arg = changetype<AstNode>(arg).next;
+  }
   return total;
 }
 
@@ -87,6 +121,7 @@ function cloneAndSubst(exprPtr: usize, paramsHead: usize, argsHead: usize): usiz
   let c = changetype<AstNode>(cPtr);
   c.op = n.op;
   c.intVal = n.intVal;
+  c.intVal64 = n.intVal64;
   c.floatVal = n.floatVal;
   c.namePtr = n.namePtr;
   c.nameLen = n.nameLen;
@@ -94,6 +129,15 @@ function cloneAndSubst(exprPtr: usize, paramsHead: usize, argsHead: usize): usiz
   c.left = cloneAndSubst(n.left, paramsHead, argsHead);
   c.right = cloneAndSubst(n.right, paramsHead, argsHead);
   c.extra = cloneAndSubst(n.extra, paramsHead, argsHead);
+  let arg = n.firstChild;
+  let prevArg: usize = 0;
+  while (arg != 0) {
+    let clonedArg = cloneAndSubst(arg, paramsHead, argsHead);
+    if (prevArg == 0) c.firstChild = clonedArg;
+    else changetype<AstNode>(prevArg).next = clonedArg;
+    prevArg = clonedArg;
+    arg = changetype<AstNode>(arg).next;
+  }
   return cPtr;
 }
 
@@ -101,9 +145,12 @@ function isSimpleLeafExpr(exprPtr: usize): bool {
   if (exprPtr == 0) return false;
   let n = changetype<AstNode>(exprPtr);
   if (n.kind == NK_INT || n.kind == NK_FLOAT || n.kind == NK_BOOL || n.kind == NK_IDENT) return true;
-  if (n.kind == NK_UNARY || n.kind == NK_CAST) return isSimpleLeafExpr(n.left);
+  if (n.kind == NK_UNARY || n.kind == NK_CAST || n.kind == NK_MEMBER) return isSimpleLeafExpr(n.left);
   if (n.kind == NK_BINARY) return isSimpleLeafExpr(n.left) && isSimpleLeafExpr(n.right);
   if (n.kind == NK_TERNARY) return isSimpleLeafExpr(n.left) && isSimpleLeafExpr(n.right) && isSimpleLeafExpr(n.extra);
+  if (isLoadIntrinsicCall(n) && n.firstChild != 0 && changetype<AstNode>(n.firstChild).next == 0) {
+    return isSimpleLeafExpr(n.firstChild);
+  }
   return false;
 }
 
@@ -157,7 +204,8 @@ function inlineInExpr(progPtr: usize, exprPtr: usize, depth: i32): usize {
       if (leafPtr != 0) {
         let leaf = changetype<AstNode>(leafPtr);
         let retStmt = changetype<AstNode>(changetype<AstNode>(leaf.right).firstChild);
-        if (countSubstNodes(retStmt.left, leaf.firstChild, n.firstChild, INLINE_NODE_BUDGET) <= INLINE_NODE_BUDGET) {
+        let budget: i32 = fnHasInlineAnn(leafPtr) ? INLINE_ANNOTATED_BUDGET : INLINE_NODE_BUDGET;
+        if (countSubstNodes(retStmt.left, leaf.firstChild, n.firstChild, budget) <= budget) {
           return cloneAndSubst(retStmt.left, leaf.firstChild, n.firstChild);
         }
       }

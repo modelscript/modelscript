@@ -108,7 +108,37 @@ export function wasmPatchDataSection(
       patchedData = true;
     }
 
-    if (secId == 12) {
+    if (secId == 5) {
+      let memCnt: i32 = readUleb(p, payStart, payEnd, nextOut);
+      let cur: i32 = nextOut[0];
+      let neededPages: i32 = ((baseOffset + blobLen + 65535) >> 16) + 2;
+      let rewroteMem: bool = false;
+      if (memCnt == 1 && cur < payEnd) {
+        let flags: i32 = p[cur] as i32;
+        cur += 1;
+        let minPages: i32 = readUleb(p, cur, payEnd, nextOut);
+        cur = nextOut[0];
+        let hasMax: bool = (flags & 1) != 0;
+        let maxPages: i32 = hasMax && cur < payEnd ? readUleb(p, cur, payEnd, nextOut) : 0;
+        if (minPages >= 0 && neededPages > minPages) {
+          let memBuf: usize = bufNew(32);
+          bufWriteUleb(memBuf, 1);
+          bufByte(memBuf, flags);
+          bufWriteUleb(memBuf, neededPages);
+          if (hasMax) {
+            bufWriteUleb(memBuf, maxPages < neededPages ? neededPages : maxPages);
+          }
+          let ml: i32 = bufLen(memBuf);
+          bufByte(outBuf, 5);
+          bufWriteUleb(outBuf, ml);
+          bufBytes(outBuf, changetype<Buf>(memBuf).data as ptr<u8>, ml);
+          rewroteMem = true;
+        }
+      }
+      if (!rewroteMem) {
+        bufBytes(outBuf, (wasmPtr + (secStart as usize)) as ptr<u8>, payEnd - secStart);
+      }
+    } else if (secId == 12) {
       let dc: i32 = readUleb(p, payStart, payEnd, nextOut);
       if (dc < 0) return -1;
       let dcBuf: usize = bufNew(16);

@@ -148,6 +148,46 @@ export function pciFindDevice(
   return 0;
 }
 
+export function pciFindByClass(
+  ecamBase: usize,
+  baseClass: i32,
+  subClass: i32,
+  progIf: i32,
+  outDevPtr: usize
+): i32 {
+  if (outDevPtr == 0) return 0;
+  let maxBus: i32 = ecamBase != 0 ? 8 : 1;
+  for (let bus: i32 = 0; bus < maxBus; bus++) {
+    for (let dev: i32 = 0; dev < 32; dev++) {
+      let id0: i32 = pciRead32(ecamBase, bus, dev, 0, 0);
+      if ((id0 & 0xFFFF) == 0xFFFF) continue;
+      let hdr: i32 = pciRead8(ecamBase, bus, dev, 0, 0x0E);
+      let fnLimit: i32 = (hdr & 0x80) != 0 ? 8 : 1;
+      for (let func: i32 = 0; func < fnLimit; func++) {
+        let id: i32 = pciRead32(ecamBase, bus, dev, func, 0);
+        let vid: i32 = id & 0xFFFF;
+        if (vid == 0xFFFF) continue;
+        let cc: i32 = pciRead32(ecamBase, bus, dev, func, 0x08);
+        let bc: i32 = (cc >> 24) & 0xFF;
+        let sc: i32 = (cc >> 16) & 0xFF;
+        let pi: i32 = (cc >> 8) & 0xFF;
+        if (bc == baseClass && (subClass < 0 || sc == subClass) && (progIf < 0 || pi == progIf)) {
+          let pd: PciDev = changetype<PciDev>(outDevPtr);
+          pd.ecamBase = ecamBase;
+          pd.bus = bus;
+          pd.dev = dev;
+          pd.func = func;
+          pd.vendorId = vid;
+          pd.deviceId = (id >> 16) & 0xFFFF;
+          pd.classCode = cc;
+          return 1;
+        }
+      }
+    }
+  }
+  return 0;
+}
+
 export function pciEnableAndMapBar(
   pml4: usize,
   devPtr: usize,

@@ -1,4 +1,4 @@
-import { SymBlockHeader, SymNode, symStrEq } from "../dsl/sym";
+import { SymAnnEntry, SymBlockHeader, SymNode, symLitEq, symStrEq } from "../dsl/sym";
 import {
   NK_ASSIGN,
   NK_BINARY,
@@ -6,9 +6,11 @@ import {
   NK_CALL,
   NK_EXPR_STMT,
   NK_FLOAT,
+  NK_FOR_IN,
   NK_IDENT,
   NK_IF,
   NK_INT,
+  NK_RANGE,
 } from "../stage0/ast";
 import {
   TK_EQ,
@@ -105,6 +107,36 @@ fn makePinVarExpr(pinPtr: usize, pinLen: i32, suffixChar: i32): i32 {
   return dae_var_expr(tmpNamePtr, totalLen);
 }
 
+function qtyUnitScale(uPtr: usize, uLen: i32): f64 {
+  if (symLitEq(uPtr, uLen, "kV" as usize)) return 1.0e3;
+  if (symLitEq(uPtr, uLen, "MV" as usize)) return 1.0e6;
+  if (symLitEq(uPtr, uLen, "mV" as usize)) return 1.0e-3;
+  if (symLitEq(uPtr, uLen, "kA" as usize)) return 1.0e3;
+  if (symLitEq(uPtr, uLen, "mA" as usize)) return 1.0e-3;
+  if (symLitEq(uPtr, uLen, "us" as usize)) return 1.0e-6;
+  if (symLitEq(uPtr, uLen, "ms" as usize)) return 1.0e-3;
+  if (symLitEq(uPtr, uLen, "mOhm" as usize)) return 1.0e-3;
+  if (symLitEq(uPtr, uLen, "kOhm" as usize)) return 1.0e3;
+  if (symLitEq(uPtr, uLen, "mH" as usize)) return 1.0e-3;
+  if (symLitEq(uPtr, uLen, "uH" as usize)) return 1.0e-6;
+  if (symLitEq(uPtr, uLen, "uF" as usize)) return 1.0e-6;
+  if (symLitEq(uPtr, uLen, "nF" as usize)) return 1.0e-9;
+  if (symLitEq(uPtr, uLen, "deg" as usize)) return 3.141592653589793 / 180.0;
+  if (symLitEq(uPtr, uLen, "MVA" as usize)) return 1.0e6;
+  return 1.0;
+}
+
+function evalQtyCall(callNode: SymNode): f64 {
+  if (callNode.leftPtr == 0) return 0.0;
+  let numN: SymNode = changetype<SymNode>(callNode.leftPtr);
+  let v: f64 = numN.kind == 42 ? numN.floatVal : (numN.kind == 30 ? (numN.intVal as f64) : 0.0);
+  if (numN.nextPtr != 0) {
+    let unitN: SymNode = changetype<SymNode>(numN.nextPtr);
+    v *= qtyUnitScale(unitN.namePtr, unitN.nameLen);
+  }
+  return v;
+}
+
 fn lowerSymExpr(nodePtr: usize): i32 {
   if (nodePtr == 0) return -1;
   let n: SymNode = changetype<SymNode>(nodePtr);
@@ -140,6 +172,9 @@ fn lowerSymExpr(nodePtr: usize): i32 {
       let arg: i32 = lowerSymExpr(n.leftPtr);
       return dae_der(arg);
     }
+    if (symLitEq(n.namePtr, n.nameLen, "__qty" as usize)) {
+      return dae_real(evalQtyCall(n));
+    }
   }
   return -1;
 }
@@ -160,19 +195,23 @@ export fn lowerToDae(symPtr: usize, symCount: i32, targetPtr: usize, targetLen: 
           dae_eq(lhs, rhs);
           eqCount += 1;
         } else if (eqNode.kind == 37 && isConnectName(eqNode.namePtr, eqNode.nameLen)) {
-          // connect(pinA, pinB): emit potential equality (a_v = b_v) & flow sum (a_i + b_i = 0.0)
+          // N-ary connect(p1, p2, ...): emit p1.v = pk.v and sum(pk.i) = 0.0
           let argA: SymNode = changetype<SymNode>(eqNode.leftPtr);
-          let argB: SymNode = changetype<SymNode>(argA.nextPtr);
+          let curPtr: usize = argA.nextPtr;
           let av: i32 = makePinVarExpr(argA.namePtr, argA.nameLen, 118); // 'v'
-          let bv: i32 = makePinVarExpr(argB.namePtr, argB.nameLen, 118);
-          dae_eq(av, bv);
-
-          let ai: i32 = makePinVarExpr(argA.namePtr, argA.nameLen, 105); // 'i'
-          let bi: i32 = makePinVarExpr(argB.namePtr, argB.nameLen, 105);
-          let sumI: i32 = dae_bin(50, ai, bi); // TK_PLUS = 50
+          let sumI: i32 = makePinVarExpr(argA.namePtr, argA.nameLen, 105); // 'i'
+          while (curPtr != 0) {
+            let argB: SymNode = changetype<SymNode>(curPtr);
+            let bv: i32 = makePinVarExpr(argB.namePtr, argB.nameLen, 118);
+            dae_eq(av, bv);
+            eqCount += 1;
+            let bi: i32 = makePinVarExpr(argB.namePtr, argB.nameLen, 105);
+            sumI = dae_bin(50, sumI, bi); // TK_PLUS = 50
+            curPtr = argB.nextPtr;
+          }
           let zero: i32 = dae_real(0.0);
           dae_eq(sumI, zero);
-          eqCount += 2;
+          eqCount += 1;
         } else if (eqNode.kind == NK_IF && eqNode.rightPtr != 0) {
           let wCur: usize = eqNode.rightPtr;
           while (wCur != 0) {
@@ -210,7 +249,16 @@ fn allocScratch(bytes: i32): usize {
   return p;
 }
 
-fn hasModelDef(propPtr: usize, propCount: i32, symPtr: usize, symCount: i32, namePtr: usize, nameLen: i32): bool {
+fn hasModelDef(
+  propPtr: usize,
+  propCount: i32,
+  symPtr: usize,
+  symCount: i32,
+  annPtr: usize,
+  annCount: i32,
+  namePtr: usize,
+  nameLen: i32
+): bool {
   if (nameLen <= 0) return false;
   let i: i32 = 0;
   while (i < symCount) {
@@ -223,6 +271,88 @@ fn hasModelDef(propPtr: usize, propCount: i32, symPtr: usize, symCount: i32, nam
     let pr: PropEntry = changetype<PropEntry>(propPtr + ((j * 32) as usize));
     if (strEq(pr.entPtr, pr.entLen, namePtr, nameLen)) return true;
     j += 1;
+  }
+  let k: i32 = 0;
+  while (k < annCount) {
+    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    if (ae.targetKind == 4 && strEq(ae.entPtr, ae.entLen, namePtr, nameLen)) return true;
+    k += 1;
+  }
+  return false;
+}
+
+fn findExtendsBase(annPtr: usize, annCount: i32, entPtr: usize, entLen: i32): usize {
+  let k: i32 = 0;
+  while (k < annCount) {
+    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    if (ae.targetKind == 4 && strEq(ae.entPtr, ae.entLen, entPtr, entLen)) {
+      return annPtr + ((k * 48) as usize);
+    }
+    k += 1;
+  }
+  return 0;
+}
+
+fn isParamAnn(ptr: usize, len: i32): bool {
+  // "parameter" (9) or "constant" (8)
+  if (len == 9) {
+    return load<u8>(ptr) == 112 && load<u8>(ptr + 1) == 97 && load<u8>(ptr + 2) == 114 &&
+      load<u8>(ptr + 3) == 97 && load<u8>(ptr + 4) == 109 && load<u8>(ptr + 5) == 101 &&
+      load<u8>(ptr + 6) == 116 && load<u8>(ptr + 7) == 101 && load<u8>(ptr + 8) == 114;
+  }
+  if (len == 8) {
+    return load<u8>(ptr) == 99 && load<u8>(ptr + 1) == 111 && load<u8>(ptr + 2) == 110 &&
+      load<u8>(ptr + 3) == 115 && load<u8>(ptr + 4) == 116 && load<u8>(ptr + 5) == 97 &&
+      load<u8>(ptr + 6) == 110 && load<u8>(ptr + 7) == 116;
+  }
+  return false;
+}
+
+fn isContAnn(ptr: usize, len: i32): bool {
+  // "flow" (4), "across" (6), "stream" (6), "discrete" (8)
+  if (len == 4) {
+    return load<u8>(ptr) == 102 && load<u8>(ptr + 1) == 108 && load<u8>(ptr + 2) == 111 && load<u8>(ptr + 3) == 119;
+  }
+  if (len == 6) {
+    if (load<u8>(ptr) == 97 && load<u8>(ptr + 1) == 99 && load<u8>(ptr + 2) == 114 &&
+        load<u8>(ptr + 3) == 111 && load<u8>(ptr + 4) == 115 && load<u8>(ptr + 5) == 115) return true;
+    return load<u8>(ptr) == 115 && load<u8>(ptr + 1) == 116 && load<u8>(ptr + 2) == 114 &&
+      load<u8>(ptr + 3) == 101 && load<u8>(ptr + 4) == 97 && load<u8>(ptr + 5) == 109;
+  }
+  if (len == 8) {
+    return load<u8>(ptr) == 100 && load<u8>(ptr + 1) == 105 && load<u8>(ptr + 2) == 115 &&
+      load<u8>(ptr + 3) == 99 && load<u8>(ptr + 4) == 114 && load<u8>(ptr + 5) == 101 &&
+      load<u8>(ptr + 6) == 116 && load<u8>(ptr + 7) == 101;
+  }
+  return false;
+}
+
+fn hasPropAnnKind(
+  annPtr: usize,
+  annCount: i32,
+  entPtr: usize,
+  entLen: i32,
+  propPtr: usize,
+  propLen: i32,
+  wantParam: bool
+): bool {
+  let k: i32 = 0;
+  while (k < annCount) {
+    let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+    if (
+      ae.targetKind == 2 &&
+      strEq(ae.entPtr, ae.entLen, entPtr, entLen) &&
+      strEq(ae.targetPtr, ae.targetLen, propPtr, propLen) &&
+      (wantParam ? isParamAnn(ae.annPtr, ae.annLen) : isContAnn(ae.annPtr, ae.annLen))
+    ) {
+      return true;
+    }
+    k += 1;
+  }
+  let baseAnnPtr: usize = findExtendsBase(annPtr, annCount, entPtr, entLen);
+  if (baseAnnPtr != 0) {
+    let baseAe: SymAnnEntry = changetype<SymAnnEntry>(baseAnnPtr);
+    return hasPropAnnKind(annPtr, annCount, baseAe.targetPtr, baseAe.targetLen, propPtr, propLen, wantParam);
   }
   return false;
 }
@@ -289,12 +419,27 @@ fn makePrefixedPinVarExpr(nodePtr: usize, prefixPtr: usize, prefixLen: i32, suff
   return dae_var_expr(buf, totalLen);
 }
 
+let loopVarPtr: usize = 0;
+let loopVarLen: i32 = 0;
+let loopVarVal: i32 = 0;
+let loopVarActive: i32 = 0;
+
+fn isDaeSumCall(p: usize, l: i32): bool {
+  return l == 3 && load<u8>(p) == 115 && load<u8>(p + 1) == 117 && load<u8>(p + 2) == 109;
+}
+fn isDaeProdCall(p: usize, l: i32): bool {
+  return l == 4 && load<u8>(p) == 112 && load<u8>(p + 1) == 114 && load<u8>(p + 2) == 111 && load<u8>(p + 3) == 100;
+}
+
 fn lowerSymExprPrefixed(nodePtr: usize, prefixPtr: usize, prefixLen: i32): i32 {
   if (nodePtr == 0) return -1;
   let n: SymNode = changetype<SymNode>(nodePtr);
   let k: i32 = n.kind;
   if (k == 42) return dae_real(n.floatVal);
   if (k == 30) return dae_real(n.intVal as f64);
+  if (k == 33 && loopVarActive != 0 && strEq(n.namePtr, n.nameLen, loopVarPtr, loopVarLen)) {
+    return dae_real(loopVarVal as f64);
+  }
   if (k == 33 || k == 38) {
     let buf: usize = allocScratch(256);
     let pos: i32 = 0;
@@ -318,6 +463,42 @@ fn lowerSymExprPrefixed(nodePtr: usize, prefixPtr: usize, prefixLen: i32): i32 {
   }
   if (k == 37 && isDerName(n.namePtr, n.nameLen)) {
     return dae_der(lowerSymExprPrefixed(n.leftPtr, prefixPtr, prefixLen));
+  }
+  if (k == 37 && symLitEq(n.namePtr, n.nameLen, "__qty" as usize)) {
+    return dae_real(evalQtyCall(n));
+  }
+  if (k == 37 && (isDaeSumCall(n.namePtr, n.nameLen) || isDaeProdCall(n.namePtr, n.nameLen)) && n.leftPtr != 0) {
+    let isProd: bool = isDaeProdCall(n.namePtr, n.nameLen);
+    let a0: SymNode = changetype<SymNode>(n.leftPtr);
+    let a1Ptr: usize = a0.nextPtr;
+    let a2Ptr: usize = a1Ptr != 0 ? changetype<SymNode>(a1Ptr).nextPtr : 0;
+    let a3Ptr: usize = a2Ptr != 0 ? changetype<SymNode>(a2Ptr).nextPtr : 0;
+    if (a3Ptr != 0) {
+      let loN: SymNode = changetype<SymNode>(a1Ptr);
+      let hiN: SymNode = changetype<SymNode>(a2Ptr);
+      let loV: i32 = loN.kind == NK_INT ? loN.intVal : 0;
+      let hiV: i32 = hiN.kind == NK_INT ? hiN.intVal : 0;
+      let prevPtr: usize = loopVarPtr;
+      let prevLen: i32 = loopVarLen;
+      let prevVal: i32 = loopVarVal;
+      let prevAct: i32 = loopVarActive;
+      loopVarPtr = a0.namePtr;
+      loopVarLen = a0.nameLen;
+      loopVarActive = 1;
+      let acc: i32 = dae_real(isProd ? 1.0 : 0.0);
+      let idx: i32 = loV;
+      while (idx < hiV) {
+        loopVarVal = idx;
+        let term: i32 = lowerSymExprPrefixed(a3Ptr, prefixPtr, prefixLen);
+        acc = dae_bin(isProd ? 52 : 50, acc, term);
+        idx += 1;
+      }
+      loopVarPtr = prevPtr;
+      loopVarLen = prevLen;
+      loopVarVal = prevVal;
+      loopVarActive = prevAct;
+      return acc;
+    }
   }
   return -1;
 }
@@ -470,10 +651,109 @@ fn evalStaticCond(
   return 0.0;
 }
 
+fn isFlowAnnName(p: usize, l: i32): bool {
+  return l == 4 && load<u8>(p) == 102 && load<u8>(p + 1) == 108 && load<u8>(p + 2) == 111 && load<u8>(p + 3) == 119;
+}
+
+fn isAcrossAnnName(p: usize, l: i32): bool {
+  if (l == 6) {
+    return load<u8>(p) == 97 && load<u8>(p + 1) == 99 && load<u8>(p + 2) == 114 &&
+      load<u8>(p + 3) == 111 && load<u8>(p + 4) == 115 && load<u8>(p + 5) == 115;
+  }
+  if (l == 9) {
+    return load<u8>(p) == 112 && load<u8>(p + 1) == 111 && load<u8>(p + 2) == 116 &&
+      load<u8>(p + 3) == 101 && load<u8>(p + 4) == 110 && load<u8>(p + 5) == 116 &&
+      load<u8>(p + 6) == 105 && load<u8>(p + 7) == 97 && load<u8>(p + 8) == 108;
+  }
+  return false;
+}
+
+fn makePrefixedPinFieldExpr(
+  nodePtr: usize,
+  prefixPtr: usize,
+  prefixLen: i32,
+  fldPtr: usize,
+  fldLen: i32
+): i32 {
+  let buf: usize = allocScratch(256);
+  let pos: i32 = 0;
+  let i: i32 = 0;
+  while (i < prefixLen) {
+    store<u8>(buf + (pos as usize), load<u8>(prefixPtr + (i as usize)));
+    pos += 1;
+    i += 1;
+  }
+  pos = flattenNodeName(nodePtr, buf, pos);
+  store<u8>(buf + (pos as usize), 95); // '_'
+  pos += 1;
+  i = 0;
+  while (i < fldLen) {
+    store<u8>(buf + (pos as usize), load<u8>(fldPtr + (i as usize)));
+    pos += 1;
+    i += 1;
+  }
+  dae_add_var(buf, pos, 0.0, 0);
+  return dae_var_expr(buf, pos);
+}
+
+fn emitConnectEqs(
+  argAPtr: usize,
+  argBPtr: usize,
+  propPtr: usize,
+  propCount: i32,
+  annPtr: usize,
+  annCount: i32,
+  entPtr: usize,
+  entLen: i32,
+  prefixPtr: usize,
+  prefixLen: i32
+): i32 {
+  // Check if pinA's connector type has @flow / @across annotations
+  let aNode: SymNode = changetype<SymNode>(argAPtr);
+  if (annCount > 0 && aNode.kind == NK_IDENT) {
+    let j: i32 = 0;
+    while (j < propCount) {
+      let pr: PropEntry = changetype<PropEntry>(propPtr + ((j * 32) as usize));
+      if (strEq(pr.entPtr, pr.entLen, entPtr, entLen) && strEq(pr.propPtr, pr.propLen, aNode.namePtr, aNode.nameLen) && pr.typeLen > 0) {
+        let emitted: i32 = 0;
+        let k: i32 = 0;
+        while (k < annCount) {
+          let ae: SymAnnEntry = changetype<SymAnnEntry>(annPtr + ((k * 48) as usize));
+          if (ae.targetKind == 2 && strEq(ae.entPtr, ae.entLen, pr.typePtr, pr.typeLen)) {
+            if (isAcrossAnnName(ae.annPtr, ae.annLen)) {
+              let av: i32 = makePrefixedPinFieldExpr(argAPtr, prefixPtr, prefixLen, ae.targetPtr, ae.targetLen);
+              let bv: i32 = makePrefixedPinFieldExpr(argBPtr, prefixPtr, prefixLen, ae.targetPtr, ae.targetLen);
+              dae_eq(av, bv);
+              emitted += 1;
+            } else if (isFlowAnnName(ae.annPtr, ae.annLen)) {
+              let ai: i32 = makePrefixedPinFieldExpr(argAPtr, prefixPtr, prefixLen, ae.targetPtr, ae.targetLen);
+              let bi: i32 = makePrefixedPinFieldExpr(argBPtr, prefixPtr, prefixLen, ae.targetPtr, ae.targetLen);
+              dae_eq(dae_bin(50, ai, bi), dae_real(0.0));
+              emitted += 1;
+            }
+          }
+          k += 1;
+        }
+        if (emitted > 0) return emitted;
+      }
+      j += 1;
+    }
+  }
+  let av: i32 = makePrefixedPinVarExpr(argAPtr, prefixPtr, prefixLen, 118); // 'v'
+  let bv: i32 = makePrefixedPinVarExpr(argBPtr, prefixPtr, prefixLen, 118);
+  dae_eq(av, bv);
+  let ai: i32 = makePrefixedPinVarExpr(argAPtr, prefixPtr, prefixLen, 105); // 'i'
+  let bi: i32 = makePrefixedPinVarExpr(argBPtr, prefixPtr, prefixLen, 105);
+  dae_eq(dae_bin(50, ai, bi), dae_real(0.0));
+  return 2;
+}
+
 fn lowerEqStmtList(
   firstStmt: usize,
   propPtr: usize,
   propCount: i32,
+  annPtr: usize,
+  annCount: i32,
   entPtr: usize,
   entLen: i32,
   prefixPtr: usize,
@@ -487,11 +767,11 @@ fn lowerEqStmtList(
     let eqNode: SymNode = changetype<SymNode>(cur);
     if (eqNode.kind == 20) {
       // NK_BLOCK
-      eqCount += lowerEqStmtList(eqNode.leftPtr, propPtr, propCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
+      eqCount += lowerEqStmtList(eqNode.leftPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
     } else if (eqNode.kind == 23) {
       // NK_IF: evaluate constant/parameter condition
       if (evalSymCond(eqNode.leftPtr, propPtr, propCount, entPtr, entLen, ovEntPtr, ovEntLen)) {
-        eqCount += lowerEqStmtList(eqNode.rightPtr, propPtr, propCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
+        eqCount += lowerEqStmtList(eqNode.rightPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
       }
     } else if (eqNode.kind == NK_IF) {
       // Static parameter conditional equation
@@ -499,10 +779,37 @@ fn lowerEqStmtList(
       if (condVal != 0.0 && eqNode.rightPtr != 0) {
         let th: SymNode = changetype<SymNode>(eqNode.rightPtr);
         let bodyPtr: usize = th.kind == NK_BLOCK ? th.leftPtr : eqNode.rightPtr;
-        eqCount += lowerEqStmtList(bodyPtr, propPtr, propCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
+        eqCount += lowerEqStmtList(bodyPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
+      }
+    } else if (eqNode.kind == NK_FOR_IN && eqNode.leftPtr != 0 && eqNode.rightPtr != 0) {
+      let rng: SymNode = changetype<SymNode>(eqNode.leftPtr);
+      if ((rng.kind == NK_RANGE || rng.kind == NK_BINARY) && rng.leftPtr != 0 && rng.rightPtr != 0) {
+        let loN: SymNode = changetype<SymNode>(rng.leftPtr);
+        let hiN: SymNode = changetype<SymNode>(rng.rightPtr);
+        let loV: i32 = loN.kind == NK_INT ? loN.intVal : 0;
+        let hiV: i32 = hiN.kind == NK_INT ? hiN.intVal : 0;
+        let prevPtr: usize = loopVarPtr;
+        let prevLen: i32 = loopVarLen;
+        let prevVal: i32 = loopVarVal;
+        let prevAct: i32 = loopVarActive;
+        loopVarPtr = eqNode.namePtr;
+        loopVarLen = eqNode.nameLen;
+        loopVarActive = 1;
+        let idx: i32 = loV;
+        while (idx < hiV) {
+          loopVarVal = idx;
+          let bodyNode: SymNode = changetype<SymNode>(eqNode.rightPtr);
+          let bodyPtr: usize = bodyNode.kind == NK_BLOCK ? bodyNode.leftPtr : eqNode.rightPtr;
+          eqCount += lowerEqStmtList(bodyPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
+          idx += 1;
+        }
+        loopVarPtr = prevPtr;
+        loopVarLen = prevLen;
+        loopVarVal = prevVal;
+        loopVarActive = prevAct;
       }
     } else if (eqNode.kind == NK_EXPR_STMT && eqNode.leftPtr != 0) {
-      eqCount += lowerEqStmtList(eqNode.leftPtr, propPtr, propCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
+      eqCount += lowerEqStmtList(eqNode.leftPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
     } else if (eqNode.kind == NK_ASSIGN && eqNode.op == TK_EQ) {
       let lhs: i32 = lowerSymExprPrefixed(eqNode.leftPtr, prefixPtr, prefixLen);
       let rhs: i32 = lowerSymExprPrefixed(eqNode.rightPtr, prefixPtr, prefixLen);
@@ -511,16 +818,7 @@ fn lowerEqStmtList(
     } else if (eqNode.kind == NK_CALL && isConnectName(eqNode.namePtr, eqNode.nameLen)) {
       let argAPtr: usize = eqNode.leftPtr;
       let argBPtr: usize = changetype<SymNode>(argAPtr).nextPtr;
-      let av: i32 = makePrefixedPinVarExpr(argAPtr, prefixPtr, prefixLen, 118); // 'v'
-      let bv: i32 = makePrefixedPinVarExpr(argBPtr, prefixPtr, prefixLen, 118);
-      dae_eq(av, bv);
-
-      let ai: i32 = makePrefixedPinVarExpr(argAPtr, prefixPtr, prefixLen, 105); // 'i'
-      let bi: i32 = makePrefixedPinVarExpr(argBPtr, prefixPtr, prefixLen, 105);
-      let sumI: i32 = dae_bin(50, ai, bi);
-      let zero: i32 = dae_real(0.0);
-      dae_eq(sumI, zero);
-      eqCount += 2;
+      eqCount += emitConnectEqs(argAPtr, argBPtr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen);
     }
     cur = eqNode.nextPtr;
   }
@@ -532,6 +830,8 @@ fn lowerEntityRecursive(
   propCount: i32,
   symPtr: usize,
   symCount: i32,
+  annPtr: usize,
+  annCount: i32,
   entPtr: usize,
   entLen: i32,
   prefixPtr: usize,
@@ -546,31 +846,41 @@ fn lowerEntityRecursive(
   while (j < propCount) {
     let pr: PropEntry = changetype<PropEntry>(propPtr + ((j * 32) as usize));
     if (strEq(pr.entPtr, pr.entLen, entPtr, entLen)) {
-      if (hasModelDef(propPtr, propCount, symPtr, symCount, pr.typePtr, pr.typeLen)) {
+      if (hasModelDef(propPtr, propCount, symPtr, symCount, annPtr, annCount, pr.typePtr, pr.typeLen)) {
         let subPrefix: usize = allocScratch(256);
         let subLen: i32 = writePrefixed(subPrefix, prefixPtr, prefixLen, pr.propPtr, pr.propLen);
         store<u8>(subPrefix + (subLen as usize), 95); // '_'
         subLen += 1;
 
-        let childOvLen: i32 = entLen + 1 + pr.propLen;
+        let baseOvPtr: usize = ovEntLen > 0 ? ovEntPtr : entPtr;
+        let baseOvLen: i32 = ovEntLen > 0 ? ovEntLen : entLen;
+        let childOvLen: i32 = baseOvLen + 1 + pr.propLen;
         let childOvPtr: usize = allocScratch(childOvLen);
-        let ci: i32 = writePrefixed(childOvPtr, entPtr, entLen, pr.propPtr, pr.propLen);
-        // Shift second part by 1 to insert '.'
+        writePrefixed(childOvPtr, baseOvPtr, baseOvLen, pr.propPtr, pr.propLen);
         let k: i32 = pr.propLen - 1;
         while (k >= 0) {
-          store<u8>(childOvPtr + ((entLen + 1 + k) as usize), load<u8>(pr.propPtr + (k as usize)));
+          store<u8>(childOvPtr + ((baseOvLen + 1 + k) as usize), load<u8>(pr.propPtr + (k as usize)));
           k -= 1;
         }
-        store<u8>(childOvPtr + (entLen as usize), 46); // '.'
+        store<u8>(childOvPtr + (baseOvLen as usize), 46); // '.'
         eqCount += lowerEntityRecursive(
-          propPtr, propCount, symPtr, symCount, pr.typePtr, pr.typeLen, subPrefix, subLen, childOvPtr, childOvLen
+          propPtr, propCount, symPtr, symCount, annPtr, annCount,
+          pr.typePtr, pr.typeLen, subPrefix, subLen, childOvPtr, childOvLen
         );
       } else {
         let varBuf: usize = allocScratch(256);
         let varLen: i32 = writePrefixed(varBuf, prefixPtr, prefixLen, pr.propPtr, pr.propLen);
         let val: f64 = findOverrideVal(propPtr, propCount, ovEntPtr, ovEntLen, pr.propPtr, pr.propLen, pr.defaultVal);
-        let isCont: bool = isContinuousVarInEntity(symPtr, symCount, entPtr, entLen, pr.propPtr, pr.propLen);
-        dae_add_var(varBuf, varLen, val, isCont ? 0 : 1);
+        let isParam: i32 = 0;
+        if (hasPropAnnKind(annPtr, annCount, entPtr, entLen, pr.propPtr, pr.propLen, true)) {
+          isParam = 1;
+        } else if (hasPropAnnKind(annPtr, annCount, entPtr, entLen, pr.propPtr, pr.propLen, false)) {
+          isParam = 0;
+        } else {
+          let isCont: bool = isContinuousVarInEntity(symPtr, symCount, entPtr, entLen, pr.propPtr, pr.propLen);
+          isParam = isCont ? 0 : 1;
+        }
+        dae_add_var(varBuf, varLen, val, isParam);
       }
     }
     j += 1;
@@ -581,11 +891,24 @@ fn lowerEntityRecursive(
   while (i < symCount) {
     let hdr: SymBlockHeader = changetype<SymBlockHeader>(symPtr + ((i * 24) as usize));
     if (strEq(hdr.entPtr, hdr.entLen, entPtr, entLen) && isEquationBlk(hdr.blkPtr, hdr.blkLen)) {
-      eqCount += lowerEqStmtList(hdr.firstExpr, propPtr, propCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
+      eqCount += lowerEqStmtList(hdr.firstExpr, propPtr, propCount, annPtr, annCount, entPtr, entLen, prefixPtr, prefixLen, ovEntPtr, ovEntLen);
     }
     i += 1;
   }
   return eqCount;
+}
+
+export fn lowerHierarchicalToDaeEx(
+  propPtr: usize,
+  propCount: i32,
+  symPtr: usize,
+  symCount: i32,
+  annPtr: usize,
+  annCount: i32,
+  targetPtr: usize,
+  targetLen: i32
+): i32 {
+  return lowerEntityRecursive(propPtr, propCount, symPtr, symCount, annPtr, annCount, targetPtr, targetLen, 0, 0, 0, 0);
 }
 
 export fn lowerHierarchicalToDae(
@@ -596,7 +919,7 @@ export fn lowerHierarchicalToDae(
   targetPtr: usize,
   targetLen: i32
 ): i32 {
-  return lowerEntityRecursive(propPtr, propCount, symPtr, symCount, targetPtr, targetLen, 0, 0, 0, 0);
+  return lowerEntityRecursive(propPtr, propCount, symPtr, symCount, 0, 0, targetPtr, targetLen, 0, 0, 0, 0);
 }
 
 fn kEmitByte(outBufPtr: usize, maxCap: i32, pos: i32, b: i32): i32 {

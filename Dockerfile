@@ -56,6 +56,7 @@ COPY packages/lsp/package.json packages/lsp/
 COPY packages/manufacturing/package.json packages/manufacturing/
 COPY packages/mcp/package.json packages/mcp/
 COPY packages/react/package.json packages/react/
+COPY packages/reservoir/package.json packages/reservoir/
 COPY packages/rlvr-core/package.json packages/rlvr-core/
 COPY packages/webgpu-slm/package.json packages/webgpu-slm/
 COPY packages/native/package.json packages/native/
@@ -87,6 +88,7 @@ COPY languages/ccsds/package.json languages/ccsds/
 COPY languages/cellml/package.json languages/cellml/
 COPY languages/cfd/package.json languages/cfd/
 COPY languages/cgmes/package.json languages/cgmes/
+COPY languages/cmg/package.json languages/cmg/
 COPY languages/comtrade/package.json languages/comtrade/
 COPY languages/csv/package.json languages/csv/
 COPY languages/cyme/package.json languages/cyme/
@@ -113,6 +115,7 @@ COPY languages/ibis/package.json languages/ibis/
 COPY languages/iec104/package.json languages/iec104/
 COPY languages/ifc/package.json languages/ifc/
 COPY languages/igtl/package.json languages/igtl/
+COPY languages/intersect/package.json languages/intersect/
 COPY languages/jsbsim/package.json languages/jsbsim/
 COPY languages/kbl/package.json languages/kbl/
 COPY languages/kicad/package.json languages/kicad/
@@ -130,6 +133,7 @@ COPY languages/mlxtran/package.json languages/mlxtran/
 COPY languages/modelica/package.json languages/modelica/
 COPY languages/modelscript/package.json languages/modelscript/
 COPY languages/modflow/package.json languages/modflow/
+COPY languages/nexus/package.json languages/nexus/
 COPY languages/nifti/package.json languages/nifti/
 COPY languages/nmodl/package.json languages/nmodl/
 COPY languages/nmtran/package.json languages/nmtran/
@@ -178,6 +182,7 @@ COPY languages/step/package.json languages/step/
 COPY languages/swmm/package.json languages/swmm/
 COPY languages/sysml2/package.json languages/sysml2/
 COPY languages/three-mf/package.json languages/three-mf/
+COPY languages/tnavigator/package.json languages/tnavigator/
 COPY languages/topas/package.json languages/topas/
 COPY languages/touchstone/package.json languages/touchstone/
 COPY languages/tough/package.json languages/tough/

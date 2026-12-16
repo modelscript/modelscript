@@ -166,9 +166,9 @@ export fn main(): i32 {
     let romSize: i32 = tgt.romSize > 0 ? tgt.romSize : 32768;
     let romBuf: usize = newMBuf(romSize + 16);
     if (tgt.preset == MOS_PRESET_NES) {
-      // 16-byte iNES header: "NES\x1A", 2x16KB PRG, 0 CHR, mapper 0
+      // 16-byte iNES header: "NES\x1A", 2x16KB PRG, 0 CHR, mapper 0, mirroring
       mByte(romBuf, 0x4E); mByte(romBuf, 0x45); mByte(romBuf, 0x53); mByte(romBuf, 0x1A);
-      mByte(romBuf, 2); mByte(romBuf, 0); mByte(romBuf, 0); mByte(romBuf, 0);
+      mByte(romBuf, 2); mByte(romBuf, 0); mByte(romBuf, tgt.mirrorV & 1); mByte(romBuf, 0);
       for (let zi: i32 = 0; zi < 8; zi++) mByte(romBuf, 0);
     }
     let copyLen: i32 = raw.len < (romSize - 6) ? raw.len : (romSize - 6);

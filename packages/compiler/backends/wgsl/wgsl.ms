@@ -80,7 +80,7 @@ import {
 } from "../../stage0/lexer";
 import { loadEntryProgramGlr } from "../../src/loader";
 import { constFoldProgram } from "../../src/passes/const-fold";
-import { findKernelFn, getKernelWorkgroupSize, isKernelFn } from "../../src/passes/gpu-lower";
+import { findFragmentFn, findKernelFn, findVertexFn, getKernelWorkgroupSize, isKernelFn } from "../../src/passes/gpu-lower";
 import { macroExpandProgram } from "../../src/passes/macro-expand";
 import { insertSafeBoundsChecksProgram, verifyOwnershipProgramMode } from "../../src/passes/ownership";
 import { Buf, bufByte, bufBytes, bufI32, bufNew, bufStr } from "../../src/buf";
@@ -88,6 +88,8 @@ import { Buf, bufByte, bufBytes, bufI32, bufNew, bufStr } from "../../src/buf";
 let wgslInComputeEntry: bool = false;
 let wgslNeedPrivInit: bool = false;
 let wgslNeedPrivSgid: bool = false;
+let wgslIsGfxShader: bool = false;
+let wgslGfxStage: i32 = 0;
 
 function scanWgslGpuFlags(nodePtr: usize): i32 {
   if (nodePtr == 0) return 0;
@@ -110,6 +112,48 @@ function scanWgslGpuFlags(nodePtr: usize): i32 {
   let c: usize = n.firstChild;
   while (c != 0) {
     flags = flags | scanWgslGpuFlags(c);
+    c = changetype<AstNode>(c).next;
+  }
+  return flags;
+}
+
+function scanWgslGfxFlags(nodePtr: usize): i32 {
+  if (nodePtr == 0) return 0;
+  let n: AstNode = changetype<AstNode>(nodePtr);
+  if (n.kind == NK_FN && (n.op & 2) != 0) return 0;
+  let flags: i32 = 0;
+  if (n.kind == NK_CALL && n.left != 0) {
+    let cal: AstNode = changetype<AstNode>(n.left);
+    if (cal.kind == NK_IDENT && cal.namePtr != 0) {
+      let np: usize = cal.namePtr;
+      let nl: i32 = cal.nameLen;
+      if (nl == 15 && (
+        sliceEq(np, nl, "gfx_in_normal_x" as usize, 15) ||
+        sliceEq(np, nl, "gfx_in_normal_y" as usize, 15) ||
+        sliceEq(np, nl, "gfx_in_normal_z" as usize, 15)
+      )) flags = flags | 1;
+      else if (nl == 14 && sliceEq(np, nl, "gfx_out_normal" as usize, 14)) flags = flags | 1;
+      else if (nl == 11 && (
+        sliceEq(np, nl, "gfx_in_uv_x" as usize, 11) ||
+        sliceEq(np, nl, "gfx_in_uv_y" as usize, 11)
+      )) flags = flags | 2;
+      else if (nl == 10 && sliceEq(np, nl, "gfx_out_uv" as usize, 10)) flags = flags | 2;
+      else if (nl == 12 && (
+        sliceEq(np, nl, "gfx_sample_r" as usize, 12) ||
+        sliceEq(np, nl, "gfx_sample_g" as usize, 12) ||
+        sliceEq(np, nl, "gfx_sample_b" as usize, 12) ||
+        sliceEq(np, nl, "gfx_sample_a" as usize, 12)
+      )) flags = flags | 4;
+    }
+  }
+  flags = flags | scanWgslGfxFlags(n.left);
+  flags = flags | scanWgslGfxFlags(n.right);
+  if (n.kind == NK_IF || n.kind == NK_FOR || n.kind == NK_TERNARY) {
+    flags = flags | scanWgslGfxFlags(n.extra);
+  }
+  let c: usize = n.firstChild;
+  while (c != 0) {
+    flags = flags | scanWgslGfxFlags(c);
     c = changetype<AstNode>(c).next;
   }
   return flags;
@@ -173,6 +217,39 @@ function emitWType(b: usize, ctxPtr: usize, ty: i32): void {
     }
   }
   wStr(b, "i32");
+}
+
+function emitWGfxOutVec(b: usize, ctxPtr: usize, prefix: ptr<u8>, count: i32, firstArg: usize, defaultLast: ptr<u8>): void {
+  wStr(b, prefix);
+  wStr(b, " = vec");
+  wI32(b, count);
+  wStr(b, "<f32>(");
+  let arg: usize = firstArg;
+  for (let i: i32 = 0; i < count; i++) {
+    if (i > 0) wStr(b, ", ");
+    wStr(b, "f32(");
+    if (arg != 0) {
+      emitWExpr(b, ctxPtr, arg);
+      arg = changetype<AstNode>(arg).next;
+    } else {
+      wStr(b, i == count - 1 ? defaultLast : "0.0");
+    }
+    wByte(b, 41);
+  }
+  wByte(b, 41);
+}
+
+function emitWGfxTexSample(b: usize, ctxPtr: usize, firstArg: usize, suffix: ptr<u8>): void {
+  let a0: usize = firstArg;
+  let a1: usize = a0 != 0 ? changetype<AstNode>(a0).next : 0;
+  wStr(b, "(textureSample(_ms_tex, _ms_samp, vec2<f32>(f32(");
+  if (a0 != 0) emitWExpr(b, ctxPtr, a0);
+  else wStr(b, "0.0");
+  wStr(b, "), f32(");
+  if (a1 != 0) emitWExpr(b, ctxPtr, a1);
+  else wStr(b, "0.0");
+  wStr(b, "))))");
+  wStr(b, suffix);
 }
 
 function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
@@ -239,6 +316,62 @@ function emitWExpr(b: usize, ctxPtr: usize, nodePtr: usize): void {
     return;
   }
   if (n.kind == NK_CALL) {
+    if (wgslIsGfxShader && n.left != 0) {
+      let cal: AstNode = changetype<AstNode>(n.left);
+      if (cal.kind == NK_IDENT && cal.namePtr != 0) {
+        let np: usize = cal.namePtr;
+        let nl: i32 = cal.nameLen;
+        if (nl == 12) {
+          if (sliceEq(np, nl, "gfx_in_pos_x" as usize, 12)) { wStr(b, "_in.pos.x"); return; }
+          if (sliceEq(np, nl, "gfx_in_pos_y" as usize, 12)) { wStr(b, "_in.pos.y"); return; }
+          if (sliceEq(np, nl, "gfx_in_pos_z" as usize, 12)) { wStr(b, "_in.pos.z"); return; }
+          if (sliceEq(np, nl, "gfx_sample_r" as usize, 12)) { emitWGfxTexSample(b, ctxPtr, n.firstChild, ".r"); return; }
+          if (sliceEq(np, nl, "gfx_sample_g" as usize, 12)) { emitWGfxTexSample(b, ctxPtr, n.firstChild, ".g"); return; }
+          if (sliceEq(np, nl, "gfx_sample_b" as usize, 12)) { emitWGfxTexSample(b, ctxPtr, n.firstChild, ".b"); return; }
+          if (sliceEq(np, nl, "gfx_sample_a" as usize, 12)) { emitWGfxTexSample(b, ctxPtr, n.firstChild, ".a"); return; }
+        } else if (nl == 15) {
+          if (sliceEq(np, nl, "gfx_in_normal_x" as usize, 15)) { wStr(b, wgslGfxStage == 2 ? "_in_normal.x" : "_in.normal.x"); return; }
+          if (sliceEq(np, nl, "gfx_in_normal_y" as usize, 15)) { wStr(b, wgslGfxStage == 2 ? "_in_normal.y" : "_in.normal.y"); return; }
+          if (sliceEq(np, nl, "gfx_in_normal_z" as usize, 15)) { wStr(b, wgslGfxStage == 2 ? "_in_normal.z" : "_in.normal.z"); return; }
+        } else if (nl == 14) {
+          if (sliceEq(np, nl, "gfx_in_color_r" as usize, 14)) { wStr(b, wgslGfxStage == 2 ? "_in_color.r" : "_in.color.r"); return; }
+          if (sliceEq(np, nl, "gfx_in_color_g" as usize, 14)) { wStr(b, wgslGfxStage == 2 ? "_in_color.g" : "_in.color.g"); return; }
+          if (sliceEq(np, nl, "gfx_in_color_b" as usize, 14)) { wStr(b, wgslGfxStage == 2 ? "_in_color.b" : "_in.color.b"); return; }
+          if (sliceEq(np, nl, "gfx_in_color_a" as usize, 14)) { wStr(b, wgslGfxStage == 2 ? "_in_color.a" : "_in.color.a"); return; }
+          if (sliceEq(np, nl, "gfx_out_normal" as usize, 14)) {
+            emitWGfxOutVec(b, ctxPtr, "_out.normal", 3, n.firstChild, "0.0");
+            return;
+          }
+        } else if (nl == 11) {
+          if (sliceEq(np, nl, "gfx_in_uv_x" as usize, 11)) { wStr(b, wgslGfxStage == 2 ? "_in_uv.x" : "_in.uv.x"); return; }
+          if (sliceEq(np, nl, "gfx_in_uv_y" as usize, 11)) { wStr(b, wgslGfxStage == 2 ? "_in_uv.y" : "_in.uv.y"); return; }
+          if (sliceEq(np, nl, "gfx_ubo_f32" as usize, 11)) {
+            wStr(b, "_ms_ubo[u32(");
+            if (n.firstChild != 0) emitWExpr(b, ctxPtr, n.firstChild);
+            else wByte(b, 48);
+            wStr(b, ") >> 2u][u32(");
+            if (n.firstChild != 0) emitWExpr(b, ctxPtr, n.firstChild);
+            else wByte(b, 48);
+            wStr(b, ") & 3u]");
+            return;
+          }
+          if (sliceEq(np, nl, "gfx_out_pos" as usize, 11)) {
+            emitWGfxOutVec(b, ctxPtr, "_out.pos", 4, n.firstChild, "1.0");
+            return;
+          }
+        } else if (nl == 13) {
+          if (sliceEq(np, nl, "gfx_out_color" as usize, 13)) {
+            emitWGfxOutVec(b, ctxPtr, wgslGfxStage == 2 ? "_frag_out" : "_out.color", 4, n.firstChild, "1.0");
+            return;
+          }
+        } else if (nl == 10) {
+          if (sliceEq(np, nl, "gfx_out_uv" as usize, 10)) {
+            emitWGfxOutVec(b, ctxPtr, "_out.uv", 2, n.firstChild, "0.0");
+            return;
+          }
+        }
+      }
+    }
     let ri: i32 = n.resolvedIdx;
     if (ri == -20) {
       wStr(b, "atomicLoad(&_ms_abuf[u32(");
@@ -447,14 +580,25 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
   if (n.kind == NK_BLOCK) {
     wIndent(b, ind);
     wStr(b, "{\n");
-    if (wgslInComputeEntry && wgslNeedPrivInit && ind == 0) {
-      wStr(b, "  _ms_gid = gid;\n  _ms_wid = wid;\n  _ms_lid = lid;\n");
-      if (wgslNeedPrivSgid) wStr(b, "  _ms_sgid = sgid;\n");
+    if (ind == 0) {
+      if (wgslGfxStage == 1) {
+        wStr(b, "  var _out: _MsVertOut;\n");
+      } else if (wgslGfxStage == 2) {
+        wStr(b, "  var _frag_out: vec4<f32>;\n");
+      } else if (wgslInComputeEntry && wgslNeedPrivInit) {
+        wStr(b, "  _ms_gid = gid;\n  _ms_wid = wid;\n  _ms_lid = lid;\n");
+        if (wgslNeedPrivSgid) wStr(b, "  _ms_sgid = sgid;\n");
+      }
     }
     let c: usize = n.firstChild;
+    let lastKind: i32 = 0;
     while (c != 0) {
+      lastKind = changetype<AstNode>(c).kind;
       emitWStmt(b, ctxPtr, c, ind + 1);
       c = changetype<AstNode>(c).next;
+    }
+    if (ind == 0 && wgslGfxStage != 0 && lastKind != NK_RETURN) {
+      wStr(b, wgslGfxStage == 1 ? "  return _out;\n" : "  return _frag_out;\n");
     }
     wIndent(b, ind);
     wStr(b, "}\n");
@@ -475,6 +619,14 @@ function emitWStmt(b: usize, ctxPtr: usize, nodePtr: usize, ind: i32): void {
   }
   if (n.kind == NK_RETURN) {
     wIndent(b, ind);
+    if (wgslGfxStage == 1 && n.left == 0) {
+      wStr(b, "return _out;\n");
+      return;
+    }
+    if (wgslGfxStage == 2 && n.left == 0) {
+      wStr(b, "return _frag_out;\n");
+      return;
+    }
     wStr(b, "return");
     if (n.left != 0) {
       wByte(b, 32);
@@ -746,7 +898,10 @@ export fn main(): i32 {
 
   let progPtr: usize = loadEntryProgramGlr(inPath, inLen);
   elaborateProgram(progPtr);
-  let kernelFn: usize = findKernelFn(progPtr);
+  let vertexFn: usize = findVertexFn(progPtr);
+  let fragmentFn: usize = findFragmentFn(progPtr);
+  let isGfxShader: bool = vertexFn != 0 || fragmentFn != 0;
+  let kernelFn: usize = isGfxShader ? 0 : findKernelFn(progPtr);
   let hasKernelAnnot: bool = kernelFn != 0 && isKernelFn(kernelFn);
   let kernelWgSize: i32 = kernelFn != 0 ? getKernelWorkgroupSize(kernelFn) : 64;
   macroExpandProgram(progPtr);
@@ -758,65 +913,89 @@ export fn main(): i32 {
   }
   constFoldProgram(progPtr);
 
-  let gpuFlags: i32 = scanWgslGpuFlags(progPtr);
+  let gpuFlags: i32 = isGfxShader ? 0 : scanWgslGpuFlags(progPtr);
+  let gfxFlags: i32 = isGfxShader ? scanWgslGfxFlags(progPtr) : 0;
+  let usesNormal: bool = (gfxFlags & 1) != 0;
+  let usesUv: bool = (gfxFlags & 2) != 0;
+  let usesTexSample: bool = (gfxFlags & 4) != 0;
   let needSubgroups: bool = (gpuFlags & 2) != 0;
   let needAtomics: bool = (gpuFlags & 1) != 0;
   let needSgid: bool = (gpuFlags & 8) != 0;
   let usesWorkgroup: bool = (gpuFlags & 32) != 0;
 
   let helperNeedsPriv: bool = false;
-  let scanCur: usize = changetype<AstNode>(progPtr).firstChild;
-  while (scanCur != 0) {
-    let sd: AstNode = changetype<AstNode>(scanCur);
-    if (sd.kind == NK_FN && (sd.op & 2) == 0) {
-      if (scanCur != kernelFn || sd.resolvedType != TY_VOID) {
-        if ((scanWgslGpuFlags(scanCur) & 12) != 0) {
-          helperNeedsPriv = true;
+  if (!isGfxShader) {
+    let scanCur: usize = changetype<AstNode>(progPtr).firstChild;
+    while (scanCur != 0) {
+      let sd: AstNode = changetype<AstNode>(scanCur);
+      if (sd.kind == NK_FN && (sd.op & 2) == 0) {
+        if (scanCur != kernelFn || sd.resolvedType != TY_VOID) {
+          if ((scanWgslGpuFlags(scanCur) & 12) != 0) {
+            helperNeedsPriv = true;
+          }
         }
       }
+      scanCur = sd.next;
     }
-    scanCur = sd.next;
   }
   wgslNeedPrivInit = helperNeedsPriv;
   wgslNeedPrivSgid = needSgid;
+  wgslIsGfxShader = isGfxShader;
+  wgslGfxStage = 0;
 
   let b: usize = newWBuf(16384);
   wStr(b, "// Generated by ModelScript backends/wgsl/wgsl.ms\n");
-  if (needSubgroups) {
-    wStr(b, "enable subgroups;\n");
-  }
-  wStr(b, "@group(0) @binding(0) var<storage, read_write> _ms_buf: array<f32>;\n");
-  let nextBinding: i32 = 1;
-  if (needAtomics) {
-    wStr(b, "@group(0) @binding(1) var<storage, read_write> _ms_abuf: array<atomic<i32>>;\n");
-    nextBinding = 2;
-  }
-  if (hasKernelAnnot && kernelFn != 0) {
-    let kp: usize = changetype<AstNode>(kernelFn).firstChild;
-    while (kp != 0) {
-      let kpn: AstNode = changetype<AstNode>(kp);
-      if (isPtrType(kpn.resolvedType)) {
-        wStr(b, "@group(0) @binding(");
-        wI32(b, nextBinding);
-        wStr(b, ") var<storage, read_write> ");
-        wBytes(b, kpn.namePtr, kpn.nameLen);
-        wStr(b, ": array<");
-        emitWType(b, ctxPtr, ptrElemType(kpn.resolvedType));
-        wStr(b, ">;\n");
-        nextBinding += 1;
-      }
-      kp = kpn.next;
+  if (isGfxShader) {
+    wStr(b, "@group(0) @binding(0) var<uniform> _ms_ubo: array<vec4<f32>, 16>;\n");
+    if (usesTexSample) {
+      wStr(b, "@group(0) @binding(1) var _ms_tex: texture_2d<f32>;\n");
+      wStr(b, "@group(0) @binding(2) var _ms_samp: sampler;\n");
     }
-  }
-  if (usesWorkgroup) {
-    wStr(b, "var<workgroup> _ms_wg: array<f32, 256>;\n");
-  }
-  if (helperNeedsPriv) {
-    wStr(b, "var<private> _ms_gid: vec3<u32>;\n");
-    wStr(b, "var<private> _ms_wid: vec3<u32>;\n");
-    wStr(b, "var<private> _ms_lid: vec3<u32>;\n");
-    if (needSgid) {
-      wStr(b, "var<private> _ms_sgid: u32;\n");
+    wStr(b, "struct _MsVertIn {\n  @location(0) pos: vec3<f32>,\n  @location(1) color: vec4<f32>,\n");
+    if (usesNormal) wStr(b, "  @location(2) normal: vec3<f32>,\n");
+    if (usesUv) wStr(b, "  @location(3) uv: vec2<f32>,\n");
+    wStr(b, "};\n");
+    wStr(b, "struct _MsVertOut {\n  @builtin(position) pos: vec4<f32>,\n  @location(0) color: vec4<f32>,\n");
+    if (usesNormal) wStr(b, "  @location(1) normal: vec3<f32>,\n");
+    if (usesUv) wStr(b, "  @location(2) uv: vec2<f32>,\n");
+    wStr(b, "};\n");
+  } else {
+    if (needSubgroups) {
+      wStr(b, "enable subgroups;\n");
+    }
+    wStr(b, "@group(0) @binding(0) var<storage, read_write> _ms_buf: array<f32>;\n");
+    let nextBinding: i32 = 1;
+    if (needAtomics) {
+      wStr(b, "@group(0) @binding(1) var<storage, read_write> _ms_abuf: array<atomic<i32>>;\n");
+      nextBinding = 2;
+    }
+    if (hasKernelAnnot && kernelFn != 0) {
+      let kp: usize = changetype<AstNode>(kernelFn).firstChild;
+      while (kp != 0) {
+        let kpn: AstNode = changetype<AstNode>(kp);
+        if (isPtrType(kpn.resolvedType)) {
+          wStr(b, "@group(0) @binding(");
+          wI32(b, nextBinding);
+          wStr(b, ") var<storage, read_write> ");
+          wBytes(b, kpn.namePtr, kpn.nameLen);
+          wStr(b, ": array<");
+          emitWType(b, ctxPtr, ptrElemType(kpn.resolvedType));
+          wStr(b, ">;\n");
+          nextBinding += 1;
+        }
+        kp = kpn.next;
+      }
+    }
+    if (usesWorkgroup) {
+      wStr(b, "var<workgroup> _ms_wg: array<f32, 256>;\n");
+    }
+    if (helperNeedsPriv) {
+      wStr(b, "var<private> _ms_gid: vec3<u32>;\n");
+      wStr(b, "var<private> _ms_wid: vec3<u32>;\n");
+      wStr(b, "var<private> _ms_lid: vec3<u32>;\n");
+      if (needSgid) {
+        wStr(b, "var<private> _ms_sgid: u32;\n");
+      }
     }
   }
   wByte(b, 10);
@@ -855,9 +1034,19 @@ export fn main(): i32 {
       }
       wStr(b, ";\n");
     } else if (d.kind == NK_FN && (d.op & 2) == 0) {
-      let isEntry: bool = cur == kernelFn;
+      let isEntry: bool = !isGfxShader && cur == kernelFn;
       wgslInComputeEntry = false;
-      if (isEntry) {
+      wgslGfxStage = 0;
+      if (isGfxShader && cur == vertexFn) {
+        wgslGfxStage = 1;
+        wStr(b, "@vertex\nfn vs_main(_in: _MsVertIn) -> _MsVertOut ");
+      } else if (isGfxShader && cur == fragmentFn) {
+        wgslGfxStage = 2;
+        wStr(b, "@fragment\nfn fs_main(@location(0) _in_color: vec4<f32>");
+        if (usesNormal) wStr(b, ", @location(1) _in_normal: vec3<f32>");
+        if (usesUv) wStr(b, ", @location(2) _in_uv: vec2<f32>");
+        wStr(b, ") -> @location(0) vec4<f32> ");
+      } else if (isEntry) {
         hasMain = true;
         mainRetTy = d.resolvedType;
         entryNamePtr = d.namePtr;
@@ -912,12 +1101,13 @@ export fn main(): i32 {
         emitWStmt(b, ctxPtr, d.right, 0);
       }
       wgslInComputeEntry = false;
+      wgslGfxStage = 0;
       wByte(b, 10);
     }
     cur = d.next;
   }
 
-  if (hasMain && mainRetTy != TY_VOID) {
+  if (!isGfxShader && hasMain && mainRetTy != TY_VOID) {
     emitComputeSig(b, kernelWgSize, entryNamePtr, entryNameLen, hasKernelAnnot || (gpuFlags & 16) != 0, needSgid);
     wStr(b, "{\n");
     if (helperNeedsPriv) {

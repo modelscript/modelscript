@@ -10,7 +10,9 @@ const distDir = path.join(pkgDir, "dist");
 const runWasm = path.join(pkgDir, "host", "run-wasm.mjs");
 const bootstrapWasm = path.join(distDir, "bootstrap.wasm");
 const msxWasm = path.join(distDir, "msx.wasm");
+const modelscriptWasm = path.join(distDir, "modelscript.wasm");
 const mainMs = path.join(pkgDir, "src", "main.ms");
+const mainFullMs = path.join(pkgDir, "src", "main-full.ms");
 
 fs.mkdirSync(distDir, { recursive: true });
 
@@ -32,10 +34,12 @@ if (!fs.existsSync(bootstrapWasm)) {
   fs.copyFileSync(path.join(distDir, "stage2.wasm"), bootstrapWasm);
 }
 
-console.log("Building dist/msx.wasm...");
-execFileSync("node", [runWasm, bootstrapWasm, mainMs, "-o", msxWasm], { cwd: pkgDir, stdio: "inherit" });
+console.log("Building unified dist/modelscript.wasm...");
+execFileSync("node", [runWasm, bootstrapWasm, mainFullMs, "-o", modelscriptWasm], { cwd: pkgDir, stdio: "inherit" });
+fs.copyFileSync(modelscriptWasm, msxWasm);
 
 const outMs = path.join(distDir, "ms");
+const outModelscript = path.join(distDir, "modelscript");
 
 if (process.platform === "linux" && process.arch === "x64") {
   const x64Wasm = path.join(distDir, "arch_x86_64.wasm");
@@ -45,9 +49,11 @@ if (process.platform === "linux" && process.arch === "x64") {
       stdio: "inherit",
     });
   }
-  execFileSync("node", [runWasm, x64Wasm, mainMs, "-o", outMs], { cwd: pkgDir, stdio: "inherit" });
+  execFileSync("node", [runWasm, x64Wasm, mainFullMs, "-o", outModelscript], { cwd: pkgDir, stdio: "inherit" });
+  fs.chmodSync(outModelscript, 0o755);
+  fs.copyFileSync(outModelscript, outMs);
   fs.chmodSync(outMs, 0o755);
-  console.log(`Bootstrapped native Linux x64 binary: ${outMs}`);
+  console.log(`Bootstrapped unified native Linux x64 binary: ${outModelscript}`);
 } else if (process.platform === "linux" && process.arch === "arm64") {
   const armWasm = path.join(distDir, "arch_aarch64_elf64.wasm");
   if (!fs.existsSync(armWasm)) {

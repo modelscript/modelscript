@@ -279,7 +279,7 @@ export function glrPruneStacksByPrec(
   }
   if (total <= maxStacks) return headPtr;
 
-  let arr: ptr<usize> = scratchAlloc(total * 4) as ptr<usize>;
+  let arr: ptr<usize> = scratchAlloc(total * 8) as ptr<usize>;
   cur = headPtr;
   let idx: i32 = 0;
   while (cur != 0) {

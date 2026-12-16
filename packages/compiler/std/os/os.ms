@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Portable OS Abstraction Layer for WASM, Linux, Windows, Bare-Metal UART, and GPU targets.
 import { host_exit, host_print, host_read_file, host_write_file } from "../alloc/arena";
+import { nesPpuIsReady, nesPpuWrite } from "../sys/bsp/nes_ppu";
 
 export const OS_TARGET_WASM: i32 = 1;
 export const OS_TARGET_LINUX: i32 = 2;
@@ -9,9 +10,11 @@ export const OS_TARGET_BARE_UART: i32 = 4;
 export const OS_TARGET_GPU: i32 = 5;
 export const OS_TARGET_MSX_USER: i32 = 6;
 export const OS_TARGET_KERNEL64: i32 = 7;
+export const OS_TARGET_6502: i32 = 8;
 
 export function osAutoTarget(): i32 {
   let m: i32 = targetMode();
+  if (m == 4 || m == 5) return OS_TARGET_6502;
   if (m == 3) return OS_TARGET_KERNEL64;
   if (m == 2) return OS_TARGET_MSX_USER;
   if (m == 1) return OS_TARGET_LINUX;
@@ -36,7 +39,7 @@ export function osCapabilities(target: i32): i32 {
   if (target == OS_TARGET_WASM || target == OS_TARGET_LINUX || target == OS_TARGET_WINDOWS || target == OS_TARGET_MSX_USER) {
     return OS_CAP_ALLOC | OS_CAP_CONSOLE | OS_CAP_FS | OS_CAP_CLOCK | OS_CAP_PROCESS;
   }
-  if (target == OS_TARGET_BARE_UART || target == OS_TARGET_KERNEL64) {
+  if (target == OS_TARGET_BARE_UART || target == OS_TARGET_KERNEL64 || target == OS_TARGET_6502) {
     return OS_CAP_ALLOC | OS_CAP_CONSOLE | OS_CAP_CLOCK;
   }
   if (target == OS_TARGET_GPU) {
@@ -77,7 +80,14 @@ export function osWriteConsole(target: i32, ptr: usize, len: i32): i32 {
     }
     return len;
   }
-  if (target == OS_TARGET_WASM || target == OS_TARGET_LINUX || target == OS_TARGET_WINDOWS || target == OS_TARGET_MSX_USER) {
+  if (targetMode() == 4) {
+    host_print(ptr, len);
+    if (nesPpuIsReady()) {
+      nesPpuWrite(ptr, len);
+    }
+    return len;
+  }
+  if (target == OS_TARGET_WASM || target == OS_TARGET_LINUX || target == OS_TARGET_WINDOWS || target == OS_TARGET_MSX_USER || target == OS_TARGET_6502) {
     host_print(ptr, len);
     return len;
   }

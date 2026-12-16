@@ -10,6 +10,21 @@ export struct SymBlockHeader {
   exprCount: i32;
 }
 
+export struct SymAnnEntry {
+  targetKind: i32; // 1 = entity/meta, 2 = prop, 3 = sym_block, 4 = extends
+  targetIdx: i32;  // propIdx or symIdx (or -1)
+  entPtr: usize;
+  entLen: i32;
+  targetPtr: usize;
+  targetLen: i32;
+  annPtr: usize;
+  annLen: i32;
+  argPtr: usize;
+  argLen: i32;
+  intVal: i32;
+  hasInt: i32;
+}
+
 export struct SymNode {
   kind: i32;
   op: i32;

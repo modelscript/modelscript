@@ -9,6 +9,42 @@ export struct TypeReasoner {
   satPtr: usize;
   octPtr: usize;
   taxPtr: usize;
+
+  fn create(numBools: i32, numInts: i32, maxClasses: i32): ptr<TypeReasoner> {
+    return reasonerNew(numBools, numInts, maxClasses) as ptr<TypeReasoner>;
+  }
+
+  fn addBoolClause(self: ptr<TypeReasoner>, litsPtr: ptr<i32>, len: i32): bool {
+    return reasonerAddBoolClause(self as usize, litsPtr, len);
+  }
+
+  fn addUpper(self: ptr<TypeReasoner>, v: i32, c: i32): void {
+    reasonerAddUpper(self as usize, v, c);
+  }
+
+  fn addLower(self: ptr<TypeReasoner>, v: i32, c: i32): void {
+    reasonerAddLower(self as usize, v, c);
+  }
+
+  fn addDiff(self: ptr<TypeReasoner>, v: i32, u: i32, c: i32): void {
+    reasonerAddDiff(self as usize, v, u, c);
+  }
+
+  fn addSubtype(self: ptr<TypeReasoner>, parentId: i32, childId: i32): bool {
+    return reasonerAddSubtype(self as usize, parentId, childId);
+  }
+
+  fn checkConsistent(self: ptr<TypeReasoner>): bool {
+    return reasonerCheckConsistent(self as usize);
+  }
+
+  fn checkSubtype(self: ptr<TypeReasoner>, childId: i32, parentId: i32): bool {
+    return reasonerCheckSubtype(self as usize, childId, parentId);
+  }
+
+  fn upperBound(self: ptr<TypeReasoner>, v: i32): i32 {
+    return reasonerUpperBound(self as usize, v);
+  }
 }
 
 export function reasonerNew(numBools: i32, numInts: i32, maxClasses: i32): usize {

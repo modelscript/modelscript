@@ -247,6 +247,115 @@ export async function tryPreprocessFluidOrProcess(ctx: PreprocessContext): Promi
       };
     }
 
+    case "intersect": {
+      const { parseIntersect } = await import("@modelscript/intersect");
+      const { renderEclipseSvg } = await import("@modelscript/diagram/eclipse-diagram-builder");
+      const deck = parseIntersect(content);
+      return {
+        svg: renderEclipseSvg(deck.eclipse as unknown as Parameters<typeof renderEclipseSvg>[0]),
+        metadata: {
+          wellCount: deck.eclipse.wells.size,
+          nz: deck.eclipse.dimensions?.nz,
+          ixpyScriptCount: deck.ixpyScripts.length,
+        },
+        viewConfigAdditions: {
+          code: inlineCode,
+          title: deck.eclipse.title || baseTitle,
+          wellCount: deck.eclipse.wells.size,
+          ixpyScriptCount: deck.ixpyScripts.length,
+        },
+      };
+    }
+
+    case "tnavigator": {
+      const { parseTNavigator } = await import("@modelscript/tnavigator");
+      const { renderEclipseSvg } = await import("@modelscript/diagram/eclipse-diagram-builder");
+      const deck = parseTNavigator(content);
+      return {
+        svg: renderEclipseSvg(deck.eclipse as unknown as Parameters<typeof renderEclipseSvg>[0]),
+        metadata: {
+          wellCount: deck.eclipse.wells.size,
+          nz: deck.eclipse.dimensions?.nz,
+          uqParamCount: deck.uncertaintyParams.length,
+        },
+        viewConfigAdditions: {
+          code: inlineCode,
+          title: deck.eclipse.title || baseTitle,
+          wellCount: deck.eclipse.wells.size,
+          uqParamCount: deck.uncertaintyParams.length,
+        },
+      };
+    }
+
+    case "cmg": {
+      const { parseCmg } = await import("@modelscript/cmg");
+      const { renderEclipseSvg } = await import("@modelscript/diagram/eclipse-diagram-builder");
+      const deck = parseCmg(content);
+      const deckLike = {
+        title: deck.title,
+        dimensions: { nx: deck.grid.ni, ny: deck.grid.nj, nz: deck.grid.nk },
+        grid: {
+          nx: deck.grid.ni,
+          ny: deck.grid.nj,
+          nz: deck.grid.nk,
+          dx: deck.grid.di,
+          dy: deck.grid.dj,
+          dz: deck.grid.dk,
+          poro: deck.grid.poro,
+          permX: deck.grid.permI,
+        },
+        wells: Array.from(deck.wells.values()).map((w) => ({
+          name: w.name,
+          i: w.i,
+          j: w.j,
+          type: w.type === "INJECTOR" ? "INJE" : "PROD",
+          completions: [{ k1: w.k1, k2: w.k2 }],
+        })),
+      };
+      return {
+        svg: renderEclipseSvg(deckLike),
+        metadata: { mode: deck.mode, wellCount: deck.wells.size, nz: deck.grid.nk },
+        viewConfigAdditions: {
+          code: inlineCode,
+          title: deck.title || baseTitle,
+          mode: deck.mode,
+          wellCount: deck.wells.size,
+        },
+      };
+    }
+
+    case "nexus": {
+      const { parseNexus } = await import("@modelscript/nexus");
+      const { renderEclipseSvg } = await import("@modelscript/diagram/eclipse-diagram-builder");
+      const deck = parseNexus(content);
+      const deckLike = {
+        title: deck.title,
+        dimensions: { nx: deck.grid.nx, ny: deck.grid.ny, nz: deck.grid.nz },
+        grid: deck.grid,
+        wells: Array.from(deck.wells.values()).map((w) => ({
+          name: w.name,
+          i: w.completions[0]?.i ?? 1,
+          j: w.completions[0]?.j ?? 1,
+          type: "PROD",
+          completions: w.completions.map((c) => ({ k1: c.k, k2: c.k })),
+        })),
+      };
+      return {
+        svg: renderEclipseSvg(deckLike),
+        metadata: {
+          wellCount: deck.wells.size,
+          surfaceNodeCount: deck.network.nodes.size,
+          nz: deck.grid.nz,
+        },
+        viewConfigAdditions: {
+          code: inlineCode,
+          title: deck.title || baseTitle,
+          wellCount: deck.wells.size,
+          surfaceNodeCount: deck.network.nodes.size,
+        },
+      };
+    }
+
     case "sbml": {
       const { parseSbml } = await import("@modelscript/sbml");
       const { renderSbmlSvg } = await import("@modelscript/diagram/sbml-diagram-builder");

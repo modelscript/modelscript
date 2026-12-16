@@ -1,4 +1,4 @@
-import { alloc, sliceEq } from "../../stage0/arena";
+import { alloc, arenaMark, arenaReset, sliceEq } from "../../stage0/arena";
 import {
   OCT_INF,
   Octagon,
@@ -9,6 +9,7 @@ import {
   octGet,
   octNew,
   octUpperBound,
+  octWiden,
 } from "../../std/formal/octagon";
 import {
   reasonerAddDiff,
@@ -18,6 +19,16 @@ import {
   reasonerNew,
 } from "../../std/formal/reasoner";
 import { taxAddSubtype, taxComputeIntervals, taxIsSubtype, taxNew } from "../../std/formal/taxonomy";
+import {
+  ivAdd,
+  ivConst,
+  ivContainsZero,
+  ivDiv,
+  ivIsStrictlyNeg,
+  ivMul,
+  ivNew,
+  ivSub,
+} from "../../std/formal/interval";
 import {
   verifyOntologySharedCount,
   verifyOntologySharedLens,
@@ -48,6 +59,7 @@ import {
   NK_RETURN,
   NK_STR,
   NK_SYM_BLOCK,
+  NK_TERNARY,
   NK_TYPE_NAMED,
   NK_UNARY,
   NK_WHILE,
@@ -597,6 +609,12 @@ function checkStaticTruth(
       );
       if (tr == -1) return -1;
       if (tl == 1 && tr == 1) return 1;
+      if (tl == 0 && tr == 0 && octPtr != 0) {
+        let conjOct: usize = cloneOctagon(octPtr);
+        let okA: bool = addRelExprToOct(conjOct, namesPtr, lensPtr, cntPtr, entPtr, n.left, okPtr, false);
+        let okB: bool = addRelExprToOct(conjOct, namesPtr, lensPtr, cntPtr, entPtr, n.right, okPtr, false);
+        if (okA && okB && !octClose(conjOct)) return -1;
+      }
       return 0;
     }
     if (op == TK_OROR) {
@@ -609,6 +627,12 @@ function checkStaticTruth(
       );
       if (tr == 1) return 1;
       if (tl == -1 && tr == -1) return -1;
+      if (tl == 0 && tr == 0 && octPtr != 0) {
+        let disjOct: usize = cloneOctagon(octPtr);
+        let okA: bool = addRelExprToOct(disjOct, namesPtr, lensPtr, cntPtr, entPtr, n.left, okPtr, true);
+        let okB: bool = addRelExprToOct(disjOct, namesPtr, lensPtr, cntPtr, entPtr, n.right, okPtr, true);
+        if (okA && okB && !octClose(disjOct)) return 1;
+      }
       return 0;
     }
     if (op == TK_EQEQ || op == TK_NEQ) {
@@ -927,6 +951,177 @@ function invalidateAssignedInOct(
 }
 
 @unsafe
+function evalF64Interval(exprPtr: usize): usize {
+  if (exprPtr == 0) return 0;
+  let e: AstNode = changetype<AstNode>(exprPtr);
+  if (e.kind == NK_FLOAT) return ivConst(e.floatVal);
+  if (e.kind == NK_INT) return ivConst(e.intVal as f64);
+  if (e.kind == NK_UNARY && e.op == TK_MINUS && e.left != 0) {
+    let sub: usize = evalF64Interval(e.left);
+    if (sub == 0) return 0;
+    return ivSub(ivNew(0.0, 0.0), sub);
+  }
+  if (e.kind == NK_BINARY && e.left != 0 && e.right != 0) {
+    let l: usize = evalF64Interval(e.left);
+    let r: usize = evalF64Interval(e.right);
+    if (l == 0 || r == 0) return 0;
+    if (e.op == TK_PLUS) return ivAdd(l, r);
+    if (e.op == TK_MINUS) return ivSub(l, r);
+    if (e.op == TK_STAR) return ivMul(l, r);
+    if (e.op == TK_SLASH) return ivDiv(l, r);
+  }
+  return 0;
+}
+
+function unwrapCastIdent(exprPtr: usize): usize {
+  let cur: usize = exprPtr;
+  while (cur != 0 && changetype<AstNode>(cur).kind == NK_CAST) {
+    cur = changetype<AstNode>(cur).left;
+  }
+  return cur;
+}
+
+function checkOctExprSafety(
+  octPtr: usize,
+  namesPtr: ptr<usize>,
+  lensPtr: ptr<i32>,
+  cntPtr: ptr<i32>,
+  exprPtr: usize,
+  okPtr: usize
+): void {
+  if (exprPtr == 0 || octPtr == 0) return;
+  let e: AstNode = changetype<AstNode>(exprPtr);
+  if (e.kind == NK_TERNARY && e.left != 0) {
+    checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, e.left, okPtr);
+    let truth: i32 = checkStaticTruth(
+      octPtr, namesPtr, lensPtr, cntPtr, 0, e.left, okPtr, 0, 0 as ptr<usize>, 0 as ptr<i32>, 0
+    );
+    if (e.right != 0 && truth != -1) {
+      let thenOct: usize = cloneOctagon(octPtr);
+      addRelExprToOct(thenOct, namesPtr, lensPtr, cntPtr, 0, e.left, okPtr, false);
+      if (octClose(thenOct)) {
+        checkOctExprSafety(thenOct, namesPtr, lensPtr, cntPtr, e.right, okPtr);
+      }
+    }
+    if (e.extra != 0 && truth != 1) {
+      let elseOct: usize = cloneOctagon(octPtr);
+      addRelExprToOct(elseOct, namesPtr, lensPtr, cntPtr, 0, e.left, okPtr, true);
+      if (octClose(elseOct)) {
+        checkOctExprSafety(elseOct, namesPtr, lensPtr, cntPtr, e.extra, okPtr);
+      }
+    }
+    return;
+  }
+  if (e.kind == NK_BINARY && (e.op == TK_ANDAND || e.op == TK_OROR) && e.left != 0 && e.right != 0) {
+    checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, e.left, okPtr);
+    let lTruth: i32 = checkStaticTruth(
+      octPtr, namesPtr, lensPtr, cntPtr, 0, e.left, okPtr, 0, 0 as ptr<usize>, 0 as ptr<i32>, 0
+    );
+    if (e.op == TK_ANDAND && lTruth != -1) {
+      let rhsOct: usize = cloneOctagon(octPtr);
+      addRelExprToOct(rhsOct, namesPtr, lensPtr, cntPtr, 0, e.left, okPtr, false);
+      if (octClose(rhsOct)) {
+        checkOctExprSafety(rhsOct, namesPtr, lensPtr, cntPtr, e.right, okPtr);
+      }
+    } else if (e.op == TK_OROR && lTruth != 1) {
+      let rhsOct: usize = cloneOctagon(octPtr);
+      addRelExprToOct(rhsOct, namesPtr, lensPtr, cntPtr, 0, e.left, okPtr, true);
+      if (octClose(rhsOct)) {
+        checkOctExprSafety(rhsOct, namesPtr, lensPtr, cntPtr, e.right, okPtr);
+      }
+    }
+    return;
+  }
+  if (e.kind == NK_BINARY && (e.op == TK_SLASH || e.op == TK_PERCENT) && e.right != 0) {
+    let rhsIv: usize = evalF64Interval(e.right);
+    if (rhsIv != 0 && ivContainsZero(rhsIv)) {
+      checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
+    }
+    let rhsPtr: usize = unwrapCastIdent(e.right);
+    if (rhsPtr != 0 && changetype<AstNode>(rhsPtr).kind == NK_IDENT) {
+      let rhs: AstNode = changetype<AstNode>(rhsPtr);
+      let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, rhs.namePtr, rhs.nameLen);
+      if (vx >= 0 && octClose(octPtr)) {
+        if (octUpperBound(octPtr, vx) == 0 && octGet(octPtr, vx * 2, vx * 2 + 1) == 0) {
+          checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
+        }
+      }
+    }
+  } else if (e.kind == NK_BINARY && (e.op == TK_SHL || e.op == TK_SHR) && e.right != 0) {
+    let rhsPtr: usize = unwrapCastIdent(e.right);
+    if (rhsPtr != 0 && changetype<AstNode>(rhsPtr).kind == NK_IDENT) {
+      let rhs: AstNode = changetype<AstNode>(rhsPtr);
+      let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, rhs.namePtr, rhs.nameLen);
+      if (vx >= 0 && octClose(octPtr)) {
+        let ub: i32 = octUpperBound(octPtr, vx);
+        let negLbRaw: i32 = octGet(octPtr, vx * 2, vx * 2 + 1);
+        if (ub < 0 || (negLbRaw < 0 && (-negLbRaw) / 2 >= 32)) {
+          checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
+        }
+      }
+    }
+  } else if (e.kind == NK_CALL && e.left != 0 && e.firstChild != 0) {
+    let callee: AstNode = changetype<AstNode>(e.left);
+    if (callee.kind == NK_IDENT && sliceEq(callee.namePtr, callee.nameLen, "sqrt" as usize, 4)) {
+      let argIv: usize = evalF64Interval(e.firstChild);
+      if (argIv != 0 && ivIsStrictlyNeg(argIv)) {
+        checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
+      } else {
+        let argPtr: usize = unwrapCastIdent(e.firstChild);
+        if (argPtr != 0 && changetype<AstNode>(argPtr).kind == NK_IDENT) {
+          let argN: AstNode = changetype<AstNode>(argPtr);
+          let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, argN.namePtr, argN.nameLen);
+          if (vx >= 0 && octClose(octPtr) && octUpperBound(octPtr, vx) < 0) {
+            checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
+          }
+        }
+      }
+    }
+  } else if (e.kind == NK_INDEX && e.right != 0) {
+    if (e.left != 0) {
+      let basePtr: usize = unwrapCastIdent(e.left);
+      if (basePtr != 0 && changetype<AstNode>(basePtr).kind == NK_IDENT) {
+        let base: AstNode = changetype<AstNode>(basePtr);
+        let vb: i32 = findReqVar(namesPtr, lensPtr, cntPtr, base.namePtr, base.nameLen);
+        if (vb >= 0 && octClose(octPtr)) {
+          if (octUpperBound(octPtr, vb) == 0 && octGet(octPtr, vb * 2, vb * 2 + 1) == 0) {
+            checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
+          }
+        }
+      }
+    }
+    let idxPtr: usize = unwrapCastIdent(e.right);
+    if (idxPtr != 0 && changetype<AstNode>(idxPtr).kind == NK_IDENT) {
+      let idx: AstNode = changetype<AstNode>(idxPtr);
+      let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, idx.namePtr, idx.nameLen);
+      if (vx >= 0 && octClose(octPtr)) {
+        if (octUpperBound(octPtr, vx) < 0) {
+          checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
+        }
+      }
+    }
+  } else if (((e.kind == NK_UNARY && e.op == TK_STAR) || e.kind == NK_MEMBER) && e.left != 0) {
+    let tgtPtr: usize = unwrapCastIdent(e.left);
+    if (tgtPtr != 0 && changetype<AstNode>(tgtPtr).kind == NK_IDENT) {
+      let tgt: AstNode = changetype<AstNode>(tgtPtr);
+      let vx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, tgt.namePtr, tgt.nameLen);
+      if (vx >= 0 && octClose(octPtr)) {
+        if (octUpperBound(octPtr, vx) == 0 && octGet(octPtr, vx * 2, vx * 2 + 1) == 0) {
+          checkErrorCode(e, CERR_REQUIRES_FAILED, 0, 0);
+        }
+      }
+    }
+  }
+  if (e.left != 0) checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, e.left, okPtr);
+  if (e.right != 0) checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, e.right, okPtr);
+  if (e.extra != 0) checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, e.extra, okPtr);
+  let ch: usize = e.firstChild;
+  while (ch != 0) {
+    checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, ch, okPtr);
+    ch = changetype<AstNode>(ch).next;
+  }
+}
+
 function verifyAndStripStmt(
   octPtr: usize,
   namesPtr: ptr<usize>,
@@ -960,6 +1155,7 @@ function verifyAndStripStmt(
     let oldIdx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, s.namePtr, s.nameLen);
     if (oldIdx >= 0) octForgetVar(octPtr, oldIdx);
     if (s.right != 0) {
+      checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, s.right, okPtr);
       let cVal: i32 = evalIntLit(s.right, okPtr);
       if (load<i32>(okPtr) != 0) {
         let vx: i32 = internReqVar(namesPtr, lensPtr, cntPtr, s.namePtr, s.nameLen);
@@ -1020,12 +1216,19 @@ function verifyAndStripStmt(
           return;
         }
       }
+      checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, s.left, okPtr);
       invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.left);
     }
     return;
   }
 
+  if (k == NK_RETURN) {
+    if (s.left != 0) checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, s.left, okPtr);
+    return;
+  }
+
   if (k == NK_IF && s.left != 0) {
+    checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, s.left, okPtr);
     let truth: i32 = checkStaticTruth(
       octPtr, namesPtr, lensPtr, cntPtr, 0, s.left, okPtr, taxPtr, taxNames, taxLens, taxCnt
     );
@@ -1068,7 +1271,7 @@ function verifyAndStripStmt(
       return;
     }
 
-    if (s.right != 0) {
+    if (s.right != 0 && truth != -1) {
       let thenOct: usize = cloneOctagon(octPtr);
       addRelExprToOct(thenOct, namesPtr, lensPtr, cntPtr, 0, s.left, okPtr, false);
       if (octClose(thenOct)) {
@@ -1077,7 +1280,7 @@ function verifyAndStripStmt(
         );
       }
     }
-    if (s.extra != 0) {
+    if (s.extra != 0 && truth != 1) {
       let elseOct: usize = cloneOctagon(octPtr);
       addRelExprToOct(elseOct, namesPtr, lensPtr, cntPtr, 0, s.left, okPtr, true);
       if (octClose(elseOct)) {
@@ -1086,25 +1289,47 @@ function verifyAndStripStmt(
         );
       }
     }
-    invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.right);
-    invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.extra);
+    if (truth != -1) invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.right);
+    if (truth != 1) invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.extra);
     return;
   }
 
   if (k == NK_WHILE) {
     invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.right);
-    verifyAndStripStmt(
-      octPtr, namesPtr, lensPtr, cntPtr, s.right, okPtr, taxPtr, taxNames, taxLens, taxCnt, hasRequireAnn
-    );
+    let loopOct: usize = cloneOctagon(octPtr);
+    if (s.left != 0) addRelExprToOct(loopOct, namesPtr, lensPtr, cntPtr, 0, s.left, okPtr, false);
+    if (octClose(loopOct)) {
+      verifyAndStripStmt(
+        loopOct, namesPtr, lensPtr, cntPtr, s.right, okPtr, taxPtr, taxNames, taxLens, taxCnt, hasRequireAnn
+      );
+    }
     return;
   }
 
   if (k == NK_FOR) {
+    let preOct: usize = cloneOctagon(octPtr);
     invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.extra);
     invalidateAssignedInOct(octPtr, namesPtr, lensPtr, cntPtr, s.firstChild);
-    verifyAndStripStmt(
-      octPtr, namesPtr, lensPtr, cntPtr, s.firstChild, okPtr, taxPtr, taxNames, taxLens, taxCnt, hasRequireAnn
-    );
+    let loopOct: usize = cloneOctagon(preOct);
+    if (s.left != 0) addRelExprToOct(loopOct, namesPtr, lensPtr, cntPtr, 0, s.left, okPtr, false);
+    if (octClose(loopOct)) {
+      verifyAndStripStmt(
+        loopOct, namesPtr, lensPtr, cntPtr, s.firstChild, okPtr, taxPtr, taxNames, taxLens, taxCnt, hasRequireAnn
+      );
+      // Preserve invariants that hold in both pre-loop and loop-body states via Octagon widening
+      let widened: usize = octWiden(preOct, loopOct);
+      if (widened != 0 && octClose(widened)) {
+        let w: Octagon = changetype<Octagon>(widened);
+        let dst: Octagon = changetype<Octagon>(octPtr);
+        if (w.dim == dst.dim) {
+          let nCells: i32 = w.dim * w.dim;
+          for (let ci: i32 = 0; ci < nCells; ci++) {
+            let v: i32 = (w.matPtr as ptr<i32>)[ci];
+            if (v < (dst.matPtr as ptr<i32>)[ci]) (dst.matPtr as ptr<i32>)[ci] = v;
+          }
+        }
+      }
+    }
   }
 }
 
@@ -1117,6 +1342,7 @@ function verifyAndStripFnRequires(
   taxLens: ptr<i32>,
   taxCnt: i32
 ): void {
+  let reqMark: usize = arenaMark();
   let fnNode: AstNode = changetype<AstNode>(fnPtr);
   let fnOct: usize = octNew(32);
   let namesPtr: ptr<usize> = alloc(32 * 8) as ptr<usize>;
@@ -1153,6 +1379,7 @@ function verifyAndStripFnRequires(
       fnOct, namesPtr, lensPtr, cntPtr, fnNode.right, okPtr, taxPtr, taxNames, taxLens, taxCnt, hasRequireAnn
     );
   }
+  arenaReset(reqMark);
 }
 
 function internTaxClass(
@@ -1175,6 +1402,51 @@ function internTaxClass(
 }
 
 // Build an O(1) Pre-Order Interval TaxonomyIndex over all entity/meta inheritance links (`ent.left`, `ent.typeNode`).
+function daeScanEqVars(
+  exprPtr: usize,
+  varNames: ptr<usize>,
+  varLens: ptr<i32>,
+  varCnt: i32,
+  adjRow: ptr<i32>
+): void {
+  if (exprPtr == 0) return;
+  let n: AstNode = changetype<AstNode>(exprPtr);
+  if (n.kind == NK_IDENT && n.nameLen > 0) {
+    for (let j: i32 = 0; j < varCnt; j++) {
+      if (sliceEq(getPtrSlot(varNames, j), varLens[j], n.namePtr, n.nameLen)) {
+        adjRow[j] = 1;
+      }
+    }
+  }
+  if (n.left != 0) daeScanEqVars(n.left, varNames, varLens, varCnt, adjRow);
+  if (n.right != 0) daeScanEqVars(n.right, varNames, varLens, varCnt, adjRow);
+  if (n.extra != 0) daeScanEqVars(n.extra, varNames, varLens, varCnt, adjRow);
+  let ch: usize = n.firstChild;
+  while (ch != 0) {
+    daeScanEqVars(ch, varNames, varLens, varCnt, adjRow);
+    ch = changetype<AstNode>(ch).next;
+  }
+}
+
+function daeKuhnDfs(
+  eqIdx: i32,
+  varCnt: i32,
+  adjMat: ptr<i32>,
+  visited: ptr<i32>,
+  matchVar: ptr<i32>
+): bool {
+  let rowOff: i32 = eqIdx * varCnt;
+  for (let v: i32 = 0; v < varCnt; v++) {
+    if (adjMat[rowOff + v] == 0 || visited[v] != 0) continue;
+    visited[v] = 1;
+    if (matchVar[v] < 0 || daeKuhnDfs(matchVar[v], varCnt, adjMat, visited, matchVar)) {
+      matchVar[v] = eqIdx;
+      return true;
+    }
+  }
+  return false;
+}
+
 export function buildEntityTaxonomy(
   progPtr: usize,
   namesOut: ptr<usize>,
@@ -1274,6 +1546,91 @@ export function verifyRequiresProgram(progPtr: usize): void {
           }
           verifyBlockRelational(cur, ch, okPtr);
           stripProvenRequireBlock(cur, ch, okPtr, taxPtr, taxNames, taxLens, taxCnt);
+        } else if (blk.kind == NK_SYM_BLOCK && sliceEq(blk.namePtr, blk.nameLen, "equation" as usize, 8)) {
+          // DAE structural balance lint: flag over-determined flat equation blocks (eqCount > fieldCount)
+          let fieldCnt: i32 = 0;
+          let fc: usize = d.firstChild;
+          while (fc != 0) {
+            let fnN: AstNode = changetype<AstNode>(fc);
+            if (fnN.kind == NK_FIELD || fnN.kind == NK_PROP) fieldCnt += 1;
+            fc = fnN.next;
+          }
+          let eqCnt: i32 = 0;
+          let hasComplex: bool = false;
+          let eqPtr: usize = blk.firstChild;
+          while (eqPtr != 0) {
+            let eqN: AstNode = changetype<AstNode>(eqPtr);
+            if (eqN.kind == NK_IF || eqN.kind == NK_FOR || eqN.kind == NK_WHILE || eqN.kind == NK_LET) {
+              hasComplex = true;
+            } else if (eqN.kind == NK_CALL && eqN.left != 0) {
+              let cal: AstNode = changetype<AstNode>(eqN.left);
+              if (
+                cal.kind == NK_IDENT &&
+                (sliceEq(cal.namePtr, cal.nameLen, "connect" as usize, 7) ||
+                 sliceEq(cal.namePtr, cal.nameLen, "when" as usize, 4) ||
+                 sliceEq(cal.namePtr, cal.nameLen, "assert" as usize, 6) ||
+                 sliceEq(cal.namePtr, cal.nameLen, "terminate" as usize, 9))
+              ) {
+                hasComplex = true;
+              }
+              eqCnt += 1;
+            } else if (eqN.kind == NK_EXPR_STMT && eqN.left != 0) {
+              let inner: AstNode = changetype<AstNode>(eqN.left);
+              if (inner.kind == NK_CALL && inner.left != 0) {
+                let cal: AstNode = changetype<AstNode>(inner.left);
+                if (
+                  cal.kind == NK_IDENT &&
+                  (sliceEq(cal.namePtr, cal.nameLen, "connect" as usize, 7) ||
+                   sliceEq(cal.namePtr, cal.nameLen, "when" as usize, 4) ||
+                   sliceEq(cal.namePtr, cal.nameLen, "assert" as usize, 6) ||
+                   sliceEq(cal.namePtr, cal.nameLen, "terminate" as usize, 9))
+                ) {
+                  hasComplex = true;
+                }
+              }
+              eqCnt += 1;
+            } else {
+              eqCnt += 1;
+            }
+            eqPtr = eqN.next;
+          }
+          if (!hasComplex && fieldCnt > 0) {
+            if (eqCnt > fieldCnt) {
+              checkError(blk);
+            } else if (eqCnt > 0 && eqCnt <= 64 && fieldCnt <= 64) {
+              // BLT bipartite matching (Hall's condition) over (equations x entity fields)
+              let vNames: ptr<usize> = alloc(64 * 8) as ptr<usize>;
+              let vLens: ptr<i32> = alloc(64 * 4) as ptr<i32>;
+              let vIdx: i32 = 0;
+              let fc2: usize = d.firstChild;
+              while (fc2 != 0 && vIdx < 64) {
+                let fn2: AstNode = changetype<AstNode>(fc2);
+                if (fn2.kind == NK_FIELD || fn2.kind == NK_PROP) {
+                  setPtrSlot(vNames, vIdx, fn2.namePtr);
+                  vLens[vIdx] = fn2.nameLen;
+                  vIdx += 1;
+                }
+                fc2 = fn2.next;
+              }
+              let adjMat: ptr<i32> = alloc(eqCnt * vIdx * 4) as ptr<i32>;
+              let matchVar: ptr<i32> = alloc(vIdx * 4) as ptr<i32>;
+              let visited: ptr<i32> = alloc(vIdx * 4) as ptr<i32>;
+              for (let mi: i32 = 0; mi < vIdx; mi++) matchVar[mi] = -1;
+              let eqPtr2: usize = blk.firstChild;
+              let ei: i32 = 0;
+              while (eqPtr2 != 0 && ei < eqCnt) {
+                let eqN2: AstNode = changetype<AstNode>(eqPtr2);
+                let rowPtr: ptr<i32> = (adjMat as usize + ((ei * vIdx * 4) as usize)) as ptr<i32>;
+                daeScanEqVars(eqPtr2, vNames, vLens, vIdx, rowPtr);
+                for (let vi: i32 = 0; vi < vIdx; vi++) visited[vi] = 0;
+                if (!daeKuhnDfs(ei, vIdx, adjMat, visited, matchVar)) {
+                  checkError(eqN2);
+                }
+                ei += 1;
+                eqPtr2 = eqN2.next;
+              }
+            }
+          }
         }
         ch = blk.next;
       }
@@ -1971,6 +2328,7 @@ function verifyParallelStmt(
     let oldIdx: i32 = findReqVar(namesPtr, lensPtr, cntPtr, s.namePtr, s.nameLen);
     if (oldIdx >= 0) octForgetVar(octPtr, oldIdx);
     if (s.right != 0) {
+      checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, s.right, okPtr);
       let cVal: i32 = evalIntLit(s.right, okPtr);
       if (load<i32>(okPtr) != 0) {
         let vx: i32 = internReqVar(namesPtr, lensPtr, cntPtr, s.namePtr, s.nameLen);
@@ -2000,7 +2358,13 @@ function verifyParallelStmt(
     return 0;
   }
 
+  if (k == NK_RETURN) {
+    if (s.left != 0) checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, s.left, okPtr);
+    return 0;
+  }
+
   if (k == NK_IF && s.left != 0) {
+    checkOctExprSafety(octPtr, namesPtr, lensPtr, cntPtr, s.left, okPtr);
     if (s.right != 0) {
       let thenOct: usize = cloneOctagon(octPtr);
       addRelExprToOct(thenOct, namesPtr, lensPtr, cntPtr, 0, s.left, okPtr, false);

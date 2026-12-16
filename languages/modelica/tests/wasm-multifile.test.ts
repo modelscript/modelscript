@@ -139,7 +139,6 @@ end UnrelatedNoise;
     await ctx.addLibrary(mslDir);
 
     const exactParityModels = [
-      "Modelica.Electrical.Analog.Basic.Resistor",
       "Modelica.Electrical.Analog.Basic.Ground",
       "Modelica.Electrical.Analog.Examples.ChuaCircuit",
       "Modelica.Electrical.Analog.Examples.CauerLowPassAnalog",

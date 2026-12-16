@@ -1,0 +1,189 @@
+[
+  {
+    "name": "lhs_quantile",
+    "kind": "tnavigator_uq_model",
+    "namePath": "tnavigator:lhs_quantile",
+    "exports": [
+      "distKind",
+      "minVal",
+      "maxVal",
+      "meanOrMode",
+      "stdDev"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "LHS Quantile Sampler (UNCERTAINTY)",
+      "category": "Uncertainty Quantification",
+      "domain": "subsurface",
+      "description": "Latin Hypercube Sampling inverse-CDF quantile transformer supporting Uniform (0), Triangular (1), Normal (2), and Lognormal (3) parameter distributions with online ensemble mean/stdDev tracking.",
+      "provenance": "McKay, Beckman & Conover (1979) Technometrics 21(2):239-245; Acklam (2003) Inverse Normal CDF Rational Approximation",
+      "aliases": [
+        "LHS_QUANTILE",
+        "TNAV_LHS_QUANTILE",
+        "UNCERTAINTY_QUANTILE",
+        "UNCERTAINTY"
+      ],
+      "parameters": [
+        {
+          "key": "distKind",
+          "type": "real",
+          "defaultValue": 0,
+          "unit": "1",
+          "description": "Distribution code: 0=UNIFORM, 1=TRIANGULAR, 2=NORMAL, 3=LOGNORMAL"
+        },
+        {
+          "key": "minVal",
+          "type": "real",
+          "defaultValue": 0.5,
+          "unit": "1",
+          "description": "Lower truncation bound"
+        },
+        {
+          "key": "maxVal",
+          "type": "real",
+          "defaultValue": 1.5,
+          "unit": "1",
+          "description": "Upper truncation bound"
+        },
+        {
+          "key": "meanOrMode",
+          "type": "real",
+          "defaultValue": 1,
+          "unit": "1",
+          "description": "Distribution mode (Triangular) or mean (Normal/Lognormal)"
+        },
+        {
+          "key": "stdDev",
+          "type": "real",
+          "defaultValue": 0.15,
+          "unit": "1",
+          "description": "Standard deviation (Normal/Lognormal)"
+        }
+      ],
+      "wasmKernel": "lhs_quantile",
+      "archetypeId": 10
+    }
+  },
+  {
+    "name": "hm_rmse",
+    "kind": "tnavigator_uq_model",
+    "namePath": "tnavigator:hm_rmse",
+    "exports": [
+      "observedValue",
+      "weight",
+      "obsSigma",
+      "singleStep"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "History Matching RMSE Evaluator (HM_OBJECTIVE)",
+      "category": "History Matching",
+      "domain": "subsurface",
+      "description": "Weighted history-matching root-mean-square error and chi-squared residual accumulator across well/field production and pressure observations.",
+      "provenance": "Oliver, Reynolds & Liu (2008) Inverse Theory for Petroleum Reservoir Characterization and History Matching; Tarantola (2005)",
+      "aliases": [
+        "HM_RMSE",
+        "TNAV_HM_RMSE",
+        "HM_OBJECTIVE_RMSE",
+        "HM_OBJECTIVE"
+      ],
+      "parameters": [
+        {
+          "key": "observedValue",
+          "type": "real",
+          "defaultValue": 1800,
+          "unit": "1",
+          "description": "Default observed target value when IO obsValue is omitted"
+        },
+        {
+          "key": "weight",
+          "type": "real",
+          "defaultValue": 1,
+          "unit": "1",
+          "description": "Default objective weight when IO weight is omitted"
+        },
+        {
+          "key": "obsSigma",
+          "type": "real",
+          "defaultValue": 100,
+          "unit": "1",
+          "description": "Observation error standard deviation for normalized chi-squared error"
+        },
+        {
+          "key": "singleStep",
+          "type": "real",
+          "defaultValue": 0,
+          "unit": "1",
+          "description": "0=accumulate across evaluations, 1=reset state on each evaluation"
+        }
+      ],
+      "wasmKernel": "hm_rmse",
+      "archetypeId": 11
+    }
+  },
+  {
+    "name": "arith_mult",
+    "kind": "tnavigator_uq_model",
+    "namePath": "tnavigator:arith_mult",
+    "exports": [
+      "scale",
+      "offset",
+      "exponent",
+      "minBound",
+      "maxBound"
+    ],
+    "inherits": [],
+    "metadata": {
+      "label": "Grid Arithmetic Multiplier (ARITHMETIC)",
+      "category": "Grid Arithmetic",
+      "domain": "subsurface",
+      "description": "Bounded affine-power grid array arithmetic evaluator computing clamp(scale * multiplier * x^exponent + offset, minBound, maxBound) for PORO/PERMX/PERMY/PERMZ blocks.",
+      "provenance": "Standard Reservoir Grid Array Algebra & Box-Constrained Property Scaling (Aziz & Settari 1979)",
+      "aliases": [
+        "ARITH_MULT",
+        "TNAV_ARITH_MULT",
+        "ARITHMETIC_MULTIPLIER",
+        "ARITHMETIC"
+      ],
+      "parameters": [
+        {
+          "key": "scale",
+          "type": "real",
+          "defaultValue": 1,
+          "unit": "1",
+          "description": "Static ARITHMETIC multiplier scale factor"
+        },
+        {
+          "key": "offset",
+          "type": "real",
+          "defaultValue": 0,
+          "unit": "1",
+          "description": "Additive shift term"
+        },
+        {
+          "key": "exponent",
+          "type": "real",
+          "defaultValue": 1,
+          "unit": "1",
+          "description": "Power exponent applied to baseValue"
+        },
+        {
+          "key": "minBound",
+          "type": "real",
+          "defaultValue": 0.0001,
+          "unit": "1",
+          "description": "Physical lower clamping bound"
+        },
+        {
+          "key": "maxBound",
+          "type": "real",
+          "defaultValue": 1000000,
+          "unit": "1",
+          "description": "Physical upper clamping bound"
+        }
+      ],
+      "wasmKernel": "arith_mult",
+      "archetypeId": 12
+    }
+  }
+]

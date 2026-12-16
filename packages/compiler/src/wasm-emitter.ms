@@ -4,19 +4,24 @@
 import { alloc } from "../stage0/arena";
 import {
   AstNode,
+  NK_BOOL,
+  NK_CAST,
   NK_CLASS,
   NK_ENTITY,
   NK_FIELD,
   NK_FLOAT,
   NK_FN,
   NK_GLOBAL_LET,
+  NK_INT,
   NK_LABEL,
   NK_METACLASS,
   NK_PROP,
   NK_STR,
   NK_STRUCT,
+  NK_UNARY,
 } from "../stage0/ast";
-import { CheckContext, FieldInfo, StrEntry, StructInfo, TY_F32, TY_F64, TY_I64, TY_VOID } from "../stage0/checker";
+import { CheckContext, FieldInfo, StrEntry, StructInfo, TY_F32, TY_F64, TY_I64, TY_U64, TY_VOID } from "../stage0/checker";
+import { TK_MINUS } from "../stage0/lexer";
 import {
   QUERY_DUR_LOW,
   queryBeginCompute,
@@ -37,6 +42,7 @@ import {
   emitF64,
   emitFnType,
   emitI32,
+  emitI64,
   emitIndirectTableExport,
   emitIndirectTypes,
   emitName,
@@ -46,6 +52,7 @@ import {
   emitTableSection,
   emitU32,
   newBuf,
+  nodeInt64Val,
   scanWasmConcFlags,
   wasmValType,
 } from "../stage0/wasm-emitter";
@@ -133,6 +140,9 @@ function hashAstSubtree(nodePtr: usize, h: i32, strCountOut: ptr<i32>, scratch8:
   // Do not mix NK_STR.resolvedIdx (data offset) into AST hash so cross-function string shifts stay relocatable.
   if (n.kind != NK_STR) h = (h ^ n.resolvedIdx) * 16777619;
   h = (h ^ n.extLen) * 16777619;
+  store<i64>(scratch8, n.intVal64);
+  h = (h ^ load<i32>(scratch8)) * 16777619;
+  h = (h ^ load<i32>(scratch8 + 4)) * 16777619;
   store<f64>(scratch8, n.floatVal);
   h = (h ^ load<i32>(scratch8)) * 16777619;
   h = (h ^ load<i32>(scratch8 + 4)) * 16777619;
@@ -184,9 +194,14 @@ function emitWasmTier1Impl(
   queryDb: usize,
   outHitsPtr: usize,
   outMissesPtr: usize,
-  sharedMem: i32,
-  wasmGc: i32
+  memFlags: i32,
+  wasmGc: i32,
+  customHeapBase: i32
 ): usize {
+  let sharedMem: i32 = (memFlags & 1) != 0 ? 1 : 0;
+  let importMem: i32 = (memFlags & 3) != 0 ? 1 : 0;
+  let libMode: i32 = (memFlags & 4) != 0 ? 1 : 0;
+  let omitMemExport: i32 = (importMem != 0 && libMode != 0) ? 1 : 0;
   let prog = changetype<AstNode>(progPtr);
   let outPtr = newBuf(65536);
   if (outHitsPtr != 0) store<i32>(outHitsPtr, 0);
@@ -196,7 +211,7 @@ function emitWasmTier1Impl(
   if (prog.extra != 0) {
     symCount = changetype<CheckContext>(prog.extra).symBlockCount;
   }
-  let extraSymFns = symCount > 0 ? 4 : 0;
+  let extraSymFns = symCount > 0 ? 6 : 0;
 
   emitByte(outPtr, 0x00); emitByte(outPtr, 0x61); emitByte(outPtr, 0x73); emitByte(outPtr, 0x6d);
   emitByte(outPtr, 0x01); emitByte(outPtr, 0x00); emitByte(outPtr, 0x00); emitByte(outPtr, 0x00);
@@ -210,7 +225,7 @@ function emitWasmTier1Impl(
   let defFns = extraSymFns;
   let importCount = 0;
   let globalCount = 0;
-  let exportCount = 1 + extraSymFns + emitTable;
+  let exportCount = (omitMemExport != 0 ? 0 : 1) + extraSymFns + emitTable;
 
   let gcStructCount: i32 = 0;
   let cur = prog.firstChild;
@@ -253,6 +268,8 @@ function emitWasmTier1Impl(
     cur = d.next;
   }
   if (symCount > 0) {
+    emitByte(typeSec, 0x60); emitU32(typeSec, 0); emitU32(typeSec, 1); emitByte(typeSec, 0x7f);
+    emitByte(typeSec, 0x60); emitU32(typeSec, 0); emitU32(typeSec, 1); emitByte(typeSec, 0x7f);
     emitByte(typeSec, 0x60); emitU32(typeSec, 0); emitU32(typeSec, 1); emitByte(typeSec, 0x7f);
     emitByte(typeSec, 0x60); emitU32(typeSec, 0); emitU32(typeSec, 1); emitByte(typeSec, 0x7f);
     emitByte(typeSec, 0x60); emitU32(typeSec, 0); emitU32(typeSec, 1); emitByte(typeSec, 0x7f);
@@ -303,9 +320,9 @@ function emitWasmTier1Impl(
   emitSection(outPtr, 1, typeSec);
 
   // 2. Import section
-  if (importCount > 0 || threadImpCount > 0 || sharedMem != 0) {
+  if (importCount > 0 || threadImpCount > 0 || importMem != 0) {
     let impSec = newBuf(1024);
-    emitU32(impSec, importCount + threadImpCount + (sharedMem != 0 ? 1 : 0));
+    emitU32(impSec, importCount + threadImpCount + (importMem != 0 ? 1 : 0));
     let envPtr = alloc(4);
     store<u8>(envPtr, 101); store<u8>(envPtr + 1, 110); store<u8>(envPtr + 2, 118);
     cur = prog.firstChild;
@@ -343,16 +360,21 @@ function emitWasmTier1Impl(
       emitByte(impSec, 0x00);
       emitU32(impSec, importCount + 1);
     }
-    if (sharedMem != 0) {
+    if (importMem != 0) {
       let mName = alloc(8);
       store<u8>(mName, 109); store<u8>(mName + 1, 101); store<u8>(mName + 2, 109);
       store<u8>(mName + 3, 111); store<u8>(mName + 4, 114); store<u8>(mName + 5, 121);
       emitName(impSec, envPtr, 3);
       emitName(impSec, mName, 6);
       emitByte(impSec, 0x02); // memory import
-      emitByte(impSec, 0x03); // shared + max
-      emitU32(impSec, 16);
-      emitU32(impSec, 1024);
+      if (sharedMem != 0) {
+        emitByte(impSec, 0x03); // shared + max
+        emitU32(impSec, 16);
+        emitU32(impSec, 1024);
+      } else {
+        emitByte(impSec, 0x00); // unshared min pages
+        emitU32(impSec, 16);
+      }
     }
     emitSection(outPtr, 2, impSec);
   }
@@ -370,6 +392,8 @@ function emitWasmTier1Impl(
       cur = d.next;
     }
     if (symCount > 0) {
+      emitU32(fnSec, totalWithThreads - 6);
+      emitU32(fnSec, totalWithThreads - 5);
       emitU32(fnSec, totalWithThreads - 4);
       emitU32(fnSec, totalWithThreads - 3);
       emitU32(fnSec, totalWithThreads - 2);
@@ -397,19 +421,24 @@ function emitWasmTier1Impl(
   let symPtrAddr = 0;
   let propPtrAddr = 0;
   let propCount = 0;
+  let annPtrAddr = 0;
+  let annCount = 0;
   if (symCount > 0) {
-    let outAddrs = alloc(12);
+    let outAddrs = alloc(20);
     emitSymData(progPtr, dataBuf, symCount, outAddrs);
     symPtrAddr = load<i32>(outAddrs + 0);
     propPtrAddr = load<i32>(outAddrs + 4);
     propCount = load<i32>(outAddrs + 8);
+    annPtrAddr = load<i32>(outAddrs + 12);
+    annCount = load<i32>(outAddrs + 16);
   }
   let totalDataLen = changetype<ByteBuf>(dataBuf).len;
   let bumpStart = (1024 + totalDataLen + 7) & ~7;
   if (bumpStart < 65536) bumpStart = 65536;
+  if (customHeapBase > bumpStart) bumpStart = (customHeapBase + 7) & ~7;
 
-  // 5. Memory section (omitted when importing shared memory from env.memory)
-  if (sharedMem == 0) {
+  // 5. Memory section (omitted when importing memory from env.memory)
+  if (importMem == 0) {
     let memSec = newBuf(16);
     emitU32(memSec, 1);
     emitByte(memSec, 0x00);
@@ -437,15 +466,34 @@ function emitWasmTier1Impl(
         let fInit32: f64 = 0.0;
         if (d.right != 0 && changetype<AstNode>(d.right).kind == NK_FLOAT) fInit32 = changetype<AstNode>(d.right).floatVal;
         emitF32(globSec, fInit32);
-      } else if (gTy == TY_I64) {
+      } else if (gTy == TY_I64 || gTy == TY_U64) {
         emitByte(globSec, 0x42);
-        let iInit64 = 0;
-        if (d.right != 0) iInit64 = changetype<AstNode>(d.right).intVal;
-        emitI32(globSec, iInit64);
+        let iInit64: i64 = 0 as i64;
+        let gInitNode64: usize = d.right;
+        while (gInitNode64 != 0 && changetype<AstNode>(gInitNode64).kind == NK_CAST) {
+          gInitNode64 = changetype<AstNode>(gInitNode64).left;
+        }
+        if (gInitNode64 != 0) {
+          let gn = changetype<AstNode>(gInitNode64);
+          if (gn.kind == NK_INT) {
+            iInit64 = nodeInt64Val(gn);
+          } else if (gn.kind == NK_BOOL) {
+            iInit64 = gn.intVal as i64;
+          } else if (gn.kind == NK_UNARY && gn.op == TK_MINUS && gn.left != 0 && changetype<AstNode>(gn.left).kind == NK_INT) {
+            iInit64 = (0 as i64) - nodeInt64Val(changetype<AstNode>(gn.left));
+          }
+        }
+        emitI64(globSec, iInit64);
       } else {
         emitByte(globSec, 0x41);
         let iInit = 0;
-        if (d.right != 0) iInit = changetype<AstNode>(d.right).intVal;
+        let gInitNode: usize = d.right;
+        while (gInitNode != 0 && changetype<AstNode>(gInitNode).kind == 40) {
+          gInitNode = changetype<AstNode>(gInitNode).left;
+        }
+        if (gInitNode != 0 && (changetype<AstNode>(gInitNode).kind == 30 || changetype<AstNode>(gInitNode).kind == 31)) {
+          iInit = changetype<AstNode>(gInitNode).intVal;
+        }
         emitI32(globSec, iInit);
       }
       emitByte(globSec, 0x0b);
@@ -457,14 +505,17 @@ function emitWasmTier1Impl(
   emitSection(outPtr, 6, globSec);
 
   // 7. Export section
-  let expSec = newBuf(1024);
-  emitU32(expSec, exportCount);
-  let memName = alloc(8);
-  store<u8>(memName, 109); store<u8>(memName + 1, 101); store<u8>(memName + 2, 109);
-  store<u8>(memName + 3, 111); store<u8>(memName + 4, 114); store<u8>(memName + 5, 121);
-  emitName(expSec, memName, 6);
-  emitByte(expSec, 0x02);
-  emitU32(expSec, 0);
+  if (exportCount > 0) {
+    let expSec = newBuf(1024);
+    emitU32(expSec, exportCount);
+    if (omitMemExport == 0) {
+      let memName = alloc(8);
+      store<u8>(memName, 109); store<u8>(memName + 1, 101); store<u8>(memName + 2, 109);
+      store<u8>(memName + 3, 111); store<u8>(memName + 4, 114); store<u8>(memName + 5, 121);
+      emitName(expSec, memName, 6);
+      emitByte(expSec, 0x02);
+      emitU32(expSec, 0);
+    }
 
   cur = prog.firstChild;
   while (cur != 0) {
@@ -482,30 +533,44 @@ function emitWasmTier1Impl(
     store<u8>(sn1, 95); store<u8>(sn1+1, 95); store<u8>(sn1+2, 109); store<u8>(sn1+3, 115);
     store<u8>(sn1+4, 95); store<u8>(sn1+5, 115); store<u8>(sn1+6, 121); store<u8>(sn1+7, 109);
     store<u8>(sn1+8, 95); store<u8>(sn1+9, 112); store<u8>(sn1+10, 116); store<u8>(sn1+11, 114);
-    emitName(expSec, sn1, 12); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 4);
+    emitName(expSec, sn1, 12); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 6);
 
     let sn2 = alloc(16);
     store<u8>(sn2, 95); store<u8>(sn2+1, 95); store<u8>(sn2+2, 109); store<u8>(sn2+3, 115);
     store<u8>(sn2+4, 95); store<u8>(sn2+5, 115); store<u8>(sn2+6, 121); store<u8>(sn2+7, 109);
     store<u8>(sn2+8, 95); store<u8>(sn2+9, 99); store<u8>(sn2+10, 111); store<u8>(sn2+11, 117);
     store<u8>(sn2+12, 110); store<u8>(sn2+13, 116);
-    emitName(expSec, sn2, 14); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 3);
+    emitName(expSec, sn2, 14); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 5);
 
     let pn1 = alloc(16);
     store<u8>(pn1, 95); store<u8>(pn1+1, 95); store<u8>(pn1+2, 109); store<u8>(pn1+3, 115);
     store<u8>(pn1+4, 95); store<u8>(pn1+5, 112); store<u8>(pn1+6, 114); store<u8>(pn1+7, 111);
     store<u8>(pn1+8, 112); store<u8>(pn1+9, 95); store<u8>(pn1+10, 112); store<u8>(pn1+11, 116);
     store<u8>(pn1+12, 114);
-    emitName(expSec, pn1, 13); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 2);
+    emitName(expSec, pn1, 13); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 4);
 
     let pn2 = alloc(16);
     store<u8>(pn2, 95); store<u8>(pn2+1, 95); store<u8>(pn2+2, 109); store<u8>(pn2+3, 115);
     store<u8>(pn2+4, 95); store<u8>(pn2+5, 112); store<u8>(pn2+6, 114); store<u8>(pn2+7, 111);
     store<u8>(pn2+8, 112); store<u8>(pn2+9, 95); store<u8>(pn2+10, 99); store<u8>(pn2+11, 111);
     store<u8>(pn2+12, 117); store<u8>(pn2+13, 110); store<u8>(pn2+14, 116);
-    emitName(expSec, pn2, 15); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 1);
+    emitName(expSec, pn2, 15); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 3);
+
+    let an1 = alloc(16);
+    store<u8>(an1, 95); store<u8>(an1+1, 95); store<u8>(an1+2, 109); store<u8>(an1+3, 115);
+    store<u8>(an1+4, 95); store<u8>(an1+5, 97); store<u8>(an1+6, 110); store<u8>(an1+7, 110);
+    store<u8>(an1+8, 95); store<u8>(an1+9, 112); store<u8>(an1+10, 116); store<u8>(an1+11, 114);
+    emitName(expSec, an1, 12); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 2);
+
+    let an2 = alloc(16);
+    store<u8>(an2, 95); store<u8>(an2+1, 95); store<u8>(an2+2, 109); store<u8>(an2+3, 115);
+    store<u8>(an2+4, 95); store<u8>(an2+5, 97); store<u8>(an2+6, 110); store<u8>(an2+7, 110);
+    store<u8>(an2+8, 95); store<u8>(an2+9, 99); store<u8>(an2+10, 111); store<u8>(an2+11, 117);
+    store<u8>(an2+12, 110); store<u8>(an2+13, 116);
+    emitName(expSec, an2, 14); emitByte(expSec, 0x00); emitU32(expSec, totalWithThreads - 1);
   }
-  emitSection(outPtr, 7, expSec);
+    emitSection(outPtr, 7, expSec);
+  }
 
   // 9. Element section
   if (emitTable != 0 && totalWithThreads > 0) emitElementSection(outPtr, totalWithThreads);
@@ -636,7 +701,7 @@ function emitWasmTier1Impl(
           emitByte(bodyBuf, 0x44); emitF64(bodyBuf, 0.0);
         } else if (d.resolvedType == TY_F32) {
           emitByte(bodyBuf, 0x43); emitF32(bodyBuf, 0.0);
-        } else if (d.resolvedType == TY_I64) {
+        } else if (d.resolvedType == TY_I64 || d.resolvedType == TY_U64) {
           emitByte(bodyBuf, 0x42); emitI32(bodyBuf, 0);
         } else if (d.resolvedType != TY_VOID) {
           emitByte(bodyBuf, 0x41); emitI32(bodyBuf, 0);
@@ -696,7 +761,7 @@ function emitWasmTier1Impl(
       cur = d.next;
     }
     if (symCount > 0) {
-      emitWasmSymGetters(codeSec, symPtrAddr, symCount, propPtrAddr, propCount);
+      emitWasmSymGetters(codeSec, symPtrAddr, symCount, propPtrAddr, propCount, annPtrAddr, annCount);
     }
     emitSection(outPtr, 10, codeSec);
   }
@@ -714,9 +779,80 @@ function emitWasmTier1Impl(
     emitSection(outPtr, 11, dataSec);
   }
 
+  // 0. Custom "name" section (subsection 1: function names for profiling & stack traces)
+  if (totalWithThreads > 0) {
+    let fnNamesSub = newBuf(2048);
+    emitU32(fnNamesSub, totalWithThreads);
+    let nIdx: i32 = 0;
+    cur = prog.firstChild;
+    while (cur != 0) {
+      let d = changetype<AstNode>(cur);
+      if (d.kind == NK_FN && (d.op & 2) != 0) {
+        emitU32(fnNamesSub, nIdx);
+        emitName(fnNamesSub, d.namePtr, d.nameLen);
+        nIdx += 1;
+      }
+      cur = d.next;
+    }
+    if (usesSharedThreads != 0) {
+      let spN = alloc(20);
+      store<u8>(spN, 104); store<u8>(spN+1, 111); store<u8>(spN+2, 115); store<u8>(spN+3, 116);
+      store<u8>(spN+4, 95); store<u8>(spN+5, 116); store<u8>(spN+6, 104); store<u8>(spN+7, 114);
+      store<u8>(spN+8, 101); store<u8>(spN+9, 97); store<u8>(spN+10, 100); store<u8>(spN+11, 95);
+      store<u8>(spN+12, 115); store<u8>(spN+13, 112); store<u8>(spN+14, 97); store<u8>(spN+15, 119);
+      store<u8>(spN+16, 110);
+      emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, spN, 17); nIdx += 1;
+      let tidN = alloc(16);
+      store<u8>(tidN, 104); store<u8>(tidN+1, 111); store<u8>(tidN+2, 115); store<u8>(tidN+3, 116);
+      store<u8>(tidN+4, 95); store<u8>(tidN+5, 116); store<u8>(tidN+6, 104); store<u8>(tidN+7, 114);
+      store<u8>(tidN+8, 101); store<u8>(tidN+9, 97); store<u8>(tidN+10, 100); store<u8>(tidN+11, 95);
+      store<u8>(tidN+12, 105); store<u8>(tidN+13, 100);
+      emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, tidN, 14); nIdx += 1;
+    }
+    cur = prog.firstChild;
+    while (cur != 0) {
+      let d = changetype<AstNode>(cur);
+      if (d.kind == NK_FN && (d.op & 2) == 0) {
+        emitU32(fnNamesSub, nIdx);
+        emitName(fnNamesSub, d.namePtr, d.nameLen);
+        nIdx += 1;
+      }
+      cur = d.next;
+    }
+    if (symCount > 0) {
+      let symStub = alloc(8);
+      store<u8>(symStub, 95); store<u8>(symStub+1, 115); store<u8>(symStub+2, 121); store<u8>(symStub+3, 109);
+      for (let si: i32 = 0; si < 6; si += 1) {
+        emitU32(fnNamesSub, nIdx); emitName(fnNamesSub, symStub, 4); nIdx += 1;
+      }
+    }
+    let nameSec = newBuf(2048);
+    let secTag = alloc(4);
+    store<u8>(secTag, 110); store<u8>(secTag + 1, 97); store<u8>(secTag + 2, 109); store<u8>(secTag + 3, 101); // "name"
+    emitName(nameSec, secTag, 4);
+    emitByte(nameSec, 0x01); // subsection 1: function names
+    let fnSubBuf = changetype<ByteBuf>(fnNamesSub);
+    emitU32(nameSec, fnSubBuf.len);
+    emitBytes(nameSec, fnSubBuf.data, fnSubBuf.len);
+    emitSection(outPtr, 0, nameSec);
+  }
+
   let out = changetype<ByteBuf>(outPtr);
   store<i32>(outLenPtr, out.len);
   return out.data;
+}
+
+export function emitWasmTier1WithOptions(
+  progPtr: usize,
+  outLenPtr: usize,
+  queryDb: usize,
+  outHitsPtr: usize,
+  outMissesPtr: usize,
+  memFlags: i32,
+  wasmGc: i32,
+  customHeapBase: i32
+): usize {
+  return emitWasmTier1Impl(progPtr, outLenPtr, queryDb, outHitsPtr, outMissesPtr, memFlags, wasmGc, customHeapBase);
 }
 
 export function emitWasmTier1Cached(
@@ -726,17 +862,17 @@ export function emitWasmTier1Cached(
   outHitsPtr: usize,
   outMissesPtr: usize
 ): usize {
-  return emitWasmTier1Impl(progPtr, outLenPtr, queryDb, outHitsPtr, outMissesPtr, 0, 0);
+  return emitWasmTier1Impl(progPtr, outLenPtr, queryDb, outHitsPtr, outMissesPtr, 0, 0, 0);
 }
 
 export function emitWasmTier1Shared(progPtr: usize, outLenPtr: usize): usize {
-  return emitWasmTier1Impl(progPtr, outLenPtr, 0, 0, 0, 1, 0);
+  return emitWasmTier1Impl(progPtr, outLenPtr, 0, 0, 0, 1, 0, 0);
 }
 
 export function emitWasmTier1Gc(progPtr: usize, outLenPtr: usize): usize {
-  return emitWasmTier1Impl(progPtr, outLenPtr, 0, 0, 0, 0, 1);
+  return emitWasmTier1Impl(progPtr, outLenPtr, 0, 0, 0, 0, 1, 0);
 }
 
 export function emitWasmTier1(progPtr: usize, outLenPtr: usize): usize {
-  return emitWasmTier1Impl(progPtr, outLenPtr, 0, 0, 0, 0, 0);
+  return emitWasmTier1Impl(progPtr, outLenPtr, 0, 0, 0, 0, 0, 0);
 }

@@ -8,6 +8,46 @@ export struct Octagon {
   numVars: i32;
   dim: i32;
   matPtr: usize;
+
+  fn create(numVars: i32): ptr<Octagon> {
+    return octNew(numVars) as ptr<Octagon>;
+  }
+
+  fn addConstraint(self: ptr<Octagon>, i: i32, j: i32, c: i32): void {
+    octAddConstraint(self as usize, i, j, c);
+  }
+
+  fn addUpper(self: ptr<Octagon>, v: i32, c: i32): void {
+    octAddUpper(self as usize, v, c);
+  }
+
+  fn addLower(self: ptr<Octagon>, v: i32, c: i32): void {
+    octAddLower(self as usize, v, c);
+  }
+
+  fn addDiff(self: ptr<Octagon>, v: i32, u: i32, c: i32): void {
+    octAddDiff(self as usize, v, u, c);
+  }
+
+  fn close(self: ptr<Octagon>): bool {
+    return octClose(self as usize);
+  }
+
+  fn get(self: ptr<Octagon>, i: i32, j: i32): i32 {
+    return octGet(self as usize, i, j);
+  }
+
+  fn upperBound(self: ptr<Octagon>, v: i32): i32 {
+    return octUpperBound(self as usize, v);
+  }
+
+  fn joinWith(self: ptr<Octagon>, other: ptr<Octagon>): ptr<Octagon> {
+    return octJoin(self as usize, other as usize) as ptr<Octagon>;
+  }
+
+  fn widen(self: ptr<Octagon>, next: ptr<Octagon>): ptr<Octagon> {
+    return octWiden(self as usize, next as usize) as ptr<Octagon>;
+  }
 }
 
 export function octNew(numVars: i32): usize {

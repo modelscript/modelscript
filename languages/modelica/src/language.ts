@@ -613,23 +613,10 @@ export const modelicaLanguage = language({
     ],
   },
 
-  // ── In-WASM AssemblyScript Kernel Sources ───────────────────────────────
+  // ── In-WASM AssemblyScript Annotation Kernel Sources ─────────────────────
   runtimeFiles:
     typeof import.meta !== "undefined" && import.meta.url
       ? [
-          {
-            filename: "flattener.ts",
-            path: (() => {
-              try {
-                return new URL(
-                  import.meta.url.includes("/dist/") ? "../../assembly/flattener.ts" : "../assembly/flattener.ts",
-                  import.meta.url,
-                ).pathname;
-              } catch {
-                return "flattener.ts";
-              }
-            })(),
-          },
           {
             filename: "annotation.ts",
             path: (() => {

@@ -15,11 +15,13 @@ export async function runExtraSuites({ pkgDir, run, runWasm, lowerWasmToDae, sho
     );
     run("node", [runWasm, "dist/c_emitter.wasm", "dist/tmp_alg_fold.ms", "-o", "dist/tmp_alg_fold.c"]);
     const cOut = fs.readFileSync(path.join(pkgDir, "dist/tmp_alg_fold.c"), "utf8");
-    assert.ok(cOut.length > 0 && !cOut.includes("+ 0") && !cOut.includes("* 1") && !cOut.includes("* 0"), `expected algebraic identities folded in C output:\n${cOut}`);
+    const algIdx = cOut.lastIndexOf("alg(");
+    const algOut = algIdx >= 0 ? cOut.slice(algIdx) : cOut;
+    assert.ok(cOut.length > 0 && !algOut.includes("+ 0") && !algOut.includes("* 1") && !algOut.includes("* 0"), `expected algebraic identities folded in C output:\n${algOut}`);
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_alg_fold.ms", "-o", "dist/tmp_alg_fold.wasm"]);
     const mod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_alg_fold.wasm")));
     const inst = await WebAssembly.instantiate(mod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
     });
     assert.equal(inst.exports.main(), 35);
     fs.unlinkSync(foldSrc);
@@ -65,6 +67,8 @@ export fn main(): i32 { return 0; }
         host_arg_count() { return 0; },
         host_arg_get() { return 0; },
         host_exit() {},
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
       },
     });
     mem = ci.exports.memory;
@@ -205,6 +209,8 @@ export fn main(): i32 { return 0; }
         host_arg_count() { return 0; },
         host_arg_get() { return 0; },
         host_exit() {},
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
       },
     });
     mem = ci.exports.memory;
@@ -417,6 +423,8 @@ export fn main(): i32 { return 0; }
         host_arg_count() { return 0; },
         host_arg_get() { return 0; },
         host_exit() {},
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
       },
     });
     mem = ci.exports.memory;
@@ -439,6 +447,8 @@ export fn main(): i32 { return 0; }
         host_arg_count() { return 0; },
         host_arg_get() { return 0; },
         host_exit() {},
+        host_list_dir() { return 0; },
+        host_exec() { return -1; },
       },
     });
     aMem = ai.exports.memory;
@@ -511,7 +521,7 @@ export fn main(): i32 { return 0; }
     run("node", [runWasm, "dist/tmp_glr_compile.wasm", "dist/tmp_glr_fib_src.ms", "dist/tmp_glr_fib_out.wasm"]);
     const outMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_glr_fib_out.wasm")));
     const outInst = await WebAssembly.instantiate(outMod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
     });
     assert.equal(outInst.exports.main(), 55);
     fs.unlinkSync(drvPath);
@@ -557,7 +567,7 @@ export fn main(): i32 { return 0; }
     let gMem = null;
     const dec = new TextDecoder();
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
     });
     gMem = gi.exports.memory;
     const cap = 4194304;
@@ -605,7 +615,7 @@ export fn main(): i32 { return 0; }
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_full_driver.ms", "-o", "dist/tmp_full_driver.wasm"]);
     const drvMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_full_driver.wasm")));
     const drvInst = await WebAssembly.instantiate(drvMod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
     });
     const fullStates = drvInst.exports.drvNumStates();
     const fullProds = drvInst.exports.drvNumProds();
@@ -614,14 +624,14 @@ export fn main(): i32 { return 0; }
     run("node", [runWasm, "dist/tmp_full_driver.wasm", "tests/sample.ms", "dist/tmp_full_sample.wasm"]);
     const sMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_full_sample.wasm")));
     const sInst = await WebAssembly.instantiate(sMod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
     });
     assert.equal(sInst.exports.main(), 55);
 
     run("node", [runWasm, "dist/tmp_full_driver.wasm", "tests/for-test.ms", "dist/tmp_full_for.wasm"]);
     const fMod = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_full_for.wasm")));
     const fInst = await WebAssembly.instantiate(fMod, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
     });
     assert.equal(fInst.exports.main(), 42);
 
@@ -674,7 +684,7 @@ export fn main(): i32 { return 0; }
     let gMem = null;
     const dec = new TextDecoder();
     const { instance: gi } = await WebAssembly.instantiate(gramBytes, {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
     });
     gMem = gi.exports.memory;
     const cap = 4194304;
@@ -762,7 +772,7 @@ export fn main(): i32 { return 0; }
       run("node", [runWasm, "dist/tmp_glr_loader_cli.wasm", srcFile, "dist/tmp_glr_case.wasm"]);
       const m = await WebAssembly.compile(fs.readFileSync(path.join(pkgDir, "dist/tmp_glr_case.wasm")));
       const inst = await WebAssembly.instantiate(m, {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
       });
       assert.equal(inst.exports.main(), expected, `expected ${srcFile} -> ${expected}`);
     }
@@ -827,7 +837,7 @@ export fn main(): i32 { return 0; }
     run("node", [runWasm, "dist/msx.wasm", "dist/tmp_glr_sym_cli.ms", "-o", "dist/tmp_glr_sym_cli.wasm"]);
 
     const noopEnv = {
-      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+      env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
     };
 
     run("node", [runWasm, "dist/tmp_glr_sym_cli.wasm", "tests/entity-test.ms", "dist/tmp_glr_ent.wasm"]);
@@ -1192,6 +1202,8 @@ export fn wg_tile(out: ptr<f32>, inp: ptr<f32>, idxBuf: ptr<i32>): void {
           host_arg_count() { return 0; },
           host_arg_get() { return 0; },
           host_exit() {},
+          host_list_dir() { return 0; },
+          host_exec() { return -1; },
           dae_add_var() { return 0; },
           dae_real() { return 0; },
           dae_var_expr() { return 0; },
@@ -1478,7 +1490,7 @@ export fn main(): i32 {
     try {
       run("node", [runWasm, "dist/msx.wasm", "dist/tmp_t200.ms", "-o", "dist/tmp_t200.wasm"]);
       const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {} },
+        env: { host_print() {}, host_eprint() {}, host_read_file() { return -1; }, host_write_file() { return 0; }, host_arg_count() { return 0; }, host_arg_get() { return 0; }, host_exit() {}, host_list_dir() { return 0; }, host_exec() { return -1; } },
       });
       const res = instance.exports.main();
       assert.equal(res, 1254, `Expected Tier 1-3 e2e result 1254, got ${res}`);

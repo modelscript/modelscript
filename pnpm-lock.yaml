@@ -442,6 +442,9 @@ importers:
       '@modelscript/autosar':
         specifier: workspace:*
         version: link:../../languages/autosar
+      '@modelscript/cmg':
+        specifier: workspace:*
+        version: link:../../languages/cmg
       '@modelscript/easy5':
         specifier: workspace:*
         version: link:../../languages/easy5
@@ -454,9 +457,15 @@ importers:
       '@modelscript/ibis':
         specifier: workspace:*
         version: link:../../languages/ibis
+      '@modelscript/intersect':
+        specifier: workspace:*
+        version: link:../../languages/intersect
       '@modelscript/jsbsim':
         specifier: workspace:*
         version: link:../../languages/jsbsim
+      '@modelscript/nexus':
+        specifier: workspace:*
+        version: link:../../languages/nexus
       '@modelscript/opendss':
         specifier: workspace:*
         version: link:../../languages/opendss
@@ -484,6 +493,9 @@ importers:
       '@modelscript/swmm':
         specifier: workspace:*
         version: link:../../languages/swmm
+      '@modelscript/tnavigator':
+        specifier: workspace:*
+        version: link:../../languages/tnavigator
       '@modelscript/touchstone':
         specifier: workspace:*
         version: link:../../languages/touchstone
@@ -616,6 +628,9 @@ importers:
       '@modelscript/reqif':
         specifier: workspace:*
         version: link:../../languages/reqif
+      '@modelscript/reservoir':
+        specifier: workspace:*
+        version: link:../../packages/reservoir
       '@modelscript/rlvr-core':
         specifier: workspace:*
         version: link:../../packages/rlvr-core
@@ -792,6 +807,9 @@ importers:
       '@modelscript/cif':
         specifier: workspace:*
         version: link:../../languages/cif
+      '@modelscript/cmg':
+        specifier: workspace:*
+        version: link:../../languages/cmg
       '@modelscript/comtrade':
         specifier: workspace:*
         version: link:../../languages/comtrade
@@ -897,6 +915,9 @@ importers:
       '@modelscript/ihex':
         specifier: workspace:*
         version: link:../../languages/ihex
+      '@modelscript/intersect':
+        specifier: workspace:*
+        version: link:../../languages/intersect
       '@modelscript/irig106':
         specifier: workspace:*
         version: link:../../languages/irig106
@@ -960,6 +981,9 @@ importers:
       '@modelscript/netcdf':
         specifier: workspace:*
         version: link:../../languages/netcdf
+      '@modelscript/nexus':
+        specifier: workspace:*
+        version: link:../../languages/nexus
       '@modelscript/nifti':
         specifier: workspace:*
         version: link:../../languages/nifti
@@ -1059,6 +1083,9 @@ importers:
       '@modelscript/three-mf':
         specifier: workspace:*
         version: link:../../languages/three-mf
+      '@modelscript/tnavigator':
+        specifier: workspace:*
+        version: link:../../languages/tnavigator
       '@modelscript/topas':
         specifier: workspace:*
         version: link:../../languages/topas
@@ -2441,6 +2468,25 @@ importers:
         specifier: workspace:*
         version: link:../../packages/runtime
 
+  languages/cmg:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/cobra:
     dependencies:
       '@modelscript/dsl':
@@ -2787,6 +2833,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -3711,6 +3760,28 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/intersect:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/eclipse':
+        specifier: workspace:*
+        version: link:../eclipse
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/irig106:
     dependencies:
       '@modelscript/design-tokens':
@@ -4460,6 +4531,25 @@ importers:
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/nexus:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
       rimraf:
         specifier: ^6.1.0
         version: 6.1.4
@@ -6102,6 +6192,28 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/tnavigator:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/eclipse':
+        specifier: workspace:*
+        version: link:../eclipse
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/topas:
     dependencies:
       '@modelscript/dsl':
@@ -7575,6 +7687,9 @@ importers:
       '@modelscript/cif':
         specifier: workspace:*
         version: link:../../languages/cif
+      '@modelscript/cmg':
+        specifier: workspace:*
+        version: link:../../languages/cmg
       '@modelscript/comtrade':
         specifier: workspace:*
         version: link:../../languages/comtrade
@@ -7722,6 +7837,9 @@ importers:
       '@modelscript/ihex':
         specifier: workspace:*
         version: link:../../languages/ihex
+      '@modelscript/intersect':
+        specifier: workspace:*
+        version: link:../../languages/intersect
       '@modelscript/irig106':
         specifier: workspace:*
         version: link:../../languages/irig106
@@ -7803,6 +7921,9 @@ importers:
       '@modelscript/netcdf':
         specifier: workspace:*
         version: link:../../languages/netcdf
+      '@modelscript/nexus':
+        specifier: workspace:*
+        version: link:../../languages/nexus
       '@modelscript/nifti':
         specifier: workspace:*
         version: link:../../languages/nifti
@@ -7971,6 +8092,9 @@ importers:
       '@modelscript/tle':
         specifier: workspace:*
         version: link:../../languages/tle
+      '@modelscript/tnavigator':
+        specifier: workspace:*
+        version: link:../../languages/tnavigator
       '@modelscript/topas':
         specifier: workspace:*
         version: link:../../languages/topas
@@ -8104,6 +8228,9 @@ importers:
       '@modelscript/qif':
         specifier: workspace:*
         version: link:../../languages/qif
+      '@modelscript/reservoir':
+        specifier: workspace:*
+        version: link:../reservoir
       '@modelscript/rlvr-core':
         specifier: workspace:*
         version: link:../rlvr-core
@@ -8322,6 +8449,38 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  packages/reservoir:
+    dependencies:
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+    optionalDependencies:
+      '@modelscript/cmg':
+        specifier: workspace:*
+        version: link:../../languages/cmg
+      '@modelscript/eclipse':
+        specifier: workspace:*
+        version: link:../../languages/eclipse
+      '@modelscript/intersect':
+        specifier: workspace:*
+        version: link:../../languages/intersect
+      '@modelscript/nexus':
+        specifier: workspace:*
+        version: link:../../languages/nexus
+      '@modelscript/tnavigator':
+        specifier: workspace:*
+        version: link:../../languages/tnavigator
 
   packages/rlvr-core:
     dependencies:

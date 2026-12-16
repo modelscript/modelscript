@@ -416,6 +416,39 @@ function emitTmWordRegex(out: usize, head: usize, fallback: ptr<u8>): void {
   bufByte(out, 34); // '"'
 }
 
+function emitTmRegexEscaped(out: usize, p: ptr<u8>, len: i32): void {
+  for (let i: i32 = 0; i < len; i++) {
+    let c: i32 = p[i] as i32;
+    if (c == 46 || c == 42 || c == 43 || c == 63 || c == 94 || c == 36 ||
+        c == 123 || c == 125 || c == 40 || c == 41 || c == 124 || c == 91 || c == 93 || c == 92) {
+      bufByte(out, 92); bufByte(out, 92);
+    } else if (c == 34) {
+      bufByte(out, 92);
+    }
+    bufByte(out, c);
+  }
+}
+
+function emitTmOpRegex(out: usize, head: usize): void {
+  bufByte(out, 34); // '"'
+  bufByte(out, 40); // '('
+  if (head == 0) {
+    bufStr(out, "==|!=|<=|>=|&&|\\\\|\\\\||->|=>|\\\\+|\\\\-|\\\\*|/|%|<|>|=|!|&|\\\\^|~");
+  } else {
+    let cur: usize = head;
+    let first: i32 = 1;
+    while (cur != 0) {
+      let e: SemEntry = changetype<SemEntry>(cur);
+      if (first == 0) bufByte(out, 124); // '|'
+      first = 0;
+      emitTmRegexEscaped(out, e.ptr as ptr<u8>, e.len);
+      cur = e.next;
+    }
+  }
+  bufByte(out, 41); // ')'
+  bufByte(out, 34); // '"'
+}
+
 @unsafe
 export fn emitTextMateJson(
   symPtr: usize,
@@ -465,12 +498,14 @@ export fn emitTextMateJson(
   let out: usize = bufNew(16384);
   bufStr(out, "{\"$schema\":\"https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json\",\"name\":");
   bufJsonStr(out, langNamePtr as ptr<u8>, langNameLen);
-  bufStr(out, ",\"scopeName\":\"source.modelscript\",\"patterns\":[{\"include\":\"#comments\"},{\"include\":\"#strings\"},{\"include\":\"#keywords\"},{\"include\":\"#types\"}],\"repository\":{\"comments\":{\"patterns\":[{\"name\":\"comment.line.double-slash.ms\",\"match\":\"//.*$\"}]},\"strings\":{\"patterns\":[{\"name\":\"string.quoted.double.ms\",\"match\":");
+  bufStr(out, ",\"scopeName\":\"source.modelscript\",\"patterns\":[{\"include\":\"#comments\"},{\"include\":\"#strings\"},{\"include\":\"#numbers\"},{\"include\":\"#keywords\"},{\"include\":\"#types\"},{\"include\":\"#operators\"}],\"repository\":{\"comments\":{\"patterns\":[{\"name\":\"comment.line.double-slash.ms\",\"match\":\"//.*$\"},{\"name\":\"comment.block.ms\",\"begin\":\"/\\\\*\",\"end\":\"\\\\*/\"}]},\"strings\":{\"patterns\":[{\"name\":\"string.quoted.double.ms\",\"match\":");
   bufByte(out, 34); bufByte(out, 92); bufByte(out, 34); bufStr(out, "[^"); bufByte(out, 92); bufByte(out, 34); bufStr(out, "]*"); bufByte(out, 92); bufByte(out, 34); bufByte(out, 34);
-  bufStr(out, "}]},\"keywords\":{\"patterns\":[{\"name\":\"keyword.control.ms\",\"match\":");
+  bufStr(out, "}]},\"numbers\":{\"patterns\":[{\"name\":\"constant.numeric.ms\",\"match\":\"\\\\b(0[xX][0-9a-fA-F]+|[0-9]+(\\\\.[0-9]+)?([eE][+-]?[0-9]+)?)\\\\b\"}]},\"keywords\":{\"patterns\":[{\"name\":\"keyword.control.ms\",\"match\":");
   emitTmWordRegex(out, ctx.kwHead, "fn|let|if|else|while|for|return|struct|entity|meta|import|from|export");
   bufStr(out, "}]},\"types\":{\"patterns\":[{\"name\":\"storage.type.ms\",\"match\":");
   emitTmWordRegex(out, ctx.typeHead, "i32|i64|f32|f64|u8|bool|void|usize");
+  bufStr(out, "}]},\"operators\":{\"patterns\":[{\"name\":\"keyword.operator.ms\",\"match\":");
+  emitTmOpRegex(out, ctx.opHead);
   bufStr(out, "}]}}}\n");
 
   let ob: Buf = changetype<Buf>(out);

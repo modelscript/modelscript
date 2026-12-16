@@ -36,12 +36,35 @@ import {
   querySetInput,
 } from "../std/incremental/query";
 import {
+  WS_DOMAIN_MS,
+  wsBeginResourceUpdate,
+  wsDisposeResource,
+  wsFinishResourceUpdate,
+  wsLastStructuralChangedCount,
+  wsNew,
+  wsRegisterDocument,
+  wsUpsertSymbol,
+} from "../std/incremental/workspace-index";
+import {
+  LINT_STEP_DONE,
+  LINT_STEP_TASK,
+  lintEvictSymbolDiags,
+  lintNextPendingTask,
+  lintRegisterRule,
+  lintResetCursor,
+  lintRunnerNew,
+  lintSetResourceFilter,
+  lintStoreSymbolCache,
+} from "../std/incremental/lint-runner";
+import {
   AstNode,
+  newNode,
   NK_ANNOTATION,
   NK_BLOCK,
   NK_BOOL,
   NK_CALL,
   NK_CAST,
+  NK_CLASS,
   NK_ENTITY,
   NK_FIELD,
   NK_FLOAT,
@@ -54,11 +77,13 @@ import {
   NK_INT,
   NK_LET,
   NK_METACLASS,
+  NK_NEWTYPE,
   NK_PARAM,
   NK_PROP,
   NK_RECORD_LIT,
   NK_STR,
   NK_STRUCT,
+  NK_TYPE_NAMED,
   NK_WHILE,
 } from "../stage0/ast";
 import {
@@ -66,6 +91,7 @@ import {
   checkProgramWithSkip,
   isPtrType,
   ptrElemType,
+  setCheckDiagLocale,
   setCheckerExitOnError,
   TY_BOOL,
   TY_F32,
@@ -81,7 +107,7 @@ import {
   TY_VOID,
 } from "../stage0/checker";
 import { elaborateProgram } from "../stage0/elaborate";
-import { LEX_FLOAT, LEX_IDENT, LEX_INT, LEX_KW_BASE, LEX_OP_BASE, LEX_STR } from "../dsl/automata";
+import { dslDetectSourceLangMask, LANG_AR, LEX_FLOAT, LEX_IDENT, LEX_INT, LEX_KW_BASE, LEX_OP_BASE, LEX_STR } from "../dsl/automata";
 import { CST_ERROR, CstNode, cstNodePtr } from "../dsl/linear-cst";
 import { cgCollectFoldingRanges, cgFindIdentRefs, cgNew } from "../dsl/codegraph";
 import { Buf, bufByte, bufBytes, bufI32, bufLen, bufNew, bufStr } from "./buf";
@@ -95,6 +121,11 @@ import {
   ownershipFnSummary,
   verifyOwnershipProgramMode,
 } from "./passes/ownership";
+import { verifyDiProgram } from "./passes/verify-di";
+import { verifyOntologyProgram } from "./passes/verify-ontology";
+import { verifyRequiresProgram } from "./passes/verify-requires";
+import { verifyUnitsProgram } from "./passes/verify-units";
+import { LANG_UNKNOWN, langDetectExt, langStemName } from "../std/interop/polyglot-types";
 import {
   MEM_ERR_CONSERVATIVE_TOP,
   MEM_ERR_DANGLING_ESCAPE,
@@ -217,7 +248,8 @@ function collectLspCstErrors(
   srcPtr: usize,
   lastLc: ptr<i32>,
   diagBuf: usize,
-  depth: i32
+  depth: i32,
+  langMask: i32
 ): void {
   if (depth > 1024 || nodeId < 0) return;
   let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
@@ -233,7 +265,7 @@ function collectLspCstErrors(
       bufI32(eb, lc[0]); bufByte(eb, 58); bufI32(eb, lc[1]);
       bufByte(eb, 45);
       bufI32(eb, lc[2]); bufByte(eb, 58); bufI32(eb, lc[3]);
-      bufStr(eb, ": error: Unexpected '");
+      bufStr(eb, (langMask & LANG_AR) != 0 ? ": خطأ: رمز غير متوقع '" : ": error: Unexpected '");
       let tLen: i32 = n.end - n.start;
       if (tLen > 32) tLen = 32;
       bufBytes(eb, (srcPtr + (n.start as usize)) as ptr<u8>, tLen);
@@ -246,7 +278,7 @@ function collectLspCstErrors(
   }
   let ch: i32 = n.firstChild;
   while (ch >= 0) {
-    collectLspCstErrors(arenaPtr, ch, srcPtr, lastLc, diagBuf, depth + 1);
+    collectLspCstErrors(arenaPtr, ch, srcPtr, lastLc, diagBuf, depth + 1, langMask);
     ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
   }
 }
@@ -258,7 +290,7 @@ export function emitLspCstErrors(
   lastLc: ptr<i32>,
   depth: i32
 ): void {
-  collectLspCstErrors(arenaPtr, nodeId, srcPtr, lastLc, 0, depth);
+  collectLspCstErrors(arenaPtr, nodeId, srcPtr, lastLc, 0, depth, 0);
 }
 
 function appendTypeNode(b: usize, tnPtr: usize): bool {
@@ -268,7 +300,14 @@ function appendTypeNode(b: usize, tnPtr: usize): bool {
   bufBytes(b, tn.namePtr as ptr<u8>, tn.nameLen);
   if (tn.firstChild != 0) {
     bufByte(b, 60); // '<'
-    appendTypeNode(b, tn.firstChild);
+    let ta: usize = tn.firstChild;
+    let firstTa: i32 = 1;
+    while (ta != 0) {
+      if (firstTa == 0) bufStr(b, ", ");
+      firstTa = 0;
+      appendTypeNode(b, ta);
+      ta = changetype<AstNode>(ta).next;
+    }
     bufByte(b, 62); // '>'
   }
   return true;
@@ -276,11 +315,15 @@ function appendTypeNode(b: usize, tnPtr: usize): bool {
 
 function appendStructNameById(b: usize, progPtr: usize, id: i32): bool {
   let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  let stIdx: i32 = 0;
   while (cur != 0) {
     let d: AstNode = changetype<AstNode>(cur);
-    if ((d.kind == NK_STRUCT || d.kind == NK_ENTITY || d.kind == NK_METACLASS) && d.resolvedIdx == id && d.nameLen > 0) {
-      bufBytes(b, d.namePtr as ptr<u8>, d.nameLen);
-      return true;
+    if (d.kind == NK_STRUCT || d.kind == NK_CLASS || d.kind == NK_ENTITY || d.kind == NK_METACLASS) {
+      if ((TY_STRUCT_BASE + stIdx == id || d.resolvedIdx == id) && d.nameLen > 0) {
+        bufBytes(b, d.namePtr as ptr<u8>, d.nameLen);
+        return true;
+      }
+      stIdx += 1;
     }
     cur = d.next;
   }
@@ -298,6 +341,7 @@ function appendResolvedType(b: usize, progPtr: usize, ty: i32, depth: i32): void
   else if (ty == TY_BOOL) bufStr(b, "bool");
   else if (ty == TY_VOID) bufStr(b, "void");
   else if (ty == TY_USIZE) bufStr(b, "usize");
+  else if (ty == TY_STR) bufStr(b, "str");
   else if (ty >= TY_STRUCT_BASE && ty < TY_PTR_TAG) {
     if (!appendStructNameById(b, progPtr, ty)) bufStr(b, "struct");
   } else if (isPtrType(ty)) {
@@ -679,6 +723,8 @@ const Q_ITEM_PARSE: i32 = 7;
 const Q_ITEM_SKEL: i32 = 8;
 const Q_FN_SEMTOKS: i32 = 9;
 const Q_FN_REFS: i32 = 10;
+const Q_FILE_GOOD_JSON: i32 = 11;
+const Q_FILE_BIN: i32 = 12;
 const ACC_DIAG: i32 = 1;
 const DOM_SAFE_MEMORY: i32 = 1;
 
@@ -983,12 +1029,74 @@ function lineEndOffset(srcBuf: usize, srcLen: i32, targetLine: i32): i32 {
 }
 
 let gQueryDb: usize = 0;
+let gWsIndex: usize = 0;
+let gLintRunner: usize = 0;
 
 function ensureQueryDb(): usize {
   if (gQueryDb == 0) {
     gQueryDb = queryNew(1048576);
   }
   return gQueryDb;
+}
+
+export function ensureWorkspaceIndex(): usize {
+  if (gWsIndex == 0) {
+    gWsIndex = wsNew(ensureQueryDb(), 131072);
+  }
+  return gWsIndex;
+}
+
+export function ensureLintRunner(): usize {
+  if (gLintRunner == 0) {
+    gLintRunner = lintRunnerNew(ensureWorkspaceIndex(), ensureQueryDb());
+    lintRegisterRule(gLintRunner, NK_FN, 1, 1, 2, "fn-sig" as usize, 6);
+  }
+  return gLintRunner;
+}
+
+export function lspCoreSyncParsedSymbols(
+  fileId: i32,
+  srcBuf: usize,
+  srcLen: i32,
+  progPtr: usize
+): i32 {
+  if (progPtr == 0) return 0;
+  let ws: usize = ensureWorkspaceIndex();
+  let lr: usize = ensureLintRunner();
+  wsRegisterDocument(ws, fileId, srcBuf, srcLen, 0, -1);
+  wsBeginResourceUpdate(ws, fileId);
+  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  while (cur != 0) {
+    let d: AstNode = changetype<AstNode>(cur);
+    let k: i32 = d.kind;
+    if ((k == NK_FN || k == NK_ENTITY || k == NK_METACLASS || k == NK_STRUCT || k == NK_LET || k == NK_GLOBAL_LET) && d.nameLen > 0) {
+      let symId: i32 = ((fileId * 65537) ^ (queryHashLo(d.namePtr, d.nameLen) & 1073741823)) & 2147483647;
+      if (symId <= 0) symId = 1;
+      let sOff: i32 = lineStartOffset(srcBuf, srcLen, d.line);
+      let eOff: i32 = lineEndOffset(srcBuf, srcLen, d.line);
+      if (eOff < sOff) eOff = sOff;
+      if (wsUpsertSymbol(ws, symId, 0, WS_DOMAIN_MS, fileId, k, sOff, eOff, d.namePtr, d.nameLen, d.namePtr, d.nameLen, d.op, -1) != 0) {
+        lintEvictSymbolDiags(lr, symId);
+      }
+    }
+    cur = d.next;
+  }
+  wsFinishResourceUpdate(ws, fileId);
+  lintSetResourceFilter(lr, fileId);
+  lintResetCursor(lr);
+  let sOut: ptr<i32> = alloc(4) as ptr<i32>;
+  let lOut: ptr<i32> = alloc(4) as ptr<i32>;
+  let guard: i32 = 0;
+  while (guard < 256) {
+    guard += 1;
+    let st: i32 = lintNextPendingTask(lr, 1, 0, sOut, lOut);
+    if (st == LINT_STEP_DONE) break;
+    if (st == LINT_STEP_TASK) {
+      lintStoreSymbolCache(lr, sOut[0], lOut[0], 1, 0, 0);
+    }
+  }
+  lintSetResourceFilter(lr, -1);
+  return wsLastStructuralChangedCount(ws);
 }
 
 function buildCanonicalItemSigs(progPtr: usize): usize {
@@ -1036,7 +1144,42 @@ export function lspCoreInputPtr(fileId: i32): usize {
   return queryGetInputPtr(db, fileId);
 }
 
+const MAX_GOOD_FILES: i32 = 64;
+let gLastGoodJsonPtr: usize = 0;
+let gLastGoodJsonLen: usize = 0;
+let gLastGoodJsonCap: usize = 0;
+let gProbeBuf: usize = 0;
+let gProbeBufCap: i32 = 0;
+
+function ensureLastGoodTables(): void {
+  if (gLastGoodJsonPtr == 0) {
+    gLastGoodJsonPtr = alloc(MAX_GOOD_FILES * 8);
+    gLastGoodJsonLen = alloc(MAX_GOOD_FILES * 4);
+    gLastGoodJsonCap = alloc(MAX_GOOD_FILES * 4);
+    for (let i: i32 = 0; i < MAX_GOOD_FILES; i++) {
+      store<usize>(gLastGoodJsonPtr + ((i * 8) as usize), 0);
+      store<i32>(gLastGoodJsonLen + ((i * 4) as usize), 0);
+      store<i32>(gLastGoodJsonCap + ((i * 4) as usize), 0);
+    }
+  }
+}
+
+function saveLastGoodJson(fileId: i32, srcPtr: usize, len: i32): void {
+  if (fileId <= 0 || len <= 0) return;
+  if (gQueryDb != 0) {
+    let gm: i32 = queryBeginCompute(gQueryDb, Q_FILE_GOOD_JSON, fileId);
+    queryGetInputPtr(gQueryDb, fileId);
+    queryEndCompute(gQueryDb, gm, srcPtr, len);
+  }
+}
+
 export function lspCoreDisposeFile(fileId: i32): i32 {
+  if (gLastGoodJsonLen != 0 && fileId > 0 && fileId < MAX_GOOD_FILES) {
+    store<i32>(gLastGoodJsonLen + ((fileId * 4) as usize), 0);
+  }
+  if (gWsIndex != 0) {
+    wsDisposeResource(gWsIndex, fileId);
+  }
   if (gQueryDb == 0) return 0;
   let evicted: i32 = queryRemoveInput(gQueryDb, fileId);
   queryCompact(gQueryDb);
@@ -1105,22 +1248,124 @@ export function lspCorePrepareInput(fileId: i32, srcPtr: usize, srcLen: i32, dur
   return 0;
 }
 
-function lspCoreBuildJson(
+function hasTopDeclName(progPtr: usize, namePtr: usize, nameLen: i32, kindMask: i32): bool {
+  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  while (cur != 0) {
+    let d: AstNode = changetype<AstNode>(cur);
+    let k: i32 = d.kind;
+    if ((kindMask & 1) != 0 && (k == NK_ENTITY || k == NK_STRUCT || k == NK_CLASS || k == NK_METACLASS || k == NK_NEWTYPE)) {
+      if (d.nameLen > 0 && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) return true;
+    }
+    if ((kindMask & 2) != 0 && (k == NK_GLOBAL_LET || k == NK_FN)) {
+      if (d.nameLen > 0 && sliceEq(d.namePtr, d.nameLen, namePtr, nameLen)) return true;
+    }
+    cur = d.next;
+  }
+  return false;
+}
+
+function appendPolyglotStubForName(progPtr: usize, tail: usize, line: i32, col: i32, namePtr: usize, nameLen: i32): usize {
+  if (namePtr == 0 || nameLen <= 0) return tail;
+  if (!hasTopDeclName(progPtr, namePtr, nameLen, 1)) {
+    let entPtr: usize = newNode(NK_ENTITY, line, col);
+    let ent: AstNode = changetype<AstNode>(entPtr);
+    ent.namePtr = namePtr;
+    ent.nameLen = nameLen;
+    if (tail == 0) changetype<AstNode>(progPtr).firstChild = entPtr;
+    else changetype<AstNode>(tail).next = entPtr;
+    tail = entPtr;
+  }
+  if (!hasTopDeclName(progPtr, namePtr, nameLen, 2)) {
+    let tyPtr: usize = newNode(NK_TYPE_NAMED, line, col);
+    changetype<AstNode>(tyPtr).namePtr = namePtr;
+    changetype<AstNode>(tyPtr).nameLen = nameLen;
+    let glPtr: usize = newNode(NK_GLOBAL_LET, line, col);
+    let gl: AstNode = changetype<AstNode>(glPtr);
+    gl.namePtr = namePtr;
+    gl.nameLen = nameLen;
+    gl.typeNode = tyPtr;
+    if (tail == 0) changetype<AstNode>(progPtr).firstChild = glPtr;
+    else changetype<AstNode>(tail).next = glPtr;
+    tail = glPtr;
+  }
+  return tail;
+}
+
+function attachPolyglotImportStubs(progPtr: usize): usize {
+  let origTail: usize = changetype<AstNode>(progPtr).firstChild;
+  if (origTail != 0) {
+    while (changetype<AstNode>(origTail).next != 0) {
+      origTail = changetype<AstNode>(origTail).next;
+    }
+  }
+  let tail: usize = origTail;
+  let stopAt: usize = origTail;
+  let stemLenSlot: ptr<i32> = alloc(4) as ptr<i32>;
+  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  while (cur != 0) {
+    let imp: AstNode = changetype<AstNode>(cur);
+    if (imp.kind == NK_IMPORT && imp.nameLen > 0 && langDetectExt(imp.namePtr, imp.nameLen) != LANG_UNKNOWN) {
+      let hasProp: bool = false;
+      let pCur: usize = imp.firstChild;
+      while (pCur != 0) {
+        let an: AstNode = changetype<AstNode>(pCur);
+        if (an.kind == NK_PROP && an.extLen > 0) {
+          hasProp = true;
+          let localPtr: usize = (an.nameLen > 0 && an.namePtr != 0) ? an.namePtr : an.extPtr;
+          let localLen: i32 = (an.nameLen > 0 && an.namePtr != 0) ? an.nameLen : an.extLen;
+          tail = appendPolyglotStubForName(progPtr, tail, imp.line, imp.col, localPtr, localLen);
+        }
+        pCur = an.next;
+      }
+      if (!hasProp) {
+        store<i32>(stemLenSlot as usize, 0);
+        let stemPtr: usize = langStemName(imp.namePtr, imp.nameLen, stemLenSlot as usize);
+        let stemLen: i32 = load<i32>(stemLenSlot as usize);
+        tail = appendPolyglotStubForName(progPtr, tail, imp.line, imp.col, stemPtr, stemLen);
+      }
+    }
+    if (cur == stopAt) break;
+    cur = imp.next;
+  }
+  return origTail;
+}
+
+function cstHasError(arenaPtr: usize, nodeId: i32, depth: i32): bool {
+  if (depth > 1024 || nodeId < 0) return false;
+  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));
+  if (n.kind == CST_ERROR && n.end > n.start) return true;
+  let ch: i32 = n.firstChild;
+  while (ch >= 0) {
+    if (cstHasError(arenaPtr, ch, depth + 1)) return true;
+    ch = changetype<CstNode>(cstNodePtr(arenaPtr, ch)).nextSibling;
+  }
+  return false;
+}
+
+function lspCoreBuildJsonEx(
   arena: usize,
   root: i32,
   srcBuf: usize,
   srcLen: i32,
   withQuery: i32,
-  fileId: i32
-): i32 {
+  fileId: i32,
+  suppressPrint: i32
+): usize {
   let lastLc: ptr<i32> = alloc(8) as ptr<i32>;
   lastLc[0] = -1;
   lastLc[1] = -1;
+  let langMask: i32 = dslDetectSourceLangMask(srcBuf, srcLen);
+  setCheckDiagLocale((langMask & LANG_AR) != 0 ? 1 : 0);
   let diagBuf: usize = withQuery != 0 ? bufNew(512) : 0;
+  let hadSyntaxErr: bool = false;
   if (root >= 0 && arena != 0) {
-    collectLspCstErrors(arena, root, srcBuf, lastLc, diagBuf, 0);
+    if (suppressPrint != 0) {
+      hadSyntaxErr = cstHasError(arena, root, 0);
+    } else {
+      collectLspCstErrors(arena, root, srcBuf, lastLc, diagBuf, 0, langMask);
+      hadSyntaxErr = lastLc[0] >= 0;
+    }
   }
-  let hadSyntaxErr: bool = lastLc[0] >= 0;
   if (withQuery != 0 && fileId > 0 && fileId < 64) {
     if (gFileHadErr == 0) gFileHadErr = alloc(64);
     store<u8>(gFileHadErr + (fileId as usize), hadSyntaxErr ? 1 : 0);
@@ -1156,6 +1401,7 @@ function lspCoreBuildJson(
     queryGetInputPtr(db, fileId);
     let sigAll: usize = buildCanonicalItemSigs(progPtr);
     queryEndCompute(db, sigMemo, changetype<Buf>(sigAll).data as usize, bufLen(sigAll));
+    lspCoreSyncParsedSymbols(fileId, srcBuf, srcLen, progPtr);
 
     skipMask = alloc(256);
     fnKeys = alloc(256 * 4) as ptr<i32>;
@@ -1189,9 +1435,16 @@ function lspCoreBuildJson(
 
   let didCheck: bool = !hadSyntaxErr && glrLowerErrorCount() == 0;
   if (didCheck && progPtr != 0) {
+    let origTail: usize = attachPolyglotImportStubs(progPtr);
     setCheckerExitOnError(0);
+    verifyDiProgram(progPtr);
     checkProgramWithSkip(progPtr, skipMask, defFnCount);
+    verifyOntologyProgram(progPtr);
+    verifyUnitsProgram(progPtr);
+    verifyRequiresProgram(progPtr);
     verifyOwnershipProgramMode(progPtr, false, gLspSafeMemory != 0, 0);
+    if (origTail != 0) changetype<AstNode>(origTail).next = 0;
+    else changetype<AstNode>(progPtr).firstChild = 0;
   }
 
   if (withQuery != 0 && db != 0) {
@@ -1281,7 +1534,19 @@ function lspCoreBuildJson(
         }
         bufByte(out, 93);
       } else if (k == NK_STRUCT || k == NK_ENTITY || k == NK_METACLASS) {
-        bufStr(out, ",\"fields\":[");
+        bufStr(out, ",\"typeParams\":[");
+        let tpCur: usize = d.left;
+        let firstTp: i32 = 1;
+        while (tpCur != 0) {
+          let tpNode: AstNode = changetype<AstNode>(tpCur);
+          if (tpNode.kind == NK_PARAM && tpNode.nameLen > 0) {
+            if (firstTp == 0) bufByte(out, 44);
+            firstTp = 0;
+            bufJsonBytes(out, tpNode.namePtr, tpNode.nameLen);
+          }
+          tpCur = tpNode.next;
+        }
+        bufStr(out, "],\"fields\":[");
         let fCur: usize = d.firstChild;
         let firstF: i32 = 1;
         while (fCur != 0) {
@@ -1303,6 +1568,36 @@ function lspCoreBuildJson(
             addUniqueRefName(refNames, fnNode.namePtr, fnNode.nameLen);
           }
           fCur = fnNode.next;
+        }
+        bufStr(out, "],\"methods\":[");
+        let mCur: usize = changetype<AstNode>(progPtr).firstChild;
+        let firstM: i32 = 1;
+        while (mCur != 0) {
+          let mNode: AstNode = changetype<AstNode>(mCur);
+          if (mNode.kind == NK_FN && mNode.nameLen > d.nameLen + 1 &&
+              sliceEq(mNode.namePtr, d.nameLen, d.namePtr, d.nameLen) &&
+              (load<u8>(mNode.namePtr + (d.nameLen as usize)) as i32) == 95) {
+            let shortPtr: usize = mNode.namePtr + ((d.nameLen + 1) as usize);
+            let shortLen: i32 = mNode.nameLen - (d.nameLen + 1);
+            if (firstM == 0) bufByte(out, 44);
+            firstM = 0;
+            bufStr(out, "{\"name\":");
+            bufJsonBytes(out, shortPtr, shortLen);
+            bufStr(out, ",\"returnType\":");
+            let mrBuf: usize = bufNew(64);
+            appendInferredType(mrBuf, progPtr, mCur);
+            bufJsonBytes(out, changetype<Buf>(mrBuf).data as usize, bufLen(mrBuf));
+            bufStr(out, ",\"signature\":");
+            let msBuf: usize = bufNew(128);
+            appendSignatureStr(msBuf, progPtr, mCur);
+            bufJsonBytes(out, changetype<Buf>(msBuf).data as usize, bufLen(msBuf));
+            bufStr(out, ",\"line\":");
+            bufI32(out, mNode.line);
+            bufStr(out, ",\"col\":");
+            bufI32(out, mNode.col);
+            bufByte(out, 125);
+          }
+          mCur = mNode.next;
         }
         bufByte(out, 93);
       }
@@ -1489,7 +1784,27 @@ function lspCoreBuildJson(
       bufI32(out, imp.line);
       bufStr(out, ",\"col\":");
       bufI32(out, imp.col);
-      bufByte(out, 125);
+      bufStr(out, ",\"specs\":[");
+      let pCur: usize = imp.firstChild;
+      let firstSpec: i32 = 1;
+      while (pCur != 0) {
+        let an: AstNode = changetype<AstNode>(pCur);
+        if (an.kind == NK_PROP && an.extLen > 0) {
+          if (firstSpec == 0) bufByte(out, 44);
+          firstSpec = 0;
+          bufStr(out, "{\"name\":");
+          bufJsonBytes(out, an.extPtr, an.extLen);
+          bufStr(out, ",\"alias\":");
+          if (an.nameLen > 0 && an.namePtr != 0) {
+            bufJsonBytes(out, an.namePtr, an.nameLen);
+          } else {
+            bufStr(out, "null");
+          }
+          bufByte(out, 125);
+        }
+        pCur = an.next;
+      }
+      bufStr(out, "]}");
     }
     iCur = imp.next;
   }
@@ -1779,7 +2094,40 @@ function lspCoreBuildJson(
     }
   }
 
-  bufStr(out, "],\"completions\":[\"function\",\"export\",\"let\",\"const\",\"if\",\"else\",\"while\",\"for\",\"return\",\"struct\",\"entity\",\"meta\",\"import\",\"from\",\"as\",\"ptr\",\"i32\",\"i64\",\"f32\",\"f64\",\"u8\",\"bool\",\"void\",\"usize\"]");
+  bufStr(out, "],\"completions\":[\"function\",\"export\",\"let\",\"const\",\"if\",\"else\",\"while\",\"for\",\"return\",\"struct\",\"entity\",\"meta\",\"import\",\"from\",\"as\",\"ptr\",\"i32\",\"i64\",\"f32\",\"f64\",\"u8\",\"bool\",\"void\",\"usize\"");
+  let cCur: usize = changetype<AstNode>(progPtr).firstChild;
+  let cStemLenSlot: ptr<i32> = alloc(4) as ptr<i32>;
+  while (cCur != 0) {
+    let imp: AstNode = changetype<AstNode>(cCur);
+    if (imp.kind == NK_IMPORT && imp.nameLen > 0) {
+      let hasProp: bool = false;
+      let pCur: usize = imp.firstChild;
+      while (pCur != 0) {
+        let an: AstNode = changetype<AstNode>(pCur);
+        if (an.kind == NK_PROP && an.extLen > 0) {
+          hasProp = true;
+          let localPtr: usize = (an.nameLen > 0 && an.namePtr != 0) ? an.namePtr : an.extPtr;
+          let localLen: i32 = (an.nameLen > 0 && an.namePtr != 0) ? an.nameLen : an.extLen;
+          if (localPtr != 0 && localLen > 0) {
+            bufByte(out, 44);
+            bufJsonBytes(out, localPtr, localLen);
+          }
+        }
+        pCur = an.next;
+      }
+      if (!hasProp && langDetectExt(imp.namePtr, imp.nameLen) != LANG_UNKNOWN) {
+        store<i32>(cStemLenSlot as usize, 0);
+        let stemPtr: usize = langStemName(imp.namePtr, imp.nameLen, cStemLenSlot as usize);
+        let stemLen: i32 = load<i32>(cStemLenSlot as usize);
+        if (stemPtr != 0 && stemLen > 0) {
+          bufByte(out, 44);
+          bufJsonBytes(out, stemPtr, stemLen);
+        }
+      }
+    }
+    cCur = imp.next;
+  }
+  bufByte(out, 93);
   if (didCheck && progPtr != 0) {
     let diagCnt: i32 = ownershipDiagCount();
     if (diagCnt > 0) {
@@ -1900,15 +2248,167 @@ function lspCoreBuildJson(
 
   if (withQuery != 0 && db != 0 && jsonMemo >= 0) {
     queryEndCompute(db, jsonMemo, changetype<Buf>(out).data as usize, bufLen(out));
+    buildAndStoreFileBin(db, fileId, progPtr);
+    if (!hadSyntaxErr && glrLowerErrorCount() == 0) {
+      saveLastGoodJson(fileId, changetype<Buf>(out).data as usize, bufLen(out));
+    }
   }
-  host_print(changetype<Buf>(out).data as usize, bufLen(out));
-  return 0;
+  if (suppressPrint == 0) {
+    host_print(changetype<Buf>(out).data as usize, bufLen(out));
+  }
+  return out;
+}
+
+function binAddStr(strBuf: usize, p: usize, len: i32, outOff: ptr<i32>): i32 {
+  if (p == 0 || len <= 0) { outOff[0] = 0; return 0; }
+  outOff[0] = bufLen(strBuf);
+  bufBytes(strBuf, p as ptr<u8>, len);
+  return len;
+}
+
+function buildAndStoreFileBin(db: usize, fileId: i32, progPtr: usize): void {
+  let symRecs: usize = bufNew(1024);
+  let strBuf: usize = bufNew(2048);
+  let symCnt: i32 = 0;
+  let offSlot: ptr<i32> = alloc(4) as ptr<i32>;
+  let cur: usize = changetype<AstNode>(progPtr).firstChild;
+  while (cur != 0) {
+    let d: AstNode = changetype<AstNode>(cur);
+    let k: i32 = d.kind;
+    if ((k == NK_FN || k == NK_ENTITY || k == NK_METACLASS || k == NK_STRUCT || k == NK_LET || k == NK_GLOBAL_LET) && d.nameLen > 0) {
+      let kindNum: i32 = 13;
+      if (k == NK_FN) kindNum = 12;
+      else if (k == NK_ENTITY || k == NK_METACLASS || k == NK_STRUCT) kindNum = 23;
+
+      let nLen: i32 = binAddStr(strBuf, d.namePtr, d.nameLen, offSlot);
+      let nOff: i32 = offSlot[0];
+      let detBuf: usize = bufNew(64);
+      appendDeclDetail(detBuf, progPtr, cur);
+      let dLen: i32 = binAddStr(strBuf, changetype<Buf>(detBuf).data as usize, bufLen(detBuf), offSlot);
+      let dOff: i32 = offSlot[0];
+      let sigBuf: usize = bufNew(256);
+      appendSignatureStr(sigBuf, progPtr, cur);
+      let sLen: i32 = binAddStr(strBuf, changetype<Buf>(sigBuf).data as usize, bufLen(sigBuf), offSlot);
+      let sOff: i32 = offSlot[0];
+
+      // Append 9 x i32 = 36 bytes into symRecs
+      let rec: ptr<i32> = alloc(36) as ptr<i32>;
+      rec[0] = nOff; rec[1] = nLen;
+      rec[2] = kindNum; rec[3] = d.line; rec[4] = d.col;
+      rec[5] = dOff; rec[6] = dLen;
+      rec[7] = sOff; rec[8] = sLen;
+      bufBytes(symRecs, rec as ptr<u8>, 36);
+      symCnt += 1;
+    }
+    cur = d.next;
+  }
+  let hdrSize: i32 = 16;
+  let recBytes: i32 = bufLen(symRecs);
+  let strOff: i32 = hdrSize + recBytes;
+  let totalBytes: i32 = strOff + bufLen(strBuf);
+  let blob: usize = alloc(totalBytes);
+  let hdr: ptr<i32> = blob as ptr<i32>;
+  hdr[0] = 0x4C535042; // "LSPB"
+  hdr[1] = symCnt;
+  hdr[2] = hdrSize;
+  hdr[3] = strOff;
+  for (let i: i32 = 0; i < recBytes; i++) {
+    store<u8>(blob + ((hdrSize + i) as usize), load<u8>((changetype<Buf>(symRecs).data as usize) + (i as usize)));
+  }
+  let strLen: i32 = bufLen(strBuf);
+  for (let i: i32 = 0; i < strLen; i++) {
+    store<u8>(blob + ((strOff + i) as usize), load<u8>((changetype<Buf>(strBuf).data as usize) + (i as usize)));
+  }
+  let bm: i32 = queryBeginCompute(db, Q_FILE_BIN, fileId);
+  queryGetInputPtr(db, fileId);
+  queryEndCompute(db, bm, blob, totalBytes);
 }
 
 export function lspCoreAnalyze(arena: usize, root: i32, srcBuf: usize, srcLen: i32): i32 {
-  return lspCoreBuildJson(arena, root, srcBuf, srcLen, 0, 0);
+  lspCoreBuildJsonEx(arena, root, srcBuf, srcLen, 0, 0, 0);
+  return 0;
 }
 
 export function lspCoreCommitFile(fileId: i32, arena: usize, root: i32, srcBuf: usize, srcLen: i32): i32 {
-  return lspCoreBuildJson(arena, root, srcBuf, srcLen, 1, fileId);
+  lspCoreBuildJsonEx(arena, root, srcBuf, srcLen, 1, fileId, 0);
+  return 0;
+}
+
+export function lspCoreHasSyntaxErr(fileId: i32): i32 {
+  if (gFileHadErr == 0 || fileId <= 0 || fileId >= 64) return 0;
+  return (load<u8>(gFileHadErr + (fileId as usize)) as i32) != 0 ? 1 : 0;
+}
+
+export function lspCoreGetFileJson(fileId: i32, outPtr: ptr<usize>, outLen: ptr<i32>): bool {
+  if (gQueryDb != 0 && fileId > 0) {
+    let jIdx: i32 = queryCheckMemo(gQueryDb, Q_FILE_JSON, fileId);
+    if (jIdx >= 0) {
+      outPtr[0] = queryMemoValPtr(gQueryDb, jIdx);
+      outLen[0] = queryMemoValLen(gQueryDb, jIdx);
+      return outLen[0] > 0;
+    }
+  }
+  return false;
+}
+
+export function lspCoreGetLastGoodJson(fileId: i32, outPtr: ptr<usize>, outLen: ptr<i32>): bool {
+  if (gQueryDb != 0 && fileId > 0) {
+    let gIdx: i32 = queryCheckMemo(gQueryDb, Q_FILE_GOOD_JSON, fileId);
+    if (gIdx >= 0) {
+      outPtr[0] = queryMemoValPtr(gQueryDb, gIdx);
+      outLen[0] = queryMemoValLen(gQueryDb, gIdx);
+      return outLen[0] > 0;
+    }
+  }
+  return false;
+}
+
+export function lspCoreGetFileBin(fileId: i32, outPtr: ptr<usize>, outLen: ptr<i32>): bool {
+  if (gQueryDb != 0 && fileId > 0) {
+    let bIdx: i32 = queryCheckMemo(gQueryDb, Q_FILE_BIN, fileId);
+    if (bIdx >= 0) {
+      outPtr[0] = queryMemoValPtr(gQueryDb, bIdx);
+      outLen[0] = queryMemoValLen(gQueryDb, bIdx);
+      return outLen[0] >= 16;
+    }
+  }
+  return false;
+}
+
+export function lspCoreGetFileDiags(fileId: i32, outPtr: ptr<usize>, outLen: ptr<i32>): bool {
+  if (gQueryDb != 0 && fileId > 0) {
+    let dIdx: i32 = queryCheckMemo(gQueryDb, Q_FILE_DIAGS, fileId);
+    if (dIdx >= 0) {
+      outPtr[0] = queryMemoValPtr(gQueryDb, dIdx);
+      outLen[0] = queryMemoValLen(gQueryDb, dIdx);
+      return outLen[0] > 0;
+    }
+  }
+  return false;
+}
+
+export function lspCoreLineStartOffset(srcBuf: usize, srcLen: i32, targetLine: i32): i32 {
+  return lineStartOffset(srcBuf, srcLen, targetLine);
+}
+
+export function lspCoreLineCol(srcPtr: usize, off: i32, outLine: ptr<i32>, outCol: ptr<i32>): void {
+  lspLineCol(srcPtr, off, outLine, outCol);
+}
+
+export function lspCoreBufJsonBytes(b: usize, ptr: usize, len: i32): void {
+  bufJsonBytes(b, ptr, len);
+}
+
+export function lspCoreAnalyzeToBuf(
+  arena: usize,
+  root: i32,
+  srcBuf: usize,
+  srcLen: i32,
+  outPtrSlot: usize,
+  outLenSlot: usize
+): i32 {
+  let b: usize = lspCoreBuildJsonEx(arena, root, srcBuf, srcLen, 0, 0, 1);
+  store<usize>(outPtrSlot, changetype<Buf>(b).data as usize);
+  store<i32>(outLenSlot, bufLen(b));
+  return 0;
 }

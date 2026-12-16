@@ -1,0 +1,12 @@
+{
+  "id": "cmg-01-imex-waterflood",
+  "lang": "cmg",
+  "subFormats": ["dat"],
+  "difficulty": 1,
+  "title": "CMG IMEX 3D Quarter Five-Spot Waterflood",
+  "description": "Black-oil 3D Cartesian quarter five-spot sandstone waterflood simulation using CMG IMEX *KEYWORD deck syntax with repeat-count array expansion.",
+  "category": "Reservoir Simulation",
+  "tags": ["cmg", "imex", "waterflood", "black-oil", "tpfa"],
+  "activeFile": "imex_waterflood.dat",
+  "isDefaultStarter": true
+}

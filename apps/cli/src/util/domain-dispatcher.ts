@@ -72,6 +72,7 @@ const DOMAIN_COMMAND_LOADERS: Record<string, DomainModuleLoader> = {
   "can-dbc": async () => (await import("../commands/dbc.js")).DbcCommand,
   "asam-osi": async () => (await import("../commands/osi.js")).OsiCommand,
   ccsds: async () => (await import("../commands/ccsds.js")).CcsdsCommand,
+  cmg: async () => (await import("../commands/cmg.js")).CmgCommand,
   cellml: async () => (await import("../commands/medical.js")).CellmlCommand,
   cfd: async () => (await import("../commands/cfd.js")).CfdCommand,
   cgmes: async () => (await import("../commands/cgmes.js")).CgmesCommand,
@@ -92,6 +93,7 @@ const DOMAIN_COMMAND_LOADERS: Record<string, DomainModuleLoader> = {
   "hec-hms": async () => (await import("../commands/hec-hms.js")).HecHmsCommand,
   "hec-ras": async () => (await import("../commands/hec-ras.js")).HecRasCommand,
   ibis: async () => (await import("../commands/ibis.js")).IbisCommand,
+  intersect: async () => (await import("../commands/intersect.js")).IntersectCommand,
   igtl: async () => (await import("../commands/medical.js")).IgtlCommand,
   jsbsim: async () => (await import("../commands/jsbsim.js")).JsbsimCommand,
   kicad: async () => {
@@ -150,6 +152,7 @@ const DOMAIN_COMMAND_LOADERS: Record<string, DomainModuleLoader> = {
   mcap: async () => (await import("../commands/mcap.js")).McapCommand,
   mdf4: async () => (await import("../commands/mdf4.js")).Mdf4Command,
   modflow: async () => (await import("../commands/modflow.js")).ModflowCommand,
+  nexus: async () => (await import("../commands/nexus.js")).NexusCommand,
   nifti: async () => (await import("../commands/medical.js")).NiftiCommand,
   ocpp: async () => (await import("../commands/ocpp.js")).OcppCommand,
   olga: async () => (await import("../commands/olga.js")).OlgaCommand,
@@ -178,6 +181,7 @@ const DOMAIN_COMMAND_LOADERS: Record<string, DomainModuleLoader> = {
   simulink: async () => (await import("../commands/simulink.js")).SimulinkCommand,
   swmm: async () => (await import("../commands/swmm.js")).SwmmCommand,
   "three-mf": async () => (await import("../commands/medical.js")).ThreeMfCommand,
+  tnavigator: async () => (await import("../commands/tnavigator.js")).TNavigatorCommand,
   topas: async () => (await import("../commands/medical.js")).TopasCommand,
   touchstone: async () => (await import("../commands/touchstone.js")).TouchstoneCommand,
   tough: async () => (await import("../commands/tough.js")).ToughCommand,
@@ -201,11 +205,15 @@ export function mapActionForDomain(
     switch (langId) {
       case "ampl":
       case "cfd":
+      case "cmg":
       case "eclipse":
       case "epanet":
       case "fea":
+      case "intersect":
       case "lps":
+      case "nexus":
       case "psse":
+      case "tnavigator":
         return { action: "solve" };
       case "aspen":
         return { action: "solve-flash" };

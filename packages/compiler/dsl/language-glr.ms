@@ -33,11 +33,13 @@ import { CST_ERROR, CstNode, cstNewArena, cstNodePtr } from "./linear-cst";
 import { reloc, SymBlockHeader, symLitEq, SymNode, symStrEq } from "./sym";
 import { glrSerializeTablesBlob } from "./tables-blob";
 
-const MAX_SYMS: i32 = 1024;
-const MAX_PRODS: i32 = 1536;
-const MAX_RHS: i32 = 16;
-const MAX_STATES: i32 = 2048;
-const MAX_ITEMS: i32 = 512;
+const MAX_SYMS: i32 = 2048;
+const MAX_PRODS: i32 = 4096;
+const MAX_RHS: i32 = 32;
+const MAX_STATES: i32 = 8192;
+const MAX_ITEMS: i32 = 1024;
+const MAX_FIELDS: i32 = 256;
+const RK_ANON_BIT: i32 = 0x40000000;
 
 struct GSym {
   namePtr: usize;
@@ -71,6 +73,9 @@ struct GlrComp {
   nextHelper: i32;
   nextKwKind: i32;
   nextOpKind: i32;
+  fieldPtrs: usize;
+  fieldLens: ptr<i32>;
+  fieldCount: i32;
 }
 
 struct GlrBuildResult {
@@ -140,6 +145,30 @@ function internTermStr(gc: GlrComp, namePtr: usize, nameLen: i32): i32 {
   return internSym(gc, namePtr, nameLen, 1, opKind);
 }
 
+@unsafe
+function internFieldName(gc: GlrComp, ptr: usize, len: i32): i32 {
+  for (let i: i32 = 0; i < gc.fieldCount; i++) {
+    let ep: usize = load<usize>(gc.fieldPtrs + ((i * 8) as usize));
+    if (symStrEq(ep, gc.fieldLens[i], ptr, len)) return i + 1;
+  }
+  if (gc.fieldCount >= MAX_FIELDS - 1) return 0;
+  let idx: i32 = gc.fieldCount;
+  gc.fieldCount += 1;
+  store<usize>(gc.fieldPtrs + ((idx * 8) as usize), ptr);
+  gc.fieldLens[idx] = len;
+  return idx + 1;
+}
+
+@unsafe
+function isAnonHelperSym(gc: GlrComp, symId: i32): bool {
+  if (symId < 0 || symId >= gc.symCount) return false;
+  let s: GSym = changetype<GSym>(gc.symsPtr + ((symId * sizeof(GSym)) as usize));
+  if (s.isTerm != 0 || s.nameLen < 3) return false;
+  return (load<u8>(s.namePtr) as i32) == 95 &&
+    (load<u8>(s.namePtr + 1) as i32) == 95 &&
+    (load<u8>(s.namePtr + 2) as i32) == 104;
+}
+
 function newHelperNonTerm(gc: GlrComp): i32 {
   let hb: usize = bufNew(16);
   bufStr(hb, "__h");
@@ -155,10 +184,194 @@ function addProd(gc: GlrComp, lhs: i32, rhs: ptr<i32>, rhsLen: i32, cstKind: i32
   p.rhsLen = rhsLen;
   p.rhs = alloc(MAX_RHS * 4) as ptr<i32>;
   for (let i: i32 = 0; i < rhsLen; i++) p.rhs[i] = rhs[i];
-  p.cstKind = cstKind;
+  p.cstKind = (isAnonHelperSym(gc, lhs) && (cstKind & RK_ANON_BIT) == 0) ? (cstKind | RK_ANON_BIT) : cstKind;
   p.prec = prec;
   p.assoc = assoc;
   gc.prodCount += 1;
+}
+
+function addProdArr(gc: GlrComp, lhs: i32, syms: ptr<i32>, len: i32): void {
+  addProd(gc, lhs, syms, len, 100 + lhs, 0, 0);
+}
+
+function addProd1(gc: GlrComp, lhs: i32, s0: i32): void {
+  let r: ptr<i32> = alloc(4) as ptr<i32>;
+  r[0] = s0;
+  addProd(gc, lhs, r, 1, 100 + lhs, 0, 0);
+}
+
+function addProd2(gc: GlrComp, lhs: i32, s0: i32, s1: i32): void {
+  let r: ptr<i32> = alloc(8) as ptr<i32>;
+  r[0] = s0; r[1] = s1;
+  addProd(gc, lhs, r, 2, 100 + lhs, 0, 0);
+}
+
+function addProd3(gc: GlrComp, lhs: i32, s0: i32, s1: i32, s2: i32): void {
+  let r: ptr<i32> = alloc(12) as ptr<i32>;
+  r[0] = s0; r[1] = s1; r[2] = s2;
+  addProd(gc, lhs, r, 3, 100 + lhs, 0, 0);
+}
+
+function addProd4(gc: GlrComp, lhs: i32, s0: i32, s1: i32, s2: i32, s3: i32): void {
+  let r: ptr<i32> = alloc(16) as ptr<i32>;
+  r[0] = s0; r[1] = s1; r[2] = s2; r[3] = s3;
+  addProd(gc, lhs, r, 4, 100 + lhs, 0, 0);
+}
+
+function addProd0(gc: GlrComp, lhs: i32): void {
+  let r: ptr<i32> = alloc(4) as ptr<i32>;
+  addProd(gc, lhs, r, 0, 100 + lhs, 0, 0);
+}
+
+@unsafe
+function lowerXmlRules(gc: GlrComp, nameSym: i32): i32 {
+  let docSym: i32 = newHelperNonTerm(gc);
+  let optPrologSym: i32 = newHelperNonTerm(gc);
+  let prologSym: i32 = newHelperNonTerm(gc);
+  let elemsSym: i32 = newHelperNonTerm(gc);
+  let elemSym: i32 = internSym(gc, "xml_elem" as ptr<u8> as usize, 8, 0, 0);
+  let attrsSym: i32 = newHelperNonTerm(gc);
+  let attrSym: i32 = internSym(gc, "xml_attr" as ptr<u8> as usize, 8, 0, 0);
+  let contentsSym: i32 = newHelperNonTerm(gc);
+  let contentSym: i32 = newHelperNonTerm(gc);
+  let closeTagSym: i32 = newHelperNonTerm(gc);
+
+  let tokLt: i32 = internTermStr(gc, "<" as ptr<u8> as usize, 1);
+  let tokGt: i32 = internTermStr(gc, ">" as ptr<u8> as usize, 1);
+  let tokEq: i32 = internTermStr(gc, "=" as ptr<u8> as usize, 1);
+  let tokClose: i32 = internTermStr(gc, "</" as ptr<u8> as usize, 2);
+  let tokSelfClose: i32 = internTermStr(gc, "/>" as ptr<u8> as usize, 2);
+  let tokPiOpen: i32 = internTermStr(gc, "<?" as ptr<u8> as usize, 2);
+  let tokPiClose: i32 = internTermStr(gc, "?>" as ptr<u8> as usize, 2);
+  let tokStr: i32 = internSym(gc, "str_lit" as ptr<u8> as usize, 7, 1, LEX_STR);
+  let tokInt: i32 = internSym(gc, "int_lit" as ptr<u8> as usize, 7, 1, LEX_INT);
+  let tokFlt: i32 = internSym(gc, "float_lit" as ptr<u8> as usize, 9, 1, LEX_FLOAT);
+
+  // xml_attr -> nameSym "=" str_lit
+  addProd3(gc, attrSym, nameSym, tokEq, tokStr);
+  addProd2(gc, attrsSym, attrsSym, attrSym);
+  addProd0(gc, attrsSym);
+
+  // xml_prolog -> "<?" nameSym xml_attrs "?>"
+  addProd4(gc, prologSym, tokPiOpen, nameSym, attrsSym, tokPiClose);
+  addProd1(gc, optPrologSym, prologSym);
+  addProd0(gc, optPrologSym);
+
+  // closeTag -> "</" nameSym ">"
+  addProd3(gc, closeTagSym, tokClose, nameSym, tokGt);
+
+  // xml_elem -> "<" nameSym attrs "/>" | "<" nameSym attrs ">" contents closeTag
+  addProd4(gc, elemSym, tokLt, nameSym, attrsSym, tokSelfClose);
+  let elemOpen: ptr<i32> = alloc(24) as ptr<i32>;
+  elemOpen[0] = tokLt; elemOpen[1] = nameSym; elemOpen[2] = attrsSym;
+  elemOpen[3] = tokGt; elemOpen[4] = contentsSym; elemOpen[5] = closeTagSym;
+  addProdArr(gc, elemSym, elemOpen, 6);
+
+  addProd1(gc, contentSym, elemSym);
+  addProd1(gc, contentSym, nameSym);
+  addProd1(gc, contentSym, tokInt);
+  addProd1(gc, contentSym, tokFlt);
+  addProd1(gc, contentSym, tokStr);
+  addProd2(gc, contentsSym, contentsSym, contentSym);
+  addProd0(gc, contentsSym);
+
+  addProd2(gc, elemsSym, elemsSym, elemSym);
+  addProd0(gc, elemsSym);
+
+  addProd2(gc, docSym, optPrologSym, elemsSym);
+  return docSym;
+}
+
+@unsafe
+function lowerJsonRules(gc: GlrComp): i32 {
+  let docSym: i32 = newHelperNonTerm(gc);
+  let valSym: i32 = internSym(gc, "json_val" as ptr<u8> as usize, 8, 0, 0);
+  let objSym: i32 = internSym(gc, "json_obj" as ptr<u8> as usize, 8, 0, 0);
+  let optPairsSym: i32 = newHelperNonTerm(gc);
+  let pairsSym: i32 = newHelperNonTerm(gc);
+  let pairSym: i32 = internSym(gc, "json_pair" as ptr<u8> as usize, 9, 0, 0);
+  let arrSym: i32 = internSym(gc, "json_arr" as ptr<u8> as usize, 8, 0, 0);
+  let optElemsSym: i32 = newHelperNonTerm(gc);
+  let elemsSym: i32 = newHelperNonTerm(gc);
+
+  let tokLBrace: i32 = internTermStr(gc, "{" as ptr<u8> as usize, 1);
+  let tokRBrace: i32 = internTermStr(gc, "}" as ptr<u8> as usize, 1);
+  let tokLBrack: i32 = internTermStr(gc, "[" as ptr<u8> as usize, 1);
+  let tokRBrack: i32 = internTermStr(gc, "]" as ptr<u8> as usize, 1);
+  let tokColon: i32 = internTermStr(gc, ":" as ptr<u8> as usize, 1);
+  let tokComma: i32 = internTermStr(gc, "," as ptr<u8> as usize, 1);
+  let tokMinus: i32 = internTermStr(gc, "-" as ptr<u8> as usize, 1);
+  let tokTrue: i32 = internTermStr(gc, "true" as ptr<u8> as usize, 4);
+  let tokFalse: i32 = internTermStr(gc, "false" as ptr<u8> as usize, 5);
+  let tokNull: i32 = internTermStr(gc, "null" as ptr<u8> as usize, 4);
+  let tokStr: i32 = internSym(gc, "str_lit" as ptr<u8> as usize, 7, 1, LEX_STR);
+  let tokInt: i32 = internSym(gc, "int_lit" as ptr<u8> as usize, 7, 1, LEX_INT);
+  let tokFlt: i32 = internSym(gc, "float_lit" as ptr<u8> as usize, 9, 1, LEX_FLOAT);
+
+  addProd3(gc, pairSym, tokStr, tokColon, valSym);
+  addProd1(gc, pairsSym, pairSym);
+  addProd3(gc, pairsSym, pairsSym, tokComma, pairSym);
+  addProd1(gc, optPairsSym, pairsSym);
+  addProd0(gc, optPairsSym);
+  addProd3(gc, objSym, tokLBrace, optPairsSym, tokRBrace);
+
+  addProd1(gc, elemsSym, valSym);
+  addProd3(gc, elemsSym, elemsSym, tokComma, valSym);
+  addProd1(gc, optElemsSym, elemsSym);
+  addProd0(gc, optElemsSym);
+  addProd3(gc, arrSym, tokLBrack, optElemsSym, tokRBrack);
+
+  addProd1(gc, valSym, objSym);
+  addProd1(gc, valSym, arrSym);
+  addProd1(gc, valSym, tokStr);
+  addProd1(gc, valSym, tokInt);
+  addProd1(gc, valSym, tokFlt);
+  addProd2(gc, valSym, tokMinus, tokInt);
+  addProd2(gc, valSym, tokMinus, tokFlt);
+  addProd1(gc, valSym, tokTrue);
+  addProd1(gc, valSym, tokFalse);
+  addProd1(gc, valSym, tokNull);
+
+  addProd1(gc, docSym, valSym);
+  return docSym;
+}
+
+@unsafe
+function lowerCardDeckRules(gc: GlrComp): i32 {
+  let docSym: i32 = newHelperNonTerm(gc);
+  let itemsSym: i32 = newHelperNonTerm(gc);
+  let itemSym: i32 = newHelperNonTerm(gc);
+  let dirSym: i32 = newHelperNonTerm(gc);
+  let elemSym: i32 = newHelperNonTerm(gc);
+  let argsSym: i32 = newHelperNonTerm(gc);
+  let argSym: i32 = newHelperNonTerm(gc);
+
+  let tokDot: i32 = internTermStr(gc, "." as ptr<u8> as usize, 1);
+  let tokEq: i32 = internTermStr(gc, "=" as ptr<u8> as usize, 1);
+  let tokId: i32 = internSym(gc, "ident" as ptr<u8> as usize, 5, 1, LEX_IDENT);
+  let tokStr: i32 = internSym(gc, "str_lit" as ptr<u8> as usize, 7, 1, LEX_STR);
+  let tokInt: i32 = internSym(gc, "int_lit" as ptr<u8> as usize, 7, 1, LEX_INT);
+  let tokFlt: i32 = internSym(gc, "float_lit" as ptr<u8> as usize, 9, 1, LEX_FLOAT);
+
+  addProd1(gc, argSym, tokFlt);
+  addProd1(gc, argSym, tokInt);
+  addProd1(gc, argSym, tokStr);
+  addProd1(gc, argSym, tokId);
+  addProd3(gc, argSym, tokId, tokEq, tokFlt);
+  addProd3(gc, argSym, tokId, tokEq, tokInt);
+  addProd3(gc, argSym, tokId, tokEq, tokStr);
+  addProd3(gc, argSym, tokId, tokEq, tokId);
+  addProd2(gc, argsSym, argsSym, argSym);
+  addProd0(gc, argsSym);
+
+  addProd3(gc, dirSym, tokDot, tokId, argsSym);
+  addProd2(gc, elemSym, tokId, argsSym);
+  addProd1(gc, itemSym, dirSym);
+  addProd1(gc, itemSym, elemSym);
+  addProd2(gc, itemsSym, itemsSym, itemSym);
+  addProd0(gc, itemsSym);
+  addProd1(gc, docSym, itemsSym);
+  return docSym;
 }
 
 @unsafe
@@ -258,12 +471,36 @@ function lowerSymToBnf(gc: GlrComp, rawNodePtr: usize, precLevel: i32, assocLeve
       else if (symLitEq(namePtr, n.nameLen, "prec_dynamic")) av = 2;
       return lowerSymToBnf(gc, a2, pv > 0 ? pv : 1, av);
     }
-    if (symLitEq(namePtr, n.nameLen, "field") || symLitEq(namePtr, n.nameLen, "semanticToken")) {
+    if (symLitEq(namePtr, n.nameLen, "field")) {
+      let a1: usize = n.leftPtr;
+      let a2: usize = a1 != 0 ? changetype<SymNode>(reloc(a1, gc.delta)).nextPtr : 0;
+      let fid: i32 = 0;
+      if (a1 != 0) {
+        let fNode: SymNode = changetype<SymNode>(reloc(a1, gc.delta));
+        if (fNode.nameLen > 0) fid = internFieldName(gc, reloc(fNode.namePtr, gc.delta), fNode.nameLen);
+      }
+      let innerSym: i32 = lowerSymToBnf(gc, a2, precLevel, assocLevel);
+      if (fid <= 0) return innerSym;
+      let hf: i32 = newHelperNonTerm(gc);
+      let rf: ptr<i32> = alloc(4) as ptr<i32>;
+      rf[0] = innerSym;
+      addProd(gc, hf, rf, 1, (100 + hf) | RK_ANON_BIT | (fid << 16), precLevel, assocLevel);
+      return hf;
+    }
+    if (symLitEq(namePtr, n.nameLen, "semanticToken")) {
       let a1: usize = n.leftPtr;
       let a2: usize = a1 != 0 ? changetype<SymNode>(reloc(a1, gc.delta)).nextPtr : 0;
       return lowerSymToBnf(gc, a2, precLevel, assocLevel);
     }
     if (symLitEq(namePtr, n.nameLen, "token")) return lowerSymToBnf(gc, n.leftPtr, precLevel, assocLevel);
+    if (symLitEq(namePtr, n.nameLen, "xmlRules")) {
+      let nameSym: i32 = n.leftPtr != 0
+        ? lowerSymToBnf(gc, n.leftPtr, 0, 0)
+        : internSym(gc, "ident" as ptr<u8> as usize, 5, 1, LEX_IDENT);
+      return lowerXmlRules(gc, nameSym);
+    }
+    if (symLitEq(namePtr, n.nameLen, "jsonRules")) return lowerJsonRules(gc);
+    if (symLitEq(namePtr, n.nameLen, "cardDeckRules")) return lowerCardDeckRules(gc);
     if (symLitEq(namePtr, n.nameLen, "tok") && n.leftPtr != 0) {
       let tkArg: SymNode = changetype<SymNode>(reloc(n.leftPtr, gc.delta));
       let tid: i32 = tkArg.intVal;
@@ -451,6 +688,17 @@ function buildGlrFromRules(
   srcLen: i32,
   baseDelta: usize
 ): usize {
+  return buildGlrFromRulesEx(rulesFirstExpr, 0, srcPtr, srcLen, baseDelta);
+}
+
+@unsafe
+function buildGlrFromRulesEx(
+  rulesFirstExpr: usize,
+  formatsFirstExpr: usize,
+  srcPtr: usize,
+  srcLen: i32,
+  baseDelta: usize
+): usize {
   let gc: GlrComp = changetype<GlrComp>(alloc(sizeof(GlrComp)));
   gc.symsPtr = alloc(MAX_SYMS * sizeof(GSym));
   gc.symCount = 0;
@@ -461,6 +709,9 @@ function buildGlrFromRules(
   gc.nextHelper = 0;
   gc.nextKwKind = LEX_KW_BASE;
   gc.nextOpKind = LEX_OP_BASE;
+  gc.fieldPtrs = alloc(MAX_FIELDS * 8);
+  gc.fieldLens = alloc(MAX_FIELDS * 4) as ptr<i32>;
+  gc.fieldCount = 0;
 
   internSym(gc, "$accept" as usize, 7, 0, 0);
   internSym(gc, "$eof" as usize, 4, 1, LEX_EOF);
@@ -481,11 +732,36 @@ function buildGlrFromRules(
   }
   if (startSym < 0) return 0;
 
+  let effectiveStart: i32 = startSym;
+  if (formatsFirstExpr != 0) {
+    let dispSym: i32 = internSym(gc, "__fmt_dispatch" as ptr<u8> as usize, 14, 0, 0);
+    addProd1(gc, dispSym, startSym);
+    let fCur: usize = formatsFirstExpr;
+    while (fCur != 0) {
+      let fs: SymNode = changetype<SymNode>(reloc(fCur, baseDelta));
+      if (fs.kind == NK_ASSIGN && fs.leftPtr != 0 && fs.rightPtr != 0) {
+        let fLhs: SymNode = changetype<SymNode>(reloc(fs.leftPtr, baseDelta));
+        let fRhs: SymNode = changetype<SymNode>(reloc(fs.rightPtr, baseDelta));
+        if (fLhs.kind == NK_IDENT && fRhs.kind == NK_IDENT) {
+          let fb: usize = bufNew(64);
+          bufStr(fb, "__FMT_");
+          bufBytes(fb, reloc(fLhs.namePtr, baseDelta) as ptr<u8>, fLhs.nameLen);
+          bufStr(fb, "__");
+          let markSym: i32 = internTermStr(gc, changetype<Buf>(fb).data as usize, bufLen(fb));
+          let tgtSym: i32 = internSym(gc, reloc(fRhs.namePtr, baseDelta), fRhs.nameLen, 0, 0);
+          addProd2(gc, dispSym, markSym, tgtSym);
+        }
+      }
+      fCur = fs.nextPtr;
+    }
+    effectiveStart = dispSym;
+  }
+
   let p0: GProd = changetype<GProd>(gc.prodsPtr);
   p0.lhs = 0;
   p0.rhsLen = 1;
   p0.rhs = alloc(4) as ptr<i32>;
-  p0.rhs[0] = startSym;
+  p0.rhs[0] = effectiveStart;
   p0.cstKind = 100;
   p0.prec = 0;
   p0.assoc = 0;
@@ -516,33 +792,43 @@ function buildGlrFromRules(
   closeItemSet(s0, gc);
   store<usize>(statesPtr, s0 as usize);
 
-  let gotoTrans: ptr<i32> = alloc(MAX_STATES * MAX_SYMS * 4) as ptr<i32>;
-  for (let i: i32 = 0; i < MAX_STATES * MAX_SYMS; i++) gotoTrans[i] = -1;
+  let symStride: i32 = gc.symCount;
+  let gotoTrans: ptr<i32> = alloc(MAX_STATES * symStride * 4) as ptr<i32>;
+  for (let i: i32 = 0; i < MAX_STATES * symStride; i++) gotoTrans[i] = -1;
 
+  let candSet: GItemSet = newItemSet();
   let stIdx: i32 = 0;
   while (stIdx < stateCount) {
     let curSet: GItemSet = changetype<GItemSet>(load<usize>(statesPtr + ((stIdx * 8) as usize)));
     for (let symId: i32 = 1; symId < gc.symCount; symId++) {
-      let nextSet: GItemSet = newItemSet();
+      candSet.count = 0;
       for (let it: i32 = 0; it < curSet.count; it++) {
         let pId: i32 = load<i32>((curSet.prods as usize) + ((it * 4) as usize));
         let dot: i32 = load<i32>((curSet.dots as usize) + ((it * 4) as usize));
         let pr: GProd = changetype<GProd>(gc.prodsPtr + ((pId * sizeof(GProd)) as usize));
-        if (dot < pr.rhsLen && load<i32>((pr.rhs as usize) + ((dot * 4) as usize)) == symId) itemSetAdd(nextSet, pId, dot + 1);
+        if (dot < pr.rhsLen && load<i32>((pr.rhs as usize) + ((dot * 4) as usize)) == symId) itemSetAdd(candSet, pId, dot + 1);
       }
-      if (nextSet.count > 0) {
-        closeItemSet(nextSet, gc);
+      if (candSet.count > 0) {
+        closeItemSet(candSet, gc);
         let found: i32 = -1;
         for (let k: i32 = 0; k < stateCount; k++) {
           let ex: GItemSet = changetype<GItemSet>(load<usize>(statesPtr + ((k * 8) as usize)));
-          if (itemSetsEqual(ex, nextSet) != 0) { found = k; break; }
+          if (itemSetsEqual(ex, candSet) != 0) { found = k; break; }
         }
         if (found < 0 && stateCount < MAX_STATES) {
           found = stateCount;
-          store<usize>(statesPtr + ((stateCount * 8) as usize), nextSet as usize);
+          let savedSet: GItemSet = changetype<GItemSet>(alloc(sizeof(GItemSet)));
+          savedSet.count = candSet.count;
+          savedSet.prods = alloc(candSet.count * 4) as ptr<i32>;
+          savedSet.dots = alloc(candSet.count * 4) as ptr<i32>;
+          for (let ci: i32 = 0; ci < candSet.count; ci++) {
+            savedSet.prods[ci] = candSet.prods[ci];
+            savedSet.dots[ci] = candSet.dots[ci];
+          }
+          store<usize>(statesPtr + ((stateCount * 8) as usize), savedSet as usize);
           stateCount += 1;
         }
-        gotoTrans[stIdx * MAX_SYMS + symId] = found;
+        gotoTrans[stIdx * symStride + symId] = found;
       }
     }
     stIdx += 1;
@@ -558,7 +844,7 @@ function buildGlrFromRules(
   tbl.ruleLhsPtr = alloc(gc.prodCount * 4 + 8);
   tbl.ruleLenPtr = alloc(gc.prodCount * 4 + 8);
   tbl.ruleKindPtr = alloc(gc.prodCount * 4 + 8);
-  tbl.conflictPtr = alloc(65536);
+  tbl.conflictPtr = alloc(262144);
   let conflictTop: i32 = 1;
 
   for (let p: i32 = 0; p < gc.prodCount; p++) {
@@ -572,13 +858,13 @@ function buildGlrFromRules(
   bufByte(confJson, 91);
   let firstConf: i32 = 1;
 
-  // Compute nullable, FIRST, and FOLLOW bitsets (16 x 32-bit words = 512 terminals)
+  // Compute nullable, FIRST, and FOLLOW bitsets (32 x 32-bit words = 1024 terminals)
   let nullable: ptr<i32> = alloc(MAX_SYMS * 4) as ptr<i32>;
-  let firstSet: ptr<i32> = alloc(MAX_SYMS * 64) as ptr<i32>;
-  let followSet: ptr<i32> = alloc(MAX_SYMS * 64) as ptr<i32>;
+  let firstSet: ptr<i32> = alloc(MAX_SYMS * 128) as ptr<i32>;
+  let followSet: ptr<i32> = alloc(MAX_SYMS * 128) as ptr<i32>;
   for (let i: i32 = 0; i < numTerms; i++) {
     let sId: i32 = termSyms[i];
-    firstSet[sId * 16 + (i >> 5)] |= 1 << (i & 31);
+    firstSet[sId * 32 + (i >> 5)] |= 1 << (i & 31);
   }
   let fChanged: i32 = 1;
   while (fChanged != 0) {
@@ -589,10 +875,10 @@ function buildGlrFromRules(
       let allNull: i32 = 1;
       for (let r: i32 = 0; r < pr.rhsLen; r++) {
         let sym: i32 = pr.rhs[r];
-        for (let w: i32 = 0; w < 16; w++) {
-          let before: i32 = firstSet[lhs * 16 + w];
-          let after: i32 = before | firstSet[sym * 16 + w];
-          if (after != before) { firstSet[lhs * 16 + w] = after; fChanged = 1; }
+        for (let w: i32 = 0; w < 32; w++) {
+          let before: i32 = firstSet[lhs * 32 + w];
+          let after: i32 = before | firstSet[sym * 32 + w];
+          if (after != before) { firstSet[lhs * 32 + w] = after; fChanged = 1; }
         }
         if (nullable[sym] == 0) { allNull = 0; break; }
       }
@@ -600,8 +886,8 @@ function buildGlrFromRules(
     }
   }
   let eofLocal: i32 = symToLocal[1];
-  followSet[0 * 16 + (eofLocal >> 5)] |= 1 << (eofLocal & 31);
-  followSet[startSym * 16 + (eofLocal >> 5)] |= 1 << (eofLocal & 31);
+  followSet[0 * 32 + (eofLocal >> 5)] |= 1 << (eofLocal & 31);
+  followSet[effectiveStart * 32 + (eofLocal >> 5)] |= 1 << (eofLocal & 31);
   fChanged = 1;
   while (fChanged != 0) {
     fChanged = 0;
@@ -615,35 +901,36 @@ function buildGlrFromRules(
         let tailNull: i32 = 1;
         for (let j: i32 = i + 1; j < pr.rhsLen; j++) {
           let sym: i32 = pr.rhs[j];
-          for (let w: i32 = 0; w < 16; w++) {
-            let before: i32 = followSet[B * 16 + w];
-            let after: i32 = before | firstSet[sym * 16 + w];
-            if (after != before) { followSet[B * 16 + w] = after; fChanged = 1; }
+          for (let w: i32 = 0; w < 32; w++) {
+            let before: i32 = followSet[B * 32 + w];
+            let after: i32 = before | firstSet[sym * 32 + w];
+            if (after != before) { followSet[B * 32 + w] = after; fChanged = 1; }
           }
           if (nullable[sym] == 0) { tailNull = 0; break; }
         }
         if (tailNull != 0) {
-          for (let w: i32 = 0; w < 16; w++) {
-            let before: i32 = followSet[B * 16 + w];
-            let after: i32 = before | followSet[lhs * 16 + w];
-            if (after != before) { followSet[B * 16 + w] = after; fChanged = 1; }
+          for (let w: i32 = 0; w < 32; w++) {
+            let before: i32 = followSet[B * 32 + w];
+            let after: i32 = before | followSet[lhs * 32 + w];
+            if (after != before) { followSet[B * 32 + w] = after; fChanged = 1; }
           }
         }
       }
     }
   }
 
+  let acts: ptr<i32> = alloc(64 * 4) as ptr<i32>;
+  let redProds: ptr<i32> = alloc(64 * 4) as ptr<i32>;
   for (let s: i32 = 0; s < stateCount; s++) {
     let curSet: GItemSet = changetype<GItemSet>(load<usize>(statesPtr + ((s * 8) as usize)));
     for (let nt: i32 = 0; nt < numNonTerms; nt++) {
-      let target: i32 = gotoTrans[s * MAX_SYMS + nonTermSyms[nt]];
+      let target: i32 = gotoTrans[s * symStride + nonTermSyms[nt]];
       if (target >= 0) store<i32>(tbl.gotoPtr + (((s * numNonTerms + nt) * 4) as usize), target);
     }
     for (let t: i32 = 0; t < numTerms; t++) {
       let symId: i32 = termSyms[t];
-      let acts: ptr<i32> = alloc(16 * 4) as ptr<i32>;
       let actCnt: i32 = 0;
-      let shiftTarget: i32 = gotoTrans[s * MAX_SYMS + symId];
+      let shiftTarget: i32 = gotoTrans[s * symStride + symId];
       let maxShiftPrec: i32 = 0;
       if (shiftTarget >= 0) {
         for (let it: i32 = 0; it < curSet.count; it++) {
@@ -655,7 +942,6 @@ function buildGlrFromRules(
           }
         }
       }
-      let redProds: ptr<i32> = alloc(16 * 4) as ptr<i32>;
       let redCnt: i32 = 0;
       let acceptFound: i32 = 0;
       for (let it: i32 = 0; it < curSet.count; it++) {
@@ -664,15 +950,15 @@ function buildGlrFromRules(
         let pr: GProd = changetype<GProd>(gc.prodsPtr + ((pId * sizeof(GProd)) as usize));
         if (dotR == pr.rhsLen) {
           if (pId == 0 && symId == 1) { acceptFound = 1; }
-          else if (pId != 0 && ((followSet[pr.lhs * 16 + (t >> 5)] >> (t & 31)) & 1) != 0) {
-            if (redCnt < 16) { redProds[redCnt] = pId; redCnt += 1; }
+          else if (pId != 0 && ((followSet[pr.lhs * 32 + (t >> 5)] >> (t & 31)) & 1) != 0) {
+            if (redCnt < 64) { redProds[redCnt] = pId; redCnt += 1; }
           }
         }
       }
       let keepShift: i32 = shiftTarget >= 0 ? 1 : 0;
       let tSym: GSym = changetype<GSym>(gc.symsPtr + ((symId * sizeof(GSym)) as usize));
       let preferElseShift: bool = shiftTarget >= 0 && symLitEq(tSym.namePtr, tSym.nameLen, "else");
-      if (acceptFound != 0) { acts[actCnt] = glrAct(ACT_ACCEPT, 0); actCnt += 1; }
+      if (acceptFound != 0 && actCnt < 64) { acts[actCnt] = glrAct(ACT_ACCEPT, 0); actCnt += 1; }
       for (let ri: i32 = 0; ri < redCnt; ri++) {
         if (preferElseShift) continue;
         let rp: i32 = redProds[ri];
@@ -682,10 +968,12 @@ function buildGlrFromRules(
           if (maxShiftPrec == rpr.prec && rpr.assoc == 1) continue;
           keepShift = 0;
         }
-        acts[actCnt] = glrAct(ACT_REDUCE, rp);
-        actCnt += 1;
+        if (actCnt < 64) {
+          acts[actCnt] = glrAct(ACT_REDUCE, rp);
+          actCnt += 1;
+        }
       }
-      if (keepShift != 0) { acts[actCnt] = glrAct(ACT_SHIFT, shiftTarget); actCnt += 1; }
+      if (keepShift != 0 && actCnt < 64) { acts[actCnt] = glrAct(ACT_SHIFT, shiftTarget); actCnt += 1; }
       if (actCnt == 1) {
         store<i32>(tbl.actionPtr + (((s * numTerms + t) * 4) as usize), acts[0]);
       } else if (actCnt > 1) {
@@ -739,17 +1027,20 @@ export fn compileLanguageToGlr(
   arenaInit(32);
 
   let rulesFirstExpr: usize = 0;
+  let formatsFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
     let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
-    if (symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "rules")) {
+    let bnm: usize = reloc(hdr.blkPtr, baseDelta);
+    if (symLitEq(bnm, hdr.blkLen, "rules") && rulesFirstExpr == 0) {
       rulesFirstExpr = hdr.firstExpr;
-      break;
+    } else if (symLitEq(bnm, hdr.blkLen, "formats") && formatsFirstExpr == 0) {
+      formatsFirstExpr = hdr.firstExpr;
     }
   }
   if (rulesFirstExpr == 0) return -2;
 
-  let resPtr: usize = buildGlrFromRules(rulesFirstExpr, srcPtr, srcLen, baseDelta);
+  let resPtr: usize = buildGlrFromRulesEx(rulesFirstExpr, formatsFirstExpr, srcPtr, srcLen, baseDelta);
   if (resPtr == 0) return -3;
   let res: GlrBuildResult = changetype<GlrBuildResult>(resPtr);
   let gc: GlrComp = changetype<GlrComp>(res.gcPtr);
@@ -800,41 +1091,69 @@ export fn compileLanguageToGlr(
   return stateCount;
 }
 
-function bufHex32(b: usize, v: i32): void {
-  let sh: i32 = 28;
-  while (sh >= 0) {
-    let nib: i32 = (v >> sh) & 15;
-    bufByte(b, nib < 10 ? 48 + nib : 87 + nib);
-    sh -= 4;
+function encodeB64(v: i32): i32 {
+  if (v < 26) return 65 + v;
+  if (v < 52) return 71 + v;
+  if (v < 62) return v - 4;
+  return v == 62 ? 43 : 47;
+}
+
+function bufVlq64(b: usize, val: i32): void {
+  let u: i32 = val;
+  while (true) {
+    let chunk: i32 = u & 31;
+    u = (u >> 5) & 0x07ffffff;
+    if (u != 0) chunk = chunk | 32;
+    bufByte(b, encodeB64(chunk));
+    if (u == 0) break;
   }
 }
 
 @unsafe
 function emitSparseHexCall(out: usize, ptrName: ptr<u8>, dataPtr: usize, wordCount: i32): void {
   let inChunk: i32 = 0;
+  let prevIdx: i32 = 0;
+  let chunkStartPrev: i32 = 0;
+  let chunkStrStart: i32 = 0;
   for (let i: i32 = 0; i < wordCount; i++) {
     let v: i32 = load<i32>(dataPtr + ((i * 4) as usize));
     if (v == 0) continue;
     if (inChunk == 0) {
-      bufStr(out, "  decodeSparseHex(\"");
+      chunkStartPrev = prevIdx;
+      bufStr(out, "  decodeSparseVlq(\"");
+      chunkStrStart = bufLen(out);
     }
-    bufHex32(out, i * 4);
-    bufHex32(out, v);
+    bufVlq64(out, i - prevIdx);
+    prevIdx = i;
+    let hi8: i32 = (v >> 24) & 0xff;
+    let lo24: i32 = v & 0xffffff;
+    if (hi8 == 0) {
+      bufVlq64(out, lo24 << 1);
+    } else {
+      bufVlq64(out, (lo24 << 1) | 1);
+      bufVlq64(out, hi8);
+    }
     inChunk += 1;
-    if (inChunk >= 128) {
+    if (inChunk >= 512) {
+      let sLen: i32 = bufLen(out) - chunkStrStart;
       bufStr(out, "\" as usize, ");
-      bufI32(out, inChunk * 16);
+      bufI32(out, sLen);
       bufStr(out, ", ");
       bufStr(out, ptrName);
+      bufStr(out, ", ");
+      bufI32(out, chunkStartPrev);
       bufStr(out, ");\n");
       inChunk = 0;
     }
   }
   if (inChunk > 0) {
+    let sLen: i32 = bufLen(out) - chunkStrStart;
     bufStr(out, "\" as usize, ");
-    bufI32(out, inChunk * 16);
+    bufI32(out, sLen);
     bufStr(out, ", ");
     bufStr(out, ptrName);
+    bufStr(out, ", ");
+    bufI32(out, chunkStartPrev);
     bufStr(out, ");\n");
   }
 }
@@ -939,6 +1258,101 @@ function bufUpperIdent(b: usize, p: usize, len: i32): void {
   }
 }
 
+@unsafe
+function bufPascalIdent(b: usize, p: usize, len: i32): void {
+  let capNext: bool = true;
+  for (let i: i32 = 0; i < len; i++) {
+    let c: i32 = load<u8>(p + (i as usize)) as i32;
+    if (c == 95) {
+      capNext = true;
+      continue;
+    }
+    if (capNext && c >= 97 && c <= 122) c -= 32;
+    else if (!capNext && c >= 65 && c <= 90) c += 32;
+    bufByte(b, c);
+    capNext = false;
+  }
+}
+
+@unsafe
+function emitAotLexerDirectives(out: usize, lexerFirstExpr: usize, baseDelta: usize): void {
+  let lCur: usize = lexerFirstExpr;
+  while (lCur != 0) {
+    let rawStmt: SymNode = changetype<SymNode>(reloc(lCur, baseDelta));
+    let stmtPtr: usize = unwrapLexerStmt(lCur, baseDelta);
+    let sn: SymNode = changetype<SymNode>(stmtPtr);
+    if (sn.kind == NK_ASSIGN && sn.leftPtr != 0 && sn.rightPtr != 0) {
+      let lhs: SymNode = changetype<SymNode>(reloc(sn.leftPtr, baseDelta));
+      let rhs: SymNode = changetype<SymNode>(reloc(sn.rightPtr, baseDelta));
+      let lnm: usize = reloc(lhs.namePtr, baseDelta);
+      let val: i32 = readSymBoolOrInt(sn.rightPtr, baseDelta);
+      if (symLitEq(lnm, lhs.nameLen, "caseInsensitive")) {
+        bufStr(out, "  dslSetCaseInsensitive(lexPtr, "); bufI32(out, val); bufStr(out, ");\n");
+      } else if (symLitEq(lnm, lhs.nameLen, "defaultComments")) {
+        bufStr(out, "  dslSetDefaultComments(lexPtr, "); bufI32(out, val); bufStr(out, ");\n");
+      } else if (symLitEq(lnm, lhs.nameLen, "singleQuoteIdent")) {
+        bufStr(out, "  dslSetSingleQuoteIdent(lexPtr, "); bufI32(out, val); bufStr(out, ");\n");
+      } else if (symLitEq(lnm, lhs.nameLen, "lineComment")) {
+        if (rhs.kind == NK_STR && rhs.nameLen > 0) {
+          bufStr(out, "  dslAddLineComment(lexPtr, ");
+          bufJsonStr(out, reloc(rhs.namePtr, baseDelta) as ptr<u8>, rhs.nameLen);
+          bufStr(out, " as usize, "); bufI32(out, rhs.nameLen); bufStr(out, ", 0);\n");
+        } else if (rhs.kind == NK_CALL && rhs.leftPtr != 0) {
+          let a1: SymNode = changetype<SymNode>(reloc(rhs.leftPtr, baseDelta));
+          let col0: i32 = a1.nextPtr != 0 ? readSymBoolOrInt(a1.nextPtr, baseDelta) : 1;
+          if (a1.nameLen > 0) {
+            bufStr(out, "  dslAddLineComment(lexPtr, ");
+            bufJsonStr(out, reloc(a1.namePtr, baseDelta) as ptr<u8>, a1.nameLen);
+            bufStr(out, " as usize, "); bufI32(out, a1.nameLen); bufStr(out, ", "); bufI32(out, col0); bufStr(out, ");\n");
+          }
+        }
+      } else if (symLitEq(lnm, lhs.nameLen, "blockComment") && rhs.kind == NK_CALL && rhs.leftPtr != 0) {
+        let a1: SymNode = changetype<SymNode>(reloc(rhs.leftPtr, baseDelta));
+        if (a1.nextPtr != 0) {
+          let a2: SymNode = changetype<SymNode>(reloc(a1.nextPtr, baseDelta));
+          if (a1.nameLen > 0 && a2.nameLen > 0) {
+            bufStr(out, "  dslAddBlockComment(lexPtr, ");
+            bufJsonStr(out, reloc(a1.namePtr, baseDelta) as ptr<u8>, a1.nameLen);
+            bufStr(out, " as usize, "); bufI32(out, a1.nameLen); bufStr(out, ", ");
+            bufJsonStr(out, reloc(a2.namePtr, baseDelta) as ptr<u8>, a2.nameLen);
+            bufStr(out, " as usize, "); bufI32(out, a2.nameLen); bufStr(out, ");\n");
+          }
+        }
+      }
+    } else if (sn.kind == NK_CALL) {
+      let cnm: usize = reloc(sn.namePtr, baseDelta);
+      if (symLitEq(cnm, sn.nameLen, "lineComment") && sn.leftPtr != 0) {
+        let a1: SymNode = changetype<SymNode>(reloc(sn.leftPtr, baseDelta));
+        let col0: i32 = a1.nextPtr != 0 ? readSymBoolOrInt(a1.nextPtr, baseDelta) : 0;
+        if (a1.nameLen > 0) {
+          bufStr(out, "  dslAddLineComment(lexPtr, ");
+          bufJsonStr(out, reloc(a1.namePtr, baseDelta) as ptr<u8>, a1.nameLen);
+          bufStr(out, " as usize, "); bufI32(out, a1.nameLen); bufStr(out, ", "); bufI32(out, col0); bufStr(out, ");\n");
+        }
+      } else if (symLitEq(cnm, sn.nameLen, "blockComment") && sn.leftPtr != 0) {
+        let a1: SymNode = changetype<SymNode>(reloc(sn.leftPtr, baseDelta));
+        if (a1.nextPtr != 0) {
+          let a2: SymNode = changetype<SymNode>(reloc(a1.nextPtr, baseDelta));
+          if (a1.nameLen > 0 && a2.nameLen > 0) {
+            bufStr(out, "  dslAddBlockComment(lexPtr, ");
+            bufJsonStr(out, reloc(a1.namePtr, baseDelta) as ptr<u8>, a1.nameLen);
+            bufStr(out, " as usize, "); bufI32(out, a1.nameLen); bufStr(out, ", ");
+            bufJsonStr(out, reloc(a2.namePtr, baseDelta) as ptr<u8>, a2.nameLen);
+            bufStr(out, " as usize, "); bufI32(out, a2.nameLen); bufStr(out, ");\n");
+          }
+        }
+      } else if (symLitEq(cnm, sn.nameLen, "caseInsensitive") && sn.leftPtr != 0) {
+        bufStr(out, "  dslSetCaseInsensitive(lexPtr, "); bufI32(out, readSymBoolOrInt(sn.leftPtr, baseDelta)); bufStr(out, ");\n");
+      } else if (symLitEq(cnm, sn.nameLen, "defaultComments") && sn.leftPtr != 0) {
+        bufStr(out, "  dslSetDefaultComments(lexPtr, "); bufI32(out, readSymBoolOrInt(sn.leftPtr, baseDelta)); bufStr(out, ");\n");
+      } else if (symLitEq(cnm, sn.nameLen, "singleQuoteIdent") && sn.leftPtr != 0) {
+        bufStr(out, "  dslSetSingleQuoteIdent(lexPtr, "); bufI32(out, readSymBoolOrInt(sn.leftPtr, baseDelta)); bufStr(out, ");\n");
+      }
+    }
+    lCur = rawStmt.nextPtr;
+  }
+}
+
 export fn emitLanguageGlrTablesMs(
   symPtr: usize,
   symCount: i32,
@@ -949,32 +1363,67 @@ export fn emitLanguageGlrTablesMs(
   arenaInit(32);
 
   let rulesFirstExpr: usize = 0;
+  let lexerFirstExpr: usize = 0;
+  let formatsFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
     let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
-    if (symLitEq(reloc(hdr.blkPtr, baseDelta), hdr.blkLen, "rules")) {
+    let blkName: usize = reloc(hdr.blkPtr, baseDelta);
+    if (symLitEq(blkName, hdr.blkLen, "rules") && rulesFirstExpr == 0) {
       rulesFirstExpr = hdr.firstExpr;
-      break;
+    } else if ((symLitEq(blkName, hdr.blkLen, "lexer") || symLitEq(blkName, hdr.blkLen, "extras")) && lexerFirstExpr == 0) {
+      lexerFirstExpr = hdr.firstExpr;
+    } else if (symLitEq(blkName, hdr.blkLen, "formats") && formatsFirstExpr == 0) {
+      formatsFirstExpr = hdr.firstExpr;
     }
   }
   if (rulesFirstExpr == 0) return -2;
 
-  let resPtr: usize = buildGlrFromRules(rulesFirstExpr, 0, 0, baseDelta);
+  let resPtr: usize = buildGlrFromRulesEx(rulesFirstExpr, formatsFirstExpr, 0, 0, baseDelta);
   if (resPtr == 0) return -3;
   let res: GlrBuildResult = changetype<GlrBuildResult>(resPtr);
   let gc: GlrComp = changetype<GlrComp>(res.gcPtr);
   let tbl: GlrTable = changetype<GlrTable>(res.tblPtr);
 
-  let out: usize = bufNew(524288);
-  bufStr(out, "// Auto-generated compact sparse-hex AOT GLR tables from meta language\n");
+  let out: usize = bufNew(2097152);
+  bufStr(out, "// Auto-generated idiomatic ModelScript AOT GLR parser (delta-VLQ64 tables)\n");
   bufStr(out, "import { alloc, arenaInit } from \"../stage0/arena\";\n");
-  bufStr(out, "import { dslAddKeyword, dslAddKeywordLang, dslAddOp, dslNewLexer, dslTokenize } from \"../dsl/automata\";\n");
-  bufStr(out, "import { CST_ERROR, CstNode, cstNewArena, cstNodePtr } from \"../dsl/linear-cst\";\n");
+  bufStr(out, "import { dslAddBlockComment, dslAddKeyword, dslAddKeywordLang, dslAddLineComment, dslAddOp, dslNewLexer, dslSetCaseInsensitive, dslSetDefaultComments, dslSetSingleQuoteIdent, dslTokenize } from \"../dsl/automata\";\n");
+  bufStr(out, "import { CST_ERROR, CstArena, CstNode, cstChildByField, cstNewArena, cstNewNode, cstNodePtr } from \"../dsl/linear-cst\";\n");
   bufStr(out, "import { glrPrecSet, glrPrecTableNew, glrSetActivePrecTable } from \"../dsl/glr-disambig\";\n");
   bufStr(out, "import { glrParse, GlrTable } from \"../dsl/glr-runtime\";\n\n");
   bufStr(out, "export const GLR_NUM_STATES: i32 = "); bufI32(out, res.stateCount); bufStr(out, ";\n");
   bufStr(out, "export const GLR_NUM_TERMS: i32 = "); bufI32(out, res.numTerms); bufStr(out, ";\n");
   bufStr(out, "export const GLR_NUM_PRODS: i32 = "); bufI32(out, gc.prodCount); bufStr(out, ";\n\n");
+
+  bufStr(out, "export enum AotRuleKind {\n");
+  let firstRuleEnum: i32 = 1;
+  for (let i: i32 = 0; i < gc.symCount; i++) {
+    let s: GSym = changetype<GSym>(gc.symsPtr + ((i * sizeof(GSym)) as usize));
+    if (s.isTerm == 0 && s.nameLen > 0 && (load<u8>(s.namePtr) as i32) != 95 && (load<u8>(s.namePtr) as i32) != 36) {
+      if (firstRuleEnum == 0) bufStr(out, ",\n");
+      firstRuleEnum = 0;
+      bufStr(out, "  ");
+      bufPascalIdent(out, s.namePtr, s.nameLen);
+      bufStr(out, " = ");
+      bufI32(out, 100 + i);
+    }
+  }
+  bufStr(out, "\n}\n\n");
+
+  if (gc.fieldCount > 0) {
+    bufStr(out, "export enum AotFieldKind {\n");
+    for (let fi: i32 = 0; fi < gc.fieldCount; fi++) {
+      let fp: usize = load<usize>(gc.fieldPtrs + ((fi * 8) as usize));
+      let fl: i32 = gc.fieldLens[fi];
+      if (fi > 0) bufStr(out, ",\n");
+      bufStr(out, "  ");
+      bufPascalIdent(out, fp, fl);
+      bufStr(out, " = ");
+      bufI32(out, fi + 1);
+    }
+    bufStr(out, "\n}\n\n");
+  }
 
   for (let i: i32 = 0; i < gc.symCount; i++) {
     let s: GSym = changetype<GSym>(gc.symsPtr + ((i * sizeof(GSym)) as usize));
@@ -1003,30 +1452,76 @@ export fn emitLanguageGlrTablesMs(
   }
   bufStr(out, "  return false;\n}\n\n");
 
+  for (let fi: i32 = 0; fi < gc.fieldCount; fi++) {
+    let fp: usize = load<usize>(gc.fieldPtrs + ((fi * 8) as usize));
+    let fl: i32 = gc.fieldLens[fi];
+    let fid: i32 = fi + 1;
+    bufStr(out, "export const CST_F_");
+    bufUpperIdent(out, fp, fl);
+    bufStr(out, ": i32 = ");
+    bufI32(out, fid);
+    bufStr(out, ";\n@inline\nexport fn cstField_");
+    bufBytes(out, fp as ptr<u8>, fl);
+    bufStr(out, "(arenaPtr: usize, nodeId: i32): i32 {\n  return cstChildByField(arenaPtr, nodeId, ");
+    bufI32(out, fid);
+    bufStr(out, ");\n}\n");
+  }
+  if (gc.fieldCount > 0) bufStr(out, "\n");
+
+  bufStr(out, "export struct AotParseResult {\n  arena: usize;\n  root: i32;\n  errorCount: i32;\n}\n\n");
   bufStr(out, "let lastArenaPtr: usize = 0;\n");
+  bufStr(out, "let lastRootId: i32 = -1;\n");
   bufStr(out, "let cachedTblPtr: usize = 0;\n");
   bufStr(out, "let cachedTermMapPtr: usize = 0;\n");
   bufStr(out, "let cachedPrecTblPtr: usize = 0;\n");
   bufStr(out, "export fn aotGlrAlloc(bytes: i32): usize { return alloc(bytes); }\n");
   bufStr(out, "export fn aotGlrLastArena(): usize { return lastArenaPtr; }\n");
+  bufStr(out, "export fn aotGlrLastRoot(): i32 { return lastRootId; }\n");
   bufStr(out, "export fn aotGlrNumStates(): i32 { return "); bufI32(out, res.stateCount); bufStr(out, "; }\n");
   bufStr(out, "export fn aotGlrNumProds(): i32 { return "); bufI32(out, gc.prodCount); bufStr(out, "; }\n\n");
-  bufStr(out, "function decodeHexNib(c: i32): i32 {\n");
-  bufStr(out, "  if (c >= 48 && c <= 57) return c - 48;\n");
-  bufStr(out, "  if (c >= 97 && c <= 102) return c - 87;\n");
-  bufStr(out, "  return 0;\n}\n\n");
-  bufStr(out, "function decodeHex32(p: usize): i32 {\n");
-  bufStr(out, "  let v: i32 = 0;\n");
-  bufStr(out, "  for (let k: i32 = 0; k < 8; k++) {\n");
-  bufStr(out, "    v = (v << 4) | decodeHexNib(load<u8>(p + (k as usize)) as i32);\n");
-  bufStr(out, "  }\n  return v;\n}\n\n");
-  bufStr(out, "function decodeSparseHex(hexPtr: usize, hexLen: i32, dstPtr: usize): void {\n");
-  bufStr(out, "  let i: i32 = 0;\n");
-  bufStr(out, "  while (i + 15 < hexLen) {\n");
-  bufStr(out, "    let off: i32 = decodeHex32(hexPtr + (i as usize));\n");
-  bufStr(out, "    let val: i32 = decodeHex32(hexPtr + ((i + 8) as usize));\n");
-  bufStr(out, "    store<i32>(dstPtr + (off as usize), val);\n");
-  bufStr(out, "    i += 16;\n  }\n}\n\n");
+  bufStr(out, "@inline\nfn decodeB64(c: i32): i32 {\n");
+  bufStr(out, "  if (c >= 65 && c <= 90) return c - 65;\n");
+  bufStr(out, "  if (c >= 97 && c <= 122) return c - 71;\n");
+  bufStr(out, "  if (c >= 48 && c <= 57) return c + 4;\n");
+  bufStr(out, "  return c == 43 ? 62 : 63;\n}\n\n");
+  bufStr(out, "@unsafe\nfn decodeSparseVlq(strPtr: usize, strLen: i32, dstPtr: usize, initIdx: i32): void {\n");
+  bufStr(out, "  let curIdx: i32 = initIdx;\n");
+  bufStr(out, "  let p: i32 = 0;\n");
+  bufStr(out, "  while (p < strLen) {\n");
+  bufStr(out, "    let delta: i32 = 0;\n");
+  bufStr(out, "    let sh: i32 = 0;\n");
+  bufStr(out, "    while (p < strLen) {\n");
+  bufStr(out, "      let c: i32 = decodeB64(load<u8>(strPtr + (p as usize)) as i32);\n");
+  bufStr(out, "      p += 1;\n");
+  bufStr(out, "      delta = delta | ((c & 31) << sh);\n");
+  bufStr(out, "      sh += 5;\n");
+  bufStr(out, "      if ((c & 32) == 0) break;\n");
+  bufStr(out, "    }\n");
+  bufStr(out, "    curIdx += delta;\n");
+  bufStr(out, "    let loTag: i32 = 0;\n");
+  bufStr(out, "    sh = 0;\n");
+  bufStr(out, "    while (p < strLen) {\n");
+  bufStr(out, "      let c: i32 = decodeB64(load<u8>(strPtr + (p as usize)) as i32);\n");
+  bufStr(out, "      p += 1;\n");
+  bufStr(out, "      loTag = loTag | ((c & 31) << sh);\n");
+  bufStr(out, "      sh += 5;\n");
+  bufStr(out, "      if ((c & 32) == 0) break;\n");
+  bufStr(out, "    }\n");
+  bufStr(out, "    let val: i32 = (loTag >> 1) & 0xffffff;\n");
+  bufStr(out, "    if ((loTag & 1) != 0) {\n");
+  bufStr(out, "      let hi8: i32 = 0;\n");
+  bufStr(out, "      sh = 0;\n");
+  bufStr(out, "      while (p < strLen) {\n");
+  bufStr(out, "        let c: i32 = decodeB64(load<u8>(strPtr + (p as usize)) as i32);\n");
+  bufStr(out, "        p += 1;\n");
+  bufStr(out, "        hi8 = hi8 | ((c & 31) << sh);\n");
+  bufStr(out, "        sh += 5;\n");
+  bufStr(out, "        if ((c & 32) == 0) break;\n");
+  bufStr(out, "      }\n");
+  bufStr(out, "      val = (hi8 << 24) | val;\n");
+  bufStr(out, "    }\n");
+  bufStr(out, "    store<i32>(dstPtr + ((curIdx * 4) as usize), val);\n");
+  bufStr(out, "  }\n}\n\n");
   bufStr(out, "export fn aotGlrCountErrors(nodeId: i32, depth: i32): i32 {\n");
   bufStr(out, "  if (lastArenaPtr == 0 || depth > 1024 || nodeId < 0) return 0;\n");
   bufStr(out, "  let n: CstNode = changetype<CstNode>(cstNodePtr(lastArenaPtr, nodeId));\n");
@@ -1052,6 +1547,7 @@ export fn emitLanguageGlrTablesMs(
     }
   }
   emitLexiconAliases(gc, symPtr, symCount, baseDelta, out, 0);
+  emitAotLexerDirectives(out, lexerFirstExpr, baseDelta);
 
   bufStr(out, "  if (cachedTblPtr == 0) {\n");
   bufStr(out, "    let tblPtr: usize = alloc(sizeof(GlrTable));\n");
@@ -1078,14 +1574,16 @@ export fn emitLanguageGlrTablesMs(
   let precCount: i32 = 0;
   for (let pi: i32 = 0; pi < gc.prodCount; pi++) {
     let gp: GProd = changetype<GProd>(gc.prodsPtr + ((pi * sizeof(GProd)) as usize));
-    if (gp.prec != 0 && gp.cstKind >= 100) precCount += 1;
+    let rawK: i32 = gp.cstKind & 0xffff;
+    if (gp.prec != 0 && rawK >= 100) precCount += 1;
   }
   if (precCount > 0) {
     bufStr(out, "    let precTblPtr: usize = glrPrecTableNew("); bufI32(out, precCount + 8); bufStr(out, ");\n");
     for (let pi: i32 = 0; pi < gc.prodCount; pi++) {
       let gp: GProd = changetype<GProd>(gc.prodsPtr + ((pi * sizeof(GProd)) as usize));
-      if (gp.prec != 0 && gp.cstKind >= 100) {
-        bufStr(out, "    glrPrecSet(precTblPtr, "); bufI32(out, gp.cstKind);
+      let rawK: i32 = gp.cstKind & 0xffff;
+      if (gp.prec != 0 && rawK >= 100) {
+        bufStr(out, "    glrPrecSet(precTblPtr, "); bufI32(out, rawK);
         bufStr(out, ", "); bufI32(out, gp.prec);
         bufStr(out, ", "); bufI32(out, gp.assoc);
         bufStr(out, ", 0);\n");
@@ -1099,8 +1597,49 @@ export fn emitLanguageGlrTablesMs(
   bufStr(out, "  }\n");
   bufStr(out, "  glrSetActivePrecTable(cachedPrecTblPtr);\n");
   bufStr(out, "  dslTokenize(lexPtr);\n");
-  bufStr(out, "  lastArenaPtr = cstNewArena(srcPtr, srcLen, 1024);\n");
-  bufStr(out, "  return glrParse(cachedTblPtr, lexPtr, lastArenaPtr, cachedTermMapPtr, "); bufI32(out, res.numTerms); bufStr(out, ");\n");
+  bufStr(out, "  let initCap: i32 = srcLen > 4096 ? (srcLen >> 2) : 1024;\n");
+  bufStr(out, "  lastArenaPtr = cstNewArena(srcPtr, srcLen, initCap);\n");
+  bufStr(out, "  lastRootId = glrParse(cachedTblPtr, lexPtr, lastArenaPtr, cachedTermMapPtr, "); bufI32(out, res.numTerms); bufStr(out, ");\n");
+  bufStr(out, "  return lastRootId;\n}\n\n");
+  bufStr(out, "@unsafe\nexport fn aotGlrCountCstErrors(arenaPtr: usize): i32 {\n");
+  bufStr(out, "  if (arenaPtr == 0) return 0;\n");
+  bufStr(out, "  let a: CstArena = changetype<CstArena>(arenaPtr);\n");
+  bufStr(out, "  let cnt: i32 = 0;\n");
+  bufStr(out, "  for (let i: i32 = 0; i < a.nodeCount; i += 1) {\n");
+  bufStr(out, "    if (changetype<CstNode>(cstNodePtr(arenaPtr, i)).kind == CST_ERROR) cnt += 1;\n");
+  bufStr(out, "  }\n  return cnt;\n}\n\n");
+  bufStr(out, "@unsafe\nexport fn aotGlrNodeTextEq(arenaPtr: usize, nodeId: i32, litPtr: usize, litLen: i32): bool {\n");
+  bufStr(out, "  if (arenaPtr == 0 || nodeId < 0) return false;\n");
+  bufStr(out, "  let a: CstArena = changetype<CstArena>(arenaPtr);\n");
+  bufStr(out, "  let n: CstNode = changetype<CstNode>(cstNodePtr(arenaPtr, nodeId));\n");
+  bufStr(out, "  if (n.end - n.start != litLen) return false;\n");
+  bufStr(out, "  for (let i: i32 = 0; i < litLen; i += 1) {\n");
+  bufStr(out, "    if (load<u8>(a.srcPtr + ((n.start + i) as usize)) != load<u8>(litPtr + (i as usize))) return false;\n");
+  bufStr(out, "  }\n  return true;\n}\n\n");
+  bufStr(out, "@unsafe\nexport fn aotGlrParseArena(srcPtr: usize, srcLen: i32): usize {\n");
+  bufStr(out, "  let root: i32 = parseWithAotGlr(srcPtr, srcLen);\n");
+  bufStr(out, "  if (root < 0 && lastArenaPtr != 0) {\n");
+  bufStr(out, "    lastRootId = cstNewNode(lastArenaPtr, CST_ERROR, 0, srcLen);\n");
+  bufStr(out, "  }\n  return lastArenaPtr;\n}\n\n");
+  bufStr(out, "@unsafe\nexport fn aotGlrParse(srcPtr: usize, srcLen: i32): ptr<AotParseResult> {\n");
+  bufStr(out, "  let arena: usize = aotGlrParseArena(srcPtr, srcLen);\n");
+  bufStr(out, "  let rp: ptr<AotParseResult> = alloc(sizeof(AotParseResult)) as ptr<AotParseResult>;\n");
+  bufStr(out, "  rp.arena = arena;\n");
+  bufStr(out, "  rp.root = lastRootId;\n");
+  bufStr(out, "  rp.errorCount = aotGlrCountCstErrors(arena);\n");
+  bufStr(out, "  return rp;\n}\n\n");
+  bufStr(out, "export fn parseWithAotGlrFormat(fmtPtr: usize, fmtLen: i32, srcPtr: usize, srcLen: i32): i32 {\n");
+  bufStr(out, "  arenaInit(32);\n");
+  bufStr(out, "  if (fmtLen <= 0 || fmtLen > 64) return parseWithAotGlr(srcPtr, srcLen);\n");
+  bufStr(out, "  let totalLen: i32 = 6 + fmtLen + 3 + srcLen;\n");
+  bufStr(out, "  let tmp: usize = alloc(totalLen + 1);\n");
+  bufStr(out, "  store<u8>(tmp, 95); store<u8>(tmp + 1, 95); store<u8>(tmp + 2, 70); store<u8>(tmp + 3, 77); store<u8>(tmp + 4, 84); store<u8>(tmp + 5, 95);\n");
+  bufStr(out, "  for (let i: i32 = 0; i < fmtLen; i += 1) store<u8>(tmp + ((6 + i) as usize), load<u8>(fmtPtr + (i as usize)));\n");
+  bufStr(out, "  store<u8>(tmp + ((6 + fmtLen) as usize), 95); store<u8>(tmp + ((7 + fmtLen) as usize), 95); store<u8>(tmp + ((8 + fmtLen) as usize), 32);\n");
+  bufStr(out, "  let off: i32 = 9 + fmtLen;\n");
+  bufStr(out, "  for (let i: i32 = 0; i < srcLen; i += 1) store<u8>(tmp + ((off + i) as usize), load<u8>(srcPtr + (i as usize)));\n");
+  bufStr(out, "  store<u8>(tmp + (totalLen as usize), 0);\n");
+  bufStr(out, "  return parseWithAotGlr(tmp, totalLen);\n");
   bufStr(out, "}\n");
 
   let ob: Buf = changetype<Buf>(out);
@@ -1157,6 +1696,7 @@ export fn emitLanguageTablesBlob(
 
   let rulesFirstExpr: usize = 0;
   let lexerFirstExpr: usize = 0;
+  let formatsFirstExpr: usize = 0;
   let relSymPtr: usize = symPtr + baseDelta;
   for (let i: i32 = 0; i < symCount; i++) {
     let hdr: SymBlockHeader = changetype<SymBlockHeader>(relSymPtr + ((i * 24) as usize));
@@ -1165,11 +1705,13 @@ export fn emitLanguageTablesBlob(
       rulesFirstExpr = hdr.firstExpr;
     } else if ((symLitEq(blkName, hdr.blkLen, "lexer") || symLitEq(blkName, hdr.blkLen, "extras")) && lexerFirstExpr == 0) {
       lexerFirstExpr = hdr.firstExpr;
+    } else if (symLitEq(blkName, hdr.blkLen, "formats") && formatsFirstExpr == 0) {
+      formatsFirstExpr = hdr.firstExpr;
     }
   }
   if (rulesFirstExpr == 0) return -2;
 
-  let resPtr: usize = buildGlrFromRules(rulesFirstExpr, 0, 0, baseDelta);
+  let resPtr: usize = buildGlrFromRulesEx(rulesFirstExpr, formatsFirstExpr, 0, 0, baseDelta);
   if (resPtr == 0) return -3;
   let res: GlrBuildResult = changetype<GlrBuildResult>(resPtr);
   let gc: GlrComp = changetype<GlrComp>(res.gcPtr);
@@ -1205,6 +1747,8 @@ export fn emitLanguageTablesBlob(
         emitLextRec(dirBuf, 4, val, 0, 0, 0, 0); dirCount += 1;
       } else if (symLitEq(lnm, lhs.nameLen, "indent")) {
         emitLextRec(dirBuf, 5, val, 0, 0, 0, 0); dirCount += 1;
+      } else if (symLitEq(lnm, lhs.nameLen, "singleQuoteIdent")) {
+        emitLextRec(dirBuf, 10, val, 0, 0, 0, 0); dirCount += 1;
       } else if (symLitEq(lnm, lhs.nameLen, "lineComment")) {
         if (rhs.kind == NK_STR && rhs.nameLen > 0) {
           emitLextRec(dirBuf, 6, 0, reloc(rhs.namePtr, baseDelta), rhs.nameLen, 0, 0);
@@ -1275,6 +1819,9 @@ export fn emitLanguageTablesBlob(
         dirCount += 1;
       } else if (symLitEq(cnm, sn.nameLen, "indent") && sn.leftPtr != 0) {
         emitLextRec(dirBuf, 5, readSymBoolOrInt(sn.leftPtr, baseDelta), 0, 0, 0, 0);
+        dirCount += 1;
+      } else if (symLitEq(cnm, sn.nameLen, "singleQuoteIdent") && sn.leftPtr != 0) {
+        emitLextRec(dirBuf, 10, readSymBoolOrInt(sn.leftPtr, baseDelta), 0, 0, 0, 0);
         dirCount += 1;
       }
     }

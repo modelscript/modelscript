@@ -5,6 +5,8 @@ import {
   host_arg_get,
   host_read_file,
   host_write_file,
+  scratchMark,
+  scratchReset,
   sliceEq,
 } from "../../stage0/arena";
 import {
@@ -40,7 +42,7 @@ import {
   NK_UNARY,
   NK_WHILE,
 } from "../../stage0/ast";
-import { isPtrType, ptrElemType, TY_F32, TY_F64, TY_I32, TY_I64, TY_STRUCT_BASE, TY_U32, TY_U8, TY_USIZE } from "../../stage0/checker";
+import { isPtrType, ptrElemType, TY_F32, TY_F64, TY_I32, TY_I64, TY_STRUCT_BASE, TY_U32, TY_U64, TY_U8, TY_USIZE } from "../../stage0/checker";
 import { prepareProgram, prepareProgramMode, prepareProgramStrict } from "../../src/pipeline";
 import {
   TK_AMP,
@@ -78,6 +80,36 @@ import {
   queryMemoValPtr,
   querySetInput,
 } from "../../std/incremental/query";
+import {
+  IF_DEAD,
+  OP_CALL,
+  SsaBlock,
+  SsaFunc,
+  SsaInst,
+  ssaBlockPtr,
+  ssaComputeDomTree,
+  ssaComputeLoops,
+  ssaComputeRpoAndPreds,
+  ssaInstPtr,
+} from "../../src/ir/ssa-ir";
+import { ssaLowerAstFn } from "../../src/ir/ssa-lower";
+import {
+  ssaConstFoldAndSimplify,
+  ssaDce,
+  ssaEgraphOpt,
+  ssaFoldAddressing,
+  ssaGvnAndMemOpt,
+  ssaInlineCallees,
+  ssaInvertLoops,
+  ssaLicm,
+  ssaSelfInline,
+  ssaSetTargetVecLanes,
+  ssaSinkConstants,
+  ssaTailRecToLoop,
+  ssaVectorizeLoops,
+} from "../../src/ir/ssa-opt";
+import { IF_NOCLOBBER, ssaRegAlloc } from "../../src/ir/ssa-regalloc";
+import { emitSsaFnX64Ex } from "./ssa-emit";
 
 export struct Fixup {
   patchOffset: i32;
@@ -114,6 +146,7 @@ export struct XState {
   curFnIrqHasErrCode: i32;
   curFnIsSyscall: i32;
   targetMode: i32;
+  noSsa: i32;
 }
 
 export function newXBuf(cap: i32): usize { return bufNew(cap); }
@@ -157,7 +190,7 @@ export function addFixup(head: usize, patchOff: i32, targetId: i32): usize {
   return fPtr;
 }
 
-function addStrFixup(head: usize, patchOff: i32, ptr: usize, len: i32): usize {
+export function addStrFixup(head: usize, patchOff: i32, ptr: usize, len: i32): usize {
   let fPtr: usize = alloc(sizeof(Fixup));
   let f: Fixup = changetype<Fixup>(fPtr);
   f.patchOffset = patchOff;
@@ -356,7 +389,7 @@ function atomicElemTypeX(node: AstNode, ptrArg: usize, valArg: usize): i32 {
 }
 
 function isAtomic64X(ty: i32): bool {
-  return ty == TY_I64 || ty == TY_F64 || isPtrType(ty);
+  return ty == TY_I64 || ty == TY_U64 || ty == TY_F64 || isPtrType(ty);
 }
 
 function emitXFutexWaitBody(b: usize): void {
@@ -397,8 +430,36 @@ function emitXExpr(st: XState, exprPtr: usize): void {
   let k: i32 = node.kind;
 
   if (k == NK_INT || k == NK_BOOL) {
-    xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0xc0);
-    xU32(b, node.intVal);
+    if (k == NK_BOOL) {
+      xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0xc0);
+      xU32(b, node.intVal != 0 ? 1 : 0);
+      return;
+    }
+    let maxU32: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
+    let minI32: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
+    let maxI32: i64 = ((1 as i64) << (31 as i64)) - (1 as i64);
+    let v64: i64 = node.intVal as i64;
+    if ((node.intVal64 as i32) == node.intVal) {
+      if (
+        node.resolvedType == TY_I64 ||
+        node.resolvedType == TY_U64 ||
+        node.resolvedType == TY_U32 ||
+        node.resolvedType == TY_USIZE ||
+        isPtrType(node.resolvedType) ||
+        node.intVal64 > maxU32 ||
+        node.intVal64 < minI32
+      ) {
+        v64 = node.intVal64;
+      }
+    }
+    if (v64 >= minI32 && v64 <= maxI32) {
+      xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0xc0);
+      xU32(b, v64 as i32);
+    } else {
+      xByte(b, 0x48); xByte(b, 0xb8);
+      xU32(b, v64 as i32);
+      xU32(b, (v64 >> (32 as i64)) as i32);
+    }
     return;
   }
 
@@ -438,6 +499,11 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       // movq xmm0, rax; cvttsd2si eax, xmm0
       xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc0);
       xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, 0x2c); xByte(b, 0xc0);
+      if (node.resolvedType == TY_I32 || node.resolvedType == TY_I64) {
+        xByte(b, 0x48); xByte(b, 0x63); xByte(b, 0xc0); // movsxd rax, eax
+      }
+    } else if (!srcIsF && !dstIsF && node.resolvedType == TY_I64 && node.intVal != TY_I64 && node.intVal != TY_U64 && node.intVal != TY_U32 && node.intVal != TY_USIZE) {
+      xByte(b, 0x48); xByte(b, 0x63); xByte(b, 0xc0); // movsxd rax, eax
     }
     return;
   }
@@ -462,7 +528,7 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       xByte(b, 0x48); xByte(b, 0xf7); xByte(b, 0xd0);
     } else if (node.op == TK_STAR) {
       if (node.resolvedType == TY_U8) { xByte(b, 0x0f); xByte(b, 0xb6); xByte(b, 0x00); }
-      else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || isPtrType(node.resolvedType)) { xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x00); }
+      else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || node.resolvedType == TY_U64 || isPtrType(node.resolvedType)) { xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x00); }
       else if (node.resolvedType == TY_F32) {
         // movss xmm0, [rax]; cvtss2sd xmm0, xmm0; movq rax, xmm0
         xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x10); xByte(b, 0x00);
@@ -575,7 +641,7 @@ function emitXExpr(st: XState, exprPtr: usize): void {
     else if (op == TK_SHR) { xByte(b, 0x48); xByte(b, 0xd3); xByte(b, 0xf8); }
     else {
       let rt: i32 = changetype<AstNode>(node.right).resolvedType;
-      if (lt == TY_I64 || rt == TY_I64 || lt == TY_USIZE || rt == TY_USIZE || isPtrType(lt) || isPtrType(rt)) {
+      if (lt == TY_I64 || rt == TY_I64 || lt == TY_U64 || rt == TY_U64 || lt == TY_USIZE || rt == TY_USIZE || isPtrType(lt) || isPtrType(rt)) {
         xByte(b, 0x48);
       }
       xByte(b, 0x39); xByte(b, 0xc8);
@@ -638,8 +704,13 @@ function emitXExpr(st: XState, exprPtr: usize): void {
         xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x0c); xByte(b, 0x24);
         if (prop.resolvedType == TY_U8) {
           xByte(b, 0x88); xByte(b, 0x81); xU32(b, prop.resolvedIdx); // mov [rcx + off], al
-        } else if (prop.resolvedType == TY_F64) {
+        } else if (prop.resolvedType == TY_F64 || prop.resolvedType == TY_I64 || prop.resolvedType == TY_U64) {
           xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x81); xU32(b, prop.resolvedIdx); // mov [rcx + off], rax
+        } else if (prop.resolvedType == TY_F32) {
+          // movq xmm0, rax; cvtsd2ss xmm0, xmm0; movss [rcx + off], xmm0
+          xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc0);
+          xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0);
+          xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x11); xByte(b, 0x81); xU32(b, prop.resolvedIdx);
         } else {
           xByte(b, 0x89); xByte(b, 0x81); xU32(b, prop.resolvedIdx); // mov [rcx + off], eax
         }
@@ -655,6 +726,7 @@ function emitXExpr(st: XState, exprPtr: usize): void {
     let isWide: bool = firstElem != 0 && (
       changetype<AstNode>(firstElem).resolvedType == TY_F64 ||
       changetype<AstNode>(firstElem).resolvedType == TY_I64 ||
+      changetype<AstNode>(firstElem).resolvedType == TY_U64 ||
       isPtrType(changetype<AstNode>(firstElem).resolvedType)
     );
     let size: i32 = node.resolvedIdx > 0 ? node.resolvedIdx : 4;
@@ -677,7 +749,7 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       let elem: AstNode = changetype<AstNode>(elemPtr);
       emitXExpr(st, elemPtr);
       xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x0c); xByte(b, 0x24); // mov rcx, [rsp]
-      if (elem.resolvedType == TY_F64 || elem.resolvedType == TY_I64 || isPtrType(elem.resolvedType)) {
+      if (elem.resolvedType == TY_F64 || elem.resolvedType == TY_I64 || elem.resolvedType == TY_U64 || isPtrType(elem.resolvedType)) {
         xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x81); xU32(b, off);
         off += 8;
       } else {
@@ -697,8 +769,13 @@ function emitXExpr(st: XState, exprPtr: usize): void {
     }
     if (node.resolvedType == TY_U8) {
       xByte(b, 0x0f); xByte(b, 0xb6); xByte(b, 0x80); xU32(b, node.resolvedIdx); // movzx eax, byte [rax + off]
-    } else if (node.resolvedType == TY_F64) {
+    } else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || node.resolvedType == TY_U64) {
       xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x80); xU32(b, node.resolvedIdx); // mov rax, [rax + off]
+    } else if (node.resolvedType == TY_F32) {
+      // movss xmm0, [rax + off]; cvtss2sd xmm0, xmm0; movq rax, xmm0
+      xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x10); xByte(b, 0x80); xU32(b, node.resolvedIdx);
+      xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0);
+      xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x7e); xByte(b, 0xc0);
     } else if (node.resolvedType == TY_USIZE || node.resolvedType == TY_U32 || isPtrType(node.resolvedType) || node.resolvedType >= TY_STRUCT_BASE) {
       xByte(b, 0x8b); xByte(b, 0x80); xU32(b, node.resolvedIdx); // mov eax, dword [rax + off] (zero-extend)
     } else {
@@ -718,8 +795,13 @@ function emitXExpr(st: XState, exprPtr: usize): void {
     xByte(b, 0x59); // pop rcx (base)
     xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0xc8); // add rax, rcx
     if (node.resolvedType == TY_U8) { xByte(b, 0x0f); xByte(b, 0xb6); xByte(b, 0x00); } // movzx eax, byte [rax]
-    else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || isPtrType(node.resolvedType)) { xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x00); } // mov rax, [rax]
-    else if (node.resolvedType == TY_USIZE || node.resolvedType == TY_U32 || node.resolvedType >= TY_STRUCT_BASE) { xByte(b, 0x8b); xByte(b, 0x00); } // mov eax, dword [rax]
+    else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || node.resolvedType == TY_U64) { xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x00); } // mov rax, [rax]
+    else if (node.resolvedType == TY_F32) {
+      xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x10); xByte(b, 0x00); // movss xmm0, [rax]
+      xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0); // cvtss2sd xmm0, xmm0
+      xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x7e); xByte(b, 0xc0); // movq rax, xmm0
+    }
+    else if (node.resolvedType == TY_USIZE || node.resolvedType == TY_U32 || isPtrType(node.resolvedType) || node.resolvedType >= TY_STRUCT_BASE) { xByte(b, 0x8b); xByte(b, 0x00); } // mov eax, dword [rax]
     else { xByte(b, 0x48); xByte(b, 0x63); xByte(b, 0x00); } // movsxd rax, dword [rax]
     return;
   }
@@ -733,8 +815,15 @@ function emitXExpr(st: XState, exprPtr: usize): void {
         emitXExpr(st, node.right);
         xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0xc1);
         xByte(b, 0x58);
-        if (node.op == TK_PLUSEQ) { xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0xc8); }
-        else { xByte(b, 0x48); xByte(b, 0x29); xByte(b, 0xc8); }
+        if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_F32) {
+          xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc9); // movq xmm1, rcx
+          xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc0); // movq xmm0, rax
+          xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, node.op == TK_PLUSEQ ? 0x58 : 0x5c); xByte(b, 0xc1); // addsd/subsd xmm0, xmm1
+          xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x7e); xByte(b, 0xc0); // movq rax, xmm0
+        } else {
+          if (node.op == TK_PLUSEQ) { xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0xc8); }
+          else { xByte(b, 0x48); xByte(b, 0x29); xByte(b, 0xc8); }
+        }
       } else {
         emitXExpr(st, node.right);
       }
@@ -750,6 +839,12 @@ function emitXExpr(st: XState, exprPtr: usize): void {
           xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, 0x10); xByte(b, 0x81); xU32(b, lhs.resolvedIdx); // movsd xmm0, [rcx + disp32]
           xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, node.op == TK_PLUSEQ ? 0x58 : 0x5c); xByte(b, 0xc1); // addsd/subsd xmm0, xmm1
           xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x7e); xByte(b, 0xc0); // movq rax, xmm0
+        } else if (lhs.resolvedType == TY_F32) {
+          xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc8); // movq xmm1, rax
+          xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x10); xByte(b, 0x81); xU32(b, lhs.resolvedIdx); // movss xmm0, [rcx + disp32]
+          xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0); // cvtss2sd xmm0, xmm0
+          xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, node.op == TK_PLUSEQ ? 0x58 : 0x5c); xByte(b, 0xc1); // addsd/subsd xmm0, xmm1
+          xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x7e); xByte(b, 0xc0); // movq rax, xmm0
         } else {
           xByte(b, 0x8b); xByte(b, 0x91); xU32(b, lhs.resolvedIdx); // mov edx, [rcx + disp32]
           if (node.op == TK_PLUSEQ) { xByte(b, 0x01); xByte(b, 0xc2); } // add edx, eax
@@ -759,7 +854,12 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       }
       xByte(b, 0x59); // pop rcx (ptr)
       if (lhs.resolvedType == TY_U8) { xByte(b, 0x88); xByte(b, 0x81); xU32(b, lhs.resolvedIdx); }
-      else if (lhs.resolvedType == TY_F64) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x81); xU32(b, lhs.resolvedIdx); }
+      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x81); xU32(b, lhs.resolvedIdx); }
+      else if (lhs.resolvedType == TY_F32) {
+        xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc0); // movq xmm0, rax
+        xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0); // cvtsd2ss xmm0, xmm0
+        xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x11); xByte(b, 0x81); xU32(b, lhs.resolvedIdx); // movss [rcx + disp32], xmm0
+      }
       else { xByte(b, 0x89); xByte(b, 0x81); xU32(b, lhs.resolvedIdx); }
       if (lhs.extLen == 1) {
         xByte(b, 0x0f); xByte(b, 0xae); xByte(b, 0xf0); // mfence after MMIO store
@@ -781,7 +881,13 @@ function emitXExpr(st: XState, exprPtr: usize): void {
           xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, 0x10); xByte(b, 0x01); // movsd xmm0, [rcx]
           xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, node.op == TK_PLUSEQ ? 0x58 : 0x5c); xByte(b, 0xc1); // addsd/subsd xmm0, xmm1
           xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x7e); xByte(b, 0xc0); // movq rax, xmm0
-        } else if (lhs.resolvedType == TY_I64) {
+        } else if (lhs.resolvedType == TY_F32) {
+          xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc8); // movq xmm1, rax
+          xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x10); xByte(b, 0x01); // movss xmm0, [rcx]
+          xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0); // cvtss2sd xmm0, xmm0
+          xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, node.op == TK_PLUSEQ ? 0x58 : 0x5c); xByte(b, 0xc1); // addsd/subsd xmm0, xmm1
+          xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x7e); xByte(b, 0xc0); // movq rax, xmm0
+        } else if (lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) {
           xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x11); // mov rdx, [rcx]
           if (node.op == TK_PLUSEQ) { xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0xc2); }
           else { xByte(b, 0x48); xByte(b, 0x29); xByte(b, 0xc2); }
@@ -796,7 +902,12 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       }
       xByte(b, 0x59); // pop rcx (addr)
       if (lhs.resolvedType == TY_U8) { xByte(b, 0x88); xByte(b, 0x01); }
-      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || isPtrType(lhs.resolvedType)) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x01); }
+      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x01); }
+      else if (lhs.resolvedType == TY_F32) {
+        xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc0); // movq xmm0, rax
+        xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0); // cvtsd2ss xmm0, xmm0
+        xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x11); xByte(b, 0x01); // movss [rcx], xmm0
+      }
       else { xByte(b, 0x89); xByte(b, 0x01); }
     } else if (lhs.kind == NK_UNARY && lhs.op == TK_STAR) {
       emitXExpr(st, lhs.left);
@@ -804,7 +915,7 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       emitXExpr(st, node.right);
       xByte(b, 0x59); // pop rcx
       if (lhs.resolvedType == TY_U8) { xByte(b, 0x88); xByte(b, 0x01); }
-      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || isPtrType(lhs.resolvedType)) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x01); }
+      else if (lhs.resolvedType == TY_F64 || lhs.resolvedType == TY_I64 || lhs.resolvedType == TY_U64 || isPtrType(lhs.resolvedType)) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x01); }
       else if (lhs.resolvedType == TY_F32) {
         // movq xmm0, rax; cvtsd2ss xmm0, xmm0; movss [rcx], xmm0
         xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc0);
@@ -821,7 +932,13 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       // load<T>(ptr)
       emitXExpr(st, node.firstChild);
       if (node.resolvedType == TY_U8) { xByte(b, 0x0f); xByte(b, 0xb6); xByte(b, 0x00); } // movzx eax, byte [rax]
-      else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64) { xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x00); }
+      else if (node.resolvedType == TY_F64 || node.resolvedType == TY_I64 || node.resolvedType == TY_U64) { xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x00); }
+      else if (node.resolvedType == TY_F32) {
+        // movss xmm0, [rax]; cvtss2sd xmm0, xmm0; movq rax, xmm0
+        xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x10); xByte(b, 0x00);
+        xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0);
+        xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x7e); xByte(b, 0xc0);
+      }
       else if (node.resolvedType == TY_USIZE || node.resolvedType == TY_U32 || isPtrType(node.resolvedType) || node.resolvedType >= TY_STRUCT_BASE) { xByte(b, 0x8b); xByte(b, 0x00); }
       else { xByte(b, 0x48); xByte(b, 0x63); xByte(b, 0x00); }
       return;
@@ -836,7 +953,13 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       xByte(b, 0x59); // pop rcx
       let storeTy: i32 = node.extra != 0 ? changetype<AstNode>(node.extra).resolvedType : 1;
       if (storeTy == TY_U8) { xByte(b, 0x88); xByte(b, 0x01); }
-      else if (storeTy == TY_F64 || storeTy == TY_I64) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x01); }
+      else if (storeTy == TY_F64 || storeTy == TY_I64 || storeTy == TY_U64) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x01); }
+      else if (storeTy == TY_F32) {
+        // movq xmm0, rax; cvtsd2ss xmm0, xmm0; movss [rcx], xmm0
+        xByte(b, 0x66); xByte(b, 0x48); xByte(b, 0x0f); xByte(b, 0x6e); xByte(b, 0xc0);
+        xByte(b, 0xf2); xByte(b, 0x0f); xByte(b, 0x5a); xByte(b, 0xc0);
+        xByte(b, 0xf3); xByte(b, 0x0f); xByte(b, 0x11); xByte(b, 0x01);
+      }
       else { xByte(b, 0x89); xByte(b, 0x01); }
       return;
     }
@@ -862,6 +985,44 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       st.bumpFixups = addFixup(st.bumpFixups, pStore, 0);
       xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0xc8); // mov rax, rcx
       xByte(b, 0x48); xByte(b, 0xc1); xByte(b, 0xe8); xByte(b, 0x10); // shr rax, 16
+      return;
+    }
+    if (node.resolvedIdx == -30) {
+      // memory.copy(dst, src, len)
+      let arg0: usize = node.firstChild;
+      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      emitXExpr(st, arg0);
+      xByte(b, 0x50); // push dst
+      emitXExpr(st, arg1);
+      xByte(b, 0x50); // push src
+      emitXExpr(st, arg2);
+      xByte(b, 0x89); xByte(b, 0xc1); // mov ecx, eax
+      xByte(b, 0x5e); // pop rsi (src)
+      xByte(b, 0x5f); // pop rdi (dst)
+      xByte(b, 0x85); xByte(b, 0xc9); // test ecx, ecx
+      xByte(b, 0x7e); xByte(b, 0x03); // jle +3
+      xByte(b, 0xfc); // cld
+      xByte(b, 0xf3); xByte(b, 0xa4); // rep movsb
+      return;
+    }
+    if (node.resolvedIdx == -31) {
+      // memory.fill(dst, val, len)
+      let arg0: usize = node.firstChild;
+      let arg1: usize = arg0 != 0 ? changetype<AstNode>(arg0).next : 0;
+      let arg2: usize = arg1 != 0 ? changetype<AstNode>(arg1).next : 0;
+      emitXExpr(st, arg0);
+      xByte(b, 0x50); // push dst
+      emitXExpr(st, arg1);
+      xByte(b, 0x50); // push val
+      emitXExpr(st, arg2);
+      xByte(b, 0x89); xByte(b, 0xc1); // mov ecx, eax
+      xByte(b, 0x58); // pop rax (val)
+      xByte(b, 0x5f); // pop rdi (dst)
+      xByte(b, 0x85); xByte(b, 0xc9); // test ecx, ecx
+      xByte(b, 0x7e); xByte(b, 0x03); // jle +3
+      xByte(b, 0xfc); // cld
+      xByte(b, 0xf3); xByte(b, 0xaa); // rep stosb
       return;
     }
     if (node.resolvedIdx == -20) {
@@ -1268,7 +1429,7 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       emitXExpr(st, node.firstChild);
       let loadTy: i32 = node.resolvedType;
       if (loadTy == TY_U8) { xByte(b, 0x0f); xByte(b, 0xb6); xByte(b, 0x00); }
-      else if (loadTy == TY_F64 || loadTy == TY_I64 || loadTy == TY_USIZE || isPtrType(loadTy)) { xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x00); }
+      else if (loadTy == TY_F64 || loadTy == TY_I64 || loadTy == TY_U64 || loadTy == TY_USIZE || isPtrType(loadTy)) { xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x00); }
       else if (loadTy == TY_U32) { xByte(b, 0x8b); xByte(b, 0x00); }
       else if (node.resolvedType == TY_USIZE || node.resolvedType == TY_U32 || node.resolvedType >= TY_STRUCT_BASE) { xByte(b, 0x8b); xByte(b, 0x00); }
       else { xByte(b, 0x48); xByte(b, 0x63); xByte(b, 0x00); }
@@ -1287,7 +1448,7 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       else if (arg0 != 0 && isPtrType(changetype<AstNode>(arg0).resolvedType)) storeTy = ptrElemType(changetype<AstNode>(arg0).resolvedType);
       else if (arg1 != 0) storeTy = changetype<AstNode>(arg1).resolvedType;
       if (storeTy == TY_U8) { xByte(b, 0x88); xByte(b, 0x01); }
-      else if (storeTy == TY_F64 || storeTy == TY_I64 || storeTy == TY_USIZE || isPtrType(storeTy)) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x01); }
+      else if (storeTy == TY_F64 || storeTy == TY_I64 || storeTy == TY_U64 || storeTy == TY_USIZE || isPtrType(storeTy)) { xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x01); }
       else { xByte(b, 0x89); xByte(b, 0x01); }
       return;
     }
@@ -1481,23 +1642,63 @@ function emitXExpr(st: XState, exprPtr: usize): void {
       return;
     }
     if (node.resolvedIdx == -87) {
-      // callPtr(fnPtr, a0..a5) -> System V ABI indirect call
+      // callPtr(fnPtr, a0..a13) -> System V ABI indirect call (up to 14 args + fnPtr, 16B stack aligned)
       let cpArgc: i32 = 0;
       let ca: usize = node.firstChild;
-      while (ca != 0 && cpArgc < 7) {
+      while (ca != 0 && cpArgc < 15) {
         emitXExpr(st, ca);
         xByte(b, 0x50); // push rax
         cpArgc += 1;
         ca = changetype<AstNode>(ca).next;
       }
-      if (cpArgc >= 7) { xByte(b, 0x41); xByte(b, 0x59); } // pop r9
-      if (cpArgc >= 6) { xByte(b, 0x41); xByte(b, 0x58); } // pop r8
-      if (cpArgc >= 5) { xByte(b, 0x59); }                 // pop rcx
-      if (cpArgc >= 4) { xByte(b, 0x5a); }                 // pop rdx
-      if (cpArgc >= 3) { xByte(b, 0x5e); }                 // pop rsi
-      if (cpArgc >= 2) { xByte(b, 0x5f); }                 // pop rdi
-      if (cpArgc >= 1) { xByte(b, 0x58); }                 // pop rax (fnPtr)
+      if (cpArgc == 0) {
+        xByte(b, 0x48); xByte(b, 0x31); xByte(b, 0xc0); // xor rax, rax
+        return;
+      }
+      let nArgs: i32 = cpArgc - 1;
+      let nStack: i32 = nArgs > 6 ? nArgs - 6 : 0;
+      xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xe2); // mov r10, rsp
+      xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xe4); xByte(b, 0xf0); // and rsp, -16
+      if ((nStack & 1) == 0) {
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xec); xByte(b, 0x08); // sub rsp, 8
+      }
+      xByte(b, 0x41); xByte(b, 0x52); // push r10
+      let si: i32 = nStack - 1;
+      while (si >= 0) {
+        let sOff: i32 = (cpArgc - 1 - (7 + si)) * 8;
+        xByte(b, 0x49); xByte(b, 0x8b); xByte(b, 0x42); xByte(b, sOff); // mov rax, [r10 + sOff]
+        xByte(b, 0x50); // push rax
+        si -= 1;
+      }
+      if (nArgs >= 6) {
+        let o6: i32 = (cpArgc - 1 - 6) * 8;
+        xByte(b, 0x4d); xByte(b, 0x8b); xByte(b, 0x4a); xByte(b, o6); // mov r9, [r10 + o6]
+      }
+      if (nArgs >= 5) {
+        let o5: i32 = (cpArgc - 1 - 5) * 8;
+        xByte(b, 0x4d); xByte(b, 0x8b); xByte(b, 0x42); xByte(b, o5); // mov r8, [r10 + o5]
+      }
+      if (nArgs >= 4) {
+        let o4: i32 = (cpArgc - 1 - 4) * 8;
+        xByte(b, 0x49); xByte(b, 0x8b); xByte(b, 0x4a); xByte(b, o4); // mov rcx, [r10 + o4]
+      }
+      if (nArgs >= 3) {
+        let o3: i32 = (cpArgc - 1 - 3) * 8;
+        xByte(b, 0x49); xByte(b, 0x8b); xByte(b, 0x52); xByte(b, o3); // mov rdx, [r10 + o3]
+      }
+      if (nArgs >= 2) {
+        let o2: i32 = (cpArgc - 1 - 2) * 8;
+        xByte(b, 0x49); xByte(b, 0x8b); xByte(b, 0x72); xByte(b, o2); // mov rsi, [r10 + o2]
+      }
+      if (nArgs >= 1) {
+        let o1: i32 = (cpArgc - 1 - 1) * 8;
+        xByte(b, 0x49); xByte(b, 0x8b); xByte(b, 0x7a); xByte(b, o1); // mov rdi, [r10 + o1]
+      }
+      let o0: i32 = (cpArgc - 1) * 8;
+      xByte(b, 0x49); xByte(b, 0x8b); xByte(b, 0x42); xByte(b, o0); // mov rax, [r10 + o0] (fnPtr)
       xByte(b, 0xff); xByte(b, 0xd0); // call rax
+      xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x64); xByte(b, 0x24); xByte(b, nStack * 8); // mov rsp, [rsp + nStack*8]
+      xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xc4); xByte(b, cpArgc * 8); // add rsp, cpArgc*8
       return;
     }
     if (node.resolvedIdx == -88) {
@@ -1664,17 +1865,75 @@ function emitXExpr(st: XState, exprPtr: usize): void {
         xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0xc0); xU32(b, -1); // mov rax, -1
         xByte(b, 0xe9); let pReadEnd: i32 = xLen(b); xU32(b, 0);
         xPatch32(b, pOpenOk, xLen(b) - (pOpenOk + 4));
+
         xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xc0); // mov r8, rax (fd)
-        xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0xc7); // mov rdi, rax
+        xByte(b, 0x4d); xByte(b, 0x63); xByte(b, 0xd2); // movsxd r10, r10d (maxLen)
+        // fstat(fd, rsp) on 144-byte stack struct stat; st_size is at offset 48
+        xByte(b, 0x56); // push rsi (save outPtr)
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xec); xU32(b, 144); // sub rsp, 144
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xc7); // mov rdi, r8
+        xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0xe6); // mov rsi, rsp
+        xByte(b, 0xb8); xU32(b, 5); // mov eax, 5 (SYS_fstat)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x4c); xByte(b, 0x8b); xByte(b, 0x4c); xByte(b, 0x24); xByte(b, 0x30); // mov r9, [rsp+48] (st_size)
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xc4); xU32(b, 144); // add rsp, 144
+        xByte(b, 0x5e); // pop rsi (restore outPtr)
+
+        // If fstat failed (rax < 0) or st_size <= 0, fall back to single read(fd, outPtr, maxLen)
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0x00); // cmp rax, 0
+        xByte(b, 0x0f); xByte(b, 0x8c); let pReadFallback1: i32 = xLen(b); xU32(b, 0); // jl
+        xByte(b, 0x49); xByte(b, 0x83); xByte(b, 0xf9); xByte(b, 0x00); // cmp r9, 0
+        xByte(b, 0x0f); xByte(b, 0x8e); let pReadFallback2: i32 = xLen(b); xU32(b, 0); // jle
+
+        // If st_size > maxLen: close fd and return -2
+        xByte(b, 0x4d); xByte(b, 0x39); xByte(b, 0xd1); // cmp r9, r10
+        xByte(b, 0x0f); xByte(b, 0x8f); let pReadTooBig: i32 = xLen(b); xU32(b, 0); // jg
+
+        // Exact-size read loop: r10 = total = 0, rsi = outPtr + total, r9 = st_size
+        xByte(b, 0x45); xByte(b, 0x31); xByte(b, 0xd2); // xor r10d, r10d
+        let readLoopTop: i32 = xLen(b);
+        xByte(b, 0x4d); xByte(b, 0x39); xByte(b, 0xca); // cmp r10, r9
+        xByte(b, 0x0f); xByte(b, 0x8d); let pReadLoopDone1: i32 = xLen(b); xU32(b, 0); // jge
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xc7); // mov rdi, r8
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xca); // mov rdx, r9
+        xByte(b, 0x4c); xByte(b, 0x29); xByte(b, 0xd2); // sub rdx, r10
+        xByte(b, 0x31); xByte(b, 0xc0); // xor eax, eax (SYS_read = 0)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0x00); // cmp rax, 0
+        xByte(b, 0x0f); xByte(b, 0x8e); let pReadLoopDone2: i32 = xLen(b); xU32(b, 0); // jle
+        xByte(b, 0x49); xByte(b, 0x01); xByte(b, 0xc2); // add r10, rax
+        xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0xc6); // add rsi, rax
+        xByte(b, 0xe9); xU32(b, readLoopTop - (xLen(b) + 4)); // jmp readLoopTop
+        xByte(b, 0xe9); let pReadCloseJump: i32 = xLen(b); xU32(b, 0);
+
+        // Fallback single read(fd, outPtr, maxLen)
+        xPatch32(b, pReadFallback1, xLen(b) - (pReadFallback1 + 4));
+        xPatch32(b, pReadFallback2, xLen(b) - (pReadFallback2 + 4));
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xc7); // mov rdi, r8
         xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xd2); // mov rdx, r10
-        xByte(b, 0x31); xByte(b, 0xc0); // SYS_read (0)
-        xByte(b, 0x0f); xByte(b, 0x05);
-        xByte(b, 0x50); // push rax
+        xByte(b, 0x31); xByte(b, 0xc0); // xor eax, eax (SYS_read = 0)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xc2); // mov r10, rax
+
+        // Close fd and return r10
+        xPatch32(b, pReadLoopDone1, xLen(b) - (pReadLoopDone1 + 4));
+        xPatch32(b, pReadLoopDone2, xLen(b) - (pReadLoopDone2 + 4));
+        xPatch32(b, pReadCloseJump, xLen(b) - (pReadCloseJump + 4));
         xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xc7); // mov rdi, r8
         xByte(b, 0xb8); xU32(b, 3); // SYS_close
         xByte(b, 0x0f); xByte(b, 0x05);
-        xByte(b, 0x58); // pop rax
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xd0); // mov rax, r10
+        xByte(b, 0xe9); let pReadEnd2: i32 = xLen(b); xU32(b, 0);
+
+        // Too big: close fd and return -2
+        xPatch32(b, pReadTooBig, xLen(b) - (pReadTooBig + 4));
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xc7); // mov rdi, r8
+        xByte(b, 0xb8); xU32(b, 3); // SYS_close
+        xByte(b, 0x0f); xByte(b, 0x05);
+        xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0xc0); xU32(b, -2); // mov rax, -2
+
         xPatch32(b, pReadEnd, xLen(b) - (pReadEnd + 4));
+        xPatch32(b, pReadEnd2, xLen(b) - (pReadEnd2 + 4));
         return;
       }
       if (matchBuiltin(callee.namePtr, callee.nameLen, "host_write_file")) {
@@ -1697,6 +1956,318 @@ function emitXExpr(st: XState, exprPtr: usize): void {
         xByte(b, 0x0f); xByte(b, 0x05);
         xByte(b, 0x58); // pop rax
         xPatch32(b, pWriteEnd, xLen(b) - (pWriteEnd + 4));
+        return;
+      }
+      if (matchBuiltin(callee.namePtr, callee.nameLen, "host_list_dir")) {
+        // rdi=dirPtr, rsi=dirLen, rdx=outPtr, rcx=maxLen
+        xByte(b, 0x48); xByte(b, 0x63); xByte(b, 0xf6); // movsxd rsi, esi
+        xByte(b, 0x4c); xByte(b, 0x63); xByte(b, 0xd1); // movsxd r10, ecx (maxLen)
+        xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xd1); // mov r9, rdx (outPtr)
+        // Check 0 <= dirLen < 4096 and maxLen >= 0
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xfe); xByte(b, 0x00); // cmp rsi, 0
+        xByte(b, 0x0f); xByte(b, 0x8c); let pLdBad1: i32 = xLen(b); xU32(b, 0); // jl
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xfe); xU32(b, 4096); // cmp rsi, 4096
+        xByte(b, 0x0f); xByte(b, 0x8d); let pLdBad2: i32 = xLen(b); xU32(b, 0); // jge
+        xByte(b, 0x49); xByte(b, 0x83); xByte(b, 0xfa); xByte(b, 0x00); // cmp r10, 0
+        xByte(b, 0x0f); xByte(b, 0x8c); let pLdBad3: i32 = xLen(b); xU32(b, 0); // jl
+
+        // Stack frame (32800 bytes, 16-byte aligned):
+        // [rsp+0..32767]: temp null-terminated dir path, then getdents64 scratchBuf
+        // [rsp+32768]: off (i64)
+        // [rsp+32776]: outPtr
+        // [rsp+32784]: maxLen
+        // [rsp+32792]: fd
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xec); xU32(b, 32800); // sub rsp, 32800
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0x8c); xByte(b, 0x24); xU32(b, 32776); // mov [rsp+32776], r9
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0x94); xByte(b, 0x24); xU32(b, 32784); // mov [rsp+32784], r10
+
+        // Copy dirPtr[0..dirLen] -> [rsp..rsp+dirLen], null-terminate
+        xByte(b, 0x31); xByte(b, 0xc0); // xor eax, eax
+        let ldCopyTop: i32 = xLen(b);
+        xByte(b, 0x48); xByte(b, 0x39); xByte(b, 0xf0); // cmp rax, rsi
+        xByte(b, 0x0f); xByte(b, 0x8d); let pLdCopyDone: i32 = xLen(b); xU32(b, 0); // jge
+        xByte(b, 0x8a); xByte(b, 0x0c); xByte(b, 0x07); // mov cl, [rdi+rax]
+        xByte(b, 0x88); xByte(b, 0x0c); xByte(b, 0x04); // mov [rsp+rax], cl
+        xByte(b, 0x48); xByte(b, 0xff); xByte(b, 0xc0); // inc rax
+        xByte(b, 0xe9); xU32(b, ldCopyTop - (xLen(b) + 4)); // jmp ldCopyTop
+        xPatch32(b, pLdCopyDone, xLen(b) - (pLdCopyDone + 4));
+        xByte(b, 0xc6); xByte(b, 0x04); xByte(b, 0x04); xByte(b, 0x00); // mov byte [rsp+rax], 0
+
+        // openat(AT_FDCWD=-100, rsp, O_RDONLY|O_DIRECTORY=0x10000, 0) -> syscall 257
+        xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0xc7); xU32(b, -100); // mov rdi, -100
+        xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0xe6); // mov rsi, rsp
+        xByte(b, 0xba); xU32(b, 0x10000); // mov edx, 0x10000
+        xByte(b, 0x45); xByte(b, 0x31); xByte(b, 0xd2); // xor r10d, r10d
+        xByte(b, 0xb8); xU32(b, 257); // mov eax, 257 (SYS_openat)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0x00); // cmp rax, 0
+        xByte(b, 0x0f); xByte(b, 0x8c); let pLdOpenFail: i32 = xLen(b); xU32(b, 0); // jl
+
+        xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 32792); // mov [rsp+32792], rax (fd)
+        xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 32768); xU32(b, 0); // mov qword [rsp+32768], 0 (off)
+        xByte(b, 0x4c); xByte(b, 0x8b); xByte(b, 0x8c); xByte(b, 0x24); xU32(b, 32776); // mov r9, [rsp+32776] (outPtr)
+        xByte(b, 0x4c); xByte(b, 0x8b); xByte(b, 0x94); xByte(b, 0x24); xU32(b, 32784); // mov r10, [rsp+32784] (maxLen)
+
+        // Outer loop: getdents64(fd, rsp, 32768) -> syscall 217
+        let ldDentsTop: i32 = xLen(b);
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 32792); // mov rdi, [rsp+32792]
+        xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0xe6); // mov rsi, rsp
+        xByte(b, 0xba); xU32(b, 32768); // mov edx, 32768
+        xByte(b, 0xb8); xU32(b, 217); // mov eax, 217 (SYS_getdents64)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0x00); // cmp rax, 0
+        xByte(b, 0x0f); xByte(b, 0x8e); let pLdDentsDone1: i32 = xLen(b); xU32(b, 0); // jle
+
+        xByte(b, 0x31); xByte(b, 0xc9); // xor ecx, ecx (bpos = 0)
+        xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xc3); // mov r11, rax (nread)
+
+        // Inner loop over dirents in [rsp .. rsp+r11)
+        let ldEntTop: i32 = xLen(b);
+        xByte(b, 0x4c); xByte(b, 0x39); xByte(b, 0xd9); // cmp rcx, r11
+        xByte(b, 0x0f); xByte(b, 0x8d); let pLdBatchDone: i32 = xLen(b); xU32(b, 0); // jge
+        xByte(b, 0x48); xByte(b, 0x8d); xByte(b, 0x34); xByte(b, 0x0c); // lea rsi, [rsp+rcx]
+
+        // Skip "." and ".."
+        xByte(b, 0x8a); xByte(b, 0x46); xByte(b, 0x13); // mov al, [rsi+19]
+        xByte(b, 0x3c); xByte(b, 0x2e); // cmp al, '.'
+        xByte(b, 0x0f); xByte(b, 0x85); let pLdNotDot1: i32 = xLen(b); xU32(b, 0); // jne
+        xByte(b, 0x8a); xByte(b, 0x46); xByte(b, 0x14); // mov al, [rsi+20]
+        xByte(b, 0x84); xByte(b, 0xc0); // test al, al
+        xByte(b, 0x0f); xByte(b, 0x84); let pLdSkipDot1: i32 = xLen(b); xU32(b, 0); // je
+        xByte(b, 0x3c); xByte(b, 0x2e); // cmp al, '.'
+        xByte(b, 0x0f); xByte(b, 0x85); let pLdNotDot2: i32 = xLen(b); xU32(b, 0); // jne
+        xByte(b, 0x8a); xByte(b, 0x46); xByte(b, 0x15); // mov al, [rsi+21]
+        xByte(b, 0x84); xByte(b, 0xc0); // test al, al
+        xByte(b, 0x0f); xByte(b, 0x84); let pLdSkipDot2: i32 = xLen(b); xU32(b, 0); // je
+
+        xPatch32(b, pLdNotDot1, xLen(b) - (pLdNotDot1 + 4));
+        xPatch32(b, pLdNotDot2, xLen(b) - (pLdNotDot2 + 4));
+
+        // rdi = strlen(d_name at [rsi+19])
+        xByte(b, 0x31); xByte(b, 0xff); // xor edi, edi
+        let ldStrTop: i32 = xLen(b);
+        xByte(b, 0x80); xByte(b, 0x7c); xByte(b, 0x3e); xByte(b, 0x13); xByte(b, 0x00); // cmp byte [rsi+rdi+19], 0
+        xByte(b, 0x0f); xByte(b, 0x84); let pLdStrDone: i32 = xLen(b); xU32(b, 0); // je
+        xByte(b, 0x48); xByte(b, 0xff); xByte(b, 0xc7); // inc rdi
+        xByte(b, 0xe9); xU32(b, ldStrTop - (xLen(b) + 4)); // jmp ldStrTop
+        xPatch32(b, pLdStrDone, xLen(b) - (pLdStrDone + 4));
+
+        // Check off + nameLen + 2 <= maxLen (r10)
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 32768); // mov rax, [rsp+32768]
+        xByte(b, 0x48); xByte(b, 0x8d); xByte(b, 0x54); xByte(b, 0x38); xByte(b, 0x02); // lea rdx, [rax+rdi+2]
+        xByte(b, 0x4c); xByte(b, 0x39); xByte(b, 0xd2); // cmp rdx, r10
+        xByte(b, 0x0f); xByte(b, 0x8f); let pLdDentsDone2: i32 = xLen(b); xU32(b, 0); // jg
+
+        // Copy d_name into outPtr + off (r8)
+        xByte(b, 0x4d); xByte(b, 0x8d); xByte(b, 0x04); xByte(b, 0x01); // lea r8, [r9+rax]
+        xByte(b, 0x31); xByte(b, 0xd2); // xor edx, edx
+        let ldNameCopyTop: i32 = xLen(b);
+        xByte(b, 0x48); xByte(b, 0x39); xByte(b, 0xfa); // cmp rdx, rdi
+        xByte(b, 0x0f); xByte(b, 0x8d); let pLdNameCopyDone: i32 = xLen(b); xU32(b, 0); // jge
+        xByte(b, 0x8a); xByte(b, 0x44); xByte(b, 0x16); xByte(b, 0x13); // mov al, [rsi+rdx+19]
+        xByte(b, 0x41); xByte(b, 0x88); xByte(b, 0x04); xByte(b, 0x10); // mov [r8+rdx], al
+        xByte(b, 0x48); xByte(b, 0xff); xByte(b, 0xc2); // inc rdx
+        xByte(b, 0xe9); xU32(b, ldNameCopyTop - (xLen(b) + 4)); // jmp ldNameCopyTop
+        xPatch32(b, pLdNameCopyDone, xLen(b) - (pLdNameCopyDone + 4));
+
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 32768); // mov rax, [rsp+32768]
+        xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0xf8); // add rax, rdi
+        xByte(b, 0x80); xByte(b, 0x7e); xByte(b, 0x12); xByte(b, 0x04); // cmp byte [rsi+18], 4 (DT_DIR)
+        xByte(b, 0x0f); xByte(b, 0x85); let pLdNotDir: i32 = xLen(b); xU32(b, 0); // jne
+        xByte(b, 0x41); xByte(b, 0xc6); xByte(b, 0x04); xByte(b, 0x01); xByte(b, 0x2f); // mov byte [r9+rax], '/'
+        xByte(b, 0x48); xByte(b, 0xff); xByte(b, 0xc0); // inc rax
+        xPatch32(b, pLdNotDir, xLen(b) - (pLdNotDir + 4));
+        xByte(b, 0x41); xByte(b, 0xc6); xByte(b, 0x04); xByte(b, 0x01); xByte(b, 0x0a); // mov byte [r9+rax], '\n'
+        xByte(b, 0x48); xByte(b, 0xff); xByte(b, 0xc0); // inc rax
+        xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 32768); // mov [rsp+32768], rax
+
+        // Advance bpos += d_reclen
+        xPatch32(b, pLdSkipDot1, xLen(b) - (pLdSkipDot1 + 4));
+        xPatch32(b, pLdSkipDot2, xLen(b) - (pLdSkipDot2 + 4));
+        xByte(b, 0x0f); xByte(b, 0xb7); xByte(b, 0x56); xByte(b, 0x10); // movzx edx, word [rsi+16]
+        xByte(b, 0x48); xByte(b, 0x85); xByte(b, 0xd2); // test rdx, rdx
+        xByte(b, 0x0f); xByte(b, 0x84); let pLdDentsDone3: i32 = xLen(b); xU32(b, 0); // jz
+        xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0xd1); // add rcx, rdx
+        xByte(b, 0xe9); xU32(b, ldEntTop - (xLen(b) + 4)); // jmp ldEntTop
+
+        xPatch32(b, pLdBatchDone, xLen(b) - (pLdBatchDone + 4));
+        xByte(b, 0xe9); xU32(b, ldDentsTop - (xLen(b) + 4)); // jmp ldDentsTop
+
+        // Close fd and return off
+        xPatch32(b, pLdDentsDone1, xLen(b) - (pLdDentsDone1 + 4));
+        xPatch32(b, pLdDentsDone2, xLen(b) - (pLdDentsDone2 + 4));
+        xPatch32(b, pLdDentsDone3, xLen(b) - (pLdDentsDone3 + 4));
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 32792); // mov rdi, [rsp+32792]
+        xByte(b, 0xb8); xU32(b, 3); // mov eax, 3 (SYS_close)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 32768); // mov rax, [rsp+32768]
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xc4); xU32(b, 32800); // add rsp, 32800
+        xByte(b, 0xe9); let pLdEnd1: i32 = xLen(b); xU32(b, 0);
+
+        xPatch32(b, pLdOpenFail, xLen(b) - (pLdOpenFail + 4));
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xc4); xU32(b, 32800); // add rsp, 32800
+
+        xPatch32(b, pLdBad1, xLen(b) - (pLdBad1 + 4));
+        xPatch32(b, pLdBad2, xLen(b) - (pLdBad2 + 4));
+        xPatch32(b, pLdBad3, xLen(b) - (pLdBad3 + 4));
+        xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0xc0); xU32(b, -1); // mov rax, -1
+        xPatch32(b, pLdEnd1, xLen(b) - (pLdEnd1 + 4));
+        return;
+      }
+      if (matchBuiltin(callee.namePtr, callee.nameLen, "host_exec")) {
+        // rdi=cmdPtr, rsi=cmdLen, rdx=outPtr, rcx=maxLen
+        xByte(b, 0x48); xByte(b, 0x63); xByte(b, 0xf6); // movsxd rsi, esi
+        xByte(b, 0x4c); xByte(b, 0x63); xByte(b, 0xd1); // movsxd r10, ecx (maxLen)
+        xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xd1); // mov r9, rdx (outPtr)
+        // Check 0 <= cmdLen < 4096 and maxLen >= 0
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xfe); xByte(b, 0x00); // cmp rsi, 0
+        xByte(b, 0x0f); xByte(b, 0x8c); let pExBad1: i32 = xLen(b); xU32(b, 0); // jl
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xfe); xU32(b, 4096); // cmp rsi, 4096
+        xByte(b, 0x0f); xByte(b, 0x8d); let pExBad2: i32 = xLen(b); xU32(b, 0); // jge
+        xByte(b, 0x49); xByte(b, 0x83); xByte(b, 0xfa); xByte(b, 0x00); // cmp r10, 0
+        xByte(b, 0x0f); xByte(b, 0x8c); let pExBad3: i32 = xLen(b); xU32(b, 0); // jl
+
+        // Stack frame (4144 bytes, 16-byte aligned):
+        // [rsp+0..4095]: null-terminated cmdStr
+        // [rsp+4096]: fds[0] (i32), [rsp+4100]: fds[1] (i32)
+        // [rsp+4104]: outPtr
+        // [rsp+4112]: maxLen
+        // [rsp+4120]: pid
+        // [rsp+4128]: status
+        // [rsp+4136]: off
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xec); xU32(b, 4144); // sub rsp, 4144
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0x8c); xByte(b, 0x24); xU32(b, 4104); // mov [rsp+4104], r9
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0x94); xByte(b, 0x24); xU32(b, 4112); // mov [rsp+4112], r10
+
+        // Copy cmdPtr[0..cmdLen] -> [rsp..rsp+cmdLen], null-terminate
+        xByte(b, 0x31); xByte(b, 0xc0); // xor eax, eax
+        let exCopyTop: i32 = xLen(b);
+        xByte(b, 0x48); xByte(b, 0x39); xByte(b, 0xf0); // cmp rax, rsi
+        xByte(b, 0x0f); xByte(b, 0x8d); let pExCopyDone: i32 = xLen(b); xU32(b, 0); // jge
+        xByte(b, 0x8a); xByte(b, 0x0c); xByte(b, 0x07); // mov cl, [rdi+rax]
+        xByte(b, 0x88); xByte(b, 0x0c); xByte(b, 0x04); // mov [rsp+rax], cl
+        xByte(b, 0x48); xByte(b, 0xff); xByte(b, 0xc0); // inc rax
+        xByte(b, 0xe9); xU32(b, exCopyTop - (xLen(b) + 4)); // jmp exCopyTop
+        xPatch32(b, pExCopyDone, xLen(b) - (pExCopyDone + 4));
+        xByte(b, 0xc6); xByte(b, 0x04); xByte(b, 0x04); xByte(b, 0x00); // mov byte [rsp+rax], 0
+
+        // pipe2(&fds[0], 0) -> syscall 293
+        xByte(b, 0x48); xByte(b, 0x8d); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4096); // lea rdi, [rsp+4096]
+        xByte(b, 0x31); xByte(b, 0xf6); // xor esi, esi
+        xByte(b, 0xb8); xU32(b, 293); // mov eax, 293 (SYS_pipe2)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0x00); // cmp rax, 0
+        xByte(b, 0x0f); xByte(b, 0x8c); let pExPipeFail: i32 = xLen(b); xU32(b, 0); // jl
+
+        // fork() -> syscall 57
+        xByte(b, 0xb8); xU32(b, 57); // mov eax, 57 (SYS_fork)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0x00); // cmp rax, 0
+        xByte(b, 0x0f); xByte(b, 0x8c); let pExForkFail: i32 = xLen(b); xU32(b, 0); // jl
+        xByte(b, 0x0f); xByte(b, 0x84); let pExChild: i32 = xLen(b); xU32(b, 0); // je (pid == 0)
+
+        // Parent (pid > 0 in rax):
+        xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 4120); // mov [rsp+4120], rax (pid)
+        xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 4136); xU32(b, 0); // mov qword [rsp+4136], 0 (off)
+        xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4100); // mov edi, [rsp+4100] (fds[1])
+        xByte(b, 0xb8); xU32(b, 3); // mov eax, 3 (SYS_close)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+
+        let exReadTop: i32 = xLen(b);
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 4136); // mov rax, [rsp+4136] (off)
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x94); xByte(b, 0x24); xU32(b, 4112); // mov rdx, [rsp+4112] (maxLen)
+        xByte(b, 0x48); xByte(b, 0x29); xByte(b, 0xc2); // sub rdx, rax
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xfa); xByte(b, 0x00); // cmp rdx, 0
+        xByte(b, 0x0f); xByte(b, 0x8e); let pExReadDone1: i32 = xLen(b); xU32(b, 0); // jle
+        xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4096); // mov edi, [rsp+4096] (fds[0])
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0xb4); xByte(b, 0x24); xU32(b, 4104); // mov rsi, [rsp+4104] (outPtr)
+        xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0xc6); // add rsi, rax
+        xByte(b, 0x31); xByte(b, 0xc0); // xor eax, eax (SYS_read = 0)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0x00); // cmp rax, 0
+        xByte(b, 0x0f); xByte(b, 0x8f); let pExGotBytes: i32 = xLen(b); xU32(b, 0); // jg
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0xfc); // cmp rax, -4 (-EINTR)
+        xByte(b, 0x0f); xByte(b, 0x84); xU32(b, exReadTop - (xLen(b) + 4)); // je exReadTop
+        xByte(b, 0xe9); let pExReadDone2: i32 = xLen(b); xU32(b, 0); // jmp
+
+        xPatch32(b, pExGotBytes, xLen(b) - (pExGotBytes + 4));
+        xByte(b, 0x48); xByte(b, 0x01); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 4136); // add [rsp+4136], rax
+        xByte(b, 0xe9); xU32(b, exReadTop - (xLen(b) + 4)); // jmp exReadTop
+
+        xPatch32(b, pExReadDone1, xLen(b) - (pExReadDone1 + 4));
+        xPatch32(b, pExReadDone2, xLen(b) - (pExReadDone2 + 4));
+        xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4096); // mov edi, [rsp+4096] (fds[0])
+        xByte(b, 0xb8); xU32(b, 3); // mov eax, 3 (SYS_close)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+
+        let exWaitTop: i32 = xLen(b);
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4120); // mov rdi, [rsp+4120] (pid)
+        xByte(b, 0x48); xByte(b, 0x8d); xByte(b, 0xb4); xByte(b, 0x24); xU32(b, 4128); // lea rsi, [rsp+4128] (&status)
+        xByte(b, 0x31); xByte(b, 0xd2); // xor edx, edx
+        xByte(b, 0x45); xByte(b, 0x31); xByte(b, 0xd2); // xor r10d, r10d
+        xByte(b, 0xb8); xU32(b, 61); // mov eax, 61 (SYS_wait4)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x48); xByte(b, 0x83); xByte(b, 0xf8); xByte(b, 0xfc); // cmp rax, -4 (-EINTR)
+        xByte(b, 0x0f); xByte(b, 0x84); xU32(b, exWaitTop - (xLen(b) + 4)); // je exWaitTop
+
+        xByte(b, 0x48); xByte(b, 0x8b); xByte(b, 0x84); xByte(b, 0x24); xU32(b, 4136); // mov rax, [rsp+4136] (off)
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xc4); xU32(b, 4144); // add rsp, 4144
+        xByte(b, 0xe9); let pExEnd1: i32 = xLen(b); xU32(b, 0);
+
+        // Child (pid == 0):
+        xPatch32(b, pExChild, xLen(b) - (pExChild + 4));
+        xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xe0); // mov r8, rsp (cmdStr)
+        xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4096); // mov edi, [rsp+4096] (fds[0])
+        xByte(b, 0xb8); xU32(b, 3); // mov eax, 3 (SYS_close)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4100); // mov edi, [rsp+4100] (fds[1])
+        xByte(b, 0xbe); xU32(b, 1); // mov esi, 1
+        xByte(b, 0xb8); xU32(b, 33); // mov eax, 33 (SYS_dup2)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4100); // mov edi, [rsp+4100] (fds[1])
+        xByte(b, 0x83); xByte(b, 0xff); xByte(b, 0x01); // cmp edi, 1
+        xByte(b, 0x0f); xByte(b, 0x84); let pExSkipCloseW: i32 = xLen(b); xU32(b, 0); // je
+        xByte(b, 0xb8); xU32(b, 3); // mov eax, 3 (SYS_close)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xPatch32(b, pExSkipCloseW, xLen(b) - (pExSkipCloseW + 4));
+
+        // Push "/bin/sh\0" and "-c\0", build argv = ["/bin/sh", "-c", cmdStr, NULL]
+        xByte(b, 0x48); xByte(b, 0xb8); xU32(b, 0x6e69622f); xU32(b, 0x0068732f); // movabs rax, "/bin/sh\0"
+        xByte(b, 0x50); // push rax
+        xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xe1); // mov r9, rsp
+        xByte(b, 0xb8); xU32(b, 0x0000632d); // mov eax, "-c\0\0"
+        xByte(b, 0x50); // push rax
+        xByte(b, 0x49); xByte(b, 0x89); xByte(b, 0xe2); // mov r10, rsp
+        xByte(b, 0x6a); xByte(b, 0x00); // push 0 (NULL)
+        xByte(b, 0x41); xByte(b, 0x50); // push r8 (cmdStr)
+        xByte(b, 0x41); xByte(b, 0x52); // push r10 ("-c")
+        xByte(b, 0x41); xByte(b, 0x51); // push r9 ("/bin/sh")
+        xByte(b, 0x4c); xByte(b, 0x89); xByte(b, 0xcf); // mov rdi, r9
+        xByte(b, 0x48); xByte(b, 0x89); xByte(b, 0xe6); // mov rsi, rsp
+        xByte(b, 0x31); xByte(b, 0xd2); // xor edx, edx
+        xByte(b, 0xb8); xU32(b, 59); // mov eax, 59 (SYS_execve)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0xbf); xU32(b, 127); // mov edi, 127
+        xByte(b, 0xb8); xU32(b, 60); // mov eax, 60 (SYS_exit)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+
+        // fork failure cleanup: close fds[0] and fds[1]
+        xPatch32(b, pExForkFail, xLen(b) - (pExForkFail + 4));
+        xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4096); // mov edi, [rsp+4096]
+        xByte(b, 0xb8); xU32(b, 3); // mov eax, 3 (SYS_close)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+        xByte(b, 0x8b); xByte(b, 0xbc); xByte(b, 0x24); xU32(b, 4100); // mov edi, [rsp+4100]
+        xByte(b, 0xb8); xU32(b, 3); // mov eax, 3 (SYS_close)
+        xByte(b, 0x0f); xByte(b, 0x05); // syscall
+
+        xPatch32(b, pExPipeFail, xLen(b) - (pExPipeFail + 4));
+        xByte(b, 0x48); xByte(b, 0x81); xByte(b, 0xc4); xU32(b, 4144); // add rsp, 4144
+
+        xPatch32(b, pExBad1, xLen(b) - (pExBad1 + 4));
+        xPatch32(b, pExBad2, xLen(b) - (pExBad2 + 4));
+        xPatch32(b, pExBad3, xLen(b) - (pExBad3 + 4));
+        xByte(b, 0x48); xByte(b, 0xc7); xByte(b, 0xc0); xU32(b, -1); // mov rax, -1
+        xPatch32(b, pExEnd1, xLen(b) - (pExEnd1 + 4));
         return;
       }
       if (matchBuiltin(callee.namePtr, callee.nameLen, "host_time_ns")) {
@@ -2209,6 +2780,20 @@ export fn emitX64Functions(progPtr: usize, st: XState): i32 {
   return emitX64FunctionsCached(progPtr, st, 0, 0, 0);
 }
 
+function astSubtreeSmall(nodePtr: usize, budget: ptr<i32>): bool {
+  if (nodePtr == 0) return true;
+  let rem: i32 = budget[0] - 1;
+  budget[0] = rem;
+  if (rem < 0) return false;
+  let n: AstNode = changetype<AstNode>(nodePtr);
+  let ch: usize = n.firstChild;
+  while (ch != 0) {
+    if (!astSubtreeSmall(ch, budget)) return false;
+    ch = changetype<AstNode>(ch).next;
+  }
+  return true;
+}
+
 export fn emitX64FunctionsCached(
   progPtr: usize,
   st: XState,
@@ -2223,6 +2808,59 @@ export fn emitX64FunctionsCached(
   let sigHash: i32 = queryDb != 0 ? computeX64LayoutHash(progPtr) : 0;
   let hashBuf: usize = queryDb != 0 ? alloc(16) : 0;
   let scratch8: usize = queryDb != 0 ? alloc(8) : 0;
+
+  let ssaTemplates: ptr<usize> = 0 as ptr<usize>;
+  let maxFnIdx: i32 = -1;
+  let allocSlowIdx: i32 = -1;
+  if (st.noSsa == 0) {
+    let scanCur: usize = changetype<AstNode>(progPtr).firstChild;
+    while (scanCur != 0) {
+      let sd: AstNode = changetype<AstNode>(scanCur);
+      if (sd.kind == NK_FN && (sd.op & 2) == 0) {
+        if (sd.resolvedIdx > maxFnIdx) {
+          maxFnIdx = sd.resolvedIdx;
+        }
+        if (sd.nameLen == 9 && sliceEq(sd.namePtr, 9, "allocSlow" as usize, 9)) {
+          allocSlowIdx = sd.resolvedIdx;
+        }
+      }
+      scanCur = sd.next;
+    }
+    if (maxFnIdx >= 0) {
+      ssaTemplates = alloc((maxFnIdx + 1) * 8) as ptr<usize>;
+      for (let ti: i32 = 0; ti <= maxFnIdx; ti++) {
+        ssaTemplates[ti] = 0;
+      }
+      let p1Cur: usize = changetype<AstNode>(progPtr).firstChild;
+      while (p1Cur != 0) {
+        let p1d: AstNode = changetype<AstNode>(p1Cur);
+        if (p1d.kind == NK_FN && (p1d.op & 2) == 0 && p1d.resolvedIdx >= 0 && p1d.resolvedIdx <= maxFnIdx) {
+          let p1IsNaked: i32 = isNakedFn(p1d);
+          let p1IsInterrupt: i32 = interruptVector(p1d) >= 0 ? 1 : 0;
+          let p1IsSyscall: i32 = isSyscallFn(p1d);
+          if (p1IsNaked == 0 && p1IsInterrupt == 0 && p1IsSyscall == 0) {
+            let bBox: ptr<i32> = alloc(4) as ptr<i32>;
+            bBox[0] = 120;
+            if (astSubtreeSmall(p1d.firstChild, bBox)) {
+              let tMark: usize = scratchMark();
+              let tFn: usize = ssaLowerAstFn(progPtr, p1Cur, p1d.resolvedIdx);
+            if (tFn != 0) {
+              let tf: SsaFunc = changetype<SsaFunc>(tFn);
+              if (tf.blockCount > 0 && tf.blockCount <= 6 && tf.instCount <= 40) {
+                ssaComputeRpoAndPreds(tFn);
+                ssaTemplates[p1d.resolvedIdx] = tFn;
+              }
+            }
+              if (ssaTemplates[p1d.resolvedIdx] == 0) {
+                scratchReset(tMark);
+              }
+            }
+          }
+        }
+        p1Cur = p1d.next;
+      }
+    }
+  }
 
   let cur: usize = changetype<AstNode>(progPtr).firstChild;
   while (cur != 0) {
@@ -2245,7 +2883,7 @@ export fn emitX64FunctionsCached(
       let fnKey: i32 = 0;
       let fnInpKey: i32 = 0;
       let canCacheFn: bool = false;
-      if (queryDb != 0 && d.nameLen > 0 && isNaked == 0 && isInterrupt == 0 && isSyscall == 0) {
+      if (queryDb != 0 && st.noSsa == 0 && d.nameLen > 0 && isNaked == 0 && isInterrupt == 0 && isSyscall == 0) {
         canCacheFn = true;
         fnKey = ((queryHashLo(d.namePtr, d.nameLen) & 1073741823) + 1) & 2147483647;
         fnInpKey = 20000 + (fnKey & 65535);
@@ -2313,6 +2951,58 @@ export fn emitX64FunctionsCached(
       let oldStr: usize = st.strFixups;
       let oldFnAddr: usize = st.fnAddrFixups;
 
+      let ssaHandled: bool = false;
+      if (st.noSsa == 0 && isNaked == 0 && isInterrupt == 0 && isSyscall == 0) {
+        let ssaMark: usize = scratchMark();
+        let ssaFn: usize = ssaLowerAstFn(progPtr, cur, d.resolvedIdx);
+        if (ssaFn != 0) {
+          ssaSetTargetVecLanes(4);
+          let fObj: SsaFunc = changetype<SsaFunc>(ssaFn);
+          if (fObj.blockCount > 0) {
+            if (ssaTemplates != (0 as ptr<usize>)) {
+              ssaInlineCallees(ssaFn, ssaTemplates as usize, maxFnIdx + 1, 16);
+            }
+            if (allocSlowIdx >= 0) {
+              for (let bi: i32 = 0; bi < fObj.blockCount; bi++) {
+                let blk: SsaBlock = changetype<SsaBlock>(ssaBlockPtr(fObj, bi));
+                let ii: i32 = blk.firstInst;
+                while (ii >= 0) {
+                  let inst: SsaInst = changetype<SsaInst>(ssaInstPtr(fObj, ii));
+                  if ((inst.flags & IF_DEAD) == 0 && inst.op == OP_CALL && inst.aux == allocSlowIdx) {
+                    inst.flags = inst.flags | IF_NOCLOBBER;
+                  }
+                  ii = inst.nextInst;
+                }
+              }
+            }
+            ssaTailRecToLoop(ssaFn);
+            if (fObj.fnIdx >= 0 && fObj.instCount <= 48 && fObj.blockCount <= 10) {
+              ssaSelfInline(ssaFn);
+            }
+            ssaComputeRpoAndPreds(ssaFn);
+            ssaComputeDomTree(ssaFn);
+            ssaComputeLoops(ssaFn);
+            ssaConstFoldAndSimplify(ssaFn);
+            ssaGvnAndMemOpt(ssaFn);
+            ssaEgraphOpt(ssaFn);
+            ssaConstFoldAndSimplify(ssaFn);
+            ssaFoldAddressing(ssaFn);
+            ssaLicm(ssaFn);
+            ssaDce(ssaFn);
+            ssaFoldAddressing(ssaFn);
+            ssaVectorizeLoops(ssaFn);
+            ssaInvertLoops(ssaFn);
+            ssaDce(ssaFn);
+            ssaSinkConstants(ssaFn);
+          }
+          let ra: usize = ssaRegAlloc(ssaFn, st.abi);
+          emitSsaFnX64Ex(st, ssaFn, ra, (allocSlowIdx >= 0 && d.resolvedIdx == allocSlowIdx) ? 1 : 0);
+          ssaHandled = true;
+        }
+        scratchReset(ssaMark);
+      }
+
+      if (!ssaHandled) {
       let frameBytes: i32 = (((d.intVal * 8 + 8 + 15) & ~15) - 8);
       if (frameBytes < 8) frameBytes = 8;
       if (isInterrupt != 0) {
@@ -2424,6 +3114,7 @@ export fn emitX64FunctionsCached(
         xByte(b, 0x48); xByte(b, 0x31); xByte(b, 0xc0);
         emitXEpilogue(b);
       }
+      }
       st.curFnNaked = 0;
       st.curFnInterrupt = 0;
       st.curFnIrqReturnsFrame = 0;
@@ -2494,6 +3185,38 @@ export fn emitX64FunctionsCached(
   return mainWasmIdx;
 }
 
+@unsafe
+function emitEscapedStrBytes(b: usize, ptr: usize, len: i32): i32 {
+  let strOff: i32 = xLen(b);
+  let si: i32 = 0;
+  while (si < len) {
+    let ch: i32 = load<u8>(ptr + (si as usize)) as i32;
+    if (ch == 92 && si + 1 < len) {
+      let nx: i32 = load<u8>(ptr + ((si + 1) as usize)) as i32;
+      if (nx == 110) { xByte(b, 10); si += 2; continue; }      // \n
+      if (nx == 114) { xByte(b, 13); si += 2; continue; }      // \r
+      if (nx == 116) { xByte(b, 9);  si += 2; continue; }      // \t
+      if (nx == 48)  { xByte(b, 0);  si += 2; continue; }      // \0
+      if (nx == 92)  { xByte(b, 92); si += 2; continue; }      // \\
+      if (nx == 34)  { xByte(b, 34); si += 2; continue; }      // \"
+      if (nx == 39)  { xByte(b, 39); si += 2; continue; }      // \'
+      if (nx == 120 && si + 3 < len) {                      // \xHH
+        let h1: i32 = load<u8>(ptr + ((si + 2) as usize)) as i32;
+        let h2: i32 = load<u8>(ptr + ((si + 3) as usize)) as i32;
+        let v1: i32 = h1 >= 97 ? (h1 - 87) : (h1 >= 65 ? (h1 - 55) : (h1 - 48));
+        let v2: i32 = h2 >= 97 ? (h2 - 87) : (h2 >= 65 ? (h2 - 55) : (h2 - 48));
+        xByte(b, ((v1 & 15) << 4) | (v2 & 15));
+        si += 4;
+        continue;
+      }
+    }
+    xByte(b, ch);
+    si += 1;
+  }
+  xByte(b, 0);
+  return strOff;
+}
+
 export fn patchX64CallsAndStrings(b: usize, st: XState, startCallPatch: i32, mainWasmIdx: i32): void {
   if (mainWasmIdx >= 0) {
     let mainOff: i32 = load<i32>(st.fnOffsets + ((mainWasmIdx * 4) as usize));
@@ -2516,33 +3239,7 @@ export fn patchX64CallsAndStrings(b: usize, st: XState, startCallPatch: i32, mai
   let sf: usize = st.strFixups;
   while (sf != 0) {
     let fx: Fixup = changetype<Fixup>(sf);
-    let strOff: i32 = xLen(b);
-    let si: i32 = 0;
-    while (si < fx.len) {
-      let ch: i32 = load<u8>(fx.ptr + (si as usize)) as i32;
-      if (ch == 92 && si + 1 < fx.len) {
-        let nx: i32 = load<u8>(fx.ptr + ((si + 1) as usize)) as i32;
-        if (nx == 110) { xByte(b, 10); si += 2; continue; }      // \n
-        if (nx == 114) { xByte(b, 13); si += 2; continue; }      // \r
-        if (nx == 116) { xByte(b, 9);  si += 2; continue; }      // \t
-        if (nx == 48)  { xByte(b, 0);  si += 2; continue; }      // \0
-        if (nx == 92)  { xByte(b, 92); si += 2; continue; }      // \\
-        if (nx == 34)  { xByte(b, 34); si += 2; continue; }      // \"
-        if (nx == 39)  { xByte(b, 39); si += 2; continue; }      // \'
-        if (nx == 120 && si + 3 < fx.len) {                      // \xHH
-          let h1: i32 = load<u8>(fx.ptr + ((si + 2) as usize)) as i32;
-          let h2: i32 = load<u8>(fx.ptr + ((si + 3) as usize)) as i32;
-          let v1: i32 = h1 >= 97 ? (h1 - 87) : (h1 >= 65 ? (h1 - 55) : (h1 - 48));
-          let v2: i32 = h2 >= 97 ? (h2 - 87) : (h2 >= 65 ? (h2 - 55) : (h2 - 48));
-          xByte(b, ((v1 & 15) << 4) | (v2 & 15));
-          si += 4;
-          continue;
-        }
-      }
-      xByte(b, ch);
-      si += 1;
-    }
-    xByte(b, 0);
+    let strOff: i32 = emitEscapedStrBytes(b, fx.ptr, fx.len);
     xPatch32(b, fx.patchOffset, strOff - (fx.patchOffset + 4));
     sf = fx.next;
   }
@@ -2579,18 +3276,36 @@ export fn patchX64CallsAndStrings(b: usize, st: XState, startCallPatch: i32, mai
             while (initNode.kind == NK_CAST && initNode.left != 0) {
               initNode = changetype<AstNode>(initNode.left);
             }
-            let initVal: i32 = 0;
-            if (initNode.kind == NK_INT || initNode.kind == NK_BOOL) initVal = initNode.intVal as i32;
-            else if (initNode.kind == NK_UNARY && initNode.op == TK_MINUS && initNode.left != 0 && changetype<AstNode>(initNode.left).kind == NK_INT) {
-              initVal = 0 - (changetype<AstNode>(initNode.left).intVal as i32);
+            let maxU32G: i64 = ((1 as i64) << (32 as i64)) - (1 as i64);
+            let minI32G: i64 = (0 as i64) - ((1 as i64) << (31 as i64));
+            let initVal64: i64 = 0 as i64;
+            if (initNode.kind == NK_BOOL) {
+              initVal64 = (initNode.intVal != 0 ? 1 : 0) as i64;
+            } else if (initNode.kind == NK_INT) {
+              if (
+                (initNode.intVal64 as i32) == initNode.intVal &&
+                (gd.resolvedType == TY_I64 ||
+                  gd.resolvedType == TY_U64 ||
+                  gd.resolvedType == TY_U32 ||
+                  gd.resolvedType == TY_USIZE ||
+                  isPtrType(gd.resolvedType) ||
+                  initNode.intVal64 > maxU32G ||
+                  initNode.intVal64 < minI32G)
+              ) {
+                initVal64 = initNode.intVal64;
+              } else {
+                initVal64 = initNode.intVal as i64;
+              }
+            } else if (initNode.kind == NK_UNARY && initNode.op == TK_MINUS && initNode.left != 0 && changetype<AstNode>(initNode.left).kind == NK_INT) {
+              let inner: AstNode = changetype<AstNode>(initNode.left);
+              let inner64: i64 = (inner.intVal64 as i32) == inner.intVal ? inner.intVal64 : (inner.intVal as i64);
+              initVal64 = (0 as i64) - inner64;
+            } else if (initNode.kind == NK_STR) {
+              let gStrOff: i32 = emitEscapedStrBytes(b, initNode.namePtr, initNode.nameLen);
+              initVal64 = (0x401000 as i64) + (gStrOff as i64);
             }
-            let isUnsignedG: bool =
-              gd.resolvedType == TY_USIZE ||
-              gd.resolvedType == TY_U32 ||
-              gd.resolvedType == TY_U8 ||
-              isPtrType(gd.resolvedType);
-            xPatch32(b, slotOff, initVal);
-            xPatch32(b, slotOff + 4, (!isUnsignedG && initVal < 0) ? -1 : 0);
+            xPatch32(b, slotOff, initVal64 as i32);
+            xPatch32(b, slotOff + 4, (initVal64 >> (32 as i64)) as i32);
           }
         }
         gCur = gd.next;

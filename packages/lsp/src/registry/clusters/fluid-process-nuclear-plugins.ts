@@ -8,6 +8,7 @@ import {
   getAspenHover,
   validateAspen,
 } from "@modelscript/aspen";
+import { cmgActionHandlers, cmgLanguage, getCmgDocumentSymbols, getCmgHover, validateCmg } from "@modelscript/cmg";
 import {
   eclipseActionHandlers,
   eclipseLanguage,
@@ -35,9 +36,23 @@ import {
   hecHmsLanguage,
 } from "@modelscript/hec-hms";
 import { getHecRasDocumentSymbols, getHecRasHover, hecRasLanguage, validateHecRas } from "@modelscript/hec-ras";
+import {
+  getIntersectDocumentSymbols,
+  getIntersectHover,
+  intersectActionHandlers,
+  intersectLanguage,
+  validateIntersect,
+} from "@modelscript/intersect";
 import { getLandgemDocumentSymbols, getLandgemHover, landgemLanguage, validateLandgem } from "@modelscript/landgem";
 import { getLpsDocumentSymbols, getLpsHover, lpsActionHandlers, lpsLanguage, validateLps } from "@modelscript/lps";
 import { getModflowDocumentSymbols, getModflowHover, modflowLanguage, validateModflow } from "@modelscript/modflow";
+import {
+  getNexusDocumentSymbols,
+  getNexusHover,
+  nexusActionHandlers,
+  nexusLanguage,
+  validateNexus,
+} from "@modelscript/nexus";
 import {
   getOlgaCodeLenses,
   getOlgaDocumentSymbols,
@@ -61,6 +76,13 @@ import {
   swmmLanguage,
   validateSwmm,
 } from "@modelscript/swmm";
+import {
+  getTNavigatorDocumentSymbols,
+  getTNavigatorHover,
+  tnavigatorActionHandlers,
+  tnavigatorLanguage,
+  validateTNavigator,
+} from "@modelscript/tnavigator";
 import { getToughDocumentSymbols, getToughHover, toughLanguage, validateTough } from "@modelscript/tough";
 import { getWaterMlDiagnostics, getWaterMlDocumentSymbols, watermlLanguage } from "@modelscript/waterml";
 import type { WorkspaceManager } from "../../services/workspace-manager.js";
@@ -72,6 +94,10 @@ export const FLUID_PROCESS_NUCLEAR_PLUGIN_IDS: readonly string[] = [
   "lps",
   "aspen",
   "eclipse",
+  "intersect",
+  "tnavigator",
+  "cmg",
+  "nexus",
   "epanet",
   "swmm",
   "relap5",
@@ -174,6 +200,54 @@ export function registerFluidProcessNuclearPlugins(workspaceManager?: WorkspaceM
     hoverPos: getEclipseHover,
     validate: validateEclipse,
     actionHandlers: eclipseActionHandlers,
+  });
+
+  // 6a. INTERSECT (SLB IX + IxPy)
+  registerStandardPlugin({
+    id: "intersect",
+    name: "INTERSECT",
+    extensions: [".ixf", ".ixpy", ".data"],
+    languageDef: intersectLanguage,
+    symbols: (text) => getIntersectDocumentSymbols(text),
+    hoverPos: (text, pos) => getIntersectHover(text, pos),
+    validate: (text) => validateIntersect(text),
+    actionHandlers: intersectActionHandlers,
+  });
+
+  // 6b. tNavigator (RFD)
+  registerStandardPlugin({
+    id: "tnavigator",
+    name: "tNavigator",
+    extensions: [".tnav", ".data", ".dat"],
+    languageDef: tnavigatorLanguage,
+    symbols: getTNavigatorDocumentSymbols,
+    hoverPos: getTNavigatorHover,
+    validate: validateTNavigator,
+    actionHandlers: tnavigatorActionHandlers,
+  });
+
+  // 6c. CMG (IMEX / GEM / STARS)
+  registerStandardPlugin({
+    id: "cmg",
+    name: "CMG",
+    extensions: [".dat", ".cmg", ".inc"],
+    languageDef: cmgLanguage,
+    symbols: getCmgDocumentSymbols,
+    hoverPos: getCmgHover,
+    validate: validateCmg,
+    actionHandlers: cmgActionHandlers,
+  });
+
+  // 6d. Halliburton Nexus
+  registerStandardPlugin({
+    id: "nexus",
+    name: "Nexus",
+    extensions: [".fcs", ".nx", ".dat"],
+    languageDef: nexusLanguage,
+    symbols: getNexusDocumentSymbols,
+    hoverPos: getNexusHover,
+    validate: validateNexus,
+    actionHandlers: nexusActionHandlers,
   });
 
   // 7. EnergyPlus

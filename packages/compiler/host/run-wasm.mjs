@@ -8,11 +8,35 @@ import { Worker, isMainThread, workerData } from "node:worker_threads";
 
 const selfPath = fileURLToPath(import.meta.url);
 
+const EAGAIN_PAUSE = new Int32Array(new SharedArrayBuffer(4));
+
 function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
   function readUtf8(ptr, len) {
     const mem = getMem();
     const bytes = new Uint8Array(mem.buffer, ptr >>> 0, len >>> 0);
     return Buffer.from(bytes).toString("utf8");
+  }
+
+  function writeFdSync(fd, ptr, len) {
+    const total = len | 0;
+    if (total <= 0) return;
+    const mem = getMem();
+    const chunk = Buffer.from(new Uint8Array(mem.buffer, ptr >>> 0, total >>> 0));
+    let written = 0;
+    while (written < chunk.length) {
+      try {
+        const n = fs.writeSync(fd, chunk, written, chunk.length - written);
+        if (n <= 0) break;
+        written += n;
+      } catch (err) {
+        if (err && err.code === "EINTR") continue;
+        if (err && err.code === "EAGAIN") {
+          Atomics.wait(EAGAIN_PAUSE, 0, 0, 1);
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   function writeBytes(ptr, buf, maxLen) {
@@ -25,10 +49,10 @@ function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
 
   return {
     host_print(ptr, len) {
-      process.stdout.write(readUtf8(ptr, len));
+      writeFdSync(1, ptr, len);
     },
     host_eprint(ptr, len) {
-      process.stderr.write(readUtf8(ptr, len));
+      writeFdSync(2, ptr, len);
     },
     host_read_file(pathPtr, pathLen, outPtr, maxLen) {
       try {
@@ -48,6 +72,31 @@ function createEnvImports(getMem, cliArgs, getThreadId, onSpawnThread) {
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         fs.writeFileSync(filePath, Buffer.from(bytes));
         return 0;
+      } catch {
+        return -1;
+      }
+    },
+    host_list_dir(pathPtr, pathLen, outPtr, maxLen) {
+      try {
+        const dirPath = readUtf8(pathPtr, pathLen);
+        const st = fs.statSync(dirPath);
+        if (!st.isDirectory()) return -1;
+        const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+        entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        let listing = "";
+        for (const ent of entries) {
+          listing += ent.isDirectory() ? `${ent.name}/\n` : `${ent.name}\n`;
+        }
+        return writeBytes(outPtr, Buffer.from(listing, "utf8"), maxLen);
+      } catch {
+        return -1;
+      }
+    },
+    host_exec(cmdPtr, cmdLen, outPtr, maxLen) {
+      try {
+        const cmd = readUtf8(cmdPtr, cmdLen);
+        const res = execFileSync("bash", ["-lc", cmd], { maxBuffer: maxLen >>> 0, timeout: 15000 });
+        return writeBytes(outPtr, res, maxLen);
       } catch {
         return -1;
       }

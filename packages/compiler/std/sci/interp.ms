@@ -1,7 +1,112 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 1D Linear, Natural Cubic Spline, and 2D Bilinear Interpolation (f64).
 // Zero hidden allocations: caller provides spline coefficient & scratch buffers.
+import { stdAlloc } from "../alloc/arena";
 
+export enum InterpMethod {
+  Linear1D = 0,
+  CubicSpline1D = 1,
+  Pchip1D = 2,
+  Bilinear2D = 3
+}
+
+export enum InterpStatus {
+  Ok = 0,
+  InvalidDimensions = 1,
+  FitFailed = 2
+}
+
+export struct Interpolator {
+  method: InterpMethod;
+  lastStatus: InterpStatus;
+  nx: i32;
+  ny: i32;
+  xs: ptr<f64>;
+  ys: ptr<f64>;
+  zs: ptr<f64>;
+  b: ptr<f64>;
+  c: ptr<f64>;
+  d: ptr<f64>;
+  work: ptr<f64>;
+
+  fn create1D(method: InterpMethod, xs: ptr<f64>, ys: ptr<f64>, n: i32): ptr<Interpolator> {
+    let dim: i32 = n > 0 ? n : 1;
+    let it: ptr<Interpolator> = stdAlloc(sizeof(Interpolator) as i32) as ptr<Interpolator>;
+    it.method = method;
+    it.lastStatus = InterpStatus.Ok;
+    it.nx = n;
+    it.ny = 1;
+    it.xs = xs;
+    it.ys = ys;
+    it.zs = 0 as ptr<f64>;
+    it.b = stdAlloc(dim * 8) as ptr<f64>;
+    it.c = stdAlloc(dim * 8) as ptr<f64>;
+    it.d = stdAlloc(dim * 8) as ptr<f64>;
+    it.work = stdAlloc(3 * dim * 8) as ptr<f64>;
+    if (n <= 0) {
+      it.lastStatus = InterpStatus.InvalidDimensions;
+    } else {
+      it.fit();
+    }
+    return it;
+  }
+
+  fn create2D(xs: ptr<f64>, ys: ptr<f64>, zs: ptr<f64>, nx: i32, ny: i32): ptr<Interpolator> {
+    let it: ptr<Interpolator> = stdAlloc(sizeof(Interpolator) as i32) as ptr<Interpolator>;
+    it.method = InterpMethod.Bilinear2D;
+    it.lastStatus = (nx > 0 && ny > 0) ? InterpStatus.Ok : InterpStatus.InvalidDimensions;
+    it.nx = nx;
+    it.ny = ny;
+    it.xs = xs;
+    it.ys = ys;
+    it.zs = zs;
+    it.b = 0 as ptr<f64>;
+    it.c = 0 as ptr<f64>;
+    it.d = 0 as ptr<f64>;
+    it.work = 0 as ptr<f64>;
+    return it;
+  }
+
+  fn fit(self: ptr<Interpolator>): InterpStatus {
+    if (self.nx <= 0) {
+      self.lastStatus = InterpStatus.InvalidDimensions;
+      return self.lastStatus;
+    }
+    let ok: bool = true;
+    match (self.method) {
+      CubicSpline1D => {
+        ok = cubicSplineFitF64(self.xs, self.ys, self.nx, self.b, self.c, self.d, self.work);
+      },
+      Pchip1D => {
+        ok = pchipFitF64(self.xs, self.ys, self.nx, self.d);
+      },
+      _ => { ok = true; }
+    }
+    self.lastStatus = ok ? InterpStatus.Ok : InterpStatus.FitFailed;
+    return self.lastStatus;
+  }
+
+  fn eval(self: ptr<Interpolator>, x: f64): f64 {
+    let out: f64 = 0.0;
+    match (self.method) {
+      Linear1D => { out = interp1LinearF64(self.xs, self.ys, self.nx, x); },
+      CubicSpline1D => { out = cubicSplineEvalF64(self.xs, self.ys, self.b, self.c, self.d, self.nx, x); },
+      Pchip1D => { out = pchipEvalF64(self.xs, self.ys, self.d, self.nx, x); },
+      Bilinear2D => { out = interp2BilinearF64(self.xs, self.ys, self.zs, self.nx, self.ny, x, self.ny > 0 ? self.ys[0] : 0.0); }
+    }
+    return out;
+  }
+
+  fn eval2D(self: ptr<Interpolator>, x: f64, y: f64): f64 {
+    return interp2BilinearF64(self.xs, self.ys, self.zs, self.nx, self.ny, x, y);
+  }
+
+  fn status(self: ptr<Interpolator>): InterpStatus {
+    return self.lastStatus;
+  }
+}
+
+@no_gc
 function findInterval(xs: ptr<f64>, n: i32, x: f64): i32 {
   if (x <= xs[0]) return 0;
   if (x >= xs[n - 1]) return n - 2;
@@ -15,6 +120,7 @@ function findInterval(xs: ptr<f64>, n: i32, x: f64): i32 {
   return lo;
 }
 
+@no_gc
 export fn interp1LinearF64(xs: ptr<f64>, ys: ptr<f64>, n: i32, x: f64): f64 {
   if (n <= 0) return 0.0;
   if (n == 1) return ys[0];
@@ -29,6 +135,7 @@ export fn interp1LinearF64(xs: ptr<f64>, ys: ptr<f64>, n: i32, x: f64): f64 {
 
 // Fit natural cubic spline y_i + b_i*(x-x_i) + c_i*(x-x_i)^2 + d_i*(x-x_i)^3.
 // `b`, `c`, `d` each have length >= n; `work` has length >= 3*n.
+@no_gc
 export fn cubicSplineFitF64(
   xs: ptr<f64>,
   ys: ptr<f64>,
@@ -76,6 +183,7 @@ export fn cubicSplineFitF64(
   return true;
 }
 
+@no_gc
 export fn cubicSplineEvalF64(
   xs: ptr<f64>,
   ys: ptr<f64>,
@@ -93,6 +201,7 @@ export fn cubicSplineEvalF64(
 }
 
 // 2D Bilinear interpolation on uniform/rectilinear grid `z[ny * nx]`.
+@no_gc
 export fn interp2BilinearF64(
   xs: ptr<f64>,
   ys: ptr<f64>,
@@ -121,6 +230,7 @@ export fn interp2BilinearF64(
 
 // Monotone Piecewise Cubic Hermite Interpolating Polynomial (PCHIP) slopes `d[0..n-1]`.
 // `d` must have length >= n.
+@no_gc
 export fn pchipFitF64(xs: ptr<f64>, ys: ptr<f64>, n: i32, d: ptr<f64>): bool {
   if (n < 2) return false;
   if (n == 2) {
@@ -148,6 +258,7 @@ export fn pchipFitF64(xs: ptr<f64>, ys: ptr<f64>, n: i32, d: ptr<f64>): bool {
   return true;
 }
 
+@no_gc
 export fn pchipEvalF64(xs: ptr<f64>, ys: ptr<f64>, d: ptr<f64>, n: i32, x: f64): f64 {
   if (n <= 0) return 0.0;
   if (n == 1) return ys[0];

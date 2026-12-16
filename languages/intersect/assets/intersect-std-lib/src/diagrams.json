@@ -1,0 +1,120 @@
+[
+  {
+    "namePath": "intersect:ix_peaceman_wi",
+    "aliases": [
+      "IX_PEACEMAN_WI",
+      "PEACEMAN_WI",
+      "WELL_COMPLETION_WI"
+    ],
+    "label": "INTERSECT Peaceman Completion Index",
+    "category": "Wells & Completions",
+    "domain": "subsurface",
+    "width": 84,
+    "height": 48,
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 84 48\" width=\"84\" height=\"48\"><rect x=\"2\" y=\"2\" width=\"80\" height=\"44\" rx=\"6\" fill=\"#3f2718\" stroke=\"#f59e0b\" stroke-width=\"1.8\"/><rect x=\"6\" y=\"6\" width=\"28\" height=\"12\" rx=\"3\" fill=\"#f59e0b\" fill-opacity=\"0.22\"/><text x=\"20\" y=\"15\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"7.2\" fill=\"#f59e0b\">WELL</text><text x=\"42\" y=\"34\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"9.5\" font-weight=\"bold\" fill=\"#f8fafc\">IX_PEACEM</text></svg>",
+    "ports": [
+      {
+        "name": "reservoir",
+        "kind": "fluid",
+        "side": "left",
+        "dx": 0,
+        "dy": 24
+      },
+      {
+        "name": "bhp",
+        "kind": "signal",
+        "side": "top",
+        "dx": 42,
+        "dy": 0
+      },
+      {
+        "name": "rate",
+        "kind": "fluid",
+        "side": "right",
+        "dx": 84,
+        "dy": 24
+      }
+    ]
+  },
+  {
+    "namePath": "intersect:ix_fm_rate_clamp",
+    "aliases": [
+      "IX_FM_RATE_CLAMP",
+      "FM_RATE_CLAMP",
+      "WELL_CONSTRAINT"
+    ],
+    "label": "IxPy Field Management Rate & BHP Clamp",
+    "category": "Field Management",
+    "domain": "subsurface",
+    "width": 84,
+    "height": 48,
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 84 48\" width=\"84\" height=\"48\"><rect x=\"2\" y=\"2\" width=\"80\" height=\"44\" rx=\"6\" fill=\"#1e3a5f\" stroke=\"#38bdf8\" stroke-width=\"1.8\"/><rect x=\"6\" y=\"6\" width=\"28\" height=\"12\" rx=\"3\" fill=\"#38bdf8\" fill-opacity=\"0.22\"/><text x=\"20\" y=\"15\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"7.2\" fill=\"#38bdf8\">IXPY</text><text x=\"42\" y=\"34\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"9.5\" font-weight=\"bold\" fill=\"#f8fafc\">IX_FM_RAT</text></svg>",
+    "ports": [
+      {
+        "name": "pressure",
+        "kind": "signal",
+        "side": "left",
+        "dx": 0,
+        "dy": 14
+      },
+      {
+        "name": "waterCut",
+        "kind": "signal",
+        "side": "left",
+        "dx": 0,
+        "dy": 34
+      },
+      {
+        "name": "clampedRate",
+        "kind": "fluid",
+        "side": "right",
+        "dx": 84,
+        "dy": 16
+      },
+      {
+        "name": "effBhp",
+        "kind": "signal",
+        "side": "right",
+        "dx": 84,
+        "dy": 32
+      }
+    ]
+  },
+  {
+    "namePath": "intersect:ix_vfp_bhp_lift",
+    "aliases": [
+      "IX_VFP_BHP_LIFT",
+      "VFP_BHP_LIFT",
+      "SURFACE_NETWORK_VFP"
+    ],
+    "label": "INTERSECT VFP Tubing Lift Curve",
+    "category": "Surface & VFP",
+    "domain": "subsurface",
+    "width": 84,
+    "height": 48,
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 84 48\" width=\"84\" height=\"48\"><rect x=\"2\" y=\"2\" width=\"80\" height=\"44\" rx=\"6\" fill=\"#1f3b2e\" stroke=\"#34d399\" stroke-width=\"1.8\"/><rect x=\"6\" y=\"6\" width=\"28\" height=\"12\" rx=\"3\" fill=\"#34d399\" fill-opacity=\"0.22\"/><text x=\"20\" y=\"15\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"7.2\" fill=\"#34d399\">VFP</text><text x=\"42\" y=\"34\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"9.5\" font-weight=\"bold\" fill=\"#f8fafc\">IX_VFP_BH</text></svg>",
+    "ports": [
+      {
+        "name": "rateIn",
+        "kind": "fluid",
+        "side": "left",
+        "dx": 0,
+        "dy": 16
+      },
+      {
+        "name": "thp",
+        "kind": "signal",
+        "side": "left",
+        "dx": 0,
+        "dy": 32
+      },
+      {
+        "name": "bhpReq",
+        "kind": "signal",
+        "side": "right",
+        "dx": 84,
+        "dy": 24
+      }
+    ]
+  }
+]

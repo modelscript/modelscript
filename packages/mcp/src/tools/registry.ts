@@ -23,6 +23,7 @@ import { registerMultibodyBioComplianceTools } from "./multibody-bio-compliance-
 import { registerOntologyTggRtmTools } from "./ontology-tgg-rtm-tools.js";
 import { registerOpenBridgeTools } from "./open-bridges-tools.js";
 import { registerPowerGridTools } from "./power-grid-tools.js";
+import { registerReservoirTools } from "./reservoir-tools.js";
 import { registerRlvrTools } from "./rlvr-tools.js";
 import { registerRos2Tools } from "./ros2-tools.js";
 import { registerScadaTools } from "./scada-tools.js";
@@ -52,6 +53,7 @@ export const MCP_TOOL_MODULES: ReadonlyArray<McpToolModuleEntry> = [
   { id: "power-grid", profiles: ["grid"], register: registerPowerGridTools },
   { id: "scada", profiles: ["grid"], register: registerScadaTools },
   { id: "fluids-water", profiles: ["fluids"], register: registerFluidsWaterTools },
+  { id: "reservoir", profiles: ["fluids"], register: registerReservoirTools },
   { id: "biochem", profiles: ["fluids"], register: registerBioChemTools },
   { id: "ros2", profiles: ["robotics"], register: registerRos2Tools },
   { id: "multibody-bio-compliance", profiles: ["robotics"], register: registerMultibodyBioComplianceTools },

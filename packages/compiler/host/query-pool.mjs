@@ -339,3 +339,27 @@ export async function analyzeFilesParallel(
   workerOutputs.sort((a, b) => (a.snapRev || 0) - (b.snapRev || 0));
   return workerOutputs;
 }
+
+const QDB1_MAGIC = 0x31424451;
+
+/** Persist a QDB1 binary snapshot buffer to disk atomically. */
+export function saveQuerySnapshotFile(filePath, snapBytes) {
+  if (!filePath || !snapBytes || snapBytes.length < 40) return false;
+  const view = new DataView(snapBytes.buffer, snapBytes.byteOffset, snapBytes.byteLength);
+  if (view.getInt32(0, true) !== QDB1_MAGIC) return false;
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.tmp.${process.pid}`;
+  fs.writeFileSync(tmpPath, snapBytes);
+  fs.renameSync(tmpPath, filePath);
+  return true;
+}
+
+/** Load and validate a QDB1 binary snapshot buffer from disk (returns Uint8Array or null). */
+export function loadQuerySnapshotFile(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  const buf = fs.readFileSync(filePath);
+  if (buf.length < 40) return null;
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (view.getInt32(0, true) !== QDB1_MAGIC) return null;
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}

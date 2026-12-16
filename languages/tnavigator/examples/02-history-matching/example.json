@@ -1,0 +1,11 @@
+{
+  "id": "tnavigator-02-history-matching",
+  "lang": "tnavigator",
+  "subFormats": ["tnav", "data"],
+  "difficulty": 3,
+  "title": "tNavigator Five-Spot Waterflood Assisted History Matching",
+  "description": "Assisted history matching deck with UNCERTAINTY multipliers, HM_OBJECTIVE well rate/BHP targets, and Python workflow scripting.",
+  "category": "History Matching",
+  "tags": ["tnavigator", "history-matching", "hm", "rmse", "waterflood"],
+  "activeFile": "hm_5spot.tnav"
+}

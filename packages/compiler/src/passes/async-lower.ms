@@ -58,6 +58,8 @@ export struct CoroFrame {
   result: i32;
   envPtr: usize;
   nextState: i32;
+  wakerCtx: usize;
+  wakerTag: i32;
 }
 
 export fn coroInit(framePtr: usize, envPtr: usize): void {
@@ -67,6 +69,25 @@ export fn coroInit(framePtr: usize, envPtr: usize): void {
   f.result = 0;
   f.envPtr = envPtr;
   f.nextState = 0;
+  f.wakerCtx = 0;
+  f.wakerTag = 0;
+}
+
+export fn coroSetWaker(framePtr: usize, wakerCtx: usize, wakerTag: i32): void {
+  if (framePtr == 0) return;
+  let f: CoroFrame = changetype<CoroFrame>(framePtr);
+  f.wakerCtx = wakerCtx;
+  f.wakerTag = wakerTag;
+}
+
+export fn coroWakerCtx(framePtr: usize): usize {
+  if (framePtr == 0) return 0;
+  return changetype<CoroFrame>(framePtr).wakerCtx;
+}
+
+export fn coroWakerTag(framePtr: usize): i32 {
+  if (framePtr == 0) return 0;
+  return changetype<CoroFrame>(framePtr).wakerTag;
 }
 
 export fn coroIsReady(framePtr: usize): bool {
@@ -110,9 +131,10 @@ export fn coroSelect2(f1Ptr: usize, f2Ptr: usize): i32 {
 @unsafe
 export fn coroSelectN(framesPtr: usize, count: i32): i32 {
   if (framesPtr == 0 || count <= 0) return -1;
+  let stride: usize = sizeof(usize) as usize;
   let i: i32 = 0;
   while (i < count) {
-    let fPtr: usize = load<usize>(framesPtr + ((i * 4) as usize));
+    let fPtr: usize = load<usize>(framesPtr + ((i as usize) * stride));
     if (coroIsReady(fPtr)) return i;
     i += 1;
   }
@@ -123,9 +145,10 @@ export fn coroSelectN(framesPtr: usize, count: i32): i32 {
 export fn coroJoinAll(framesPtr: usize, count: i32): bool {
   if (count <= 0) return true;
   if (framesPtr == 0) return false;
+  let stride: usize = sizeof(usize) as usize;
   let i: i32 = 0;
   while (i < count) {
-    let fPtr: usize = load<usize>(framesPtr + ((i * 4) as usize));
+    let fPtr: usize = load<usize>(framesPtr + ((i as usize) * stride));
     if (!coroIsReady(fPtr)) return false;
     i += 1;
   }
@@ -135,10 +158,11 @@ export fn coroJoinAll(framesPtr: usize, count: i32): bool {
 @unsafe
 export fn coroPollAll(framesPtr: usize, count: i32): i32 {
   if (framesPtr == 0 || count <= 0) return 0;
+  let stride: usize = sizeof(usize) as usize;
   let ready: i32 = 0;
   let i: i32 = 0;
   while (i < count) {
-    let fPtr: usize = load<usize>(framesPtr + ((i * 4) as usize));
+    let fPtr: usize = load<usize>(framesPtr + ((i as usize) * stride));
     if (coroIsReady(fPtr)) ready += 1;
     i += 1;
   }
