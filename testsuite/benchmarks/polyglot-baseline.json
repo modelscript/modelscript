@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
   "provenance": {
-    "gitSha": "8fc3d01eb",
-    "recordedAt": "2026-12-13T22:18:18.635Z",
+    "gitSha": "5614865c3",
+    "recordedAt": "2026-12-16T18:29:37.177Z",
     "os": "linux 6.12.118+deb13-amd64",
     "arch": "x64",
     "cpuModel": "Intel(R) Core(TM) Ultra 9 285H",
@@ -11,13 +11,13 @@
     "flattenerBackend": "hybrid"
   },
   "aggregate": {
-    "totalLanguages": 257,
+    "totalLanguages": 261,
     "betaCount": 97,
-    "alphaCount": 81,
+    "alphaCount": 85,
     "preAlphaCount": 79,
     "languagesWithAdapters": 93,
-    "totalCases": 372,
-    "passedCases": 372,
+    "totalCases": 376,
+    "passedCases": 376,
     "overallPassRate": 100
   },
   "languages": [
@@ -5431,6 +5431,123 @@
           "passed": true,
           "durationMs": 0,
           "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "cmg",
+      "name": "CMG (IMEX / GEM / STARS)",
+      "pkgName": "@modelscript/cmg",
+      "tier": "alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=cmg",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 12,
+        "hasBenchmark": true,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": true,
+        "hasRlvrAntiHack": true,
+        "hasRlvrAntiHackTests": true,
+        "testFileCount": 8,
+        "testCaseCount": 30,
+        "auditedTier": "alpha",
+        "currentDeclaredTier": "alpha",
+        "gaps": [
+          "Test depth (8 files, 30 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 2,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 10,
+          "testedRuleCount": 12,
+          "negativeCasesPassed": 12,
+          "negativeCasesTotal": 12
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "supported",
+          "targets": ["Modelica"],
+          "roundtripVerified": true
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.016,
+          "p95Ms": 0.035,
+          "throughputMbPerSec": 5.78,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "supported",
+          "medianMs": 0.001,
+          "p95Ms": 0.014,
+          "throughputMbPerSec": 92.51,
+          "iterations": 10
+        },
+        "lower": {
+          "status": "supported",
+          "medianMs": 0.005,
+          "p95Ms": 0.026,
+          "throughputMbPerSec": 18.5,
+          "iterations": 10
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "cmg-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.016,
+          "details": "Native TypeScript parser verified"
         }
       ],
       "summary": {
@@ -14138,6 +14255,123 @@
       }
     },
     {
+      "slug": "intersect",
+      "name": "SLB INTERSECT + IxPy",
+      "pkgName": "@modelscript/intersect",
+      "tier": "alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=intersect",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 8,
+        "hasBenchmark": true,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": true,
+        "hasRlvrAntiHack": true,
+        "hasRlvrAntiHackTests": true,
+        "testFileCount": 8,
+        "testCaseCount": 31,
+        "auditedTier": "alpha",
+        "currentDeclaredTier": "alpha",
+        "gaps": [
+          "Test depth (8 files, 31 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 2,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 6,
+          "testedRuleCount": 8,
+          "negativeCasesPassed": 8,
+          "negativeCasesTotal": 8
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "supported",
+          "targets": ["Modelica"],
+          "roundtripVerified": true
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.032,
+          "p95Ms": 0.188,
+          "throughputMbPerSec": 2.86,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "supported",
+          "medianMs": 0.004,
+          "p95Ms": 0.019,
+          "throughputMbPerSec": 22.89,
+          "iterations": 10
+        },
+        "lower": {
+          "status": "supported",
+          "medianMs": 0.006,
+          "p95Ms": 0.021,
+          "throughputMbPerSec": 15.26,
+          "iterations": 10
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "intersect-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.032,
+          "details": "Native TypeScript parser verified"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
       "slug": "irig106",
       "name": "IRIG 106 / TMATS",
       "pkgName": "@modelscript/irig106",
@@ -18953,6 +19187,123 @@
           "passed": true,
           "durationMs": 0,
           "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "nexus",
+      "name": "Halliburton Nexus",
+      "pkgName": "@modelscript/nexus",
+      "tier": "alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=nexus",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 12,
+        "hasBenchmark": true,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": true,
+        "hasRlvrAntiHack": true,
+        "hasRlvrAntiHackTests": true,
+        "testFileCount": 8,
+        "testCaseCount": 33,
+        "auditedTier": "alpha",
+        "currentDeclaredTier": "alpha",
+        "gaps": [
+          "Test depth (8 files, 33 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 2,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 10,
+          "testedRuleCount": 12,
+          "negativeCasesPassed": 12,
+          "negativeCasesTotal": 12
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "supported",
+          "targets": ["Modelica"],
+          "roundtripVerified": true
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.016,
+          "p95Ms": 0.033,
+          "throughputMbPerSec": 5.19,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "supported",
+          "medianMs": 0.002,
+          "p95Ms": 0.015,
+          "throughputMbPerSec": 41.48,
+          "iterations": 10
+        },
+        "lower": {
+          "status": "supported",
+          "medianMs": 0.426,
+          "p95Ms": 0.926,
+          "throughputMbPerSec": 0.19,
+          "iterations": 10
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "nexus-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.016,
+          "details": "Native TypeScript parser verified"
         }
       ],
       "summary": {
@@ -28522,6 +28873,123 @@
           "measuredError": 0,
           "passed": true,
           "durationMs": 0.003,
+          "details": "Native TypeScript parser verified"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "tnavigator",
+      "name": "RFD tNavigator",
+      "pkgName": "@modelscript/tnavigator",
+      "tier": "alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=tnavigator",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 8,
+        "hasBenchmark": true,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": true,
+        "hasRlvrAntiHack": true,
+        "hasRlvrAntiHackTests": true,
+        "testFileCount": 8,
+        "testCaseCount": 27,
+        "auditedTier": "alpha",
+        "currentDeclaredTier": "alpha",
+        "gaps": [
+          "Test depth (8 files, 27 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 2,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 6,
+          "testedRuleCount": 8,
+          "negativeCasesPassed": 8,
+          "negativeCasesTotal": 8
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "supported",
+          "targets": ["Modelica"],
+          "roundtripVerified": true
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.011,
+          "p95Ms": 0.027,
+          "throughputMbPerSec": 7.02,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "supported",
+          "medianMs": 0.001,
+          "p95Ms": 0.011,
+          "throughputMbPerSec": 77.25,
+          "iterations": 10
+        },
+        "lower": {
+          "status": "supported",
+          "medianMs": 0.265,
+          "p95Ms": 0.581,
+          "throughputMbPerSec": 0.29,
+          "iterations": 10
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "tnavigator-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.011,
           "details": "Native TypeScript parser verified"
         }
       ],
