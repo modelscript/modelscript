@@ -24,6 +24,7 @@ language modelscript {
         class_decl,
         interface_decl,
         extend_decl,
+        mmio_decl,
         macro_fn_decl,
         fn_decl,
         ir_fn_decl,
@@ -203,6 +204,44 @@ language modelscript {
       optional(where_clause),
       "{",
       repeat(method_decl),
+      "}"
+    );
+
+    mmio_field_decl = seq(
+      field("name", ident),
+      ":",
+      field("type", ident),
+      "[",
+      field("lo", int_lit),
+      optional(seq("..", field("hi", int_lit))),
+      "]",
+      optional(";")
+    );
+
+    mmio_access = choice(
+      contextual("rw"),
+      contextual("ro"),
+      contextual("wo")
+    );
+
+    mmio_reg_decl = seq(
+      contextual("reg"),
+      field("name", ident),
+      ":",
+      field("type", type_ref),
+      "@",
+      field("offset", int_lit),
+      optional(field("access", mmio_access)),
+      choice(seq("{", repeat(mmio_field_decl), "}"), ";")
+    );
+
+    mmio_decl = seq(
+      optional(modifiers),
+      contextual("mmio"),
+      field("name", ident),
+      optional(seq("@", field("base", int_lit))),
+      "{",
+      repeat(mmio_reg_decl),
       "}"
     );
 
@@ -416,6 +455,7 @@ language modelscript {
       for_stmt,
       switch_stmt,
       with_stmt,
+      critical_stmt,
       break_stmt,
       continue_stmt,
       defer_stmt,
@@ -484,6 +524,11 @@ language modelscript {
       "(",
       expr,
       ")",
+      block
+    );
+
+    critical_stmt = seq(
+      contextual("critical"),
       block
     );
 

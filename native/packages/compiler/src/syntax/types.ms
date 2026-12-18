@@ -223,7 +223,7 @@ export extend CstLoweringContext {
           } else if (argExpr.kind == NodeKind.Int && !hasInt) {
             ann.intVal = argExpr.intVal;
             hasInt = true;
-          } else if (argExpr.kind == NodeKind.Ident || argExpr.kind == NodeKind.Member) {
+          } else if (argExpr.kind == NodeKind.Ident || argExpr.kind == NodeKind.Member || argExpr.kind == NodeKind.Call) {
             appendChild(ann, argExpr);
           }
           argExpr = nextArg;

@@ -3,7 +3,7 @@
 import { alloc } from "@modelscript/std/mem/arena";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
-import { BUILTIN_STACK_ALLOC, TY_F32, TY_F64, TY_I64, TY_U64, TY_VOID } from "../ir/types";
+import { BUILTIN_STACK_ALLOC, TY_F32, TY_F64, TY_I64, TY_NEVER, TY_U64, TY_VOID } from "../ir/types";
 import { emitI32, emitI64, emitName, emitSection, emitStackAllocBody, EmitState, emitU32, nodeInt64Val, wasmValType } from "./encode";
 import { getEmitBoundsCheck, scanWasmConcFlags } from "./exprs";
 
@@ -813,6 +813,8 @@ function emitWasmModule(
           bodyBuf.writeByte(0x43); bodyBuf.writeF32(0.0);
         } else if (d.resolvedType == TY_I64 || d.resolvedType == TY_U64) {
           bodyBuf.writeByte(0x42); emitI32(bodyBuf, 0);
+        } else if (d.resolvedType == TY_NEVER) {
+          bodyBuf.writeByte(0x00);
         } else if (d.resolvedType != TY_VOID) {
           bodyBuf.writeByte(0x41); emitI32(bodyBuf, 0);
         }

@@ -20,6 +20,7 @@ import { elaborateProgram } from "./elaborate/index";
 import { expandMacros } from "./passes/macros";
 import { deferLowerProgram } from "./passes/defer";
 import { monomorphProgram } from "./passes/monomorph";
+import { checkEffects } from "./passes/effects";
 import {
   ALLOC_FALLBACK_ARENA,
   ALLOC_FALLBACK_HEAP,
@@ -153,6 +154,8 @@ export function main(): i32 {
   expandMacros(prog);
   elaborateProgram(prog);
   monomorphProgram(prog);
+  checkEffects(prog);
+  if (diagErrorCount() > 0) return 2;
   analyzeAndLowerAllocations(prog);
   if (diagErrorCount() > 0) return 2;
   lowerNewExprs(prog);

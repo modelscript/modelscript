@@ -2,8 +2,9 @@
 import { bytesSliceEqual, copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc } from "@modelscript/std/mem/arena";
 import { StringView } from "@modelscript/std/text/string-view";
-import { AstNode, DECL_FLAG_STATIC, NodeKind, appendChild, makeType, newNode } from "../ir/ast";
+import { AstNode, DECL_FLAG_EXPORT, DECL_FLAG_STATIC, NodeKind, appendChild, makeIdent, makeType, makeTypeView, newNode } from "../ir/ast";
 import {
+  TK_AMP,
   TK_ANDAND,
   TK_BANG,
   TK_EQEQ,
@@ -14,7 +15,10 @@ import {
   TK_MINUS,
   TK_NEQ,
   TK_OROR,
+  TK_PIPE,
   TK_PLUS,
+  TK_SHL,
+  TK_SHR,
   TK_SLASH,
   TK_STAR,
 } from "../parse/tokens";
@@ -874,4 +878,342 @@ export extend Elaborator {
     }
     setElabEnumVars(this.firstEnumVar);
   }
+}
+
+function mmioMakeSetName(fieldName: StringView): StringView {
+  let fLen = fieldName.len as i32;
+  let total = 3 + fLen;
+  let buf = alloc(total + 1);
+  (buf as u8*)[0] = 's' as u8;
+  (buf as u8*)[1] = 'e' as u8;
+  (buf as u8*)[2] = 't' as u8;
+  copyBytes(buf + 3, fieldName.data as usize, fLen as usize);
+  (buf as u8*)[total] = 0 as u8;
+  return StringView.fromBytes(buf as u8*, total as isize);
+}
+
+function mmioMakeCastInt(val32: i32, val64: i64, tyName: StringView, line: i32, col: i32): AstNode {
+  let iv = newNode(NodeKind.Int, line, col);
+  iv.intVal = val32;
+  iv.intVal64 = val64;
+  let c = newNode(NodeKind.Cast, line, col);
+  c.left = iv;
+  c.typeNode = makeTypeView(tyName, line, col);
+  return c;
+}
+
+function mmioMakeCastNode(expr: AstNode, tyNode: AstNode, line: i32, col: i32): AstNode {
+  let c = newNode(NodeKind.Cast, line, col);
+  c.left = expr;
+  c.typeNode = tyNode;
+  return c;
+}
+
+function mmioMakeBin(op: i32, lhs: AstNode, rhs: AstNode, line: i32, col: i32): AstNode {
+  let b = newNode(NodeKind.Binary, line, col);
+  b.op = op;
+  b.left = lhs;
+  b.right = rhs;
+  return b;
+}
+
+function mmioMakeThisMember(fieldName: StringView, line: i32, col: i32): AstNode {
+  let m = newNode(NodeKind.Member, line, col);
+  m.left = makeIdent("this" as usize, 4, line, col);
+  m.setNameView(fieldName);
+  return m;
+}
+
+function mmioMakeThisCall(methodName: StringView, arg: AstNode?, line: i32, col: i32): AstNode {
+  let call = newNode(NodeKind.Call, line, col);
+  call.left = mmioMakeThisMember(methodName, line, col);
+  if (arg != null) appendChild(call, arg);
+  return call;
+}
+
+function mmioCloneType(ty: AstNode?, line: i32, col: i32): AstNode {
+  if (ty == null) return makeType("u32" as usize, 3, line, col);
+  let cloned = cloneAstSubstIdent(ty, 0, 0, 0, 0);
+  if (cloned != null) return cloned;
+  return makeType(ty.namePtr, ty.nameLen, line, col);
+}
+
+export function lowerMmioDecl(prog: AstNode, mn: AstNode): void {
+  let ln = mn.line;
+  let cl = mn.col;
+  let exportFlag = mn.op & DECL_FLAG_EXPORT;
+  let hasBase = mn.intVal != 0;
+  let baseAddr = mn.intVal64;
+  let regHead = mn.firstChild;
+  let devName = mn.nameView();
+
+  let svUsize = StringView.fromCString("usize" as usize);
+  let svU32 = StringView.fromCString("u32" as usize);
+  let svU64 = StringView.fromCString("u64" as usize);
+  let svI64 = StringView.fromCString("i64" as usize);
+  let svVoid = StringView.fromCString("void" as usize);
+  let svBase = StringView.fromCString("base" as usize);
+  let svAddr = StringView.fromCString("addr" as usize);
+  let svRead = StringView.fromCString("read" as usize);
+  let svWrite = StringView.fromCString("write" as usize);
+
+  // Convert NodeKind.Mmio in-place into `struct <Dev> { base: usize; ... }`
+  mn.kind = NodeKind.Struct;
+  mn.op = exportFlag;
+  mn.intVal = 0;
+  mn.intVal64 = 0;
+  mn.firstChild = null;
+
+  let baseField = newNode(NodeKind.Field, ln, cl);
+  baseField.setNameView(svBase);
+  baseField.typeNode = makeTypeView(svUsize, ln, cl);
+  appendChild(mn, baseField);
+
+  // static at(base: usize): <Dev> { return <Dev> { base: base }; }
+  let atFn = newNode(NodeKind.Fn, ln, cl);
+  atFn.namePtr = "at" as usize;
+  atFn.nameLen = 2;
+  atFn.op = exportFlag | DECL_FLAG_STATIC;
+  atFn.extra = makeTypeView(devName, ln, cl);
+  let atParam = newNode(NodeKind.Param, ln, cl);
+  atParam.setNameView(svBase);
+  atParam.typeNode = makeTypeView(svUsize, ln, cl);
+  appendChild(atFn, atParam);
+  let atRec = newNode(NodeKind.RecordLit, ln, cl);
+  atRec.left = makeIdent(devName.data as usize, devName.len as i32, ln, cl);
+  let atProp = newNode(NodeKind.Prop, ln, cl);
+  atProp.setNameView(svBase);
+  atProp.right = makeIdent("base" as usize, 4, ln, cl);
+  appendChild(atRec, atProp);
+  let atRet = newNode(NodeKind.Return, ln, cl);
+  atRet.left = atRec;
+  let atBlk = newNode(NodeKind.Block, ln, cl);
+  appendChild(atBlk, atRet);
+  atFn.right = atBlk;
+  appendChild(mn, atFn);
+
+  if (hasBase) {
+    // static defaultBase(): usize { return <baseAddr> as usize; }
+    let dbFn = newNode(NodeKind.Fn, ln, cl);
+    dbFn.namePtr = "defaultBase" as usize;
+    dbFn.nameLen = 11;
+    dbFn.op = exportFlag | DECL_FLAG_STATIC;
+    dbFn.extra = makeTypeView(svUsize, ln, cl);
+    let dbRet = newNode(NodeKind.Return, ln, cl);
+    dbRet.left = mmioMakeCastInt(baseAddr as i32, baseAddr, svUsize, ln, cl);
+    let dbBlk = newNode(NodeKind.Block, ln, cl);
+    appendChild(dbBlk, dbRet);
+    dbFn.right = dbBlk;
+    appendChild(mn, dbFn);
+
+    // static default(): <Dev> { return <Dev> { base: <baseAddr> as usize }; }
+    let defFn = newNode(NodeKind.Fn, ln, cl);
+    defFn.namePtr = "default" as usize;
+    defFn.nameLen = 7;
+    defFn.op = exportFlag | DECL_FLAG_STATIC;
+    defFn.extra = makeTypeView(devName, ln, cl);
+    let defRec = newNode(NodeKind.RecordLit, ln, cl);
+    defRec.left = makeIdent(devName.data as usize, devName.len as i32, ln, cl);
+    let defProp = newNode(NodeKind.Prop, ln, cl);
+    defProp.setNameView(svBase);
+    defProp.right = mmioMakeCastInt(baseAddr as i32, baseAddr, svUsize, ln, cl);
+    appendChild(defRec, defProp);
+    let defRet = newNode(NodeKind.Return, ln, cl);
+    defRet.left = defRec;
+    let defBlk = newNode(NodeKind.Block, ln, cl);
+    appendChild(defBlk, defRet);
+    defFn.right = defBlk;
+    appendChild(mn, defFn);
+
+    // static instance(): <Dev> { return <Dev> { base: <baseAddr> as usize }; }
+    let instFn = newNode(NodeKind.Fn, ln, cl);
+    instFn.namePtr = "instance" as usize;
+    instFn.nameLen = 8;
+    instFn.op = exportFlag | DECL_FLAG_STATIC;
+    instFn.extra = makeTypeView(devName, ln, cl);
+    let instRec = newNode(NodeKind.RecordLit, ln, cl);
+    instRec.left = makeIdent(devName.data as usize, devName.len as i32, ln, cl);
+    let instProp = newNode(NodeKind.Prop, ln, cl);
+    instProp.setNameView(svBase);
+    instProp.right = mmioMakeCastInt(baseAddr as i32, baseAddr, svUsize, ln, cl);
+    appendChild(instRec, instProp);
+    let instRet = newNode(NodeKind.Return, ln, cl);
+    instRet.left = instRec;
+    let instBlk = newNode(NodeKind.Block, ln, cl);
+    appendChild(instBlk, instRet);
+    instFn.right = instBlk;
+    appendChild(mn, instFn);
+  }
+
+  let reg = regHead;
+  while (reg != null) {
+    let nextReg = reg.next;
+    let rLn = reg.line;
+    let rCl = reg.col;
+    let regName = reg.nameView();
+    let regStructName = joinMethodName(devName, regName);
+    let regTy = reg.typeNode;
+    let regOff = reg.intVal;
+    let regAcc = reg.op; // 0 = rw, 1 = ro, 2 = wo
+    let isReg64 = regTy != null && (regTy.hasName(svU64) || regTy.hasName(svI64));
+    let workTyName = svU64 if isReg64 else svU32;
+
+    // On <Dev>: <REG>(): <Dev>_<REG> { return <Dev>_<REG> { addr: this.base + (<off> as usize) }; }
+    let accFn = newNode(NodeKind.Fn, rLn, rCl);
+    accFn.setNameView(regName);
+    accFn.op = exportFlag;
+    accFn.extra = makeTypeView(regStructName, rLn, rCl);
+    let accRec = newNode(NodeKind.RecordLit, rLn, rCl);
+    accRec.left = makeIdent(regStructName.data as usize, regStructName.len as i32, rLn, rCl);
+    let accProp = newNode(NodeKind.Prop, rLn, rCl);
+    accProp.setNameView(svAddr);
+    let baseExpr = mmioMakeThisMember(svBase, rLn, rCl);
+    if (regOff != 0) {
+      accProp.right = mmioMakeBin(TK_PLUS, baseExpr, mmioMakeCastInt(regOff, regOff as i64, svUsize, rLn, rCl), rLn, rCl);
+    } else {
+      accProp.right = baseExpr;
+    }
+    appendChild(accRec, accProp);
+    let accRet = newNode(NodeKind.Return, rLn, rCl);
+    accRet.left = accRec;
+    let accBlk = newNode(NodeKind.Block, rLn, rCl);
+    appendChild(accBlk, accRet);
+    accFn.right = accBlk;
+    appendChild(mn, accFn);
+
+    // Lightweight value struct `<Dev>_<REG> { addr: usize }`
+    let regStruct = newNode(NodeKind.Struct, rLn, rCl);
+    regStruct.setNameView(regStructName);
+    regStruct.op = exportFlag;
+    let addrField = newNode(NodeKind.Field, rLn, rCl);
+    addrField.setNameView(svAddr);
+    addrField.typeNode = makeTypeView(svUsize, rLn, rCl);
+    appendChild(regStruct, addrField);
+
+    // read(): T  (only on rw / ro)
+    if (regAcc == 0 || regAcc == 1) {
+      let rdFn = newNode(NodeKind.Fn, rLn, rCl);
+      rdFn.setNameView(svRead);
+      rdFn.op = exportFlag;
+      rdFn.extra = mmioCloneType(regTy, rLn, rCl);
+      let vlCall = newNode(NodeKind.Call, rLn, rCl);
+      vlCall.left = makeIdent("volatileLoad" as usize, 12, rLn, rCl);
+      vlCall.extra = mmioCloneType(regTy, rLn, rCl);
+      appendChild(vlCall, mmioMakeThisMember(svAddr, rLn, rCl));
+      let rdRet = newNode(NodeKind.Return, rLn, rCl);
+      rdRet.left = vlCall;
+      let rdBlk = newNode(NodeKind.Block, rLn, rCl);
+      appendChild(rdBlk, rdRet);
+      rdFn.right = rdBlk;
+      appendChild(regStruct, rdFn);
+    }
+
+    // write(v: T): void  (only on rw / wo)
+    if (regAcc == 0 || regAcc == 2) {
+      let wrFn = newNode(NodeKind.Fn, rLn, rCl);
+      wrFn.setNameView(svWrite);
+      wrFn.op = exportFlag;
+      wrFn.extra = makeTypeView(svVoid, rLn, rCl);
+      let vParam = newNode(NodeKind.Param, rLn, rCl);
+      vParam.namePtr = "v" as usize;
+      vParam.nameLen = 1;
+      vParam.typeNode = mmioCloneType(regTy, rLn, rCl);
+      appendChild(wrFn, vParam);
+      let vsCall = newNode(NodeKind.Call, rLn, rCl);
+      vsCall.left = makeIdent("volatileStore" as usize, 13, rLn, rCl);
+      vsCall.extra = mmioCloneType(regTy, rLn, rCl);
+      appendChild(vsCall, mmioMakeThisMember(svAddr, rLn, rCl));
+      appendChild(vsCall, makeIdent("v" as usize, 1, rLn, rCl));
+      let wrStmt = newNode(NodeKind.ExprStmt, rLn, rCl);
+      wrStmt.left = vsCall;
+      let wrBlk = newNode(NodeKind.Block, rLn, rCl);
+      appendChild(wrBlk, wrStmt);
+      wrFn.right = wrBlk;
+      appendChild(regStruct, wrFn);
+    }
+
+    // Bitfield accessors
+    let fld = reg.firstChild;
+    while (fld != null) {
+      let nextFld = fld.next;
+      let fLn = fld.line;
+      let fCl = fld.col;
+      let fName = fld.nameView();
+      let lo = fld.intVal;
+      let width = fld.op;
+      let mask32 = 0;
+      let invMask32 = 0;
+      let mask64: i64 = 0i64;
+      let invMask64: i64 = 0i64;
+      if (!isReg64) {
+        mask32 = -1 if width >= 32 else ((1 << width) - 1);
+        invMask32 = ~(mask32 << lo);
+        mask64 = (mask32 as i64) & 0xFFFFFFFFi64;
+        invMask64 = (invMask32 as i64) & 0xFFFFFFFFi64;
+      } else {
+        mask64 = -1i64 if width >= 64 else ((1i64 << (width as i64)) - 1i64);
+        invMask64 = ~(mask64 << (lo as i64));
+        mask32 = mask64 as i32;
+        invMask32 = invMask64 as i32;
+      }
+
+      // Getter <F>(): u32 (or u64) on rw / ro
+      if (regAcc == 0 || regAcc == 1) {
+        let getFn = newNode(NodeKind.Fn, fLn, fCl);
+        getFn.setNameView(fName);
+        getFn.op = exportFlag;
+        getFn.extra = makeTypeView(workTyName, fLn, fCl);
+        let rawRead = mmioMakeCastNode(mmioMakeThisCall(svRead, null, fLn, fCl), makeTypeView(workTyName, fLn, fCl), fLn, fCl);
+        let shifted = rawRead;
+        if (lo > 0) {
+          shifted = mmioMakeBin(TK_SHR, rawRead, mmioMakeCastInt(lo, lo as i64, workTyName, fLn, fCl), fLn, fCl);
+        }
+        let masked = mmioMakeBin(TK_AMP, shifted, mmioMakeCastInt(mask32, mask64, workTyName, fLn, fCl), fLn, fCl);
+        let getRet = newNode(NodeKind.Return, fLn, fCl);
+        getRet.left = masked;
+        let getBlk = newNode(NodeKind.Block, fLn, fCl);
+        appendChild(getBlk, getRet);
+        getFn.right = getBlk;
+        appendChild(regStruct, getFn);
+      }
+
+      // Setter set<F>(v: u32): void (or u64) on rw only
+      if (regAcc == 0) {
+        let setFn = newNode(NodeKind.Fn, fLn, fCl);
+        setFn.setNameView(mmioMakeSetName(fName));
+        setFn.op = exportFlag;
+        setFn.extra = makeTypeView(svVoid, fLn, fCl);
+        let svParam = newNode(NodeKind.Param, fLn, fCl);
+        svParam.namePtr = "v" as usize;
+        svParam.nameLen = 1;
+        svParam.typeNode = makeTypeView(workTyName, fLn, fCl);
+        appendChild(setFn, svParam);
+
+        let curVal = mmioMakeCastNode(mmioMakeThisCall(svRead, null, fLn, fCl), makeTypeView(workTyName, fLn, fCl), fLn, fCl);
+        let cleared = mmioMakeBin(TK_AMP, curVal, mmioMakeCastInt(invMask32, invMask64, workTyName, fLn, fCl), fLn, fCl);
+        let maskedV = mmioMakeBin(TK_AMP, makeIdent("v" as usize, 1, fLn, fCl), mmioMakeCastInt(mask32, mask64, workTyName, fLn, fCl), fLn, fCl);
+        let placedV = maskedV;
+        if (lo > 0) {
+          placedV = mmioMakeBin(TK_SHL, maskedV, mmioMakeCastInt(lo, lo as i64, workTyName, fLn, fCl), fLn, fCl);
+        }
+        let combined = mmioMakeBin(TK_PIPE, cleared, placedV, fLn, fCl);
+        let finalVal = mmioMakeCastNode(combined, mmioCloneType(regTy, fLn, fCl), fLn, fCl);
+        let wrCall = mmioMakeThisCall(svWrite, finalVal, fLn, fCl);
+        let setStmt = newNode(NodeKind.ExprStmt, fLn, fCl);
+        setStmt.left = wrCall;
+        let setBlk = newNode(NodeKind.Block, fLn, fCl);
+        appendChild(setBlk, setStmt);
+        setFn.right = setBlk;
+        appendChild(regStruct, setFn);
+      }
+
+      fld = nextFld;
+    }
+
+    appendChild(prog, regStruct);
+    hoistMethods(prog, regStruct);
+    reg = nextReg;
+  }
+
+  hoistMethods(prog, mn);
 }

@@ -2,7 +2,7 @@
 // WASM statement codegen and indirect-call table/element section helpers.
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { AstNode, NodeKind } from "../ir/ast";
-import { TY_I64, TY_U16, TY_U32, TY_U64, TY_U8, TY_USIZE, TY_VOID } from "../ir/types";
+import { TY_I64, TY_NEVER, TY_U16, TY_U32, TY_U64, TY_U8, TY_USIZE, TY_VOID } from "../ir/types";
 import { emitI32, emitName, emitSection, EmitState, emitU32, wasmValType } from "./encode";
 import {} from "./exprs";
 
@@ -76,7 +76,7 @@ export extend EmitState {
       let l = node.left;
       if (l != null) {
         this.emitExpr(l);
-        if (l.resolvedType != TY_VOID) this.drop();
+        if (l.resolvedType != TY_VOID && l.resolvedType != TY_NEVER) this.drop();
       }
       return;
     }
@@ -174,7 +174,7 @@ export extend EmitState {
       let r = node.right;
       if (r != null) {
         this.emitExpr(r);
-        if (r.resolvedType != TY_VOID) this.drop();
+        if (r.resolvedType != TY_VOID && r.resolvedType != TY_NEVER) this.drop();
       }
 
       this.br(this.blockDepth - topDepth); // br $top
@@ -298,7 +298,7 @@ export function emitFnType(b: ByteBuffer, fnNode: AstNode): void {
     b.writeByte(wasmValType(p.resolvedType));
     p = p.next;
   }
-  if (fnNode.resolvedType == TY_VOID) {
+  if (fnNode.resolvedType == TY_VOID || fnNode.resolvedType == TY_NEVER) {
     emitU32(b, 0);
   } else {
     emitU32(b, 1);

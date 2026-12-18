@@ -30,6 +30,7 @@ import {
   TY_I32,
   TY_I64,
   TY_I8,
+  TY_NEVER,
   TY_NEWTYPE_BASE,
   TY_NULL,
   TY_PTR_I32,
@@ -61,7 +62,7 @@ export function typeByteSize(ty: i32): i32 {
   if (ty == TY_U8 || ty == TY_I8) return 1;
   if (ty == TY_U16 || ty == TY_I16) return 2;
   if (ty == TY_F64 || ty == TY_I64 || ty == TY_U64) return 8;
-  if (ty == TY_VOID) return 0;
+  if (ty == TY_VOID || ty == TY_NEVER) return 0;
   return 4;
 }
 
@@ -195,6 +196,8 @@ export class CheckContext {
 
   isCompatibleType(expected: i32, actual: i32): bool {
     if (expected == actual || expected == TY_ERROR || actual == TY_ERROR) return true;
+    if (actual == TY_NEVER) return true;
+    if (expected == TY_NEVER) return false;
     if (actual == TY_NULL) {
       if (isNewtypeId(expected)) return this.isCompatibleType(this.unwrapNewtype(expected), TY_NULL);
       return isNullableType(expected) || expected == TY_USIZE || isTypedPtr(expected);
@@ -239,6 +242,7 @@ export class CheckContext {
         }
         let er = fnTypeRetType(expected);
         let ar = fnTypeRetType(actual);
+        if (ar == TY_NEVER) return true;
         if (er == TY_VOID) return ar == TY_VOID;
         if (ar == TY_VOID) return false;
         return this.isCompatibleType(er, ar);
@@ -389,6 +393,8 @@ export class CheckContext {
     }
     // void
     if (bytesSliceEqual(p, l, "void" as usize, 4)) return TY_VOID;
+    // never
+    if (bytesSliceEqual(p, l, "never" as usize, 5)) return TY_NEVER;
     // i32
     if (bytesSliceEqual(p, l, "i32" as usize, 3)) return TY_I32;
     // i8

@@ -50,6 +50,7 @@ import {
   TY_F64,
   TY_I32,
   TY_I64,
+  TY_NEVER,
   TY_NULL,
   TY_STR,
   TY_STRUCT_BASE,
@@ -65,6 +66,7 @@ import {
   BUILTIN_MEM_COPY,
   BUILTIN_MEM_FILL,
   BUILTIN_MEM_GROW,
+  BUILTIN_STATIC_ASSERT,
   BUILTIN_SYMBOLIC,
 } from "../ir/types";
 import {
@@ -166,6 +168,76 @@ export function extractTypeNarrow(cond: AstNode?, outIsPositive: i32*): AstNode?
     }
   }
   return null;
+}
+
+function evalConstExpr(node: AstNode?, outOk: i32*): i64 {
+  if (node == null) {
+    outOk[0] = 0;
+    return 0 as i64;
+  }
+  let k = node.kind;
+  if (k == NodeKind.Int) {
+    outOk[0] = 1;
+    if (node.intVal64 != (0 as i64) || node.intVal == 0) return node.intVal64;
+    return node.intVal as i64;
+  }
+  if (k == NodeKind.Bool || k == NodeKind.Is) {
+    outOk[0] = 1;
+    return (1 as i64) if node.intVal != 0 else (0 as i64);
+  }
+  if (k == NodeKind.Cast) {
+    return evalConstExpr(node.left, outOk);
+  }
+  if (k == NodeKind.Unary) {
+    let lv = evalConstExpr(node.left, outOk);
+    if (outOk[0] == 0) return 0 as i64;
+    if (node.op == TK_MINUS) return -lv;
+    if (node.op == TK_BANG) return (1 as i64) if lv == (0 as i64) else (0 as i64);
+    if (node.op == TK_TILDE) return ~lv;
+    outOk[0] = 0;
+    return 0 as i64;
+  }
+  if (k == NodeKind.Binary) {
+    let lv = evalConstExpr(node.left, outOk);
+    if (outOk[0] == 0) return 0 as i64;
+    let rv = evalConstExpr(node.right, outOk);
+    if (outOk[0] == 0) return 0 as i64;
+    let op = node.op;
+    if (op == TK_PLUS) return lv + rv;
+    if (op == TK_MINUS) return lv - rv;
+    if (op == TK_STAR) return lv * rv;
+    if (op == TK_SLASH) {
+      if (rv == (0 as i64)) { outOk[0] = 0; return 0 as i64; }
+      return lv / rv;
+    }
+    if (op == TK_PERCENT) {
+      if (rv == (0 as i64)) { outOk[0] = 0; return 0 as i64; }
+      return lv % rv;
+    }
+    if (op == TK_EQEQ) return (1 as i64) if lv == rv else (0 as i64);
+    if (op == TK_NEQ) return (1 as i64) if lv != rv else (0 as i64);
+    if (op == TK_LT) return (1 as i64) if lv < rv else (0 as i64);
+    if (op == TK_LTE) return (1 as i64) if lv <= rv else (0 as i64);
+    if (op == TK_GT) return (1 as i64) if lv > rv else (0 as i64);
+    if (op == TK_GTE) return (1 as i64) if lv >= rv else (0 as i64);
+    if (op == TK_ANDAND) return (1 as i64) if (lv != (0 as i64) && rv != (0 as i64)) else (0 as i64);
+    if (op == TK_OROR) return (1 as i64) if (lv != (0 as i64) || rv != (0 as i64)) else (0 as i64);
+    if (op == TK_AMP) return lv & rv;
+    if (op == TK_PIPE) return lv | rv;
+    if (op == TK_CARET) return lv ^ rv;
+    if (op == TK_SHL) return lv << rv;
+    if (op == TK_SHR) return lv >> rv;
+    outOk[0] = 0;
+    return 0 as i64;
+  }
+  if (k == NodeKind.Ternary) {
+    let cv = evalConstExpr(node.left, outOk);
+    if (outOk[0] == 0) return 0 as i64;
+    if (cv != (0 as i64)) return evalConstExpr(node.right, outOk);
+    return evalConstExpr(node.extra, outOk);
+  }
+  outOk[0] = 0;
+  return 0 as i64;
 }
 
 function buildMethodName(typePtr: usize, typeLen: i32, methPtr: usize, methLen: i32): usize {
@@ -748,7 +820,11 @@ export extend CheckContext {
     let resTy = tt;
     let rNode = node.right;
     let eNode = node.extra;
-    if (
+    if (tt == TY_NEVER) {
+      resTy = et;
+    } else if (et == TY_NEVER) {
+      resTy = tt;
+    } else if (
       tt == TY_NULL &&
       et != TY_NULL &&
       (isStructId(uet) || isPtrType(uet) || isNullableType(uet) || uet == TY_STR || uet == TY_I32 || uet == TY_I64 || uet == TY_F64 || uet == TY_BOOL || uet == TY_U32 || uet == TY_U8 || uet == TY_U64 || uet == TY_F32)
@@ -1271,6 +1347,167 @@ export extend CheckContext {
       node.firstChild = null;
       node.resolvedType = TY_I32;
       return TY_I32;
+    }
+
+    // alignof(TypeOrExpr)
+    if (
+      callee.kind == NodeKind.Ident &&
+      bytesSliceEqual(callee.namePtr, callee.nameLen, "alignof" as usize, 7) &&
+      szArg0 != null
+    ) {
+      let al = 4;
+      if (szArg0.kind == NodeKind.Ident) {
+        let stPtr = this.findStruct(szArg0.namePtr, szArg0.nameLen);
+        if (stPtr != 0) {
+          al = (stPtr as StructInfo).align;
+        } else if (this.findNewtype(szArg0.namePtr, szArg0.nameLen) != 0) {
+          let nt = ((this.findNewtype(szArg0.namePtr, szArg0.nameLen)) as NewtypeInfo);
+          let baseTy = this.unwrapNewtype(TY_NEWTYPE_BASE + nt.id);
+          if (isStructId(baseTy)) {
+            let vSt = this.findStructById(baseTy - TY_STRUCT_BASE);
+            al = (vSt as StructInfo).align if vSt != 0 else 4;
+          } else if (isPtrType(baseTy)) {
+            al = TARGET_PTR_SIZE;
+          } else if (baseTy == TY_BOOL) {
+            al = 1;
+          } else {
+            al = typeByteSize(baseTy);
+          }
+        } else if (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "f64" as usize, 3) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "i64" as usize, 3) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "u64" as usize, 3)) {
+          al = 8;
+        } else if (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "i32" as usize, 3) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "u32" as usize, 3) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "f32" as usize, 3)) {
+          al = 4;
+        } else if (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "usize" as usize, 5) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "isize" as usize, 5)) {
+          al = TARGET_PTR_SIZE;
+        } else if (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "i16" as usize, 3) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "u16" as usize, 3)) {
+          al = 2;
+        } else if (bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "u8" as usize, 2) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "i8" as usize, 2) || bytesSliceEqual(szArg0.namePtr, szArg0.nameLen, "bool" as usize, 4)) {
+          al = 1;
+        } else {
+          let vTy = this.unwrapNewtype(this.checkExpr(szArg0));
+          if (isStructId(vTy)) {
+            let vSt = this.findStructById(vTy - TY_STRUCT_BASE);
+            al = (vSt as StructInfo).align if vSt != 0 else 4;
+          } else if (isPtrType(vTy)) {
+            al = TARGET_PTR_SIZE;
+          } else if (vTy == TY_BOOL) {
+            al = 1;
+          } else {
+            al = typeByteSize(vTy);
+          }
+        }
+      } else {
+        let vTy = this.unwrapNewtype(this.checkExpr(szArg0));
+        if (isStructId(vTy)) {
+          let vSt = this.findStructById(vTy - TY_STRUCT_BASE);
+          al = (vSt as StructInfo).align if vSt != 0 else 4;
+        } else if (isPtrType(vTy)) {
+          al = TARGET_PTR_SIZE;
+        } else if (vTy == TY_BOOL) {
+          al = 1;
+        } else {
+          al = typeByteSize(vTy);
+        }
+      }
+      if (al <= 0) al = 1;
+      node.kind = NodeKind.Int;
+      node.intVal = al;
+      node.intVal64 = al as i64;
+      node.left = null;
+      node.firstChild = null;
+      node.resolvedType = TY_I32;
+      return TY_I32;
+    }
+
+    // offsetof(StructOrClass, fieldName)
+    if (
+      callee.kind == NodeKind.Ident &&
+      bytesSliceEqual(callee.namePtr, callee.nameLen, "offsetof" as usize, 8)
+    ) {
+      let offArg0 = node.firstChild;
+      let offArg1 = offArg0.next if offArg0 != null else null;
+      if (offArg0 == null || offArg1 == null || offArg1.next != null) {
+        checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      let stPtr: usize = 0;
+      if (offArg0.kind == NodeKind.Ident) {
+        stPtr = this.findStruct(offArg0.namePtr, offArg0.nameLen);
+        if (stPtr == 0) {
+          let ntPtr = this.findNewtype(offArg0.namePtr, offArg0.nameLen);
+          if (ntPtr != 0) {
+            let baseTy = this.unwrapNewtype(TY_NEWTYPE_BASE + (ntPtr as NewtypeInfo).id);
+            if (isStructId(baseTy)) stPtr = this.findStructById(baseTy - TY_STRUCT_BASE);
+          }
+        }
+      }
+      if (stPtr == 0) {
+        checkErrorCode(offArg0, CheckError.NotAStruct, 0, 0);
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      if (offArg1.kind != NodeKind.Ident) {
+        checkErrorCode(offArg1, CheckError.UnknownField, 0, 0);
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      let fCur = (stPtr as StructInfo).firstField;
+      let foundOff = -1;
+      while (fCur != 0) {
+        let fi = fCur as FieldInfo;
+        if (bytesSliceEqual(fi.namePtr, fi.nameLen, offArg1.namePtr, offArg1.nameLen)) {
+          foundOff = fi.offset;
+          break;
+        }
+        fCur = fi.next;
+      }
+      if (foundOff < 0) {
+        checkErrorCode(offArg1, CheckError.UnknownField, 0, 0);
+        node.resolvedType = TY_ERROR;
+        return TY_ERROR;
+      }
+      node.kind = NodeKind.Int;
+      node.intVal = foundOff;
+      node.intVal64 = foundOff as i64;
+      node.left = null;
+      node.firstChild = null;
+      node.resolvedType = TY_I32;
+      return TY_I32;
+    }
+
+    // static_assert(cond) / static_assert(cond, "msg")
+    if (
+      callee.kind == NodeKind.Ident &&
+      bytesSliceEqual(callee.namePtr, callee.nameLen, "static_assert" as usize, 13)
+    ) {
+      let saArg0 = node.firstChild;
+      let saArg1 = saArg0.next if saArg0 != null else null;
+      if (saArg0 == null || (saArg1 != null && saArg1.next != null)) {
+        checkErrorCode(callee, CheckError.ArityMismatch, 0, 0);
+        node.resolvedIdx = BUILTIN_STATIC_ASSERT;
+        node.resolvedType = TY_VOID;
+        return TY_VOID;
+      }
+      let condTy = this.checkExpr(saArg0);
+      if (saArg1 != null) this.checkExpr(saArg1);
+      if (condTy != TY_ERROR) {
+        let okBox = alloc(4) as i32*;
+        okBox[0] = 0;
+        let cv = evalConstExpr(saArg0, okBox);
+        if (okBox[0] == 0) {
+          checkErrorCode(saArg0, CheckError.StaticAssertNotConst, 0, 0);
+        } else if (cv == (0 as i64)) {
+          if (saArg1 != null && saArg1.kind == NodeKind.Str) {
+            node.namePtr = saArg1.namePtr;
+            node.nameLen = saArg1.nameLen;
+          }
+          checkErrorCode(node, CheckError.StaticAssertFailed, 0, 0);
+        }
+      }
+      node.resolvedIdx = BUILTIN_STATIC_ASSERT;
+      node.resolvedType = TY_VOID;
+      return TY_VOID;
     }
 
     // Special-case threadSpawn(workerFn, stackTop, argPtr) -> -28 before checking arg0 as a local ident

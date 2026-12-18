@@ -20,6 +20,7 @@ import {
   TY_F64,
   TY_I32,
   TY_I64,
+  TY_NEVER,
   TY_NULL,
   TY_STR,
   TY_U32,
@@ -78,6 +79,8 @@ export enum CheckError {
   PrivateAccess = 21,
   NullableAccess = 22,
   InvalidOverride = 23,
+  StaticAssertFailed = 24,
+  StaticAssertNotConst = 25,
 }
 
 export enum DiagnosticLocale {
@@ -94,6 +97,7 @@ function eprintTypeName(ty: i32): void {
   if (ty == TY_U32) { printError("u32" as usize, 3); return; } // u32
   if (ty == TY_BOOL) { printError("bool" as usize, 4); return; } // bool
   if (ty == TY_VOID) { printError("void" as usize, 4); return; } // void
+  if (ty == TY_NEVER) { printError("never" as usize, 5); return; } // never
   if (ty == TY_USIZE) { printError("usize" as usize, 5); return; } // usize
   if (ty == TY_STR) { printError("str" as usize, 3); return; } // str
   if (ty == TY_NULL) { printError("null" as usize, 4); return; } // null
@@ -276,6 +280,14 @@ class CheckerDiagnostics {
     } else if (errCode == CheckError.InvalidOverride) {
       printError("Method marked 'override' does not override any matching method in a base class" as usize, 78);
       eprintQuotedName(node);
+    } else if (errCode == CheckError.StaticAssertFailed) {
+      printError("static_assert failed" as usize, 20);
+      if (node.namePtr != 0 && node.nameLen > 0) {
+        printError(": " as usize, 2);
+        printError(node.namePtr, node.nameLen);
+      }
+    } else if (errCode == CheckError.StaticAssertNotConst) {
+      printError("static_assert condition must be a compile-time constant" as usize, 55);
     } else {
       printError("Semantic error" as usize, 14);
       eprintQuotedName(node);

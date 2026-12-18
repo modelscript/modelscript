@@ -84,6 +84,9 @@ export enum NodeKind {
   NewExpr = 72,
   DeleteStmt = 73,
   Null = 74,
+  Mmio = 75,
+  MmioReg = 76,
+  MmioField = 77,
 }
 
 export class AstNode {

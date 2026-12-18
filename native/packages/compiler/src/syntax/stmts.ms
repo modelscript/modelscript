@@ -2,7 +2,7 @@
 // Direct CstNode-tree to AstNode lowering (zero token-stream re-parsing).
 import { copyBytes } from "@modelscript/std/mem/bytes";
 import { alloc, scratchAlloc } from "@modelscript/std/mem/arena";
-import { AstNode, NodeKind, appendChild, newNode } from "../ir/ast";
+import { AstNode, NodeKind, appendChild, makeCall, makeIdent, makeInt, newNode } from "../ir/ast";
 import { TK_ANDAND, TK_EQEQ, TK_OROR } from "../parse/tokens";
 import { LEX_IDENT, LEX_INT } from "../parse/lexer";
 import { CST_ERROR } from "../parse/cst";
@@ -15,6 +15,7 @@ import {
   CST_R_CASE_ARM,
   CST_R_COMPTIME_IF_STMT,
   CST_R_CONTINUE_STMT,
+  CST_R_CRITICAL_STMT,
   CST_R_DEFAULT_ARM,
   CST_R_DEFER_STMT,
   CST_R_EXPR,
@@ -205,6 +206,36 @@ export extend CstLoweringContext {
       return this.lowerStmtCst(inner);
     }
     if (k == CST_R_BLOCK) return this.lowerBlockCst(id);
+    if (k == CST_R_CRITICAL_STMT) {
+      let cv = this.children(id);
+      let blk = newNode(NodeKind.Block, 1, 1);
+      this.setNodeSpan(blk, id);
+      let ln = blk.line;
+      let cl = blk.col;
+      // Entry memory-ordering barrier: fence(0);
+      let enterCall = makeCall(makeIdent("fence" as usize, 5, ln, cl), ln, cl);
+      appendChild(enterCall, makeInt(0, ln, cl));
+      let enterStmt = newNode(NodeKind.ExprStmt, ln, cl);
+      enterStmt.left = enterCall;
+      appendChild(blk, enterStmt);
+      // Exit memory-ordering barrier on all exits (normal, return, break, continue): defer fence(0);
+      let exitCall = makeCall(makeIdent("fence" as usize, 5, ln, cl), ln, cl);
+      appendChild(exitCall, makeInt(0, ln, cl));
+      let exitStmt = newNode(NodeKind.ExprStmt, ln, cl);
+      exitStmt.left = exitCall;
+      let defNode = newNode(NodeKind.Defer, ln, cl);
+      defNode.left = exitStmt;
+      appendChild(blk, defNode);
+      // Lower critical block body preserving exact block scope
+      for (let i = 1; i < cv.count; i++) {
+        if (this.node(cv.items[i]).kind == CST_R_BLOCK) {
+          let bodyBlk = this.lowerBlockCst(cv.items[i]);
+          if (bodyBlk != null) appendChild(blk, bodyBlk);
+          break;
+        }
+      }
+      return blk;
+    }
     if (k == CST_R_PREFIX_DECL) return this.lowerPrefixDeclCst(id);
     if (k == CST_R_IF_STMT || k == CST_R_COMPTIME_IF_STMT) return this.lowerIfStmtCst(id);
     if (k == CST_R_LET_STMT) {

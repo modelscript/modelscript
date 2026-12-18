@@ -19,6 +19,7 @@ import {
   TY_F64,
   TY_I32,
   TY_I64,
+  TY_NEVER,
   TY_STRUCT_BASE,
   TY_U64,
   TY_USIZE,
@@ -297,7 +298,7 @@ export extend CheckContext {
         let rt = this.checkExpr(lNode);
         if (rt != TY_ERROR) {
           if (this.inferRet != 0) {
-            if (this.inferredRetType == TY_VOID) {
+            if (this.inferredRetType == TY_VOID || this.inferredRetType == TY_NEVER) {
               this.inferredRetType = rt;
             } else if (this.inferredRetType != TY_ERROR && !this.isCompatibleType(this.inferredRetType, rt)) {
               checkErrorCode(lNode, CheckError.ReturnMismatch, this.inferredRetType, rt);
@@ -599,6 +600,10 @@ function resolveDeclIsMmio(decl: AstNode): i32 {
   return 0;
 }
 
+function isPowerOfTwo(v: i32): bool {
+  return v > 0 && (v & (v - 1)) == 0;
+}
+
 function resolveDeclIsPacked(decl: AstNode): i32 {
   if ((decl.intVal & 1) != 0) return 1;
   let an = decl.extra;
@@ -606,9 +611,50 @@ function resolveDeclIsPacked(decl: AstNode): i32 {
     if (bytesSliceEqual(an.namePtr, an.nameLen, "packed" as usize, 6)) {
       return 1;
     }
+    if (bytesSliceEqual(an.namePtr, an.nameLen, "repr" as usize, 4)) {
+      let arg = an.firstChild;
+      while (arg != null) {
+        if (arg.kind == NodeKind.Ident && bytesSliceEqual(arg.namePtr, arg.nameLen, "packed" as usize, 6)) {
+          return 1;
+        }
+        arg = arg.next;
+      }
+    }
     an = an.next;
   }
   return 0;
+}
+
+function resolveDeclExplicitAlign(decl: AstNode): i32 {
+  let res = (decl.intVal >> 8) & 255;
+  if (!isPowerOfTwo(res)) res = 0;
+  let an = decl.extra;
+  while (an != null) {
+    if (bytesSliceEqual(an.namePtr, an.nameLen, "align" as usize, 5) && isPowerOfTwo(an.intVal)) {
+      if (an.intVal > res) res = an.intVal;
+    } else if (bytesSliceEqual(an.namePtr, an.nameLen, "repr" as usize, 4)) {
+      let arg = an.firstChild;
+      while (arg != null) {
+        if (arg.kind == NodeKind.Call) {
+          let cal = arg.left;
+          let a0 = arg.firstChild;
+          if (
+            cal != null &&
+            cal.kind == NodeKind.Ident &&
+            bytesSliceEqual(cal.namePtr, cal.nameLen, "align" as usize, 5) &&
+            a0 != null &&
+            a0.kind == NodeKind.Int &&
+            isPowerOfTwo(a0.intVal)
+          ) {
+            if (a0.intVal > res) res = a0.intVal;
+          }
+        }
+        arg = arg.next;
+      }
+    }
+    an = an.next;
+  }
+  return res;
 }
 
 function stmtHasBreak(stmt: AstNode?): bool {
@@ -666,8 +712,14 @@ function stmtAlwaysReturns(stmt: AstNode?): bool {
     if (node.left == null && !stmtHasBreak(node.firstChild)) return true;
     return false;
   }
+  if (k == NodeKind.Let) {
+    let initNode = node.right;
+    if (initNode != null && initNode.resolvedType == TY_NEVER) return true;
+    return false;
+  }
   let e = node.left;
   if (k == NodeKind.ExprStmt && e != null) {
+    if (e.resolvedType == TY_NEVER) return true;
     let cal = e.left;
     if (e.kind == NodeKind.Call && cal != null) {
       if (cal.kind == NodeKind.Ident) {
@@ -703,6 +755,16 @@ function stmtAlwaysExitsLoop(stmt: AstNode?): bool {
     if (node.right != null && node.extra != null) {
       return stmtAlwaysExitsLoop(node.right) && stmtAlwaysExitsLoop(node.extra);
     }
+    return false;
+  }
+  if (k == NodeKind.Let) {
+    let initNode = node.right;
+    if (initNode != null && initNode.resolvedType == TY_NEVER) return true;
+    return false;
+  }
+  if (k == NodeKind.ExprStmt) {
+    let e = node.left;
+    if (e != null && e.resolvedType == TY_NEVER) return true;
     return false;
   }
   return false;
@@ -845,6 +907,8 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
       st.isManaged = resolveDeclIsManaged(decl);
       st.isMmio = resolveDeclIsMmio(decl);
       st.isValue = resolveDeclIsValue(decl);
+      st.isPacked = resolveDeclIsPacked(decl);
+      st.explicitAlign = resolveDeclExplicitAlign(decl);
       st.align = 4;
       st.baseStructId = -1;
       st.next = ctx.firstStruct;
@@ -893,9 +957,10 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
         let stPtr = ctx.findStruct(decl.namePtr, decl.nameLen);
         let st = (stPtr as StructInfo);
         let prevSize = st.size;
+        let prevAlign = st.align;
         st.firstField = 0;
-        let isPacked = resolveDeclIsPacked(decl);
-        let minAlign = (decl.intVal >> 8) & 255;
+        let isPacked = st.isPacked;
+        let explicitAlign = st.explicitAlign;
         let offset = 0;
         let lastField: usize = 0;
         let maxFieldAlign = 4;
@@ -978,12 +1043,12 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
           fNode = fNode.next;
         }
         let structAlign = 1 if isPacked != 0 else maxFieldAlign;
-        if (minAlign > structAlign) structAlign = minAlign;
+        if (explicitAlign > structAlign) structAlign = explicitAlign;
         let newSize = offset if structAlign <= 1 else ((offset + structAlign - 1) & ~(structAlign - 1));
         st.align = structAlign;
         st.size = newSize;
         decl.resolvedType = newSize;
-        if (newSize != prevSize) layoutChanged = true;
+        if (newSize != prevSize || structAlign != prevAlign) layoutChanged = true;
       }
       decl = decl.next;
     }
@@ -1059,7 +1124,10 @@ function checkProgramInternal(prog: AstNode, skipMaskPtr: usize, skipMaskLen: i3
   let defFnIdx = 0;
   decl = prog.firstChild;
   while (decl != null) {
-    if (decl.kind == NodeKind.RecordLit || decl.kind == NodeKind.ArrayLit) {
+    if (decl.kind == NodeKind.ExprStmt) {
+      let eNode = decl.left;
+      if (eNode != null) ctx.checkExpr(eNode);
+    } else if (decl.kind == NodeKind.RecordLit || decl.kind == NodeKind.ArrayLit) {
       ctx.checkExpr(decl);
     } else if (decl.kind == NodeKind.Entity || decl.kind == NodeKind.Metaclass) {
       let stPtr = ctx.findStruct(decl.namePtr, decl.nameLen);

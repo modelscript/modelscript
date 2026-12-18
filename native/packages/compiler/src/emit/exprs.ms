@@ -13,6 +13,7 @@ import {
   TY_I32,
   TY_I64,
   TY_I8,
+  TY_NEVER,
   TY_U16,
   TY_U32,
   TY_U64,
@@ -44,6 +45,7 @@ import {
   BUILTIN_MEM_FILL,
   BUILTIN_MEM_GROW,
   BUILTIN_STACK_ALLOC,
+  BUILTIN_STATIC_ASSERT,
   BUILTIN_STORE,
   BUILTIN_THREAD_SPAWN,
   BUILTIN_THREAD_YIELD,
@@ -1238,6 +1240,9 @@ export extend EmitState {
       b.writeByte(0x41); b.writeByte(0x00);
       return;
     }
+    if (node.resolvedIdx == BUILTIN_STATIC_ASSERT) {
+      return;
+    }
     if (node.resolvedIdx == BUILTIN_STACK_ALLOC) {
       // Multi-architecture `BUILTIN_STACK_ALLOC` (`__stackAlloc(size)`) contract:
       // 1. Round `size` up to `stackAlign` (`getStackAlignment()`: 8 B on WASM/Thumb, 16 B on x86_64/ARM64/POSIX/kernel).
@@ -1288,6 +1293,9 @@ export extend EmitState {
     if (this.threadShift > 0 && callIdx >= this.impCount) callIdx += this.threadShift;
     b.writeByte(0x10); // call
     emitU32(b, callIdx);
+    if (node.resolvedType == TY_NEVER) {
+      b.writeByte(0x00); // unreachable
+    }
   }
 
   emitExprRecordLit(node: AstNode): void {

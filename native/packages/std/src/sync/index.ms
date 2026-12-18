@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Concurrency namespace barrel (`@modelscript/std/sync`).
-export { Atomic } from "./atomic";
+export { Atomic, fence } from "./atomic";
 export { Channel } from "./channel";
 export { Mutex } from "./mutex";
-export { Once } from "./once";
+export { Once, ONCE_UNINIT, ONCE_RUNNING, ONCE_DONE } from "./once";

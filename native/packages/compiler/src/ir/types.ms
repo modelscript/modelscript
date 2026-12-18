@@ -23,6 +23,7 @@ export const TY_U16: i32 = 16;
 export const TY_U64: i32 = 17;
 export const TY_STR: i32 = 18;
 export const TY_NULL: i32 = 19;
+export const TY_NEVER: i32 = 20;
 export const TY_ERROR: i32 = 99;
 export const TY_STRUCT_BASE: i32 = 100;
 export const TY_PTR_TAG: i32 = 10000;
@@ -83,6 +84,7 @@ export const BUILTIN_VOLATILE_STORE: i32 = -61;
 export const BUILTIN_IO_BARRIER: i32 = -62;
 export const BUILTIN_FN_ADDR: i32 = -76;
 export const BUILTIN_STACK_ALLOC: i32 = -89;
+export const BUILTIN_STATIC_ASSERT: i32 = -90;
 
 export function isNewtypeId(ty: i32): bool {
   return ty >= TY_NEWTYPE_BASE && ty < TY_NEWTYPE_LIMIT;
@@ -344,6 +346,8 @@ export class StructInfo {
   isValue: i32;
   align: i32;
   baseStructId: i32;
+  isPacked: i32;
+  explicitAlign: i32;
 }
 
 export class FunctionInfo {

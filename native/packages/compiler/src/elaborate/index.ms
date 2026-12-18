@@ -25,6 +25,7 @@ import {
   hoistMethods,
   isEqOrConnectName,
   lowerImplDecl,
+  lowerMmioDecl,
   makeTempName,
   setElabEnumVars,
   synthesizeDefaultInterfaceMethods,
@@ -930,6 +931,8 @@ export extend Elaborator {
         this.lowerStmtNode(cur);
       } else if (cur.kind == NodeKind.Enum) {
         this.lowerEnumDecl(cur);
+      } else if (cur.kind == NodeKind.Mmio) {
+        lowerMmioDecl(prog, cur);
       } else if (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity || cur.kind == NodeKind.Struct || cur.kind == NodeKind.Class) {
         if (cur.kind == NodeKind.Metaclass || cur.kind == NodeKind.Entity) {
           elaborateEntity(prog, cur, 0);

@@ -14,7 +14,7 @@ import {
   appendChild,
   newNode,
 } from "../ir/ast";
-import { LEX_STR } from "../parse/lexer";
+import { LEX_INT, LEX_STR } from "../parse/lexer";
 import { CST_ERROR, CstArena } from "../parse/cst";
 import {
   cstIsNamedRule,
@@ -45,6 +45,10 @@ import {
   CST_R_METHOD_DECL,
   CST_R_MODIFIERS,
   CST_R_META_DECL,
+  CST_R_MMIO_ACCESS,
+  CST_R_MMIO_DECL,
+  CST_R_MMIO_FIELD_DECL,
+  CST_R_MMIO_REG_DECL,
   CST_R_NEWTYPE_DECL,
   CST_R_PARAM_LIST,
   CST_R_PREFIX_DECL,
@@ -71,6 +75,8 @@ import {
   TOK_KW_IR,
   TOK_KW_MACRO,
   TOK_KW_RETHROWS,
+  TOK_KW_RO,
+  TOK_KW_WO,
 } from "../../gen/cst-kinds";
 
 import { bytesSliceEqual } from "@modelscript/std/mem/bytes";
@@ -273,6 +279,109 @@ export extend CstLoweringContext {
     return sn;
   }
 
+  lowerMmioFieldCst(fId: i32): AstNode {
+    let fv = this.children(fId);
+    let fn2 = newNode(NodeKind.MmioField, 1, 1);
+    this.setNodeSpan(fn2, fId);
+    if (fv.count > 0) {
+      fn2.namePtr = this.textPtr(fv.items[0]);
+      fn2.nameLen = this.textLen(fv.items[0]);
+    }
+    if (fv.count > 2) {
+      let tyId = fv.items[2];
+      let tn = newNode(NodeKind.TypeNamed, 1, 1);
+      this.setNodeSpan(tn, tyId);
+      if (this.litEq(tyId, "bit" as usize)) {
+        tn.namePtr = "u32" as usize;
+        tn.nameLen = 3;
+      } else {
+        tn.namePtr = this.textPtr(tyId);
+        tn.nameLen = this.textLen(tyId);
+      }
+      fn2.typeNode = tn;
+    }
+    let lo = 0;
+    let hi = 0;
+    let hasLo = false;
+    let hasHi = false;
+    for (let k = 3; k < fv.count; k++) {
+      let cid = fv.items[k];
+      if (this.node(cid).kind == LEX_INT) {
+        if (!hasLo) {
+          lo = this.parseInt(cid);
+          hasLo = true;
+        } else if (!hasHi) {
+          hi = this.parseInt(cid);
+          hasHi = true;
+        }
+      }
+    }
+    fn2.intVal = lo;
+    fn2.op = (hi - lo) if (hasHi && hi > lo) else 1;
+    return fn2;
+  }
+
+  lowerMmioRegCst(rId: i32): AstNode {
+    let rv = this.children(rId);
+    let rn = newNode(NodeKind.MmioReg, 1, 1);
+    this.setNodeSpan(rn, rId);
+    if (rv.count > 1) {
+      rn.namePtr = this.textPtr(rv.items[1]);
+      rn.nameLen = this.textLen(rv.items[1]);
+    }
+    for (let k = 2; k < rv.count; k++) {
+      let cid = rv.items[k];
+      let ck = this.node(cid).kind;
+      if (ck == CST_R_TYPE_REF) {
+        rn.typeNode = this.lowerTypeRefCst(cid);
+      } else if (ck == LEX_INT) {
+        rn.intVal = this.parseInt(cid);
+      } else if (ck == CST_R_MMIO_ACCESS) {
+        let av = this.children(cid);
+        if (av.count > 0) {
+          let aid = av.items[0];
+          if (this.tokIs(aid, TOK_KW_RO) || this.litEq(aid, "ro" as usize)) rn.op = 1;
+          else if (this.tokIs(aid, TOK_KW_WO) || this.litEq(aid, "wo" as usize)) rn.op = 2;
+          else rn.op = 0;
+        }
+      } else if (ck == CST_R_MMIO_FIELD_DECL) {
+        appendChild(rn, this.lowerMmioFieldCst(cid));
+      }
+    }
+    return rn;
+  }
+
+  lowerMmioDeclCst(mId: i32): AstNode {
+    let mv = this.children(mId);
+    let mn = newNode(NodeKind.Mmio, 1, 1);
+    this.setNodeSpan(mn, mId);
+    let j = 0;
+    if (j < mv.count && this.node(mv.items[j]).kind == CST_R_MODIFIERS) {
+      mn.op = this.lowerModifiersCst(mv.items[j]) & 1;
+      j += 1;
+    } else if (j < mv.count && this.tokIs(mv.items[j], TOK_KW_EXPORT)) {
+      mn.op = 1;
+      j += 1;
+    }
+    j += 1; // skip `mmio`
+    if (j < mv.count) {
+      mn.namePtr = this.textPtr(mv.items[j]);
+      mn.nameLen = this.textLen(mv.items[j]);
+      j += 1;
+    }
+    for (let k = j; k < mv.count; k++) {
+      let cid = mv.items[k];
+      let ck = this.node(cid).kind;
+      if (ck == LEX_INT) {
+        mn.intVal = 1;
+        mn.intVal64 = this.parseInt64(cid);
+      } else if (ck == CST_R_MMIO_REG_DECL) {
+        appendChild(mn, this.lowerMmioRegCst(cid));
+      }
+    }
+    return mn;
+  }
+
   lowerTopDeclCst(topId: i32): AstNode? {
     let cv = this.children(topId);
     let i = this.collectTopAnnotations(cv, 0);
@@ -283,8 +392,6 @@ export extend CstLoweringContext {
         while (mArg != null) {
           if (mArg.kind == NodeKind.Ident) {
             if (bytesSliceEqual(mArg.namePtr, mArg.nameLen, "no_gc" as usize, 5)) this.modFlags = this.modFlags | 16;
-            else if (bytesSliceEqual(mArg.namePtr, mArg.nameLen, "no_alloc" as usize, 8)) this.modFlags = this.modFlags | 32;
-            else if (bytesSliceEqual(mArg.namePtr, mArg.nameLen, "unsafe" as usize, 6)) this.modFlags = this.modFlags | 64;
           }
           mArg = mArg.next;
         }
@@ -487,6 +594,7 @@ export extend CstLoweringContext {
       }
       return im;
     }
+    if (dk == CST_R_MMIO_DECL) return this.lowerMmioDeclCst(dId);
     if (dk == CST_R_GLOBAL_LET) {
       let gv = this.children(dId);
       let gn = newNode(NodeKind.GlobalLet, 1, 1);
@@ -593,6 +701,27 @@ export extend CstLoweringContext {
       let cn = this.node(ch);
       if (cn.kind == CST_R_TOP_DECL) {
         let d = this.lowerTopDeclCst(ch);
+        let aCur = this.annPtr;
+        while (aCur != null) {
+          let isModAnn = aCur.nameLen == 6 && bytesSliceEqual(aCur.namePtr, 6, "module" as usize, 6);
+          let isImpProf =
+            d != null &&
+            d.kind == NodeKind.Import &&
+            ((aCur.nameLen == 7 && bytesSliceEqual(aCur.namePtr, 7, "profile" as usize, 7)) ||
+              (aCur.nameLen == 7 && bytesSliceEqual(aCur.namePtr, 7, "effects" as usize, 7)));
+          if (isModAnn || isImpProf) {
+            let modAnn = newNode(NodeKind.Annotation, aCur.line, aCur.col);
+            modAnn.fileId = aCur.fileId;
+            modAnn.namePtr = aCur.namePtr;
+            modAnn.nameLen = aCur.nameLen;
+            modAnn.extPtr = aCur.extPtr;
+            modAnn.extLen = aCur.extLen;
+            modAnn.intVal = aCur.intVal;
+            modAnn.firstChild = aCur.firstChild;
+            appendChild(progNode, modAnn);
+          }
+          aCur = aCur.next;
+        }
         if (d != null) appendChild(progNode, d);
       } else if (cn.kind != CST_ERROR && cn.firstChild >= 0 && !cstIsNamedRule(cn.kind)) {
         this.lowerTopDeclsInto(ch, progNode);
@@ -617,11 +746,20 @@ export function isTopExecStmtKind(kind: i32): bool {
   );
 }
 
+function isStaticAssertStmt(node: AstNode): bool {
+  if (node.kind != NodeKind.ExprStmt) return false;
+  let e = node.left;
+  if (e == null || e.kind != NodeKind.Call) return false;
+  let cal = e.left;
+  if (cal == null || cal.kind != NodeKind.Ident) return false;
+  return bytesSliceEqual(cal.namePtr, cal.nameLen, "static_assert" as usize, 13);
+}
+
 export function hasTopExecStmts(prog: AstNode?): bool {
   if (prog == null) return false;
   let cur = prog.firstChild;
   while (cur != null) {
-    if (isTopExecStmtKind(cur.kind)) return true;
+    if (isTopExecStmtKind(cur.kind) && !isStaticAssertStmt(cur)) return true;
     cur = cur.next;
   }
   return false;
@@ -638,7 +776,7 @@ export function synthesizeMainFromTopStmts(prog: AstNode?): i32 {
   while (cur != null) {
     if (cur.kind == NodeKind.Fn && bytesSliceEqual(cur.namePtr, cur.nameLen, "main" as usize, 4)) {
       hasMain = true;
-    } else if (isTopExecStmtKind(cur.kind)) {
+    } else if (isTopExecStmtKind(cur.kind) && !isStaticAssertStmt(cur)) {
       if (!hasExec) {
         firstLine = cur.line;
         firstCol = cur.col;
@@ -659,7 +797,7 @@ export function synthesizeMainFromTopStmts(prog: AstNode?): i32 {
   while (cur != null) {
     let nxt = cur.next;
     cur.next = null;
-    if (isTopExecStmtKind(cur.kind)) {
+    if (isTopExecStmtKind(cur.kind) && !isStaticAssertStmt(cur)) {
       appendChild(blkNode, cur);
     } else {
       if (declTail == null) declHead = cur;
