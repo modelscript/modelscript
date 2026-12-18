@@ -12,10 +12,6 @@ import { UdpSocket } from "@modelscript/std/net/udp";
 import { ERROR_KIND_UNSUPPORTED } from "@modelscript/std/core/error";
 import { assertEqual, assertFalse, assertTrue } from "@modelscript/std/test/assert";
 
-function view(text: u8*): StringView {
-  return StringView.fromCString(text as usize);
-}
-
 export function test_sync(): i32 {
   arenaInit(16);
   let a: Atomic<i32> = new Atomic<i32>(5);
@@ -49,35 +45,35 @@ export function test_sync(): i32 {
 
 export function test_net_address_and_unsupported(): i32 {
   arenaInit(16);
-  let parsed = try SocketAddress.parse(view("192.168.1.20:8080" as u8*)) catch (e) { return 1; };
+  let parsed = SocketAddress.parse("192.168.1.20:8080") catch (e) { return 1; };
   if (assertEqual(parsed.port, 8080) != 0) return 2;
   if (assertEqual(parsed.octet(0), 192) != 0) return 3;
   if (assertEqual(parsed.octet(3), 20) != 0) return 4;
   let out: ByteBuffer = new ByteBuffer(8);
   parsed.write(out);
-  if (assertTrue(out.toView().equals(view("192.168.1.20:8080" as u8*))) != 0) return 5;
+  if (assertTrue(out.toView().equals("192.168.1.20:8080")) != 0) return 5;
 
   let bad1 = false;
-  try SocketAddress.parse(view("1.2.3:80" as u8*)) catch (e) { bad1 = true; };
+  SocketAddress.parse("1.2.3:80") catch (e) { bad1 = true; };
   if (assertTrue(bad1) != 0) return 6;
   let bad2 = false;
-  try SocketAddress.parse(view("1.2.3.256:80" as u8*)) catch (e) { bad2 = true; };
+  SocketAddress.parse("1.2.3.256:80") catch (e) { bad2 = true; };
   if (assertTrue(bad2) != 0) return 7;
   let bad3 = false;
-  try SocketAddress.parse(view("1.2.3.4" as u8*)) catch (e) { bad3 = true; };
+  SocketAddress.parse("1.2.3.4") catch (e) { bad3 = true; };
   if (assertTrue(bad3) != 0) return 8;
 
   let connErr = 0;
-  try TcpStream.connect(SocketAddress.loopback(1)) catch (e) { connErr = e.kind; };
+  TcpStream.connect(SocketAddress.loopback(1)) catch (e) { connErr = e.kind; };
   if (assertEqual(connErr, ERROR_KIND_UNSUPPORTED) != 0) return 9;
 
   let listener: TcpListener = TcpListener.fromPreopened(4);
   let accErr = 0;
-  try listener.accept() catch (e) { accErr = e.kind; };
+  listener.accept() catch (e) { accErr = e.kind; };
   if (assertEqual(accErr, ERROR_KIND_UNSUPPORTED) != 0) return 10;
 
   let udpErr = 0;
-  try UdpSocket.bind(SocketAddress.loopback(9000)) catch (e) { udpErr = e.kind; };
+  UdpSocket.bind(SocketAddress.loopback(9000)) catch (e) { udpErr = e.kind; };
   if (assertEqual(udpErr, ERROR_KIND_UNSUPPORTED) != 0) return 11;
   return 0;
 }

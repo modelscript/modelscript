@@ -214,7 +214,7 @@ export class HashMap<K, V> {
   }
 
   // Invokes `f` on each occupied key/value pair.
-  forEach(f: (K, V) => void): void {
+  forEach(f: (K, V) => void): void rethrows {
     let n = this.slotCount();
     for (let i: isize = 0; i < n; i += 1) {
       if (this.slotUsed(i)) f(this.slotKey(i), this.slotValue(i));
@@ -222,7 +222,7 @@ export class HashMap<K, V> {
   }
 
   // Returns a new map containing entries for which `pred` returns `true`.
-  filter(pred: (K, V) => bool): HashMap<K, V> {
+  filter(pred: (K, V) => bool): HashMap<K, V> rethrows {
     let out: HashMap<K, V> = new HashMap<K, V>(this.cap);
     let n = this.slotCount();
     for (let i: isize = 0; i < n; i += 1) {
@@ -236,7 +236,7 @@ export class HashMap<K, V> {
   }
 
   // Returns `true` if `pred` returns `true` for at least one occupied entry.
-  any(pred: (K, V) => bool): bool {
+  any(pred: (K, V) => bool): bool rethrows {
     let n = this.slotCount();
     for (let i: isize = 0; i < n; i += 1) {
       if (this.slotUsed(i)) {
@@ -247,7 +247,7 @@ export class HashMap<K, V> {
   }
 
   // Returns `true` if `pred` returns `true` for every occupied entry.
-  all(pred: (K, V) => bool): bool {
+  all(pred: (K, V) => bool): bool rethrows {
     let n = this.slotCount();
     for (let i: isize = 0; i < n; i += 1) {
       if (this.slotUsed(i)) {

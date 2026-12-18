@@ -10,10 +10,14 @@ export struct Instant {
     this.nanoseconds = nanoseconds;
   }
 
-  now(): Instant throws Error {
+  static now(): Instant throws Error {
     let t = monotonicNanoseconds();
     if (t < (0 as i64)) throw Error.fromErrno(-t as i32);
     return Instant.new(t);
+  }
+
+  static fromNanoseconds(nanoseconds: i64): Instant {
+    return Instant.new(nanoseconds);
   }
 
   since(earlier: Instant): i64 {
@@ -38,6 +42,6 @@ export function unixTimeNanoseconds(): i64 throws Error {
 }
 
 export function unixTimeSeconds(): i64 throws Error {
-  let t = try unixTimeNanoseconds();
+  let t = unixTimeNanoseconds();
   return t / (1000000000 as i64);
 }

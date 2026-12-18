@@ -74,14 +74,14 @@ export class Deque<T> {
   }
 
   // Invokes `f` on each element from front (`0`) to back (`len - 1`).
-  forEach(f: (T) => void): void {
+  forEach(f: (T) => void): void rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
       f(this.get(i));
     }
   }
 
   // Returns a new deque containing elements for which `pred` returns `true`.
-  filter(pred: (T) => bool): Deque<T> {
+  filter(pred: (T) => bool): Deque<T> rethrows {
     let out: Deque<T> = new Deque<T>(this.cap);
     for (let i: isize = 0; i < this.len; i += 1) {
       let item: T = this.get(i);
@@ -91,7 +91,7 @@ export class Deque<T> {
   }
 
   // Returns `true` if `pred` returns `true` for at least one element.
-  any(pred: (T) => bool): bool {
+  any(pred: (T) => bool): bool rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
       if (pred(this.get(i))) return true;
     }
@@ -99,7 +99,7 @@ export class Deque<T> {
   }
 
   // Returns `true` if `pred` returns `true` for every element.
-  all(pred: (T) => bool): bool {
+  all(pred: (T) => bool): bool rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
       if (!pred(this.get(i))) return false;
     }
@@ -107,7 +107,7 @@ export class Deque<T> {
   }
 
   // Returns a new deque formed by applying `f` to each element from front to back.
-  map<U>(f: (T) => U): Deque<U> {
+  map<U>(f: (T) => U): Deque<U> rethrows {
     let out: Deque<U> = new Deque<U>(this.cap);
     for (let i: isize = 0; i < this.len; i += 1) {
       out.pushBack(f(this.get(i)));
@@ -116,7 +116,7 @@ export class Deque<T> {
   }
 
   // Reduces elements front-to-back starting from `init` using `f(acc, elem)`.
-  fold<U>(init: U, f: (U, T) => U): U {
+  fold<U>(init: U, f: (U, T) => U): U rethrows {
     let acc: U = init;
     for (let i: isize = 0; i < this.len; i += 1) {
       acc = f(acc, this.get(i));

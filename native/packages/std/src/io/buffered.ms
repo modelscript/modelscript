@@ -5,7 +5,7 @@ import { Error, ERROR_KIND_UNEXPECTED_EOF } from "@modelscript/std/core/error";
 import { Option, none, some } from "@modelscript/std/core/option";
 import { ByteBuffer } from "@modelscript/std/text/byte-buffer";
 import { StringView } from "@modelscript/std/text/string-view";
-import { InputStream, OutputStream, writeAll } from "@modelscript/std/io/stream";
+import { InputStream, OutputStream } from "@modelscript/std/io/stream";
 
 export class BufferedInputStream implements InputStream {
   private inner: InputStream;
@@ -24,7 +24,7 @@ export class BufferedInputStream implements InputStream {
 
   private refill(): isize throws Error {
     this.pos = 0;
-    let n = try this.inner.read(this.data, this.cap as usize);
+    let n = this.inner.read(this.data, this.cap as usize);
     this.filled = n as isize;
     return this.filled;
   }
@@ -33,9 +33,9 @@ export class BufferedInputStream implements InputStream {
     if (count == 0) return 0;
     if (this.pos >= this.filled) {
       if ((count as isize) >= this.cap) {
-        return try this.inner.read(buffer, count);
+        return this.inner.read(buffer, count);
       }
-      let got = try this.refill();
+      let got = this.refill();
       if (got <= 0) return 0;
     }
     let avail = this.filled - this.pos;
@@ -49,7 +49,7 @@ export class BufferedInputStream implements InputStream {
   // Returns the next byte, or `none` at EOF.
   readByte(): Option<u8> throws Error {
     if (this.pos >= this.filled) {
-      let got = try this.refill();
+      let got = this.refill();
       if (got <= 0) return none<u8>();
     }
     let b = this.data[this.pos];
@@ -62,7 +62,7 @@ export class BufferedInputStream implements InputStream {
     let out = new ByteBuffer(64);
     let sawAny = false;
     while (true) {
-      let opt = try this.readByte();
+      let opt = this.readByte();
       if (!opt.isSome()) break;
       sawAny = true;
       let b = opt.unwrapOr(0u8);
@@ -90,18 +90,18 @@ export class BufferedOutputStream implements OutputStream {
 
   destructor() {
     if (this.len > 0) {
-      try this.flush() catch (e) {};
+      this.flush() catch (e) {};
     }
   }
 
   write(bytes: u8*, count: usize): i32 throws Error {
     if (count == 0) return 0;
     if ((count as isize) > this.cap) {
-      try this.flush();
-      return try writeAll(this.inner, StringView.new(bytes as usize, count as isize));
+      this.flush();
+      return this.inner.writeView(StringView.new(bytes as usize, count as isize));
     }
     if (this.len + (count as isize) > this.cap) {
-      try this.flush();
+      this.flush();
     }
     copyBytes((this.data as usize) + (this.len as usize), bytes as usize, count);
     this.len += count as isize;
@@ -112,7 +112,7 @@ export class BufferedOutputStream implements OutputStream {
   flush(): void throws Error {
     let written: isize = 0;
     while (written < this.len) {
-      let n = try this.inner.write(((this.data as usize) + (written as usize)) as u8*, (this.len - written) as usize) catch (e) {
+      let n = this.inner.write(((this.data as usize) + (written as usize)) as u8*, (this.len - written) as usize) catch (e) {
         if (written > 0) {
           let rem = this.len - written;
           moveBytes(this.data as usize, (this.data as usize) + (written as usize), rem as usize);
@@ -131,6 +131,6 @@ export class BufferedOutputStream implements OutputStream {
       written += n as isize;
     }
     this.len = 0;
-    try this.inner.flush();
+    this.inner.flush();
   }
 }

@@ -75,15 +75,15 @@ export class File implements InputStream, OutputStream {
   }
 
   static open(path: StringView): File throws Error {
-    return try File.openWithFlags(path, OPEN_READ);
+    return File.openWithFlags(path, OPEN_READ);
   }
 
   static create(path: StringView): File throws Error {
-    return try File.openWithFlags(path, OPEN_WRITE | OPEN_CREATE | OPEN_TRUNCATE);
+    return File.openWithFlags(path, OPEN_WRITE | OPEN_CREATE | OPEN_TRUNCATE);
   }
 
   static openAppend(path: StringView): File throws Error {
-    return try File.openWithFlags(path, OPEN_WRITE | OPEN_CREATE | OPEN_APPEND);
+    return File.openWithFlags(path, OPEN_WRITE | OPEN_CREATE | OPEN_APPEND);
   }
 
   static exists(path: StringView): bool {
@@ -106,14 +106,14 @@ export class File implements InputStream, OutputStream {
   }
 
   static readAll(path: StringView): StringView throws Error {
-    let file = try File.open(path);
-    return try readToEnd(file);
+    let file = File.open(path);
+    return readToEnd(file);
   }
 
   static writeAll(path: StringView, data: StringView): void throws Error {
-    let file = try File.create(path);
-    try writeAll(file, data);
-    try file.close();
+    let file = File.create(path);
+    writeAll(file, data);
+    file.close();
   }
 
   read(buffer: u8*, len: usize): i32 throws Error {
@@ -137,11 +137,11 @@ export class File implements InputStream, OutputStream {
   }
 
   position(): i64 throws Error {
-    return try this.seek(0 as i64, SEEK_CURRENT);
+    return this.seek(0 as i64, SEEK_CURRENT);
   }
 
   rewind(): i64 throws Error {
-    return try this.seek(0 as i64, SEEK_START);
+    return this.seek(0 as i64, SEEK_START);
   }
 
   close(): void throws Error {
@@ -168,10 +168,10 @@ export class Directory {
     for (let i: isize = 1; i < path.len; i += 1) {
       if (path.data[i] == '/') {
         let prefix = path.slice(0, i);
-        if (!Directory.exists(prefix)) try Directory.create(prefix);
+        if (!Directory.exists(prefix)) Directory.create(prefix);
       }
     }
-    if (!Directory.exists(path)) try Directory.create(path);
+    if (!Directory.exists(path)) Directory.create(path);
   }
 
   static remove(path: StringView): void throws Error {
@@ -182,17 +182,17 @@ export class Directory {
   static removeAll(path: StringView): void throws Error {
     if (!File.exists(path)) return;
     if (!Directory.exists(path)) {
-      try File.remove(path);
+      File.remove(path);
       return;
     }
-    let entries = try Directory.read(path);
+    let entries = Directory.read(path);
     for (let i: isize = 0; i < entries.len; i += 1) {
       let entry = entries.get(i);
       let child = Path.join(path, entry.name);
-      if (entry.isDirectory) try Directory.removeAll(child);
-      else try File.remove(child);
+      if (entry.isDirectory) Directory.removeAll(child);
+      else File.remove(child);
     }
-    try Directory.remove(path);
+    Directory.remove(path);
   }
 
   static read(path: StringView): Vector<DirectoryEntry> throws Error {

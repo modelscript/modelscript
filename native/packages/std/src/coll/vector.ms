@@ -232,14 +232,14 @@ export class Vector<T> {
   }
 
   // Invokes `f` on each element from index `0` to `len - 1`.
-  forEach(f: (T) => void): void {
+  forEach(f: (T) => void): void rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
       f(this.data[i]);
     }
   }
 
   // Returns a new vector containing elements for which `pred` returns `true`.
-  filter(pred: (T) => bool): Vector<T> {
+  filter(pred: (T) => bool): Vector<T> rethrows {
     let out: Vector<T> = new Vector<T>(this.len);
     for (let i: isize = 0; i < this.len; i += 1) {
       let item: T = this.data[i];
@@ -249,7 +249,7 @@ export class Vector<T> {
   }
 
   // Returns `true` if `pred` returns `true` for at least one element.
-  any(pred: (T) => bool): bool {
+  any(pred: (T) => bool): bool rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
       if (pred(this.data[i])) return true;
     }
@@ -257,7 +257,7 @@ export class Vector<T> {
   }
 
   // Returns `true` if `pred` returns `true` for every element.
-  all(pred: (T) => bool): bool {
+  all(pred: (T) => bool): bool rethrows {
     for (let i: isize = 0; i < this.len; i += 1) {
       if (!pred(this.data[i])) return false;
     }
@@ -265,7 +265,7 @@ export class Vector<T> {
   }
 
   // Returns a new vector formed by applying `f` to each element.
-  map<U>(f: (T) => U): Vector<U> {
+  map<U>(f: (T) => U): Vector<U> rethrows {
     let out: Vector<U> = new Vector<U>(this.len);
     for (let i: isize = 0; i < this.len; i += 1) {
       out.push(f(this.data[i]));
@@ -274,7 +274,7 @@ export class Vector<T> {
   }
 
   // Reduces elements left-to-right starting from `init` using `f(acc, elem)`.
-  fold<U>(init: U, f: (U, T) => U): U {
+  fold<U>(init: U, f: (U, T) => U): U rethrows {
     let acc: U = init;
     for (let i: isize = 0; i < this.len; i += 1) {
       acc = f(acc, this.data[i]);
@@ -289,7 +289,7 @@ export class Vector<T> {
 }
 
 // Returns a new vector formed by applying `f` to each element of `src`.
-export function mapVector<T, U>(src: Vector<T>, f: (T) => U): Vector<U> {
+export function mapVector<T, U>(src: Vector<T>, f: (T) => U): Vector<U> rethrows {
   let out: Vector<U> = new Vector<U>(src.len);
   for (let i: isize = 0; i < src.len; i += 1) {
     out.push(f(src.data[i]));
@@ -298,7 +298,7 @@ export function mapVector<T, U>(src: Vector<T>, f: (T) => U): Vector<U> {
 }
 
 // Reduces `src` left-to-right starting from `init` using `f(acc, elem)`.
-export function foldVector<T, U>(src: Vector<T>, init: U, f: (U, T) => U): U {
+export function foldVector<T, U>(src: Vector<T>, init: U, f: (U, T) => U): U rethrows {
   let acc: U = init;
   for (let i: isize = 0; i < src.len; i += 1) {
     acc = f(acc, src.data[i]);

@@ -23,13 +23,13 @@ export function parseI64(text: StringView): i64 throws Error {
   if (negative || (text.len > 0 && text.data[0] == 43u8)) digits = text.slice(1, text.len);
   let limit = 9223372036854775807 as u64;
   if (negative) limit = limit + (1 as u64);
-  let magnitude = try parseMagnitude(digits, limit);
+  let magnitude = parseMagnitude(digits, limit);
   if (negative) return ((0 as u64) - magnitude) as i64;
   return magnitude as i64;
 }
 
 export function parseI32(text: StringView): i32 throws Error {
-  let wide = try parseI64(text);
+  let wide = parseI64(text);
   if (wide < (-2147483648 as i64) || wide > (2147483647 as i64)) {
     throw Error.new(ERROR_KIND_OUT_OF_BOUNDS, 0);
   }

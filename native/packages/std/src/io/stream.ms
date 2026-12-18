@@ -10,59 +10,89 @@ import { StringView } from "@modelscript/std/text/string-view";
 export interface InputStream {
   // Reads at most `len` bytes. Returns the count (0 = end of stream).
   read(buffer: u8*, len: usize): i32 throws Error;
+
+  // Fills exactly `len` bytes, or throws `UnexpectedEof`.
+  readExact(buffer: u8*, len: usize): i32 throws Error {
+    let done: usize = 0;
+    while (done < len) {
+      let n = this.read(((buffer as usize) + done) as u8*, len - done);
+      if (n <= 0) throw Error.new(ERROR_KIND_UNEXPECTED_EOF, 0);
+      done += n as usize;
+    }
+    return done as i32;
+  }
+
+  // Reads until end of stream into a NUL-terminated arena buffer.
+  readToEnd(): StringView throws Error {
+    let buffer = new ByteBuffer(4096);
+    while (true) {
+      buffer.ensure(4096);
+      let n = this.read(((buffer.data as usize) + (buffer.len as usize)) as u8*, 4096);
+      if (n <= 0) break;
+      buffer.len += n as isize;
+    }
+    buffer.writeByte(0);
+    buffer.len -= 1;
+    return buffer.toView();
+  }
+
+  // Reads until end of stream and returns a `StringView` (alias for `readToEnd`).
+  readAllToView(): StringView throws Error {
+    return this.readToEnd();
+  }
 }
 
 export interface OutputStream {
   // Writes up to `len` bytes. Returns the count accepted.
   write(data: u8*, len: usize): i32 throws Error;
   flush(): void throws Error;
+
+  // Writes every byte of `view`, looping over short writes.
+  writeView(view: StringView): i32 throws Error {
+    let done: isize = 0;
+    while (done < view.len) {
+      let n = this.write(((view.data as usize) + (done as usize)) as u8*, (view.len - done) as usize);
+      if (n <= 0) throw Error.new(ERROR_KIND_UNEXPECTED_EOF, 0);
+      done += n as isize;
+    }
+    return done as i32;
+  }
+
+  // Writes `view` followed by `\n`.
+  writeLine(view: StringView): i32 throws Error {
+    let n1 = this.writeView(view);
+    let n2 = this.writeView("\n");
+    return n1 + n2;
+  }
 }
 
 // Writes every byte of `view`, looping over short writes.
 export function writeAll(output: OutputStream, view: StringView): i32 throws Error {
-  let done: isize = 0;
-  while (done < view.len) {
-    let n = try output.write(((view.data as usize) + (done as usize)) as u8*, (view.len - done) as usize);
-    if (n <= 0) throw Error.new(ERROR_KIND_UNEXPECTED_EOF, 0);
-    done += n as isize;
-  }
-  return done as i32;
+  return output.writeView(view);
 }
 
 export function writeCString(output: OutputStream, text: u8*): i32 throws Error {
-  return try writeAll(output, StringView.fromCString(text as usize));
+  return output.writeView(StringView.fromCString(text as usize));
 }
 
 // Writes `view` followed by `\n`.
 export function writeLine(output: OutputStream, view: StringView): i32 throws Error {
-  let n1 = try writeAll(output, view);
-  let n2 = try writeAll(output, StringView.fromCString("\n" as usize));
-  return n1 + n2;
+  return output.writeLine(view);
 }
 
 // Fills exactly `len` bytes, or throws `UnexpectedEof`.
 export function readExact(input: InputStream, buffer: u8*, len: usize): i32 throws Error {
-  let done: usize = 0;
-  while (done < len) {
-    let n = try input.read(((buffer as usize) + done) as u8*, len - done);
-    if (n <= 0) throw Error.new(ERROR_KIND_UNEXPECTED_EOF, 0);
-    done += n as usize;
-  }
-  return done as i32;
+  return input.readExact(buffer, len);
 }
 
 // Reads until end of stream into a NUL-terminated arena buffer.
 export function readToEnd(input: InputStream): StringView throws Error {
-  let buffer = new ByteBuffer(4096);
-  while (true) {
-    buffer.ensure(4096);
-    let n = try input.read(((buffer.data as usize) + (buffer.len as usize)) as u8*, 4096);
-    if (n <= 0) break;
-    buffer.len += n as isize;
-  }
-  buffer.writeByte(0);
-  buffer.len -= 1;
-  return buffer.toView();
+  return input.readToEnd();
+}
+
+// Reads until end of stream into a `StringView`.
+export function readAllToView(input: InputStream): StringView throws Error {
+  return input.readAllToView();
 }
 
 // Copies `input` to `output` until end of stream. Returns the number of bytes copied.
@@ -72,9 +102,9 @@ export function copyStream(input: InputStream, output: OutputStream): i64 throws
   let chunk = scratchAlloc(4096) as u8*;
   let total: i64 = 0;
   while (true) {
-    let n = try input.read(chunk, 4096);
+    let n = input.read(chunk, 4096);
     if (n <= 0) break;
-    try writeAll(output, StringView.new(chunk as usize, n as isize));
+    output.writeView(StringView.new(chunk as usize, n as isize));
     total += n as i64;
   }
   return total;

@@ -34,7 +34,7 @@ export class HashSet<K> {
   }
 
   // Invokes `f` on each element in the set.
-  forEach(f: (K) => void): void {
+  forEach(f: (K) => void): void rethrows {
     let n = this.map.slotCount();
     for (let i: isize = 0; i < n; i += 1) {
       if (this.map.slotUsed(i)) f(this.map.slotKey(i));
@@ -42,7 +42,7 @@ export class HashSet<K> {
   }
 
   // Returns a new set containing elements for which `pred` returns `true`.
-  filter(pred: (K) => bool): HashSet<K> {
+  filter(pred: (K) => bool): HashSet<K> rethrows {
     let out: HashSet<K> = new HashSet<K>(this.map.cap);
     let n = this.map.slotCount();
     for (let i: isize = 0; i < n; i += 1) {
@@ -55,7 +55,7 @@ export class HashSet<K> {
   }
 
   // Returns `true` if `pred` returns `true` for at least one element.
-  any(pred: (K) => bool): bool {
+  any(pred: (K) => bool): bool rethrows {
     let n = this.map.slotCount();
     for (let i: isize = 0; i < n; i += 1) {
       if (this.map.slotUsed(i)) {
@@ -66,7 +66,7 @@ export class HashSet<K> {
   }
 
   // Returns `true` if `pred` returns `true` for every element.
-  all(pred: (K) => bool): bool {
+  all(pred: (K) => bool): bool rethrows {
     let n = this.map.slotCount();
     for (let i: isize = 0; i < n; i += 1) {
       if (this.map.slotUsed(i)) {

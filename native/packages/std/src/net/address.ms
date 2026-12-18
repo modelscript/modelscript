@@ -14,12 +14,12 @@ export struct SocketAddress {
     this.port = port;
   }
 
-  ipv4(a: i32, b: i32, c: i32, d: i32, port: i32): SocketAddress {
+  static ipv4(a: i32, b: i32, c: i32, d: i32, port: i32): SocketAddress {
     let packed = ((a & 255) << 24) | ((b & 255) << 16) | ((c & 255) << 8) | (d & 255);
     return SocketAddress.new(packed as u32, port);
   }
 
-  loopback(port: i32): SocketAddress {
+  static loopback(port: i32): SocketAddress {
     return SocketAddress.ipv4(127, 0, 0, 1, port);
   }
 
@@ -28,11 +28,11 @@ export struct SocketAddress {
   }
 
   // Parses `a.b.c.d:port`.
-  parse(text: StringView): SocketAddress throws Error {
+  static parse(text: StringView): SocketAddress throws Error {
     let colon = text.indexOf(58u8);
     if (colon < 0) throw Error.new(ERROR_KIND_INVALID_INPUT, 0);
     let host = text.slice(0, colon);
-    let port = try parseI32(text.slice(colon + 1, text.len)) catch -1;
+    let port = parseI32(text.slice(colon + 1, text.len)) catch -1;
     if (port < 0 || port > 65535) throw Error.new(ERROR_KIND_INVALID_INPUT, 0);
     let packed = 0;
     let start: isize = 0;
@@ -43,7 +43,7 @@ export struct SocketAddress {
         if (dot < 0) throw Error.new(ERROR_KIND_INVALID_INPUT, 0);
         end = start + dot;
       }
-      let octet = try parseI32(host.slice(start, end)) catch -1;
+      let octet = parseI32(host.slice(start, end)) catch -1;
       if (octet < 0 || octet > 255) throw Error.new(ERROR_KIND_INVALID_INPUT, 0);
       packed = (packed << 8) | octet;
       start = end + 1;

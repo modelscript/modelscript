@@ -1187,6 +1187,11 @@ class MonomorphPass {
       this.specializeWithExpected(curFn, e.extra, expected);
       return;
     }
+    if (e.kind == NodeKind.Try && e.op == 2) {
+      this.specializeWithExpected(curFn, e.left, expected);
+      this.specializeWithExpected(curFn, e.right, expected);
+      return;
+    }
     let callee = e.left;
     if (e.kind != NodeKind.Call || callee == null || e.extra != null) return;
     if (callee.kind != NodeKind.Ident) return;
@@ -1243,6 +1248,13 @@ class MonomorphPass {
       if (nl != null && nr != null) {
         let lhsTy = inferExprTypeNode(this.prog, curFn, nl, 0);
         if (lhsTy != null) this.specializeWithExpected(curFn, nr, lhsTy);
+      }
+    } else if (n.kind == NodeKind.Try && n.op == 2) {
+      let nl = n.left;
+      let nr = n.right;
+      if (nl != null && nr != null) {
+        let tryTy = inferExprTypeNode(this.prog, curFn, nl, 0);
+        if (tryTy != null) this.specializeWithExpected(curFn, nr, tryTy);
       }
     } else if (n.kind == NodeKind.RecordLit) {
       let rid = n.left;
@@ -1404,6 +1416,25 @@ class MonomorphPass {
                       cLeft.next = n.firstChild;
                       n.firstChild = cLeft;
                       n.left = makeIdentView(s, callee.line, callee.col);
+                    }
+                  }
+                } else {
+                  let tr = findConcreteDecl(this.prog, NodeKind.Trait, NodeKind.Trait, baseTy.namePtr, baseTy.nameLen);
+                  if (tr != null) {
+                    let tm = tr.firstChild;
+                    while (tm != null) {
+                      let tmn = tm;
+                      if (tmn.kind == NodeKind.Fn && tmn.hasName(callee.nameView())) {
+                        let pc = tmn.firstChild;
+                        let ac = n.firstChild;
+                        while (pc != null && ac != null) {
+                          this.specializeWithExpected(curFn, ac, pc.typeNode);
+                          pc = pc.next;
+                          ac = ac.next;
+                        }
+                        break;
+                      }
+                      tm = tmn.next;
                     }
                   }
                 }
@@ -1736,6 +1767,10 @@ export function inferExprTypeNode(prog: AstNode?, curFn: AstNode?, expr: AstNode
     let tt = inferExprTypeNode(prog, curFn, e.right, depth + 1);
     if (tt != null) return tt;
     return inferExprTypeNode(prog, curFn, e.extra, depth + 1);
+  }
+  if (e.kind == NodeKind.Try) {
+    let tl = e.left;
+    if (tl != null) return inferExprTypeNode(prog, curFn, tl, depth + 1);
   }
   if (e.kind == NodeKind.Ident && curFn != null) {
     let thisName = StringView.fromCString("this" as usize);
